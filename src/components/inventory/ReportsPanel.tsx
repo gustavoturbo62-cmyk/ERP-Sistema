@@ -1,11 +1,11 @@
 import React from 'react';
 import { useInventory } from '../../context/InventoryContext';
 import { useSettings } from '../../context/SettingsContext';
-import { BarChart3, TrendingDown, AlertTriangle, Layers, DollarSign } from 'lucide-react';
+import { BarChart3, TrendingDown, AlertTriangle, Layers, DollarSign, Download } from 'lucide-react';
 
 export const ReportsPanel: React.FC = () => {
   const { movements, items, stockLevels, lots } = useInventory();
-  const { activeTenant, branchScope } = useSettings();
+  const { activeTenant, branchScope, dispatchToast } = useSettings();
   const activeTenantId = activeTenant?.id || 'tenant-1';
   const isConsolidated = branchScope === 'consolidated';
 
@@ -43,8 +43,39 @@ export const ReportsPanel: React.FC = () => {
 
   const totalWarehouseValuation = inventoryValuation.reduce((acc, i) => acc + i.value, 0);
 
+  const handleExportCSV = () => {
+    const headers = ['SKU', 'Insumo', 'Categoría', 'Unidad', 'Stock Actual', 'Valorizado (S/)'];
+    const rows = inventoryValuation.map(({ item, qty, value }) => [
+      item.sku,
+      `"${item.name.replace(/"/g, '""')}"`,
+      item.category,
+      item.unit,
+      qty,
+      value.toFixed(2),
+    ]);
+    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventario-valorizado-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    dispatchToast('Reporte Exportado', 'Se descargó el archivo CSV de valorización de inventario.', 'success');
+  };
+
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          onClick={handleExportCSV}
+          className="px-4 py-2 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+        >
+          <Download className="w-4 h-4" />
+          Exportar Valorización CSV
+        </button>
+      </div>
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-6">
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-sm">

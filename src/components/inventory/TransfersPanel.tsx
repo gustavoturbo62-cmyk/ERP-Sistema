@@ -2,42 +2,97 @@ import React, { useState } from 'react';
 import { useInventory } from '../../context/InventoryContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
-import { ArrowLeftRight, Send, PackageCheck, MapPin } from 'lucide-react';
+import { StockTransfer } from '../../types/inventory';
+import { ArrowLeftRight, Send, PackageCheck, Plus, Pencil, Trash2 } from 'lucide-react';
 
 export const TransfersPanel: React.FC = () => {
-  const { transfers, createStockTransfer, shipTransfer, receiveTransfer, items, getItemStock } = useInventory();
-  const { tenants, dispatchToast } = useSettings();
+  const {
+    transfers,
+    createStockTransfer,
+    updateStockTransfer,
+    deleteStockTransfer,
+    shipTransfer,
+    receiveTransfer,
+    items,
+    getItemStock,
+  } = useInventory();
+  const { tenants, dispatchToast, openNoticeModal } = useSettings();
   const { currentUser } = useRBAC();
 
-  const [isCreating, setIsCreating] = useState(false);
-  const [fromTenant, setFromTenant] = useState('tenant-1');
-  const [toTenant, setToTenant] = useState('tenant-2');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingTransferId, setEditingTransferId] = useState<string | null>(null);
+  const [fromTenant, setFromTenant] = useState(tenants[0]?.id || 'tenant-1');
+  const [toTenant, setToTenant] = useState(tenants[1]?.id || tenants[0]?.id || 'tenant-2');
   const [lines, setLines] = useState<{ itemId: string; qty: number }[]>([
     { itemId: items[0]?.id || '', qty: 5 },
   ]);
   const [notes, setNotes] = useState('');
 
-  const handleCreate = () => {
+  const handleOpenCreate = () => {
+    setEditingTransferId(null);
+    setFromTenant(tenants[0]?.id || 'tenant-1');
+    setToTenant(tenants[1]?.id || tenants[0]?.id || 'tenant-2');
+    setLines([{ itemId: items[0]?.id || '', qty: 5 }]);
+    setNotes('');
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (tr: StockTransfer) => {
+    setEditingTransferId(tr.id);
+    setFromTenant(tr.fromTenantId);
+    setToTenant(tr.toTenantId);
+    setLines(tr.lines.map(l => ({ itemId: l.itemId, qty: l.qty })));
+    setNotes(tr.notes || '');
+    setIsModalOpen(true);
+  };
+
+  const handleSave = () => {
     if (fromTenant === toTenant) {
       dispatchToast('Error de Transferencia', 'La sede de origen y destino deben ser distintas.', 'error');
       return;
     }
+    const validLines = lines.filter(l => l.itemId && l.qty > 0);
+    if (validLines.length === 0) {
+      dispatchToast('Error de Transferencia', 'Agrega al menos un insumo con cantidad mayor a cero.', 'error');
+      return;
+    }
 
-    createStockTransfer({
-      fromTenantId: fromTenant,
-      toTenantId: toTenant,
-      lines: lines.map(l => ({ ...l, receivedQty: 0 })),
-      notes: notes.trim() || undefined,
-      createdBy: currentUser?.name || 'Operador Sede',
-    });
+    if (editingTransferId) {
+      updateStockTransfer(editingTransferId, {
+        fromTenantId: fromTenant,
+        toTenantId: toTenant,
+        lines: validLines.map(l => ({ ...l, receivedQty: 0 })),
+        notes: notes.trim() || undefined,
+      });
+    } else {
+      createStockTransfer({
+        fromTenantId: fromTenant,
+        toTenantId: toTenant,
+        lines: validLines.map(l => ({ ...l, receivedQty: 0 })),
+        notes: notes.trim() || undefined,
+        createdBy: currentUser?.name || 'Operador Sede',
+      });
+    }
 
-    setIsCreating(false);
+    setIsModalOpen(false);
+    setEditingTransferId(null);
     setNotes('');
+  };
+
+  const handleDeleteConfirm = (tr: StockTransfer) => {
+    openNoticeModal({
+      title: 'Eliminar Transferencia',
+      message: `¿Seguro que deseas eliminar la guía ${tr.number}? Esta acción la retirará del historial.`,
+      tone: 'danger',
+      confirmLabel: 'Eliminar Guía',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => deleteStockTransfer(tr.id),
+    });
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
         <div>
           <h3 className="text-base font-black text-zinc-900 dark:text-white flex items-center gap-2">
             <ArrowLeftRight className="w-5 h-5 text-amber-500" />
@@ -50,9 +105,10 @@ export const TransfersPanel: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setIsCreating(true)}
-          className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap shrink-0 transition-colors"
+          onClick={handleOpenCreate}
+          className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
         >
+          <Plus className="w-4 h-4" />
           Nueva Transferencia
         </button>
       </div>
@@ -105,30 +161,57 @@ export const TransfersPanel: React.FC = () => {
                       );
                     })}
                   </div>
+
+                  {tr.notes && (
+                    <p className="text-[11px] text-zinc-400 mb-3 italic">"{tr.notes}"</p>
+                  )}
                 </div>
 
-                <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-end gap-2">
-                  {tr.status === 'solicitada' && (
+                <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {tr.status === 'solicitada' && (
+                      <button
+                        type="button"
+                        title="Editar transferencia"
+                        onClick={() => handleOpenEdit(tr)}
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => shipTransfer(tr.id)}
-                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
+                      title="Eliminar transferencia"
+                      onClick={() => handleDeleteConfirm(tr)}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      Despachar (En Tránsito)
+                      <Trash2 className="w-4 h-4" />
                     </button>
-                  )}
+                  </div>
 
-                  {tr.status === 'en_transito' && (
-                    <button
-                      type="button"
-                      onClick={() => receiveTransfer(tr.id, tr.lines.map(l => ({ itemId: l.itemId, receivedQty: l.qty })))}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      <PackageCheck className="w-3.5 h-3.5" />
-                      Confirmar Recepción
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {tr.status === 'solicitada' && (
+                      <button
+                        type="button"
+                        onClick={() => shipTransfer(tr.id)}
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Despachar
+                      </button>
+                    )}
+
+                    {tr.status === 'en_transito' && (
+                      <button
+                        type="button"
+                        onClick={() => receiveTransfer(tr.id, tr.lines.map(l => ({ itemId: l.itemId, receivedQty: l.qty })))}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <PackageCheck className="w-3.5 h-3.5" />
+                        Confirmar Recepción
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -136,12 +219,12 @@ export const TransfersPanel: React.FC = () => {
         )}
       </div>
 
-      {/* Modal: Crear transferencia */}
-      {isCreating && (
+      {/* Modal: Crear / Editar transferencia */}
+      {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-black text-zinc-900 dark:text-white mb-4">
-              Nueva Guía de Transferencia Interna
+              {editingTransferId ? 'Editar Guía de Transferencia' : 'Nueva Guía de Transferencia Interna'}
             </h3>
 
             <div className="space-y-4 mb-6">
@@ -173,7 +256,17 @@ export const TransfersPanel: React.FC = () => {
               </div>
 
               <div>
-                <label className="text-xs text-zinc-500 block mb-1">Insumo a Enviar</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs text-zinc-500">Insumos a Enviar</label>
+                  <button
+                    type="button"
+                    onClick={() => setLines(prev => [...prev, { itemId: items[0]?.id || '', qty: 1 }])}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Añadir Insumo
+                  </button>
+                </div>
                 <div className="space-y-2">
                   {lines.map((l, idx) => (
                     <div key={idx} className="flex items-center gap-2">
@@ -202,26 +295,46 @@ export const TransfersPanel: React.FC = () => {
                         }}
                         className="w-24 px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono font-bold"
                       />
+                      {lines.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setLines(prev => prev.filter((_, i) => i !== idx))}
+                          className="p-1.5 text-zinc-400 hover:text-rose-500 rounded-lg"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
+              </div>
+
+              <div>
+                <label className="text-xs text-zinc-500 block mb-1">Notas de Despacho (Opcional)</label>
+                <input
+                  type="text"
+                  placeholder="ej. Transportar en caja térmica..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
+                />
               </div>
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
+                onClick={() => setIsModalOpen(false)}
                 className="px-5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 font-semibold text-xs whitespace-nowrap shrink-0 transition-colors"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={handleCreate}
+                onClick={handleSave}
                 className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-lg shadow-amber-600/20 whitespace-nowrap shrink-0 transition-all"
               >
-                Generar Solicitud
+                {editingTransferId ? 'Guardar Cambios' : 'Generar Solicitud'}
               </button>
             </div>
           </div>

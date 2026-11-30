@@ -6,11 +6,13 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { runAiAgentTurn } = require('./whatsappAiAgent');
 
 const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const MAX_LOGS = 200;
 const MAX_MESSAGES_PER_CHAT = 100;
 const D360_CLOUD_BASE = 'https://waba-v2.360dialog.io';
+const simulatorSessions = {};
 
 function is360Dialog(creds) {
   return Boolean(creds && creds.provider === '360dialog');
@@ -31,6 +33,8 @@ function loadState() {
       if (parsed && typeof parsed === 'object') {
         return {
           config: parsed.config || null,
+          brandName: parsed.brandName || '',
+          geminiConfig: parsed.geminiConfig || null,
           catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
           branches: Array.isArray(parsed.branches) ? parsed.branches : [],
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
@@ -44,6 +48,8 @@ function loadState() {
   }
   return {
     config: null,
+    brandName: '',
+    geminiConfig: null,
     catalog: [],
     branches: [],
     orders: [],
@@ -536,6 +542,10 @@ function buildBotReply(conv, userInput, buttonId) {
     );
   }
   if (!targetNode) {
+    const aiCfg = cfg.aiAgent || {};
+    if (aiCfg.enabled && aiCfg.fallbackWhenNoFlowMatch && !buttonId) {
+      return { useAiAgent: true, nodeInstruction: '' };
+    }
     if (cfg.numberMode === 'centralized' && state.branches.length > 1 && !conv.branchId) {
       return {
         text: '¡Hola! Bienvenido. Selecciona la *sucursal* más cercana para atenderte:',
@@ -559,6 +569,13 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   conv.currentNodeId = targetNode.id;
+
+  if (targetNode.type === 'ai_agent') {
+    return {
+      useAiAgent: true,
+      nodeInstruction: targetNode.messageBody || '',
+    };
+  }
 
   if (targetNode.type === 'handoff') {
     conv.controlMode = 'human';
@@ -628,6 +645,38 @@ function buildBotReply(conv, userInput, buttonId) {
       description: o.description,
     })),
   };
+}
+
+async function downloadMediaAsBase64(creds, mediaId) {
+  if (!mediaId || !creds) return null;
+  const use360 = is360Dialog(creds);
+  if (use360 ? !creds.d360ApiKey : !creds.accessToken) return null;
+  try {
+    const authHeaders = use360
+      ? { 'D360-API-KEY': String(creds.d360ApiKey).trim() }
+      : { Authorization: `Bearer ${creds.accessToken}` };
+    const version = creds.apiVersion || 'v25.0';
+    const metaUrl = use360
+      ? `${D360_CLOUD_BASE}/${mediaId}`
+      : `https://graph.facebook.com/${version}/${mediaId}`;
+    const metaResp = await fetch(metaUrl, { headers: authHeaders });
+    const metaInfo = await metaResp.json().catch(() => ({}));
+    if (!metaResp.ok || !metaInfo?.url) return null;
+
+    const downloadUrl = use360
+      ? String(metaInfo.url).replace(/^https:\/\/lookaside\.fbsbx\.com/i, D360_CLOUD_BASE)
+      : metaInfo.url;
+    const fileResp = await fetch(downloadUrl, { headers: authHeaders });
+    if (!fileResp.ok) return null;
+    const arrayBuf = await fileResp.arrayBuffer();
+    if (arrayBuf.byteLength > 8 * 1024 * 1024) return null; // Máx 8 MB para inlineData
+    return {
+      base64: Buffer.from(arrayBuf).toString('base64'),
+      mimeType: metaInfo.mime_type || fileResp.headers.get('content-type') || 'application/octet-stream',
+    };
+  } catch {
+    return null;
+  }
 }
 
 function readBodyBuffer(req, maxBytes) {
@@ -718,6 +767,8 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
         let mediaType;
         let mediaUrl;
         let mediaFilename;
+        let incomingMediaId = '';
+        let incomingLocation = null;
         if (msg.type === 'text') {
           userText = msg.text?.body || '';
         } else if (msg.type === 'interactive') {
@@ -728,8 +779,16 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
             buttonId = msg.interactive.list_reply.id || '';
             userText = msg.interactive.list_reply.title || buttonId;
           }
+        } else if (msg.type === 'location' && msg.location) {
+          const lat = Number(msg.location.latitude);
+          const lng = Number(msg.location.longitude);
+          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+            incomingLocation = { lat, lng };
+          }
+          userText = msg.location.address || msg.location.name || `[Ubicación GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
         } else if (msg.type === 'image' && msg.image?.id) {
           mediaType = 'image';
+          incomingMediaId = msg.image.id;
           mediaUrl = buildMediaProxyUrl(msg.image.id, resolved?.branchId);
           userText = msg.image.caption || '';
         } else if (msg.type === 'sticker' && msg.sticker?.id) {
@@ -743,6 +802,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           userText = msg.video.caption || '';
         } else if (msg.type === 'audio' && msg.audio?.id) {
           mediaType = 'audio';
+          incomingMediaId = msg.audio.id;
           mediaUrl = buildMediaProxyUrl(msg.audio.id, resolved?.branchId);
           userText = '';
         } else if (msg.type === 'document' && msg.document?.id) {
@@ -803,7 +863,71 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           const decision = evaluateAutoReplySchedule(state.config, conv);
           let reply = null;
           if (decision.action === 'bot_flow') {
-            reply = buildBotReply(conv, userText, buttonId);
+            const aiCfg = (state.config && state.config.aiAgent) || {};
+            const wantsMultimodalAi =
+              aiCfg.enabled &&
+              (incomingLocation ||
+                (mediaType === 'audio' && aiCfg.enableVoiceNotes && incomingMediaId) ||
+                (mediaType === 'image' && aiCfg.enablePaymentVoucherVision && incomingMediaId));
+
+            const flowReply = wantsMultimodalAi
+              ? { useAiAgent: true, nodeInstruction: '' }
+              : buildBotReply(conv, userText, buttonId);
+
+            if (flowReply && flowReply.useAiAgent) {
+              let mediaData = null;
+              if (incomingMediaId && (mediaType === 'audio' || mediaType === 'image')) {
+                mediaData = await downloadMediaAsBase64(creds, incomingMediaId);
+              }
+              try {
+                const aiRes = await runAiAgentTurn({
+                  conv,
+                  userText,
+                  mediaData,
+                  location: incomingLocation,
+                  state,
+                  nodeInstruction: flowReply.nodeInstruction || '',
+                  onOrderCreated: (newOrder) => {
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'whatsapp_order_created',
+                        branchId: newOrder.tenantId || 'all',
+                        order: newOrder,
+                      });
+                    }
+                  },
+                });
+                if (aiRes.ok && aiRes.replyText) {
+                  reply = {
+                    text: aiRes.replyText,
+                    interactiveType: 'text',
+                    options: [],
+                  };
+                }
+              } catch (aiErr) {
+                console.warn('[WhatsAppAiAgent] Fallback por error Gemini:', aiErr.message);
+              }
+              if (!reply) {
+                // Respaldo seguro al nodo bienvenida si Gemini falla o falta API key
+                const fallbackNode =
+                  (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+                reply = fallbackNode
+                  ? {
+                      text: String(fallbackNode.messageBody || '').replace(
+                        /\{\{link_tienda\}\}/g,
+                        state.config?.storefrontBaseUrl || ''
+                      ),
+                      interactiveType: fallbackNode.interactionType || 'buttons',
+                      options: (fallbackNode.options || []).map((o) => ({
+                        id: `node:${o.nextNodeId}`,
+                        label: o.label,
+                      })),
+                    }
+                  : null;
+              }
+            } else {
+              reply = flowReply;
+            }
           } else if (decision.action === 'away_reply') {
             conv.lastOffHoursReplyAt = decision.stampIso;
             reply = {
@@ -925,12 +1049,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 3. Sincronizar configuración, flujos, catálogo y pedidos desde el ERP
+  // 3. Sincronizar configuración, flujos, catálogo, Gemini y pedidos desde el ERP
   if (pathname === '/api/whatsapp/config' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
       if (payload.config) state.config = payload.config;
+      if (typeof payload.brandName === 'string') state.brandName = payload.brandName;
+      if (payload.geminiConfig && typeof payload.geminiConfig === 'object') {
+        state.geminiConfig = payload.geminiConfig;
+      }
       if (Array.isArray(payload.catalog)) state.catalog = payload.catalog;
       if (Array.isArray(payload.branches)) state.branches = payload.branches;
       if (Array.isArray(payload.orders)) state.orders = payload.orders;
@@ -939,6 +1067,87 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       res.end(JSON.stringify({ ok: true, syncedAt: new Date().toISOString() }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3B. Simulador en vivo del Agente IA (sin enviar mensajes reales a Meta)
+  if (pathname === '/api/whatsapp/ai-simulate' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const sessionId = String(payload.sessionId || 'sim_default');
+
+      if (payload.reset || !simulatorSessions[sessionId]) {
+        simulatorSessions[sessionId] = {
+          id: sessionId,
+          customerPhone: String(payload.customerPhone || '51999888777'),
+          customerName: String(payload.customerName || 'Cliente Simulador'),
+          branchId: (Array.isArray(payload.branches) && payload.branches[0]?.id) || 'tenant-1',
+          controlMode: 'bot',
+          cart: [],
+          messages: [],
+        };
+      }
+
+      const simConv = simulatorSessions[sessionId];
+      const userText = String(payload.userText || '').trim();
+      if (payload.reset && !userText) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, replyText: '', toolTrace: [], cart: [] }));
+        return true;
+      }
+
+      simConv.messages.push({
+        id: `sim_in_${Date.now()}`,
+        sender: 'customer',
+        text: userText,
+        timestamp: new Date().toISOString(),
+      });
+
+      const simState = {
+        config: payload.config || state.config,
+        brandName: payload.brandName || state.brandName || 'GastroERP',
+        geminiConfig: payload.geminiConfig || state.geminiConfig,
+        catalog: Array.isArray(payload.catalog) ? payload.catalog : state.catalog,
+        branches: Array.isArray(payload.branches) ? payload.branches : state.branches,
+        orders: Array.isArray(payload.orders) ? [...payload.orders] : [...state.orders],
+      };
+
+      const aiRes = await runAiAgentTurn({
+        conv: simConv,
+        userText,
+        location: payload.location || null,
+        state: simState,
+      });
+
+      if (!aiRes.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: aiRes.error || 'Error ejecutando Agente IA' }));
+        return true;
+      }
+
+      simConv.messages.push({
+        id: `sim_bot_${Date.now()}`,
+        sender: 'bot',
+        text: aiRes.replyText,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          replyText: aiRes.replyText,
+          toolTrace: aiRes.toolTrace || [],
+          cart: simConv.cart || [],
+          createdOrder: aiRes.createdOrder || undefined,
+          handoffTriggered: Boolean(aiRes.handoffTriggered),
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
     }
     return true;

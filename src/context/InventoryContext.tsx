@@ -301,8 +301,12 @@ interface InventoryContextType {
     note?: string;
     tenantId?: string;
   }) => void;
+  updateMovement: (movementId: string, patch: { quantity?: number; unitCost?: number; wasteReason?: WasteReason; note?: string }) => void;
+  deleteMovement: (movementId: string) => void;
 
   // Lotes & Producción
+  updateLot: (lotId: string, patch: { quantity?: number; expiresAt?: string; unitCost?: number; batchNotes?: string }) => void;
+  deleteLot: (lotId: string) => void;
   registerProductionBatch: (params: {
     preparedItemId: string;
     producedQty: number;
@@ -319,16 +323,22 @@ interface InventoryContextType {
   saveSupplier: (supplier: Supplier) => void;
   deleteSupplier: (supplierId: string) => void;
   createPurchaseOrder: (po: Omit<PurchaseOrder, 'id' | 'number' | 'createdAt'>) => PurchaseOrder;
+  updatePurchaseOrder: (poId: string, patch: Partial<Pick<PurchaseOrder, 'supplierId' | 'lines' | 'notes' | 'expectedAt' | 'status'>>) => void;
+  deletePurchaseOrder: (poId: string) => void;
   updatePurchaseOrderStatus: (poId: string, status: PurchaseOrder['status']) => void;
   receivePurchaseOrder: (poId: string, receivedLines: { itemId: string; receivedQty: number; unitCost: number; expiresAt?: string }[]) => void;
 
   // Transferencias
   createStockTransfer: (transfer: Omit<StockTransfer, 'id' | 'number' | 'createdAt' | 'status'>) => StockTransfer;
+  updateStockTransfer: (transferId: string, patch: Partial<Pick<StockTransfer, 'fromTenantId' | 'toTenantId' | 'lines' | 'notes'>>) => void;
+  deleteStockTransfer: (transferId: string) => void;
   shipTransfer: (transferId: string) => void;
   receiveTransfer: (transferId: string, linesReceived: { itemId: string; receivedQty: number }[]) => void;
 
   // Auditoría
   openStockAudit: (period: string, notes?: string) => StockAudit;
+  updateStockAudit: (auditId: string, patch: { period?: string; notes?: string }) => void;
+  deleteStockAudit: (auditId: string) => void;
   recordAuditCount: (auditId: string, itemId: string, countedQty: number, notes?: string) => void;
   closeStockAudit: (auditId: string) => void;
 
@@ -687,6 +697,118 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     notifySync();
   }, [activeTenantId, getItemAvgCost, currentUserName]);
 
+  // Edit movement (with stock & lot reconciliation)
+  const updateMovement = useCallback((
+    movementId: string,
+    patch: { quantity?: number; unitCost?: number; wasteReason?: WasteReason; note?: string }
+  ) => {
+    const existing = movements.find(m => m.id === movementId);
+    if (!existing) return;
+
+    const newQuantity = patch.quantity !== undefined ? patch.quantity : existing.quantity;
+    const delta = newQuantity - existing.quantity;
+
+    setMovements(prev => prev.map(m => m.id === movementId ? {
+      ...m,
+      quantity: newQuantity,
+      unitCost: patch.unitCost !== undefined ? patch.unitCost : m.unitCost,
+      wasteReason: patch.wasteReason !== undefined ? patch.wasteReason : m.wasteReason,
+      note: patch.note !== undefined ? patch.note : m.note,
+    } : m));
+
+    if (delta !== 0) {
+      setStockLevels(prev => prev.map(s => (s.itemId === existing.itemId && s.tenantId === existing.tenantId)
+        ? { ...s, quantity: Math.max(0, Math.round((s.quantity + delta) * 1000) / 1000), lastUpdated: new Date().toISOString() }
+        : s
+      ));
+
+      if (existing.lotId) {
+        setLots(prev => prev.map(l => l.id === existing.lotId
+          ? { ...l, quantity: Math.max(0, Math.round((l.quantity + delta) * 1000) / 1000) }
+          : l
+        ));
+      }
+    }
+
+    notifySync();
+    dispatchToast('Movimiento Actualizado', 'El registro de Kardex y el stock fueron actualizados.', 'success');
+  }, [movements, dispatchToast]);
+
+  // Delete / revert movement (reconciles stock & lot)
+  const deleteMovement = useCallback((movementId: string) => {
+    const existing = movements.find(m => m.id === movementId);
+    if (!existing) return;
+
+    const reverseDelta = -existing.quantity;
+
+    setMovements(prev => prev.filter(m => m.id !== movementId));
+
+    if (reverseDelta !== 0) {
+      setStockLevels(prev => prev.map(s => (s.itemId === existing.itemId && s.tenantId === existing.tenantId)
+        ? { ...s, quantity: Math.max(0, Math.round((s.quantity + reverseDelta) * 1000) / 1000), lastUpdated: new Date().toISOString() }
+        : s
+      ));
+
+      if (existing.lotId) {
+        setLots(prev => prev.map(l => l.id === existing.lotId
+          ? { ...l, quantity: Math.max(0, Math.round((l.quantity + reverseDelta) * 1000) / 1000) }
+          : l
+        ));
+      }
+    }
+
+    notifySync();
+    dispatchToast('Movimiento Eliminado', 'Se revirtió el impacto en stock y se eliminó el registro.', 'info');
+  }, [movements, dispatchToast]);
+
+  // Update lot (syncs quantity delta to stockLevels)
+  const updateLot = useCallback((
+    lotId: string,
+    patch: { quantity?: number; expiresAt?: string; unitCost?: number; batchNotes?: string }
+  ) => {
+    const existing = lots.find(l => l.id === lotId);
+    if (!existing) return;
+
+    const nextQty = patch.quantity !== undefined ? Math.max(0, patch.quantity) : existing.quantity;
+    const delta = nextQty - existing.quantity;
+
+    setLots(prev => prev.map(l => l.id === lotId ? {
+      ...l,
+      quantity: nextQty,
+      expiresAt: patch.expiresAt !== undefined ? (patch.expiresAt || undefined) : l.expiresAt,
+      unitCost: patch.unitCost !== undefined ? patch.unitCost : l.unitCost,
+      batchNotes: patch.batchNotes !== undefined ? (patch.batchNotes || undefined) : l.batchNotes,
+    } : l));
+
+    if (delta !== 0) {
+      setStockLevels(prev => prev.map(s => (s.itemId === existing.itemId && s.tenantId === existing.tenantId)
+        ? { ...s, quantity: Math.max(0, Math.round((s.quantity + delta) * 1000) / 1000), lastUpdated: new Date().toISOString() }
+        : s
+      ));
+    }
+
+    notifySync();
+    dispatchToast('Lote Actualizado', `Lote ${existing.code} actualizado correctamente.`, 'success');
+  }, [lots, dispatchToast]);
+
+  // Delete lot (deducts remaining lot quantity from stockLevels)
+  const deleteLot = useCallback((lotId: string) => {
+    const existing = lots.find(l => l.id === lotId);
+    if (!existing) return;
+
+    setLots(prev => prev.filter(l => l.id !== lotId));
+
+    if (existing.quantity > 0) {
+      setStockLevels(prev => prev.map(s => (s.itemId === existing.itemId && s.tenantId === existing.tenantId)
+        ? { ...s, quantity: Math.max(0, Math.round((s.quantity - existing.quantity) * 1000) / 1000), lastUpdated: new Date().toISOString() }
+        : s
+      ));
+    }
+
+    notifySync();
+    dispatchToast('Lote Eliminado', `Se retiró el lote ${existing.code} y se ajustó el stock.`, 'info');
+  }, [lots, dispatchToast]);
+
   // Production batch (Prepared item, e.g. masa biga / salsa especial)
   const registerProductionBatch = useCallback((params: {
     preparedItemId: string;
@@ -805,11 +927,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       return [...prev, supplier];
     });
-  }, []);
+    dispatchToast('Proveedor Guardado', `"${supplier.name}" se actualizó correctamente.`, 'success');
+  }, [dispatchToast]);
 
   const deleteSupplier = useCallback((supplierId: string) => {
     setSuppliers(prev => prev.filter(s => s.id !== supplierId));
-  }, []);
+    dispatchToast('Proveedor Eliminado', 'El proveedor fue retirado del directorio.', 'info');
+  }, [dispatchToast]);
 
   const createPurchaseOrder = useCallback((poData: Omit<PurchaseOrder, 'id' | 'number' | 'createdAt'>): PurchaseOrder => {
     const poNumber = `OC-${new Date().getFullYear()}-${String(purchases.length + 1).padStart(4, '0')}`;
@@ -823,6 +947,19 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     dispatchToast('Orden de Compra Generada', `Se emitió la orden ${poNumber} correctamente.`, 'success');
     return newPO;
   }, [purchases.length, dispatchToast]);
+
+  const updatePurchaseOrder = useCallback((
+    poId: string,
+    patch: Partial<Pick<PurchaseOrder, 'supplierId' | 'lines' | 'notes' | 'expectedAt' | 'status'>>
+  ) => {
+    setPurchases(prev => prev.map(po => po.id === poId ? { ...po, ...patch } : po));
+    dispatchToast('Orden Actualizada', 'Los cambios de la orden de compra fueron guardados.', 'success');
+  }, [dispatchToast]);
+
+  const deletePurchaseOrder = useCallback((poId: string) => {
+    setPurchases(prev => prev.filter(po => po.id !== poId));
+    dispatchToast('Orden Eliminada', 'La orden de compra fue eliminada del historial.', 'info');
+  }, [dispatchToast]);
 
   const updatePurchaseOrderStatus = useCallback((poId: string, status: PurchaseOrder['status']) => {
     setPurchases(prev => prev.map(po => po.id === poId ? { ...po, status } : po));
@@ -909,8 +1046,22 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createdAt: new Date().toISOString(),
     };
     setTransfers(prev => [newTransfer, ...prev]);
+    dispatchToast('Transferencia Creada', `Se generó la guía ${num}.`, 'success');
     return newTransfer;
-  }, [transfers.length]);
+  }, [transfers.length, dispatchToast]);
+
+  const updateStockTransfer = useCallback((
+    transferId: string,
+    patch: Partial<Pick<StockTransfer, 'fromTenantId' | 'toTenantId' | 'lines' | 'notes'>>
+  ) => {
+    setTransfers(prev => prev.map(t => t.id === transferId ? { ...t, ...patch } : t));
+    dispatchToast('Transferencia Actualizada', 'La guía de transferencia fue actualizada.', 'success');
+  }, [dispatchToast]);
+
+  const deleteStockTransfer = useCallback((transferId: string) => {
+    setTransfers(prev => prev.filter(t => t.id !== transferId));
+    dispatchToast('Transferencia Eliminada', 'La guía de transferencia fue eliminada.', 'info');
+  }, [dispatchToast]);
 
   const shipTransfer = useCallback((transferId: string) => {
     const transfer = transfers.find(t => t.id === transferId);
@@ -993,6 +1144,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAudits(prev => [newAudit, ...prev]);
     return newAudit;
   }, [activeTenantId, items, getItemStock, getItemAvgCost]);
+
+  const updateStockAudit = useCallback((auditId: string, patch: { period?: string; notes?: string }) => {
+    setAudits(prev => prev.map(a => a.id === auditId ? {
+      ...a,
+      period: patch.period !== undefined ? patch.period : a.period,
+      notes: patch.notes !== undefined ? patch.notes : a.notes,
+    } : a));
+    dispatchToast('Auditoría Actualizada', 'Los datos del corte de auditoría fueron actualizados.', 'success');
+  }, [dispatchToast]);
+
+  const deleteStockAudit = useCallback((auditId: string) => {
+    setAudits(prev => prev.filter(a => a.id !== auditId));
+    dispatchToast('Auditoría Eliminada', 'El registro de auditoría fue eliminado.', 'info');
+  }, [dispatchToast]);
 
   const recordAuditCount = useCallback((auditId: string, itemId: string, countedQty: number, notes?: string) => {
     setAudits(prev => prev.map(a => {
@@ -1194,18 +1359,28 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveItem,
     deleteItem,
     registerMovement,
+    updateMovement,
+    deleteMovement,
+    updateLot,
+    deleteLot,
     registerProductionBatch,
     saveRecipe,
     deleteRecipe,
     saveSupplier,
     deleteSupplier,
     createPurchaseOrder,
+    updatePurchaseOrder,
+    deletePurchaseOrder,
     updatePurchaseOrderStatus,
     receivePurchaseOrder,
     createStockTransfer,
+    updateStockTransfer,
+    deleteStockTransfer,
     shipTransfer,
     receiveTransfer,
     openStockAudit,
+    updateStockAudit,
+    deleteStockAudit,
     recordAuditCount,
     closeStockAudit,
     consumeStockForOrder,
@@ -1230,18 +1405,28 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveItem,
     deleteItem,
     registerMovement,
+    updateMovement,
+    deleteMovement,
+    updateLot,
+    deleteLot,
     registerProductionBatch,
     saveRecipe,
     deleteRecipe,
     saveSupplier,
     deleteSupplier,
     createPurchaseOrder,
+    updatePurchaseOrder,
+    deletePurchaseOrder,
     updatePurchaseOrderStatus,
     receivePurchaseOrder,
     createStockTransfer,
+    updateStockTransfer,
+    deleteStockTransfer,
     shipTransfer,
     receiveTransfer,
     openStockAudit,
+    updateStockAudit,
+    deleteStockAudit,
     recordAuditCount,
     closeStockAudit,
     consumeStockForOrder,

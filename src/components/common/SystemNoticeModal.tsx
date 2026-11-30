@@ -31,6 +31,10 @@ export const SystemNoticeModal: React.FC = () => {
       if (!dialog.open) {
         dialog.showModal();
       }
+      // Override native <dialog>.showModal() default focus (which lands on the first
+      // focusable button — Cancelar/Cerrar) so Enter immediately confirms the primary action.
+      const confirmBtn = dialog.querySelector<HTMLButtonElement>('button[data-action="confirm"]');
+      confirmBtn?.focus();
     } else if (dialog.open) {
       dialog.close();
     }
@@ -66,8 +70,8 @@ export const SystemNoticeModal: React.FC = () => {
       void confirmRef.current();
     };
 
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => document.removeEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [noticeModal]);
 
   // Reset returnValue on native close (Esc / backdrop)
@@ -158,6 +162,7 @@ export const SystemNoticeModal: React.FC = () => {
             )}
             <button
               type="button"
+              data-action="confirm"
               autoFocus
               onClick={handleConfirm}
               className="px-5 py-2.5 text-xs font-semibold text-white rounded-xl shadow-sm hover:opacity-95 transition-all whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
@@ -217,6 +222,7 @@ export const SystemNoticeModal: React.FC = () => {
               )}
               <button
                 type="button"
+                data-action="confirm"
                 autoFocus
                 onClick={handleConfirm}
                 className="px-4 py-2 text-xs font-semibold text-white rounded-xl shadow-sm hover:opacity-95 whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
@@ -272,6 +278,7 @@ export const SystemNoticeModal: React.FC = () => {
             )}
             <button
               type="button"
+              data-action="confirm"
               autoFocus
               onClick={handleConfirm}
               className="px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-sm hover:opacity-95 whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
@@ -310,6 +317,7 @@ export const SystemNoticeModal: React.FC = () => {
             )}
             <button
               type="button"
+              data-action="confirm"
               autoFocus
               onClick={handleConfirm}
               className="px-4 py-2 text-xs font-semibold text-white rounded-lg whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"

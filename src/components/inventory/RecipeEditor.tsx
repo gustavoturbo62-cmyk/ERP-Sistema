@@ -4,7 +4,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { Recipe, RecipeLine } from '../../types/inventory';
 import { resolveRecipeLines, calculateRecipeCostAndMargin } from '../../utils/inventoryEngine';
-import { ChefHat, Plus, Trash2, Scale, Percent, AlertTriangle, Sparkles, Check } from 'lucide-react';
+import { ChefHat, Plus, Trash2, Scale, Percent, AlertTriangle, Sparkles, Check, Copy } from 'lucide-react';
 
 export const RecipeEditor: React.FC = () => {
   const { recipes, saveRecipe, deleteRecipe, items, stockLevels } = useInventory();
@@ -119,6 +119,35 @@ export const RecipeEditor: React.FC = () => {
     saveRecipe(recipeToSave);
   };
 
+  const handleDeleteCurrentRecipe = () => {
+    if (!activeRecipe) return;
+    openNoticeModal({
+      title: 'Eliminar Receta (BOM)',
+      message: `¿Seguro que deseas eliminar la receta de "${selectedProduct?.name || 'este producto'}" (${selectedSizeId || 'estándar'})?`,
+      tone: 'danger',
+      confirmLabel: 'Eliminar Receta',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        deleteRecipe(activeRecipe.id);
+        setLines([]);
+        setIsInheritMode(false);
+        setYieldNote('');
+      },
+    });
+  };
+
+  const [copySourceId, setCopySourceId] = useState<string>('');
+  const copyableRecipes = recipes.filter(r => r.productId && r.id !== activeRecipe?.id && r.lines.length > 0);
+
+  const handleCopyFromRecipe = () => {
+    const source = recipes.find(r => r.id === copySourceId);
+    if (!source) return;
+    setIsInheritMode(false);
+    setLines(source.lines.map(l => ({ ...l })));
+    setCopySourceId('');
+    dispatchToast('Receta Copiada', 'Se cargaron los ingredientes de la receta seleccionada. Recuerda guardar.', 'info');
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Banner: Product & Size selector */}
@@ -145,9 +174,14 @@ export const RecipeEditor: React.FC = () => {
               onChange={(e) => handleSelectProduct(e.target.value)}
               className="px-4 py-2.5 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
             >
-              {products.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
+              {products.map(p => {
+                const hasRec = recipes.some(r => r.productId === p.id);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {hasRec ? '✓ ' : '○ '}{p.name}
+                  </option>
+                );
+              })}
             </select>
 
             {/* Size Selector */}
@@ -211,14 +245,44 @@ export const RecipeEditor: React.FC = () => {
               </div>
 
               {!isInheritMode && (
-                <button
-                  type="button"
-                  onClick={handleAddLine}
-                  className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Añadir Insumo
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {copyableRecipes.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={copySourceId}
+                        onChange={(e) => setCopySourceId(e.target.value)}
+                        className="px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-medium max-w-[180px]"
+                      >
+                        <option value="">Copiar base de...</option>
+                        {copyableRecipes.map(r => {
+                          const p = products.find(pr => pr.id === r.productId);
+                          return (
+                            <option key={r.id} value={r.id}>
+                              {p?.name || r.productId} ({r.sizeId || 'std'})
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!copySourceId}
+                        onClick={handleCopyFromRecipe}
+                        className="px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        Copiar
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleAddLine}
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Añadir Insumo
+                  </button>
+                </div>
               )}
             </div>
 
@@ -374,14 +438,26 @@ export const RecipeEditor: React.FC = () => {
                 className="w-full sm:w-80 px-3.5 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
               />
 
-              <button
-                type="button"
-                onClick={handleSave}
-                className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-amber-600/20 flex items-center gap-2 whitespace-nowrap shrink-0 transition-all"
-              >
-                <Check className="w-4 h-4" />
-                Guardar Receta
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {activeRecipe && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteCurrentRecipe}
+                    className="px-4 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Eliminar Receta
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-amber-600/20 flex items-center gap-2 whitespace-nowrap shrink-0 transition-all"
+                >
+                  <Check className="w-4 h-4" />
+                  Guardar Receta
+                </button>
+              </div>
             </div>
           </div>
         </div>

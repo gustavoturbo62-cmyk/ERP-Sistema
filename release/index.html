@@ -34,63 +34,50 @@
     <noscript>
       <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     </noscript>
-    <script type="module" crossorigin src="/assets/index-eMVF-GE-.js"></script>
+    <script type="module" crossorigin src="/assets/index-BHOf7by7.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-XKyaHtl9.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-QFcFmgeJ.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-react-B3BocLV2.js">
-    <link rel="modulepreload" crossorigin href="/assets/SettingsContext-nbhYGyTF.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-BQIVPty-.css">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-icons-Bq4IR-hN.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-Vq_H32vU.js">
+    <link rel="modulepreload" crossorigin href="/assets/SettingsContext-CSvdOdKA.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DtNooubd.css">
   </head>
   <body class="bg-zinc-100 dark:bg-[#09090b]">
     <div id="root">
       <div
         id="kh-brand-splash"
-        style="position:relative;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#09090b;overflow:hidden;font-family:'Inter',system-ui,-apple-system,sans-serif;transition:background 0.15s ease;"
+        class="kh-boot-splash"
+        style="--kh-accent:#e11d48;--kh-surface:#09090b;--kh-title:#f4f4f5;--kh-sub:#a1a1aa;--kh-track:rgba(255,255,255,0.12);"
       >
-        <div
-          id="kh-splash-glow"
-          style="position:absolute;width:340px;height:340px;border-radius:9999px;background:radial-gradient(circle, rgba(225,29,72,0.18) 0%, rgba(225,29,72,0) 70%);filter:blur(24px);pointer-events:none;animation:khPulseGlow 2.4s ease-in-out infinite;"
-        ></div>
+        <div id="kh-splash-glow" class="kh-boot-aura" aria-hidden="true"></div>
 
-        <div
-          id="kh-favicon-shell"
-          style="position:relative;z-index:1;width:84px;height:84px;border-radius:24px;padding:6px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);box-shadow:0 20px 50px -12px rgba(0,0,0,0.55), 0 0 0 1px rgba(225,29,72,0.22);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(12px);"
-        >
+        <div id="kh-favicon-shell" class="kh-boot-card">
           <img
             id="kh-splash-favicon"
             src="/api/favicon.php"
             alt="Logo"
-            style="width:100%;height:100%;border-radius:18px;object-fit:cover;display:block;background:#18181b;"
+            class="kh-boot-logo"
           />
+          <span class="kh-boot-sheen" aria-hidden="true"></span>
         </div>
 
-        <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
-          <div
-            id="kh-splash-title"
-            style="font-size:15px;font-weight:800;letter-spacing:-0.02em;color:#f4f4f5;"
-          >
+        <div class="kh-boot-meta">
+          <div id="kh-splash-title" class="kh-boot-title">
             Gastro Restaurante
           </div>
 
-          <div
-            id="kh-splash-track"
-            style="width:148px;height:3px;border-radius:9999px;background:rgba(255,255,255,0.1);overflow:hidden;position:relative;"
-          >
-            <div
-              id="kh-splash-bar"
-              style="position:absolute;inset-y:0;top:0;bottom:0;width:46%;border-radius:9999px;background:linear-gradient(90deg, transparent, #e11d48, transparent);animation:khSweep 1.25s cubic-bezier(0.4,0,0.2,1) infinite;"
-            ></div>
-          </div>
-
-          <div
-            id="kh-splash-sub"
-            style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717a;"
-          >
-            Cargando experiencia...
+          <div class="kh-boot-status">
+            <progress
+              id="kh-splash-spinner"
+              class="kh-loader-spinner"
+              aria-label="Cargando aplicación"
+            ></progress>
+            <span id="kh-splash-sub" class="kh-boot-sub">
+              Cargando experiencia...
+            </span>
           </div>
         </div>
       </div>
-      <style>@keyframes khSweep{0%{transform:translate(-110%)}to{transform:translate(240%)}}@keyframes khPulseGlow{0%,to{opacity:.75;transform:scale(.94)}50%{opacity:1;transform:scale(1.06)}}</style>
+      <style>@property --kh-arc-start{syntax:"<angle>";inherits:false;initial-value:0deg}@property --kh-arc-end{syntax:"<angle>";inherits:false;initial-value:0deg}@property --kh-dash-anim{syntax:"*";inherits:false;initial-value:, khSpinnerDash 2.2s cubic-bezier(.77, 0, .175, 1) infinite}.kh-boot-splash{background:var(--kh-surface,#09090b);flex-direction:column;justify-content:center;align-items:center;gap:18px;min-height:100svh;font-family:Inter,system-ui,-apple-system,sans-serif;transition:background-color .18s;display:flex;position:relative;overflow:hidden}.kh-boot-aura{background:radial-gradient(circle, color-mix(in srgb, var(--kh-accent,#e11d48) 20%, transparent) 0%, transparent 68%);filter:blur(28px);pointer-events:none;opacity:.72;border-radius:9999px;width:320px;height:320px;position:absolute}.kh-boot-card{z-index:1;width:80px;height:80px;box-shadow:0 22px 48px -14px #00000094, 0 0 0 1px color-mix(in srgb, var(--kh-accent,#e11d48) 24%, transparent);background:#ffffff0d;border:1px solid #ffffff1f;border-radius:22px;justify-content:center;align-items:center;padding:5px;display:flex;position:relative;overflow:hidden}.kh-boot-splash[data-boot-theme=light] .kh-boot-card{background:#fff;border-color:#0f172a14;box-shadow:0 20px 45px -14px #0f172a24,0 0 0 1px #0f172a0a}.kh-boot-logo{-o-object-fit:cover;object-fit:cover;background:#18181b;border-radius:17px;width:100%;height:100%;display:block}.kh-boot-splash[data-boot-theme=light] .kh-boot-logo{background:#fff}.kh-boot-sheen{pointer-events:none;opacity:0;background:linear-gradient(90deg,#0000,#ffffff38,#0000);width:45%;position:absolute;inset:-25%}.kh-boot-meta{z-index:1;text-align:center;flex-direction:column;align-items:center;gap:10px;display:flex;position:relative}.kh-boot-title{letter-spacing:-.02em;color:var(--kh-title,#f4f4f5);font-size:15px;font-weight:700}.kh-boot-status{background:#ffffff0a;border:1px solid #ffffff14;border-radius:9999px;align-items:center;gap:9px;padding:6px 13px 6px 10px;display:inline-flex}.kh-boot-splash[data-boot-theme=light] .kh-boot-status{background:#0f172a09;border-color:#0f172a14}.kh-boot-sub{letter-spacing:-.005em;color:var(--kh-sub,#a1a1aa);font-size:12px;font-weight:500}progress.kh-loader-spinner:indeterminate::-webkit-progress-bar{background:0 0;display:none}progress.kh-loader-spinner:indeterminate::-webkit-progress-value{background:0 0;display:none}progress.kh-loader-spinner:indeterminate::-moz-progress-bar{background:0 0;display:none}progress.kh-loader-spinner:indeterminate{--_from:calc(90deg + var(--kh-arc-start,0deg));--_to:calc(90deg + var(--kh-arc-end,158deg));--size:17px;--thickness:2.25px;--spinner-color:var(--kh-accent,#e11d48);--track-color:var(--kh-track,#ffffff24);--spinner-duration:1.15s;--_used-spinner-duration:var(--spinner-duration);width:var(--size);height:var(--size);appearance:none;background:conic-gradient(from var(--_from), var(--spinner-color) calc(var(--_to) - var(--_from)), transparent 0) var(--track-color);animation:khSpinnerRotate var(--_used-spinner-duration) linear infinite var(--kh-dash-anim, );border:0;border-radius:50%;flex-shrink:0;position:relative}@supports ((-webkit-background-clip:border-area) or (background-clip:border-area)){progress.kh-loader-spinner:indeterminate{background-clip:border-area;border:var(--thickness) solid transparent;background-origin:border-box}}@supports not ((-webkit-background-clip:border-area) or (background-clip:border-area)){progress.kh-loader-spinner:indeterminate{--clip-boundary:calc(100% - var(--thickness));-webkit-mask-image:radial-gradient(farthest-side, transparent var(--clip-boundary), black var(--clip-boundary));-webkit-mask-image:radial-gradient(farthest-side, transparent var(--clip-boundary), black var(--clip-boundary));mask-image:radial-gradient(farthest-side, transparent var(--clip-boundary), black var(--clip-boundary))}}@media (forced-colors:active){progress.kh-loader-spinner:indeterminate{forced-color-adjust:none;--spinner-color:CanvasText;--track-color:Canvas}}@media (prefers-reduced-motion:no-preference){.kh-boot-card{animation:.24s cubic-bezier(.23,1,.32,1) both khBootEnter}.kh-boot-meta{animation:.24s cubic-bezier(.23,1,.32,1) 45ms both khBootEnter}.kh-boot-aura{animation:3.2s cubic-bezier(.77,0,.175,1) infinite khAuraBreathe}.kh-boot-sheen{opacity:1;animation:2.8s cubic-bezier(.77,0,.175,1) .4s infinite khCardSheen}}@media (prefers-reduced-motion:reduce){progress.kh-loader-spinner:indeterminate{--_used-spinner-duration:6s;--kh-dash-anim: ;--kh-arc-end:158deg}}@keyframes khBootEnter{0%{opacity:0;transform:translateY(5px)scale(.95)}to{opacity:1;transform:translateY(0)scale(1)}}@keyframes khAuraBreathe{0%,to{opacity:.56;transform:scale(.95)}50%{opacity:.88;transform:scale(1.05)}}@keyframes khCardSheen{0%{transform:translate(-180%)rotate(22deg)}45%,to{transform:translate(340%)rotate(22deg)}}@keyframes khSpinnerRotate{to{rotate:1turn}}@keyframes khSpinnerDash{0%{--kh-arc-start:0deg;--kh-arc-end:14deg}50%{--kh-arc-start:96deg;--kh-arc-end:348deg}to{--kh-arc-start:360deg;--kh-arc-end:374deg}}</style>
       <script>
         (function () {
           try {
@@ -178,10 +165,6 @@
             if (metaTheme) metaTheme.setAttribute('content', surfaceBg);
 
             var splash = document.getElementById('kh-brand-splash');
-            var shell = document.getElementById('kh-favicon-shell');
-            var glow = document.getElementById('kh-splash-glow');
-            var bar = document.getElementById('kh-splash-bar');
-            var track = document.getElementById('kh-splash-track');
             var titleEl = document.getElementById('kh-splash-title');
             var subEl = document.getElementById('kh-splash-sub');
             var img = document.getElementById('kh-splash-favicon');
@@ -195,31 +178,18 @@
                 : 'Preparando la carta...';
             }
 
-            if (splash) {
-              splash.style.background = surfaceBg;
-              if (useLight) {
-                if (shell) {
-                  shell.style.background = '#ffffff';
-                  shell.style.border = '1px solid rgba(15,23,42,0.08)';
-                  shell.style.boxShadow = '0 20px 45px -12px rgba(15,23,42,0.14), 0 0 0 1px rgba(15,23,42,0.04)';
-                }
-                if (img) img.style.background = '#ffffff';
-                if (titleEl) titleEl.style.color = '#09090b';
-                if (track) track.style.background = 'rgba(15,23,42,0.08)';
-                if (subEl) subEl.style.color = '#64748b';
-              }
-            }
-
             var resolvedPrimary = useLight ? (savedAccentLight || primary) : (savedAccentDark || primary);
             var accent = resolvedPrimary && /^#[0-9a-fA-F]{6}$/.test(resolvedPrimary) ? resolvedPrimary : '#e11d48';
-            if (shell && !useLight) {
-              shell.style.boxShadow = '0 20px 50px -12px rgba(0,0,0,0.55), 0 0 0 1px ' + accent + '38';
-            }
-            if (glow) {
-              glow.style.background = 'radial-gradient(circle, ' + accent + '30 0%, rgba(0,0,0,0) 70%)';
-            }
-            if (bar) {
-              bar.style.background = 'linear-gradient(90deg, transparent, ' + accent + ', transparent)';
+
+            if (splash) {
+              splash.style.setProperty('--kh-surface', surfaceBg);
+              splash.style.setProperty('--kh-accent', accent);
+              if (useLight) {
+                splash.setAttribute('data-boot-theme', 'light');
+                splash.style.setProperty('--kh-title', '#09090b');
+                splash.style.setProperty('--kh-sub', '#64748b');
+                splash.style.setProperty('--kh-track', 'rgba(15,23,42,0.1)');
+              }
             }
 
             if (icon && img) {
