@@ -1303,6 +1303,12 @@ export async function initDiskPersistence(): Promise<void> {
             );
             return;
           }
+          if (rawParsed?.action === 'whatsapp_order_created' && rawParsed?.order) {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-order-created', { detail: rawParsed.order })
+            );
+            return;
+          }
           const msg: StorageSsePayload = rawParsed;
           if (!msg.key || !isSharedKey(msg.key) || msg.senderId === CLIENT_ID) return;
 

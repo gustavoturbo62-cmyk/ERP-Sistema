@@ -29,13 +29,14 @@ try {
     $pdo = getDbConnection();
     kvInit($pdo);
 
+    $brandTokens = khBrandThemeTokens($pdo);
     $rawSettings = kvGet($pdo, 'gastro_erp_settings_v3');
     $settings = $rawSettings ? json_decode($rawSettings, true) : [];
     $seo = is_array($settings['customization']['seoConfig'] ?? null)
         ? $settings['customization']['seoConfig']
         : [];
     $company = is_array($settings['companyInfo'] ?? null) ? $settings['companyInfo'] : [];
-    $companyName = (string)($company['commercialName'] ?? ($settings['customization']['appName'] ?? 'Gastro Restaurante'));
+    $companyName = (string)($company['commercialName'] ?? ($settings['customization']['appName'] ?? $brandTokens['brandName']));
 
     $baseUrl = ogBuildBaseUrl();
     $canonicalBase = rtrim((string)($seo['canonicalUrl'] ?? $baseUrl), '/');
@@ -238,6 +239,22 @@ try {
         'bingSiteVerification' => (string)($seo['bingSiteVerification'] ?? ''),
         'jsonLd' => $jsonLd,
     ]);
+
+    // Sincronizar meta theme-color SSR con los tokens de marca (DESIGN.md §9.1)
+    if ($html !== '' && isset($brandTokens)) {
+        $lightThemeHex = htmlspecialchars($brandTokens['lightBgColor'], ENT_QUOTES, 'UTF-8');
+        $darkThemeHex = htmlspecialchars($brandTokens['darkBgColor'], ENT_QUOTES, 'UTF-8');
+        $html = preg_replace(
+            '/(<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content=")[^"]*(")/i',
+            '$1' . $lightThemeHex . '$2',
+            $html
+        );
+        $html = preg_replace(
+            '/(<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content=")[^"]*(")/i',
+            '$1' . $darkThemeHex . '$2',
+            $html
+        );
+    }
 } catch (Throwable $e) {
     // Fallback silencioso a index.html estándar
 }

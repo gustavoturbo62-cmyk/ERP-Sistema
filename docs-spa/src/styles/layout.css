@@ -1,0 +1,426 @@
+/* Shell & Sticky Translucent Header */
+.DocsShell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.TopBar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--header-h);
+  background: var(--bg-chrome);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .TopBar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.TopBar-inner {
+  max-width: 1480px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .TopBar-inner {
+    padding: 0 24px;
+  }
+}
+
+.TopBar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.TopBar-menuBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+}
+
+@media (min-width: 960px) {
+  .TopBar-menuBtn {
+    display: none;
+  }
+}
+
+.BrandMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 6px 4px 2px;
+  border-radius: var(--radius-control);
+}
+
+.BrandMark-glyph {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--accent-solid-bg);
+  color: var(--accent-solid-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.BrandMark-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.BrandMark-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.BrandMark-sub {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  display: none;
+}
+
+@media (min-width: 540px) {
+  .BrandMark-sub {
+    display: inline;
+  }
+}
+
+.TopBar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.SearchTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  min-width: 40px;
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 640px) {
+  .SearchTrigger {
+    min-width: 220px;
+    justify-content: space-between;
+  }
+}
+
+.SearchTrigger-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.SearchTrigger-label {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .SearchTrigger-label {
+    display: inline;
+  }
+}
+
+.Keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-keycap);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.SearchTrigger .Keycap {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .SearchTrigger .Keycap {
+    display: inline-flex;
+  }
+}
+
+.IconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target-min);
+  height: var(--target-min);
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .TopBar-menuBtn:hover,
+  .IconBtn:hover {
+    background: var(--bg-surface-hover);
+    color: var(--text-primary);
+  }
+
+  .SearchTrigger:hover {
+    border-color: var(--border-strong);
+    color: var(--text-secondary);
+  }
+}
+
+/* Main 3-Column Documentation Grid */
+.DocsBody {
+  flex: 1;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 960px) {
+  .DocsBody {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1280px) {
+  .DocsBody {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--toc-w);
+  }
+}
+
+/* Desktop Sidebar */
+.DesktopSidebar {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .DesktopSidebar {
+    display: block;
+    position: sticky;
+    top: var(--header-h);
+    height: calc(100dvh - var(--header-h));
+    overflow-y: auto;
+    padding: 20px 16px 32px;
+    border-right: 1px solid var(--border-subtle);
+    background: var(--bg-sidebar);
+    scrollbar-width: thin;
+  }
+}
+
+/* Main Article Column */
+.DocsMain {
+  min-width: 0;
+  padding: 28px 16px 64px;
+}
+
+@media (min-width: 640px) {
+  .DocsMain {
+    padding: 36px 32px 72px;
+  }
+}
+
+@media (min-width: 960px) {
+  .DocsMain {
+    padding: 40px 48px 80px;
+  }
+}
+
+.DocsArticle {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+/* Right Table of Contents */
+.DocsToc {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .DocsToc {
+    display: block;
+    position: sticky;
+    top: var(--header-h);
+    height: calc(100dvh - var(--header-h));
+    overflow-y: auto;
+    padding: 40px 20px 32px 16px;
+  }
+}
+
+.TocTitle {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin: 0 0 12px 12px;
+}
+
+.TocList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.TocLink {
+  display: block;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+  transition: color var(--dur-ui) var(--ease-out), border-color var(--dur-ui) var(--ease-out);
+}
+
+.TocLink[data-active='true'] {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  font-weight: 500;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .TocLink:hover {
+    color: var(--text-primary);
+  }
+}
+
+/* Mobile Navigation Drawer (modern-web-guidance: dialog + scroll-snap + scroll-driven backdrop) */
+.MobileDrawer {
+  --drawer-width: min(304px, 84dvw, 100dvw - 32px);
+  --drawer-backdrop: 0;
+
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.MobileDrawer::backdrop {
+  background: #000;
+  opacity: calc(var(--drawer-backdrop) * 0.45);
+}
+
+.MobileDrawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+.MobileDrawer-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .MobileDrawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.MobileDrawer-scroller::after {
+  content: '';
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.MobileDrawer-sheet {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100svh;
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
+  border-right: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scrollbar-width: thin;
+}
+
+.MobileDrawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.MobileDrawer-body {
+  padding: 16px;
+  overflow-y: auto;
+}
+
+@supports (animation-timeline: scroll()) {
+  .MobileDrawer {
+    timeline-scope: --drawer-fade;
+    animation: fade-drawer-backdrop linear both;
+    animation-timeline: --drawer-fade;
+  }
+
+  .MobileDrawer-scroller {
+    scroll-timeline: --drawer-fade x;
+  }
+
+  @property --drawer-backdrop {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+
+  @keyframes fade-drawer-backdrop {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
+  }
+}

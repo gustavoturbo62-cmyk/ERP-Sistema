@@ -1,0 +1,879 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  PhoneCall,
+  Plug,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  Store,
+} from 'lucide-react';
+import { useSettings } from '../../context/SettingsContext';
+import { useOrderCatalog } from '../../context/OrderCatalogContext';
+import {
+  WhatsAppDeliveryLog,
+  WhatsAppMetaCredentials,
+  WhatsAppModuleConfig,
+} from '../../types/whatsapp';
+import {
+  createDefaultWhatsAppConfig,
+  createEmptyMetaCredentials,
+  getScheduleStatus,
+  loadWhatsAppConfig,
+  loadWhatsAppLogs,
+  register360DialogWebhook,
+  saveWhatsAppConfig,
+  syncWhatsAppConfigToServer,
+  testMetaConnection,
+} from '../../utils/whatsappService';
+import { WhatsAppSchedulePanel } from '../whatsapp/WhatsAppSchedulePanel';
+
+export const ApiConnectionsTab: React.FC = () => {
+  const {
+    activeTenant,
+    tenants,
+    customization,
+    geminiConfig,
+    dispatchToast,
+    openNoticeModal,
+  } = useSettings();
+  const { products, orders } = useOrderCatalog();
+
+  const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
+  const [logs, setLogs] = useState<WhatsAppDeliveryLog[]>(() => loadWhatsAppLogs());
+  const [credsBranchId, setCredsBranchId] = useState<string>(activeTenant.id);
+  const [isTestingMeta, setIsTestingMeta] = useState(false);
+  const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
+  const [isSyncingServer, setIsSyncingServer] = useState(false);
+
+  useEffect(() => {
+    setCredsBranchId(activeTenant.id);
+  }, [activeTenant.id]);
+
+  const updateConfig = (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => {
+    setConfig((prev) => saveWhatsAppConfig(updater(prev)));
+  };
+
+  const currentCreds: WhatsAppMetaCredentials = useMemo(() => {
+    if (config.numberMode === 'per_branch') {
+      return config.branchCredentials[credsBranchId] || createEmptyMetaCredentials(config.realtimeServerUrl);
+    }
+    return config.centralizedCredentials;
+  }, [config, credsBranchId]);
+
+  const updateCurrentCreds = (patch: Partial<WhatsAppMetaCredentials>) => {
+    updateConfig((prev) => {
+      if (prev.numberMode === 'per_branch') {
+        const existing = prev.branchCredentials[credsBranchId] || createEmptyMetaCredentials(prev.realtimeServerUrl);
+        return {
+          ...prev,
+          branchCredentials: {
+            ...prev.branchCredentials,
+            [credsBranchId]: { ...existing, ...patch },
+          },
+        };
+      }
+      return {
+        ...prev,
+        centralizedCredentials: {
+          ...prev.centralizedCredentials,
+          ...patch,
+        },
+      };
+    });
+  };
+
+  const is360Provider = currentCreds.provider === '360dialog';
+  const scheduleStatus = getScheduleStatus(config);
+
+  const handleTestMeta = async () => {
+    setIsTestingMeta(true);
+    const res = await testMetaConnection(currentCreds, config.realtimeServerUrl);
+    setIsTestingMeta(false);
+    if (res.ok) {
+      dispatchToast(
+        is360Provider ? 'Conexión exitosa con 360dialog' : 'Conexión exitosa con Meta Cloud API',
+        is360Provider
+          ? `Canal validado${res.webhookUrl ? ` · Webhook actual: ${res.webhookUrl}` : ' · Listo para registrar webhook.'}`
+          : `Cuenta verificada: ${res.verifiedName || 'WhatsApp Business'} (${res.displayPhoneNumber || currentCreds.phoneNumberId})`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: is360Provider ? 'No se pudo validar con 360dialog' : 'No se pudo validar con Meta Graph API',
+        message:
+          res.error ||
+          (is360Provider
+            ? 'Verifica tu D360-API-KEY y que tu servidor Node.js esté activo.'
+            : 'Verifica tu Phone Number ID, Access Token y que tu servidor Node.js esté activo.'),
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleRegister360Webhook = async () => {
+    setIsRegisteringWebhook(true);
+    const res = await register360DialogWebhook(currentCreds, config.realtimeServerUrl);
+    setIsRegisteringWebhook(false);
+    if (res.ok) {
+      dispatchToast(
+        'Webhook registrado en 360dialog',
+        `360dialog enviará mensajes entrantes a: ${res.webhookUrl}`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudo registrar el Webhook en 360dialog',
+        message: res.error || 'Verifica tu D360-API-KEY y que la URL del Webhook sea HTTPS pública.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleSyncServer = async () => {
+    setIsSyncingServer(true);
+    const res = await syncWhatsAppConfigToServer({
+      config,
+      products,
+      brandName: customization.appName,
+      geminiConfig: {
+        apiKey: geminiConfig.apiKey,
+        defaultModel: geminiConfig.defaultModel,
+        temperature: geminiConfig.temperature,
+      },
+      branches: tenants.map((t) => ({
+        id: t.id,
+        name: t.name,
+        address: t.operations?.address,
+        lat: t.operations?.latitude,
+        lng: t.operations?.longitude,
+        deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+        deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+        polygon: Array.isArray(t.operations?.coveragePolygon)
+          ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
+          : undefined,
+      })),
+      orders,
+    });
+    setIsSyncingServer(false);
+    if (res.ok) {
+      dispatchToast(
+        'Sincronizado con el servidor',
+        'El webhook de Meta ya tiene tus flujos, catálogo y credenciales actualizadas.',
+        'success'
+      );
+    } else {
+      dispatchToast(
+        'Configuración guardada localmente',
+        `No se pudo alcanzar el servidor Node.js (${res.error}). Se sincronizará cuando esté en línea.`,
+        'warning'
+      );
+    }
+  };
+
+  const handleCopyText = (val: string, label: string) => {
+    navigator.clipboard?.writeText(val).then(
+      () => dispatchToast('Copiado', `${label} copiado al portapapeles.`, 'success'),
+      () => dispatchToast('No se pudo copiar', 'Copia el valor manualmente.', 'warning')
+    );
+  };
+
+  const handleResetDefaults = () => {
+    openNoticeModal({
+      title: '¿Restablecer configuración de Conexiones API?',
+      message: 'Se restaurarán los valores iniciales de conexión, horarios y canales Meta. Tus credenciales actuales serán reemplazadas.',
+      tone: 'warning',
+      confirmLabel: 'Restablecer',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        const defaults = createDefaultWhatsAppConfig();
+        updateConfig(() => defaults);
+        dispatchToast('Configuración reiniciada', 'Se cargaron valores iniciales por defecto.', 'info');
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      {/* Cabecera de pestaña */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-bold tracking-tight text-zinc-950 dark:text-white flex items-center gap-2">
+              <Plug className="w-5 h-5" style={{ color: customization.primaryColor }} />
+              Conexiones API
+            </h2>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+              {is360Provider ? '360dialog Oficial' : 'Meta Cloud API'}
+            </span>
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                !scheduleStatus.isBotEnabled
+                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                  : scheduleStatus.isWithinSchedule
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {scheduleStatus.badgeLabel}
+            </span>
+          </div>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
+            Configura Meta WhatsApp Cloud API, 360dialog, Facebook Messenger, Instagram DM, horarios del bot y registro de envíos.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleTestMeta}
+            disabled={isTestingMeta}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            {isTestingMeta ? 'Probando...' : 'Probar Conexión'}
+          </button>
+          <button
+            type="button"
+            onClick={handleSyncServer}
+            disabled={isSyncingServer}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+            style={{ backgroundColor: customization.primaryColor }}
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncingServer ? 'animate-spin' : ''}`} />
+            {isSyncingServer ? 'Sincronizando...' : 'Guardar y Sincronizar'}
+          </button>
+        </div>
+      </div>
+
+      {/* Modo de Atención y Ventas del Chatbot */}
+      <div className="saas-card p-5 space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+            Modo de Atención, Horario (24/7 o 24/6) y Ventas del Chatbot
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Define los días y horarios en que el bot responde automáticamente y cómo cerrará los pedidos.
+          </p>
+        </div>
+
+        <WhatsAppSchedulePanel
+          config={config}
+          onUpdateConfig={updateConfig}
+          primaryColor={customization.primaryColor}
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => updateConfig((prev) => ({ ...prev, salesMode: 'in_chat_order' }))}
+            className={`p-4 rounded-xl border-2 text-left transition-all ${
+              config.salesMode === 'in_chat_order'
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 font-bold text-zinc-900 dark:text-white">
+              <ShoppingBag className="w-5 h-5 text-emerald-600" />
+              Pedido Completo dentro de WhatsApp
+            </div>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5">
+              El bot muestra tu catálogo interactivo en lista, arma el carrito del cliente, pide la dirección y registra el pedido automáticamente en Cocina KDS y Pedidos.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateConfig((prev) => ({ ...prev, salesMode: 'storefront_link' }))}
+            className={`p-4 rounded-xl border-2 text-left transition-all ${
+              config.salesMode === 'storefront_link'
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 font-bold text-zinc-900 dark:text-white">
+              <ExternalLink className="w-5 h-5 text-emerald-600" />
+              Asistente + Link a Tienda Online para Pagar
+            </div>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1.5">
+              El bot responde dudas, horarios, menú y seguimiento de pedidos, y envía el enlace directo a tu tienda online para elegir toppings y pagar con tarjeta o Yape/Plin.
+            </p>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div>
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+              URL de tu Tienda Online (variable {'{{link_tienda}}'})
+            </label>
+            <input
+              type="url"
+              value={config.storefrontBaseUrl}
+              onChange={(e) => updateConfig((prev) => ({ ...prev, storefrontBaseUrl: e.target.value }))}
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+              Pausa automática del bot al responder un asesor (minutos)
+            </label>
+            <input
+              type="number"
+              min={5}
+              max={240}
+              value={config.humanHandoffMinutes}
+              onChange={(e) =>
+                updateConfig((prev) => ({
+                  ...prev,
+                  humanHandoffMinutes: Math.max(5, Number(e.target.value) || 30),
+                }))
+              }
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Arquitectura de números */}
+      <div className="saas-card p-5 space-y-4">
+        <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+          Arquitectura de Números WhatsApp Business
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => updateConfig((prev) => ({ ...prev, numberMode: 'centralized' }))}
+            className={`p-4 rounded-xl border-2 text-left transition-all ${
+              config.numberMode === 'centralized'
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-bold text-zinc-900 dark:text-white">
+              <Building2 className="w-5 h-5 text-emerald-600" />
+              Un solo número para todas las sucursales
+            </div>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+              Ideal para call center o marca centralizada. El chatbot pregunta al cliente la sucursal más cercana antes de tomar el pedido.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateConfig((prev) => ({ ...prev, numberMode: 'per_branch' }))}
+            className={`p-4 rounded-xl border-2 text-left transition-all ${
+              config.numberMode === 'per_branch'
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-bold text-zinc-900 dark:text-white">
+              <Store className="w-5 h-5 text-emerald-600" />
+              Un número dedicado por sucursal
+            </div>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+              Cada sede tiene su propio Phone Number ID y Token de Meta. El webhook identifica la sede automáticamente por el número receptor.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      {/* Credenciales oficiales de Meta / 360dialog */}
+      <div className="saas-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <PhoneCall className="w-5 h-5 text-emerald-600" />
+            <div>
+              <h3 className="font-bold text-zinc-900 dark:text-white">
+                {is360Provider
+                  ? 'Credenciales 360dialog Cloud API (waba-v2.360dialog.io)'
+                  : 'Credenciales WhatsApp Cloud API (Meta for Developers)'}
+              </h3>
+              <p className="text-xs text-zinc-500">
+                {config.numberMode === 'centralized'
+                  ? 'Configuración global compartida por todas las sucursales.'
+                  : 'Editando credenciales exclusivas de la sede seleccionada.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {config.numberMode === 'per_branch' && (
+              <select
+                value={credsBranchId}
+                onChange={(e) => setCredsBranchId(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
+              >
+                {tenants.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Sucursal: {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={currentCreds.enabled}
+                onChange={(e) => updateCurrentCreds({ enabled: e.target.checked })}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              Envío Real Activo
+            </label>
+          </div>
+        </div>
+
+        {/* Selector de proveedor oficial */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => updateCurrentCreds({ provider: 'meta_cloud' })}
+            className={`p-3 rounded-xl border-2 text-left transition-all ${
+              !is360Provider
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
+            }`}
+          >
+            <div className="text-xs font-bold text-zinc-900 dark:text-white">
+              Meta WhatsApp Cloud API (Directa)
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Conexión directa a Meta Graph API sin mensualidad de intermediario.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateCurrentCreds({ provider: '360dialog' })}
+            className={`p-3 rounded-xl border-2 text-left transition-all ${
+              is360Provider
+                ? 'border-emerald-500 bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
+            }`}
+          >
+            <div className="text-xs font-bold text-zinc-900 dark:text-white">
+              360dialog Cloud API (BSP Oficial)
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Solo requiere tu D360-API-KEY; soporta registro automático de webhook.
+            </p>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {is360Provider ? (
+            <>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  D360-API-KEY (generada en 360dialog Hub)
+                </label>
+                <input
+                  type="password"
+                  value={currentCreds.d360ApiKey || ''}
+                  onChange={(e) => updateCurrentCreds({ d360ApiKey: e.target.value.trim() })}
+                  placeholder="Pega aquí tu API Key de 360dialog..."
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Phone Number ID (opcional en número único; útil por sucursal)
+                </label>
+                <input
+                  type="text"
+                  value={currentCreds.phoneNumberId}
+                  onChange={(e) => updateCurrentCreds({ phoneNumberId: e.target.value.trim() })}
+                  placeholder="Ej. 108456789012345"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Número visible (referencia interna)
+                </label>
+                <input
+                  type="text"
+                  value={currentCreds.displayPhoneNumber}
+                  onChange={(e) => updateCurrentCreds({ displayPhoneNumber: e.target.value.trim() })}
+                  placeholder="Ej. +51 999 888 777"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Phone Number ID (Meta)
+                </label>
+                <input
+                  type="text"
+                  value={currentCreds.phoneNumberId}
+                  onChange={(e) => updateCurrentCreds({ phoneNumberId: e.target.value.trim() })}
+                  placeholder="Ej. 108456789012345"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  WhatsApp Business Account ID (WABA ID)
+                </label>
+                <input
+                  type="text"
+                  value={currentCreds.wabaId}
+                  onChange={(e) => updateCurrentCreds({ wabaId: e.target.value.trim() })}
+                  placeholder="Ej. 109876543210987"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Permanent Access Token (System User Token)
+                </label>
+                <input
+                  type="password"
+                  value={currentCreds.accessToken}
+                  onChange={(e) => updateCurrentCreds({ accessToken: e.target.value.trim() })}
+                  placeholder="EAAG..."
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Webhook Verify Token (pegar en Meta)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={currentCreds.verifyToken}
+                    onChange={(e) => updateCurrentCreds({ verifyToken: e.target.value.trim() })}
+                    className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(currentCreds.verifyToken, 'Verify Token')}
+                    className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    title="Copiar Verify Token"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  App Secret (opcional — valida firma X-Hub-Signature-256)
+                </label>
+                <input
+                  type="password"
+                  value={currentCreds.appSecret}
+                  onChange={(e) => updateCurrentCreds({ appSecret: e.target.value.trim() })}
+                  placeholder="Opcional pero recomendado en producción"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+              {is360Provider
+                ? 'URL del Webhook HTTPS (se registra en 360dialog)'
+                : 'URL del Webhook (configurar en Meta → WhatsApp → Configuration)'}
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={currentCreds.webhookUrl}
+                onChange={(e) => updateCurrentCreds({ webhookUrl: e.target.value.trim() })}
+                className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => handleCopyText(currentCreds.webhookUrl, 'URL Webhook')}
+                className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                title="Copiar URL Webhook"
+              >
+                <Copy className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+              URL Servidor Node.js (Realtime / Webhook)
+            </label>
+            <input
+              type="url"
+              value={config.realtimeServerUrl}
+              onChange={(e) => updateConfig((prev) => ({ ...prev, realtimeServerUrl: e.target.value.trim() }))}
+              placeholder="https://tu-dominio.com/realtime"
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={handleTestMeta}
+            disabled={isTestingMeta}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
+            style={{ backgroundColor: '#25D366' }}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {isTestingMeta
+              ? is360Provider
+                ? 'Probando 360dialog...'
+                : 'Probando con Meta...'
+              : is360Provider
+                ? 'Probar Conexión 360dialog'
+                : 'Probar Conexión con Meta'}
+          </button>
+
+          {is360Provider && (
+            <button
+              type="button"
+              onClick={handleRegister360Webhook}
+              disabled={isRegisteringWebhook}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <ExternalLink className="w-4 h-4" />
+              {isRegisteringWebhook ? 'Registrando...' : 'Registrar Webhook en 360dialog'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSyncServer}
+            disabled={isSyncingServer}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncingServer ? 'animate-spin' : ''}`} />
+            Guardar y Sincronizar con Servidor
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetDefaults}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Restablecer valores
+          </button>
+        </div>
+      </div>
+
+      {/* Canales Sociales Meta (Facebook Messenger & Instagram DM) */}
+      <div className="saas-card p-5 space-y-4">
+        <div>
+          <h3 className="font-bold text-base text-zinc-900 dark:text-white">
+            Facebook Messenger & Instagram DM (Meta Graph API)
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            Conecta tu Página de Facebook y cuenta profesional de Instagram para recibir y responder mensajes desde el módulo Bandeja Omnicanal.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Facebook Messenger */}
+          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm text-[#0084FF]">Facebook Messenger</span>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.metaSocialChannels.facebookEnabled}
+                  onChange={(e) =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      metaSocialChannels: {
+                        ...prev.metaSocialChannels,
+                        facebookEnabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="accent-[#0084FF]"
+                />
+                Activo
+              </label>
+            </div>
+            <input
+              type="text"
+              value={config.metaSocialChannels.facebookPageId}
+              onChange={(e) =>
+                updateConfig((prev) => ({
+                  ...prev,
+                  metaSocialChannels: {
+                    ...prev.metaSocialChannels,
+                    facebookPageId: e.target.value.trim(),
+                  },
+                }))
+              }
+              placeholder="Facebook Page ID"
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+            />
+            <input
+              type="password"
+              value={config.metaSocialChannels.facebookAccessToken}
+              onChange={(e) =>
+                updateConfig((prev) => ({
+                  ...prev,
+                  metaSocialChannels: {
+                    ...prev.metaSocialChannels,
+                    facebookAccessToken: e.target.value.trim(),
+                  },
+                }))
+              }
+              placeholder="Page Access Token (Meta)"
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+            />
+          </div>
+
+          {/* Instagram DM */}
+          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm text-[#E1306C]">Instagram Direct (DM)</span>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.metaSocialChannels.instagramEnabled}
+                  onChange={(e) =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      metaSocialChannels: {
+                        ...prev.metaSocialChannels,
+                        instagramEnabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="accent-[#E1306C]"
+                />
+                Activo
+              </label>
+            </div>
+            <input
+              type="text"
+              value={config.metaSocialChannels.instagramAccountId}
+              onChange={(e) =>
+                updateConfig((prev) => ({
+                  ...prev,
+                  metaSocialChannels: {
+                    ...prev.metaSocialChannels,
+                    instagramAccountId: e.target.value.trim(),
+                  },
+                }))
+              }
+              placeholder="Instagram Business Account ID"
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+            />
+            <input
+              type="password"
+              value={config.metaSocialChannels.instagramAccessToken}
+              onChange={(e) =>
+                updateConfig((prev) => ({
+                  ...prev,
+                  metaSocialChannels: {
+                    ...prev.metaSocialChannels,
+                    instagramAccessToken: e.target.value.trim(),
+                  },
+                }))
+              }
+              placeholder="Instagram Access Token (Meta)"
+              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Registro de Envíos y Seguimiento (Logs) */}
+      <div className="saas-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-emerald-600" />
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-white">
+              Registro de Envíos y Seguimiento ({logs.length})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLogs(loadWhatsAppLogs())}
+            className="text-xs font-semibold text-emerald-600 hover:underline"
+          >
+            Actualizar
+          </button>
+        </div>
+
+        {logs.length === 0 ? (
+          <p className="text-xs text-zinc-500 py-6 text-center">
+            Aún no hay envíos registrados. Cambia el estado de un pedido o prueba el chatbot en la Bandeja para ver la actividad aquí.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-left text-zinc-500">
+                  <th className="py-2 pr-3">Fecha</th>
+                  <th className="py-2 pr-3">Tipo</th>
+                  <th className="py-2 pr-3">Destino</th>
+                  <th className="py-2 pr-3">Resumen</th>
+                  <th className="py-2">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                {logs.slice(0, 25).map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2 pr-3 font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </td>
+                    <td className="py-2 pr-3 whitespace-nowrap font-semibold">
+                      {log.channelType === 'order_status'
+                        ? `Seguimiento ${log.orderNumber || ''}`
+                        : log.channelType === 'agent_reply'
+                          ? 'Asesor'
+                          : 'Chatbot'}
+                    </td>
+                    <td className="py-2 pr-3 font-mono whitespace-nowrap">+{log.toPhone}</td>
+                    <td className="py-2 pr-3 max-w-xs truncate text-zinc-600 dark:text-zinc-300">
+                      {log.summary}
+                    </td>
+                    <td className="py-2 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          log.status === 'sent'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : log.status === 'simulated'
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {log.status === 'failed' && <AlertCircle className="w-3 h-3" />}
+                        {log.status === 'sent' ? 'Enviado' : log.status === 'simulated' ? 'Simulado' : 'Error'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

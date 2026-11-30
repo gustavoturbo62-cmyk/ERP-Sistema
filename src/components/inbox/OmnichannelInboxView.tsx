@@ -92,13 +92,16 @@ import {
   WhatsAppChatMessage,
   WhatsAppConversation,
   WhatsAppMessageReplyRef,
+  WhatsAppModuleConfig,
 } from '../../types/whatsapp';
 import {
   INBOX_NOTES_KEY,
   INBOX_QUICK_REPLIES_KEY,
   INBOX_TAGS_KEY,
   WHATSAPP_CONVERSATIONS_KEY,
+  evaluateAutoReplyTurn,
   fetchWhatsAppServerState,
+  getScheduleStatus,
   interpolateTemplateText,
   loadInboxNotes,
   loadInboxQuickReplies,
@@ -111,9 +114,11 @@ import {
   saveInboxNotes,
   saveInboxQuickReplies,
   saveInboxTags,
+  saveWhatsAppConfig,
   saveWhatsAppConversations,
   sendAgentWhatsAppReply,
   sendMetaTemplateReply,
+  syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
 
 type ChannelFilter = 'all' | OmnichannelType;
@@ -161,7 +166,23 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const { products, orders, customers, createOrder, upsertCustomer, markOrderPaid } =
     useOrderCatalog();
 
-  const [config] = useState(() => loadWhatsAppConfig());
+  const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
+  const scheduleStatus = useMemo(() => getScheduleStatus(config), [config]);
+
+  const handleUpdateWhatsAppConfig = (
+    updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
+  ) => {
+    setConfig((prev) => {
+      const next = saveWhatsAppConfig(updater(prev));
+      void syncWhatsAppConfigToServer({
+        config: next,
+        products,
+        branches: tenants.map((t) => ({ id: t.id, name: t.name, address: t.operations?.address })),
+        orders,
+      });
+      return next;
+    });
+  };
   const [conversations, setConversations] = useState<WhatsAppConversation[]>(() => {
     const saved = loadWhatsAppConversations();
     if (saved.length > 0) return saved;
@@ -1274,9 +1295,40 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     };
 
     const latestConfig = loadWhatsAppConfig();
-    if (!latestConfig.autoReplyEnabled) {
+    setConfig(latestConfig);
+    const scheduleDecision = evaluateAutoReplyTurn({
+      config: latestConfig,
+      conversation: convWithIncoming,
+      brandName: customization.appName,
+    });
+
+    if (scheduleDecision.action === 'skip') {
       updateConversations((prev) =>
         prev.map((c) => (c.id === activeConversation.id ? convWithIncoming : c))
+      );
+      return;
+    }
+
+    if (scheduleDecision.action === 'away_reply') {
+      const awayMsg: WhatsAppChatMessage = {
+        id: `bot_${Date.now() + 1}`,
+        sender: 'bot',
+        senderName: 'Chatbot Automático',
+        text: scheduleDecision.replyText,
+        timestamp: new Date().toISOString(),
+        status: 'read',
+      };
+      updateConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConversation.id
+            ? {
+                ...convWithIncoming,
+                lastOffHoursReplyAt: scheduleDecision.stampIso,
+                lastMessageAt: awayMsg.timestamp,
+                messages: [...convWithIncoming.messages, awayMsg],
+              }
+            : c
+        )
       );
       return;
     }
@@ -1855,10 +1907,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full ${
-                                conv.controlMode === 'bot' ? 'bg-emerald-500' : 'bg-amber-500'
+                                conv.controlMode === 'bot'
+                                  ? scheduleStatus.isWithinSchedule
+                                    ? 'bg-emerald-500'
+                                    : 'bg-amber-500'
+                                  : 'bg-amber-500'
                               }`}
                             />
-                            {conv.controlMode === 'bot' ? 'Bot 24/7' : 'Asesor'}
+                            {conv.controlMode === 'bot' ? scheduleStatus.shortBadge : 'Asesor'}
                           </span>
                           {sla.label && (
                             <span
@@ -1990,12 +2046,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          activeConversation.controlMode === 'bot' ? 'bg-emerald-500' : 'bg-amber-500'
+                          activeConversation.controlMode === 'bot'
+                            ? scheduleStatus.isWithinSchedule
+                              ? 'bg-emerald-500'
+                              : 'bg-amber-500'
+                            : 'bg-amber-500'
                         }`}
                       />
                       <span className="truncate">
                         {activeConversation.controlMode === 'bot'
-                          ? 'Bot 24/7 activo'
+                          ? scheduleStatus.badgeLabel
                           : `Control humano${
                               activeConversation.assignedUserId
                                 ? ` · ${users.find((u) => u.id === activeConversation.assignedUserId)?.name || ''}`
@@ -2544,7 +2604,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-zinc-900 dark:text-white leading-tight">
-                          Chatbot 24/7 respondiendo automáticamente
+                          {scheduleStatus.isWithinSchedule
+                            ? `${scheduleStatus.shortBadge} respondiendo automáticamente`
+                            : scheduleStatus.badgeLabel}
                         </p>
                         <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                           La caja de texto está bloqueada. Toma el control para escribir al cliente.
@@ -3051,13 +3113,13 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                 Ninguna conversación abierta
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mt-1.5 leading-relaxed">
-                Selecciona un chat de la izquierda solo cuando quieras leerlo o responder. Mientras tanto, tu chatbot 24/7 sigue atendiendo automáticamente.
+                Selecciona un chat de la izquierda solo cuando quieras leerlo o responder. {scheduleStatus.detailLabel}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-2 mt-5">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  {branchConversations.filter((c) => c.controlMode === 'bot').length} en Bot 24/7
+                  {branchConversations.filter((c) => c.controlMode === 'bot').length} en {scheduleStatus.shortBadge}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -3804,6 +3866,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             blockedPhones: opsConfig.blockedPhones.filter((p) => p !== phone),
           });
         }}
+        waConfig={config}
+        onUpdateWaConfig={handleUpdateWhatsAppConfig}
         primaryColor={customization.primaryColor}
       />
 

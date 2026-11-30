@@ -222,27 +222,46 @@ $stampStatusText = $remainingStamps === 0
     ? '¡Cartilla completa! Ya puedes canjear tu premio en tienda o web.'
     : "Llevas {$activeStamps} de {$goal} sellos. Te " . ($remainingStamps === 1 ? 'falta 1 sello' : "faltan {$remainingStamps} sellos") . ' para tu premio.';
 
+$brandTokens = [
+    'brandName'       => 'Gastro Restaurante',
+    'accentColorDark' => '#f97316',
+    'darkSurfaceColor'=> '#18181b',
+];
+if (is_file(__DIR__ . '/config.php')) {
+    try {
+        require_once __DIR__ . '/config.php';
+        $gwPdo = getDbConnection();
+        kvInit($gwPdo);
+        $brandTokens = array_merge($brandTokens, khBrandThemeTokens($gwPdo));
+    } catch (Throwable $e) {
+        // Fallback silencioso a defaults de marca
+    }
+}
+
 $isHttpsRequest = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 $hostHeader = preg_replace('/[^A-Za-z0-9.\-:]/', '', (string) ($_SERVER['HTTP_HOST'] ?? ''));
-$hexBgClean = ltrim((string) ($body['hexBackgroundColor'] ?? '18181b'), '#');
+$defaultWalletBg = khValidHex($brandTokens['darkSurfaceColor'] ?? '#18181b', '#18181b');
+$defaultWalletAccent = khValidHex($brandTokens['accentColorDark'] ?? '#f97316', '#f97316');
+$hexBgClean = ltrim((string) ($body['hexBackgroundColor'] ?? $defaultWalletBg), '#');
 if (!preg_match('/^[0-9A-Fa-f]{6}$/', $hexBgClean)) {
-    $hexBgClean = '18181b';
+    $hexBgClean = ltrim($defaultWalletBg, '#');
+}
+$hexAccentClean = ltrim((string) ($body['accentColor'] ?? $defaultWalletAccent), '#');
+if (!preg_match('/^[0-9A-Fa-f]{6}$/', $hexAccentClean)) {
+    $hexAccentClean = ltrim($defaultWalletAccent, '#');
 }
 $dynamicHeroUrl = ($isHttpsRequest && $hostHeader !== '' && stripos($hostHeader, 'localhost') === false)
-    ? "https://{$hostHeader}/api/google-wallet-stamps.php?points={$points}&goal={$goal}&bg={$hexBgClean}&accent=f59e0b&v=" . time()
+    ? "https://{$hostHeader}/api/google-wallet-stamps.php?points={$points}&goal={$goal}&bg={$hexBgClean}&accent={$hexAccentClean}&v=" . time()
     : '';
 
 if ($action === 'create-save-link') {
-    $issuerName = trim((string) ($body['issuerName'] ?? 'Gastro Restaurante')) ?: 'Gastro Restaurante';
+    $issuerName = trim((string) ($body['issuerName'] ?? $brandTokens['brandName'])) ?: $brandTokens['brandName'];
     $programName = trim((string) ($body['programName'] ?? 'Tarjeta de Puntos')) ?: 'Tarjeta de Puntos';
     $subtitle = trim((string) ($body['subtitle'] ?? 'Acumula puntos en cada compra y canjea premios.'));
     $customerName = trim((string) ($body['customerName'] ?? 'Cliente')) ?: 'Cliente';
     $accountId = trim((string) ($body['customerPhone'] ?? $customerId)) ?: $customerId;
-    $hexBg = (string) ($body['hexBackgroundColor'] ?? '#18181b');
-    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $hexBg)) {
-        $hexBg = '#18181b';
-    }
+    $hexBg = khValidHex($body['hexBackgroundColor'] ?? $defaultWalletBg, $defaultWalletBg);
     $rawBarcodeType = (string) ($body['barcodeType'] ?? 'QR_CODE');
     $barcodeType = $rawBarcodeType === 'NONE' ? 'NONE' : ($rawBarcodeType === 'CODE_128' ? 'CODE_128' : 'QR_CODE');
 

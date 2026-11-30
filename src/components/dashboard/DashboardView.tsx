@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { TabId } from '../../types/settings';
+import { FilterBar, PageHeader, StatusBadge } from '../common/DesignPrimitives';
 import {
   Pizza,
   Clock,
@@ -210,89 +211,88 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
   return (
     <div className="w-full space-y-6 animate-in fade-in duration-200">
       {/* Top Row: Context Header + Quick Multisucursal Switcher */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-0.5 rounded-lg saas-subcard text-xs font-medium text-zinc-700 dark:text-zinc-200">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span className="font-semibold">
-              {branchScope === 'consolidated'
+      <PageHeader
+        title={
+          branchScope === 'consolidated'
+            ? 'Centro de Comando Multisucursal'
+            : `Operación en Vivo — ${activeTenant.name.replace('Gastro - ', '')}`
+        }
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <MapPin className="h-3.5 w-3.5 shrink-0" />
+            <span>{currentBranchProfile.address}</span>
+          </span>
+        }
+        badge={
+          <StatusBadge
+            tone="success"
+            withDot
+            label={
+              branchScope === 'consolidated'
                 ? 'Vista Consolidada Corporativa'
-                : activeTenant.name}
-            </span>
-            <span className="text-zinc-400">·</span>
-            <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
-              <MapPin className="h-3.5 w-3.5" />
-              {currentBranchProfile.address}
-            </span>
-          </div>
-
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white">
-            {branchScope === 'consolidated'
-              ? 'Centro de Comando Multisucursal'
-              : `Operación en Vivo — ${activeTenant.name.replace('Gastro - ', '')}`}
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                : activeTenant.name
+            }
+          />
+        }
+        actions={
           <button
             type="button"
             onClick={() => onNavigateToSettings()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-95 whitespace-nowrap"
-            style={{ backgroundColor: customization.primaryColor }}
+            className="saas-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Configurar Plataforma
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Interactive Multi-Branch Filter Strip (Instant Switching!) */}
-      <div className="saas-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-2">
-            Sucursal activa
-          </span>
+      <FilterBar
+        actions={
+          <div className="flex items-center gap-3 px-2 text-xs text-erp-muted shrink-0">
+            <span className="inline-flex items-center gap-1.5">
+              <UserCheck className="h-3.5 w-3.5" />
+              {currentBranchProfile.managerName}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-erp-text">
+              <Thermometer className="h-3.5 w-3.5 text-brand-500" />
+              {currentBranchProfile.ovenTempC}°C
+            </span>
+          </div>
+        }
+      >
+        <span className="text-xs font-medium text-erp-muted px-2">
+          Sucursal activa
+        </span>
 
-          <button
-            type="button"
-            onClick={() => switchTenant('consolidated')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-              branchScope === 'consolidated' ? 'saas-option-active' : 'saas-option'
-            }`}
-          >
-            <Globe2 className="h-3.5 w-3.5 text-zinc-400" />
-            Todas las Sedes ({tenants.length})
-          </button>
+        <button
+          type="button"
+          onClick={() => switchTenant('consolidated')}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+            branchScope === 'consolidated' ? 'saas-option-active' : 'saas-option'
+          }`}
+        >
+          <Globe2 className={`h-3.5 w-3.5 ${branchScope === 'consolidated' ? 'text-brand-500' : 'text-erp-muted'}`} />
+          Todas las Sedes ({tenants.length})
+        </button>
 
-          {tenants.map(t => {
-            const active = branchScope === 'branch' && t.id === activeTenant.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => switchTenant(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                  active ? 'saas-option-active' : 'saas-option'
-                }`}
-              >
-                <Store className="h-3.5 w-3.5 text-zinc-400" style={active ? { color: customization.primaryColor } : undefined} />
-                {t.name.replace('Gastro - ', '')}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-3 px-2 text-xs text-zinc-600 dark:text-zinc-300 shrink-0">
-          <span className="inline-flex items-center gap-1.5">
-            <UserCheck className="h-3.5 w-3.5 text-zinc-400" />
-            {currentBranchProfile.managerName}
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-            <Thermometer className="h-3.5 w-3.5 text-zinc-400" />
-            {currentBranchProfile.ovenTempC}°C
-          </span>
-        </div>
-      </div>
+        {tenants.map(t => {
+          const active = branchScope === 'branch' && t.id === activeTenant.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => switchTenant(t.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                active ? 'saas-option-active' : 'saas-option'
+              }`}
+            >
+              <Store className={`h-3.5 w-3.5 ${active ? 'text-brand-500' : 'text-erp-muted'}`} />
+              {t.name.replace('Gastro - ', '')}
+            </button>
+          );
+        })}
+      </FilterBar>
 
       {/* SaaS Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -301,18 +301,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
           return (
             <div
               key={idx}
-              className="group saas-card hover:border-zinc-300 dark:hover:border-zinc-600 p-4 sm:p-5 transition-colors flex flex-col justify-between gap-3"
+              className="group saas-card hover:border-brand-500/40 p-4 sm:p-5 transition-colors flex flex-col justify-between gap-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-300 truncate">
+                <span className="text-xs font-medium text-erp-muted truncate">
                   {kpi.title}
                 </span>
-                <Icon className="h-4 w-4 text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors shrink-0" />
+                <Icon className="h-4 w-4 text-erp-muted group-hover:text-brand-500 transition-colors shrink-0" />
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                  <span className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
+                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-erp-text tabular-nums">
                     {kpi.value}
                   </span>
                   <span
@@ -327,7 +327,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
                   </span>
                 </div>
 
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 block truncate">
+                <span className="text-xs text-erp-muted block truncate">
                   {kpi.subtitle}
                 </span>
               </div>
@@ -340,10 +340,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 xl:gap-6 items-start">
         {/* Live Kitchen / POS Stream per Branch */}
         <div className="lg:col-span-7 xl:col-span-8 saas-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-4">
+          <div className="px-5 py-4 border-b border-erp-border flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
-              <Flame className="h-4 w-4" style={{ color: customization.primaryColor }} />
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              <Flame className="h-4 w-4 text-brand-500" />
+              <h2 className="text-sm font-semibold text-erp-text">
                 Comandas KDS en vivo —{' '}
                 {branchScope === 'consolidated'
                   ? 'Todas las Sucursales'

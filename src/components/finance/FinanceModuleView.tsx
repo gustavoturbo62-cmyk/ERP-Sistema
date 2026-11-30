@@ -288,26 +288,25 @@ export const FinanceModuleView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden lg:inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200">
-            <Building2 className="w-3.5 h-3.5 text-zinc-400" />
+          <div className="hidden lg:inline-flex items-center gap-2 px-3 py-2 saas-subcard text-xs font-medium text-erp-text">
+            <Building2 className="w-3.5 h-3.5 text-erp-muted" />
             <span>{branchScope === 'consolidated' ? 'Todas las Sucursales' : branchNameById(activeTenant.id)}</span>
           </div>
 
-          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-            <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+          <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 saas-subcard">
+            <Calendar className="w-3.5 h-3.5 text-erp-muted" />
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-zinc-800 dark:text-zinc-100 focus:outline-none"
+              className="bg-transparent text-xs font-semibold text-erp-text focus:outline-none"
             />
           </div>
 
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-            style={{ backgroundColor: customization.primaryColor }}
+            className="saas-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">Registrar Egreso</span>

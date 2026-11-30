@@ -570,6 +570,14 @@ if ($method === 'POST' || $method === 'DELETE') {
                     }
                 }
             }
+            if (isset($incomingSettings['customization']) && is_array($incomingSettings['customization'])) {
+                $incomingSettings['customization'] = khSanitizeCustomizationTokens($incomingSettings['customization']);
+            }
+            $data = json_encode($incomingSettings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } elseif (is_array($incomingSettings)) {
+            if (isset($incomingSettings['customization']) && is_array($incomingSettings['customization'])) {
+                $incomingSettings['customization'] = khSanitizeCustomizationTokens($incomingSettings['customization']);
+            }
             $data = json_encode($incomingSettings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
     }

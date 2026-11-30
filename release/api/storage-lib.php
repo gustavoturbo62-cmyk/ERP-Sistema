@@ -446,3 +446,130 @@ function kvGetClean(PDO $pdo, string $key): ?string {
     }
     return $clean;
 }
+
+// ----------------------------- DESIGN.md Backend Contract (Tokens & API Errors) -----------------------------
+
+function khValidHex($value, string $fallback): string {
+    if (!is_string($value)) return $fallback;
+    $v = trim($value);
+    return preg_match('/^#[0-9a-fA-F]{6}$/', $v) ? strtolower($v) : $fallback;
+}
+
+/**
+ * Sanitiza y valida el bloque `customization` de `gastro_erp_settings_v3`
+ * para evitar que un color o enum malformado rompa la UI multisucursal vía SSE.
+ */
+function khSanitizeCustomizationTokens(array $cust): array {
+    $hexDefaults = [
+        'primaryColor'      => '#f97316',
+        'accentColorLight'  => '#ea580c',
+        'accentColorDark'   => '#f97316',
+        'lightBgColor'      => '#f4f4f5',
+        'lightSurfaceColor' => '#ffffff',
+        'darkBgColor'       => '#09090b',
+        'darkSurfaceColor'  => '#18181c',
+    ];
+    foreach ($hexDefaults as $field => $fallback) {
+        if (array_key_exists($field, $cust) && $cust[$field] !== '' && $cust[$field] !== null) {
+            $cust[$field] = khValidHex($cust[$field], $fallback);
+        }
+    }
+
+    $enums = [
+        'themePreference' => ['light', 'dark', 'system'],
+        'contrastLevel'   => ['standard', 'high', 'ultra'],
+        'borderRadius'    => ['sm', 'md', 'lg', 'full'],
+        'systemScale'     => ['xs', 'sm', 'md', 'lg', 'xl'],
+    ];
+    foreach ($enums as $field => $allowed) {
+        if (isset($cust[$field]) && !in_array($cust[$field], $allowed, true)) {
+            $cust[$field] = $allowed[0];
+        }
+    }
+
+    return $cust;
+}
+
+/**
+ * Fuente única de verdad de tokens públicos de marca/tema para Favicon, OG, Wallet y Boot.
+ */
+function khBrandThemeTokens(PDO $pdo): array {
+    $defaults = [
+        'brandName'         => 'Khalessi Pizza',
+        'themePreference'   => 'dark',
+        'accentColorLight'  => '#ea580c',
+        'accentColorDark'   => '#f97316',
+        'lightBgColor'      => '#f5f0e8',
+        'lightSurfaceColor' => '#fffdf9',
+        'darkBgColor'       => '#120e0c',
+        'darkSurfaceColor'  => '#1b1512',
+        'contrastLevel'     => 'standard',
+        'borderRadius'      => 'lg',
+        'fontFamily'        => 'Inter',
+        'favicon'           => '',
+        'logoLight'         => '',
+        'logoDark'          => '',
+    ];
+
+    try {
+        $raw = kvGet($pdo, KH_SETTINGS_KEY);
+        if (!$raw) return $defaults;
+        $settings = json_decode($raw, true);
+        if (!is_array($settings)) return $defaults;
+
+        $cust = isset($settings['customization']) && is_array($settings['customization'])
+            ? khSanitizeCustomizationTokens($settings['customization'])
+            : [];
+        $company = isset($settings['companyInfo']) && is_array($settings['companyInfo'])
+            ? $settings['companyInfo']
+            : [];
+
+        $brandName = trim((string)($company['commercialName'] ?? $company['businessName'] ?? ''));
+        if ($brandName !== '') $defaults['brandName'] = $brandName;
+
+        $primary = khValidHex($cust['primaryColor'] ?? '', $defaults['accentColorDark']);
+        $defaults['themePreference']   = (string)($cust['themePreference'] ?? $defaults['themePreference']);
+        $defaults['accentColorLight']  = khValidHex($cust['accentColorLight'] ?? '', $primary);
+        $defaults['accentColorDark']   = khValidHex($cust['accentColorDark'] ?? '', $primary);
+        $defaults['lightBgColor']      = khValidHex($cust['lightBgColor'] ?? '', $defaults['lightBgColor']);
+        $defaults['lightSurfaceColor'] = khValidHex($cust['lightSurfaceColor'] ?? '', $defaults['lightSurfaceColor']);
+        $defaults['darkBgColor']       = khValidHex($cust['darkBgColor'] ?? '', $defaults['darkBgColor']);
+        $defaults['darkSurfaceColor']  = khValidHex($cust['darkSurfaceColor'] ?? '', $defaults['darkSurfaceColor']);
+        $defaults['contrastLevel']     = (string)($cust['contrastLevel'] ?? $defaults['contrastLevel']);
+        $defaults['borderRadius']      = (string)($cust['borderRadius'] ?? $defaults['borderRadius']);
+        $defaults['fontFamily']        = trim((string)($cust['fontFamily'] ?? '')) ?: $defaults['fontFamily'];
+        $defaults['favicon']           = trim((string)($cust['favicon'] ?? $cust['storeHeaderLogo'] ?? ''));
+        $defaults['logoLight']         = trim((string)($cust['logoLight'] ?? ''));
+        $defaults['logoDark']          = trim((string)($cust['logoDark'] ?? ''));
+    } catch (Throwable $e) {
+        // Retorna defaults seguros si la tabla aún no existe
+    }
+
+    return $defaults;
+}
+
+/**
+ * Respuesta de error estructurada (DESIGN.md §9.1) mapeable directo a ToastContainer / SystemNoticeModal.
+ * Mantiene `error` por retrocompatibilidad con clientes existentes.
+ */
+function khApiError(
+    string $code,
+    string $message,
+    int $httpStatus = 400,
+    string $severity = 'error',
+    array $fieldErrors = [],
+    bool $retryable = false
+): void {
+    $payload = [
+        'ok'        => false,
+        'error'     => $message,
+        'code'      => $code,
+        'message'   => $message,
+        'severity'  => in_array($severity, ['info', 'warning', 'error'], true) ? $severity : 'error',
+        'retryable' => $retryable,
+    ];
+    if (!empty($fieldErrors)) {
+        $payload['fieldErrors'] = $fieldErrors;
+    }
+    sendResponse($payload, $httpStatus);
+}

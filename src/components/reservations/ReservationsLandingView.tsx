@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   Users,
@@ -17,10 +17,13 @@ import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { PublicReservation, OrderItem } from '../../types/catalog';
 import {
+  PUBLIC_RESERVATIONS_KEY,
   getReservationSettingsForTenant,
+  isTableReservedForSlot,
   loadPublicReservations,
   savePublicReservations,
 } from '../../utils/posOperations';
+import { InteractiveFloorPlanPicker } from './InteractiveFloorPlanPicker';
 
 interface ReservationsLandingViewProps {
   tenantSlugOrId?: string | null;
@@ -74,6 +77,10 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
   const [time, setTime] = useState('20:00');
   const [guests, setGuests] = useState(4);
   const [zone, setZone] = useState(zones[0] || 'Salón Principal');
+  const [selectedTableId, setSelectedTableId] = useState<string>('');
+  const [allReservations, setAllReservations] = useState<PublicReservation[]>(() =>
+    loadPublicReservations()
+  );
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerDni, setCustomerDni] = useState('');
@@ -84,6 +91,39 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
 
   const [confirmedReservation, setConfirmedReservation] = useState<PublicReservation | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PUBLIC_RESERVATIONS_KEY) {
+        setAllReservations(loadPublicReservations());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Reset selected table if branch changes or table becomes unavailable/too small
+  useEffect(() => {
+    if (!selectedTableId) return;
+    const tbl = branchTables.find((t) => t.id === selectedTableId);
+    if (!tbl || tbl.capacity < guests) {
+      setSelectedTableId('');
+      return;
+    }
+    if (
+      selectedTenant &&
+      isTableReservedForSlot(
+        allReservations,
+        selectedTenant.id,
+        tbl.id,
+        date,
+        time,
+        config.defaultDurationMinutes
+      )
+    ) {
+      setSelectedTableId('');
+    }
+  }, [selectedTableId, branchTables, guests, selectedTenant, allReservations, date, time, config.defaultDurationMinutes]);
 
   const shareableUrl = useMemo(() => {
     if (typeof window === 'undefined') return '/reservas';
@@ -136,23 +176,70 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
         };
       });
 
+    const existing = loadPublicReservations();
     let assignedTableId: string | undefined;
+    let assignedTableName: string | undefined;
+    let assignedZone: string | undefined = mode === 'mesa' ? zone : undefined;
+
     if (mode === 'mesa') {
-      const candidateTable = branchTables.find(
-        (t) =>
-          !t.reservation &&
-          t.capacity >= guests &&
-          (!zone || t.zone === zone)
-      ) || branchTables.find((t) => !t.reservation);
+      const manuallyPicked = selectedTableId
+        ? branchTables.find((t) => t.id === selectedTableId)
+        : undefined;
+
+      const isManualValid =
+        manuallyPicked &&
+        manuallyPicked.capacity >= guests &&
+        !isTableReservedForSlot(
+          existing,
+          selectedTenant.id,
+          manuallyPicked.id,
+          date,
+          time,
+          config.defaultDurationMinutes
+        );
+
+      const candidateTable = isManualValid
+        ? manuallyPicked
+        : branchTables.find(
+            (t) =>
+              t.capacity >= guests &&
+              (!zone || t.zone === zone) &&
+              !isTableReservedForSlot(
+                existing,
+                selectedTenant.id,
+                t.id,
+                date,
+                time,
+                config.defaultDurationMinutes
+              )
+          ) ||
+          branchTables.find(
+            (t) =>
+              t.capacity >= guests &&
+              !isTableReservedForSlot(
+                existing,
+                selectedTenant.id,
+                t.id,
+                date,
+                time,
+                config.defaultDurationMinutes
+              )
+          );
 
       if (candidateTable) {
         assignedTableId = candidateTable.id;
-        setTableReservation(candidateTable.id, {
-          customerName: customerName.trim(),
-          time,
-          guests,
-          notes: notes.trim() || `Reserva Web (${date})`,
-        });
+        assignedTableName = candidateTable.name;
+        assignedZone = candidateTable.zone;
+
+        const todayStr = new Date().toISOString().split('T')[0];
+        if (date === todayStr) {
+          setTableReservation(candidateTable.id, {
+            customerName: customerName.trim(),
+            time,
+            guests,
+            notes: notes.trim() || `Reserva Web (${date})`,
+          });
+        }
       }
     }
 
@@ -165,8 +252,9 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
       date,
       time,
       guests: mode === 'mesa' ? guests : undefined,
-      zone: mode === 'mesa' ? zone : undefined,
+      zone: assignedZone,
       tableId: assignedTableId,
+      tableName: assignedTableName,
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
       customerDni: customerDni.trim() || undefined,
@@ -178,10 +266,16 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
       createdAt: new Date().toISOString(),
     };
 
-    const existing = loadPublicReservations();
-    savePublicReservations([newRes, ...existing]);
+    const updatedList = [newRes, ...existing];
+    savePublicReservations(updatedList);
+    setAllReservations(updatedList);
+    setSelectedTableId('');
     setConfirmedReservation(newRes);
-    dispatchToast('Reserva Confirmada', `Código ${code} registrado en ${selectedTenant.name}.`, 'success');
+    dispatchToast(
+      'Reserva Confirmada',
+      `Código ${code}${assignedTableName ? ` · ${assignedTableName}` : ''} registrado en ${selectedTenant.name}.`,
+      'success'
+    );
   };
 
   return (
@@ -251,7 +345,11 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
               <p><strong>Cliente:</strong> {confirmedReservation.customerName}</p>
               <p><strong>WhatsApp:</strong> {confirmedReservation.customerPhone}</p>
               {confirmedReservation.type === 'mesa' ? (
-                <p><strong>Mesa:</strong> {confirmedReservation.guests} personas · Zona {confirmedReservation.zone}</p>
+                <p>
+                  <strong>Mesa:</strong>{' '}
+                  {confirmedReservation.tableName ? `${confirmedReservation.tableName} · ` : ''}
+                  {confirmedReservation.guests} personas · Zona {confirmedReservation.zone}
+                </p>
               ) : (
                 <p><strong>Pedido programado:</strong> {confirmedReservation.deliveryMode === 'delivery' ? 'Delivery' : 'Recojo en tienda'}</p>
               )}
@@ -394,26 +492,28 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
                 )}
               </div>
 
-              {mode === 'mesa' && zones.length > 0 && (
-                <div>
-                  <label className="text-[11px] font-bold text-zinc-400 block mb-1.5">Zona preferida</label>
-                  <div className="flex flex-wrap gap-2">
-                    {zones.map((z) => (
-                      <button
-                        key={z}
-                        type="button"
-                        onClick={() => setZone(z)}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${
-                          zone === z
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-300'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400'
-                        }`}
-                      >
-                        {z}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              {mode === 'mesa' && selectedTenant && (
+                <InteractiveFloorPlanPicker
+                  tenantId={selectedTenant.id}
+                  tenantName={selectedTenant.name}
+                  branchTables={branchTables}
+                  reservations={allReservations}
+                  date={date}
+                  time={time}
+                  guests={guests}
+                  durationMinutes={config.defaultDurationMinutes}
+                  selectedZone={zone}
+                  selectedTableId={selectedTableId}
+                  onChangeZone={(nextZone) => setZone(nextZone)}
+                  onSelectTable={(tbl) => {
+                    if (tbl) {
+                      setSelectedTableId(tbl.id);
+                      setZone(tbl.zone);
+                    } else {
+                      setSelectedTableId('');
+                    }
+                  }}
+                />
               )}
 
               {mode === 'pedido' && deliveryMode === 'delivery' && (
@@ -432,7 +532,7 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
               {/* Quick Pre-Order */}
               <div className="space-y-2 pt-2 border-t border-zinc-800">
                 <span className="text-[11px] font-bold text-zinc-400 block">
-                  {mode === 'pedido' ? 'Selecciona tus productos' : 'Pre-ordenar pizzas (opcional)'}
+                  {mode === 'pedido' ? 'Selecciona tus productos' : 'Pre-ordenar productos (opcional)'}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {availableProducts.map((p) => {

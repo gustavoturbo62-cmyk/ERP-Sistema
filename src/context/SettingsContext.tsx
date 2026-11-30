@@ -814,7 +814,7 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
       users: normalizedUsers,
       driveConfig: { ...DEFAULT_DRIVE_CONFIG, ...(parsed.driveConfig || {}) },
       geminiConfig: { ...DEFAULT_GEMINI_CONFIG, ...(parsed.geminiConfig || {}) },
-      activeTab: parsed.activeTab || 'identity',
+      activeTab: parsed.activeTab === 'drive' ? 'api-connections' : (parsed.activeTab || 'identity'),
     };
   } catch {
     return null;
@@ -1604,9 +1604,35 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       root.dataset.contrast = customization.contrastLevel || 'standard';
       root.dataset.surfaceTheme = customization.surfaceTheme || 'neutral';
 
-      // Global Font Family token
-      const fontStack = `"${customization.fontFamily || 'Inter'}", 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+      // Global Font Family token + on-demand Google Font loading (DESIGN.md §3)
+      const activeFont = customization.fontFamily || 'Inter';
+      const fontStack = `"${activeFont}", 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
       root.style.setProperty('--erp-font-sans', fontStack);
+      if (activeFont !== 'Inter' && typeof document !== 'undefined') {
+        const fontQueryMap: Record<string, string> = {
+          'Space Grotesk': 'Space+Grotesk:wght@400;500;600;700',
+          'Geist': 'Geist:wght@400;500;600;700;800',
+          'Plus Jakarta Sans': 'Plus+Jakarta+Sans:wght@400;500;600;700;800',
+          'DM Sans': 'DM+Sans:wght@400;500;600;700',
+          'Outfit': 'Outfit:wght@400;500;600;700;800',
+          'Roboto': 'Roboto:wght@400;500;700',
+        };
+        const spec = fontQueryMap[activeFont];
+        if (spec) {
+          const linkId = 'kh-dynamic-google-font';
+          const href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`;
+          let linkEl = document.getElementById(linkId) as HTMLLinkElement | null;
+          if (!linkEl) {
+            linkEl = document.createElement('link');
+            linkEl.id = linkId;
+            linkEl.rel = 'stylesheet';
+            document.head.appendChild(linkEl);
+          }
+          if (linkEl.href !== href) {
+            linkEl.href = href;
+          }
+        }
+      }
 
       // Global Border Radius tokens
       const radiusKey = customization.borderRadius || 'lg';

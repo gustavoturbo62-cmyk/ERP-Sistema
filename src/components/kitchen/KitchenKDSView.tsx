@@ -328,7 +328,7 @@ export const KitchenKDSView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => updateOrderStatus(order.id, 'en_ruta')}
-                className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
+                className="saas-btn-primary w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 font-black text-xs sm:text-sm flex items-center justify-center gap-2"
               >
                 <Bike className="w-4 h-4 shrink-0" />
                 <span>Enviar a Motorizado / En Ruta 🛵</span>

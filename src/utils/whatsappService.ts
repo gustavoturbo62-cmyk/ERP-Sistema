@@ -1,9 +1,13 @@
 import { Order, OrderStatus, Product } from '../types/catalog';
+import { GeminiAiConfig } from '../types/settings';
 import { getAuthHeaders } from './diskPersistence';
 import {
   InboxNoteItem,
   InboxQuickReply,
   InboxTagItem,
+  WhatsAppAiAgentConfig,
+  WhatsAppAiToolTrace,
+  WhatsAppAutoReplySchedule,
   WhatsAppConversation,
   WhatsAppDeliveryLog,
   WhatsAppFlowNode,
@@ -12,6 +16,7 @@ import {
   WhatsAppMetaCredentials,
   WhatsAppModuleConfig,
   WhatsAppOrderNotificationRule,
+  WhatsAppScheduleMode,
 } from '../types/whatsapp';
 
 export const WHATSAPP_CONFIG_KEY = 'kh_whatsapp_config_v1';
@@ -63,6 +68,8 @@ export function createEmptyMetaCredentials(webhookBase?: string): WhatsAppMetaCr
     (typeof window !== 'undefined' ? window.location.origin : 'https://tu-dominio.com');
   return {
     enabled: false,
+    provider: 'meta_cloud',
+    d360ApiKey: '',
     phoneNumberId: '',
     wabaId: '',
     accessToken: '',
@@ -72,6 +79,14 @@ export function createEmptyMetaCredentials(webhookBase?: string): WhatsAppMetaCr
     apiVersion: 'v25.0',
     webhookUrl: `${origin.replace(/\/+$/, '')}/api/whatsapp/webhook`,
   };
+}
+
+export function hasActiveWhatsAppCredentials(creds: WhatsAppMetaCredentials | null | undefined): boolean {
+  if (!creds || !creds.enabled) return false;
+  if (creds.provider === '360dialog') {
+    return Boolean(creds.d360ApiKey && creds.d360ApiKey.trim());
+  }
+  return Boolean(creds.phoneNumberId && creds.accessToken);
 }
 
 export const DEFAULT_ORDER_NOTIFICATION_RULES: WhatsAppOrderNotificationRule[] = [
@@ -234,6 +249,66 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
   },
 ];
 
+export function createDefaultAutoReplySchedule(): WhatsAppAutoReplySchedule {
+  const detectedTz =
+    typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Lima' : 'America/Lima';
+  return {
+    mode: '24_7',
+    activeDays: [0, 1, 2, 3, 4, 5, 6],
+    restrictHours: false,
+    startTime: '09:00',
+    endTime: '23:00',
+    timezone: detectedTz,
+    offHoursBehavior: 'away_once_per_day',
+    offHoursMessage:
+      '¡Hola {{cliente}}! Hoy es nuestro día de descanso / fuera de horario en *{{marca}}*. Tu mensaje quedó guardado y te responderemos en cuanto reanudemos atención. También puedes revisar la carta en {{link_tienda}}.',
+  };
+}
+
+export function createDefaultAiAgentConfig(): WhatsAppAiAgentConfig {
+  return {
+    enabled: true,
+    fallbackWhenNoFlowMatch: true,
+    botPersonaName: 'Asistente Virtual',
+    tone: 'cercano',
+    customInstructions:
+      'Responde siempre en español de forma clara y amable. Nunca inventes productos, sabores ni precios que no estén en el catálogo del sistema. Antes de confirmar un pedido, muestra el resumen completo con el total y pide confirmación explícita.',
+    allowOrderCreation: true,
+    allowOrderTracking: true,
+    allowUpselling: true,
+    enableVoiceNotes: true,
+    enablePaymentVoucherVision: true,
+    autoHandoffOnComplaint: true,
+    maxHistoryTurns: 12,
+    knowledgeBase: [
+      {
+        id: 'kb_horarios_delivery',
+        category: 'politicas',
+        title: 'Horarios y Tiempos de Entrega',
+        content:
+          'Atendemos de Lunes a Domingo de 12:00 p.m. a 11:00 p.m. El tiempo estimado de delivery es de 30 a 45 minutos según la zona y demanda en cocina.',
+        enabled: true,
+      },
+      {
+        id: 'kb_medios_pago',
+        category: 'faq',
+        title: 'Medios de Pago (Yape, Plin, Tarjeta y Efectivo)',
+        content:
+          'Aceptamos Yape, Plin, transferencia bancaria, tarjeta de crédito/débito y efectivo contra entrega. Si pagas con Yape o Plin, envía la captura por este chat para agilizar la confirmación.',
+        enabled: true,
+      },
+      {
+        id: 'kb_eventos_especiales',
+        category: 'promociones',
+        title: 'Pedidos Grandes y Eventos',
+        content:
+          'Para pedidos corporativos o cumpleaños de más de 10 pizzas, derivamos con un asesor para coordinar horario prioritario y descuento especial.',
+        enabled: true,
+      },
+    ],
+  };
+}
+
 export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tu-dominio.com';
   const realtimeBase = `${origin.replace(/\/+$/, '')}/realtime`;
@@ -241,6 +316,7 @@ export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
     numberMode: 'centralized',
     salesMode: 'in_chat_order',
     autoReplyEnabled: true,
+    autoReplySchedule: createDefaultAutoReplySchedule(),
     humanHandoffMinutes: 30,
     storefrontBaseUrl: origin,
     realtimeServerUrl: realtimeBase,
@@ -258,6 +334,7 @@ export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
     },
     orderNotifications: DEFAULT_ORDER_NOTIFICATION_RULES,
     flowNodes: DEFAULT_CHATBOT_FLOW_NODES,
+    aiAgent: createDefaultAiAgentConfig(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -268,9 +345,25 @@ export function loadWhatsAppConfig(): WhatsAppModuleConfig {
     if (!raw) return createDefaultWhatsAppConfig();
     const parsed = JSON.parse(raw) as Partial<WhatsAppModuleConfig>;
     const defaults = createDefaultWhatsAppConfig();
+    const defaultAi = createDefaultAiAgentConfig();
     return {
       ...defaults,
       ...parsed,
+      aiAgent: {
+        ...defaultAi,
+        ...(parsed.aiAgent || {}),
+        knowledgeBase: Array.isArray(parsed.aiAgent?.knowledgeBase)
+          ? parsed.aiAgent.knowledgeBase
+          : defaultAi.knowledgeBase,
+      },
+      autoReplySchedule: {
+        ...createDefaultAutoReplySchedule(),
+        ...(parsed.autoReplySchedule || {}),
+        activeDays:
+          Array.isArray(parsed.autoReplySchedule?.activeDays) && parsed.autoReplySchedule.activeDays.length > 0
+            ? parsed.autoReplySchedule.activeDays
+            : createDefaultAutoReplySchedule().activeDays,
+      },
       centralizedCredentials: {
         ...defaults.centralizedCredentials,
         ...(parsed.centralizedCredentials || {}),
@@ -454,8 +547,19 @@ function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePath: str
 export async function syncWhatsAppConfigToServer(params: {
   config: WhatsAppModuleConfig;
   products: Product[];
-  branches: Array<{ id: string; name: string; address?: string }>;
+  branches: Array<{
+    id: string;
+    name: string;
+    address?: string;
+    lat?: number;
+    lng?: number;
+    deliveryRadiusKm?: number;
+    deliveryFee?: number;
+    polygon?: Array<{ lat: number; lng: number }>;
+  }>;
   orders: Order[];
+  geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
+  brandName?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/config');
   try {
@@ -465,23 +569,44 @@ export async function syncWhatsAppConfigToServer(params: {
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         config: params.config,
+        brandName: params.brandName || '',
+        geminiConfig: params.geminiConfig
+          ? {
+              apiKey: params.geminiConfig.apiKey || '',
+              defaultModel: params.geminiConfig.defaultModel || 'gemini-2.5-flash',
+              temperature:
+                typeof params.geminiConfig.temperature === 'number'
+                  ? params.geminiConfig.temperature
+                  : 0.4,
+            }
+          : undefined,
         branches: params.branches,
-        catalog: params.products
-          .filter((p) => p.isAvailable)
-          .slice(0, 30)
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
-            category: p.category,
-          })),
-        orders: params.orders.slice(0, 50).map((o) => ({
+        catalog: params.products.slice(0, 200).map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description || '',
+          isAvailable: p.isAvailable !== false,
+          price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
+          basePrice: p.basePrice,
+          category: p.category,
+          hasSizes: Boolean(p.hasSizes),
+          sizes: Array.isArray(p.sizes)
+            ? p.sizes.map((s) => ({ id: s.id, name: s.name, price: s.price }))
+            : [],
+          extras: Array.isArray(p.allowedExtras)
+            ? p.allowedExtras.map((e) => ({ id: e.id, name: e.name, price: e.price }))
+            : [],
+        })),
+        orders: params.orders.slice(0, 80).map((o) => ({
           id: o.id,
           orderNumber: o.orderNumber,
           status: o.status,
           total: o.total,
+          customerName: o.customerName,
           customerPhone: o.customerPhone,
           tenantId: o.tenantId,
+          driverName: o.assignedDriverName || '',
+          items: (o.items || []).map((i) => `${i.quantity}x ${i.productName}`),
         })),
       }),
     });
@@ -494,6 +619,117 @@ export async function syncWhatsAppConfigToServer(params: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'No se pudo contactar al servidor Node.js',
+    };
+  }
+}
+
+export async function simulateWhatsAppAiTurn(params: {
+  config: WhatsAppModuleConfig;
+  geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
+  brandName: string;
+  sessionId: string;
+  customerPhone: string;
+  customerName: string;
+  userText: string;
+  location?: { lat: number; lng: number };
+  products: Product[];
+  branches: Array<{
+    id: string;
+    name: string;
+    address?: string;
+    lat?: number;
+    lng?: number;
+    deliveryRadiusKm?: number;
+    deliveryFee?: number;
+    polygon?: Array<{ lat: number; lng: number }>;
+  }>;
+  orders: Order[];
+  reset?: boolean;
+}): Promise<{
+  ok: boolean;
+  replyText: string;
+  toolTrace: WhatsAppAiToolTrace[];
+  cart: Array<{ productId: string; productName: string; unitPrice: number; quantity: number; sizeName?: string }>;
+  createdOrder?: { orderNumber: string; total: number; branchId: string; deliveryAddress: string; paymentMethod: string };
+  handoffTriggered?: boolean;
+  source: 'gemini_server' | 'local_fallback';
+  error?: string;
+}> {
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/ai-simulate');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        sessionId: params.sessionId,
+        customerPhone: params.customerPhone,
+        customerName: params.customerName,
+        userText: params.userText,
+        location: params.location,
+        reset: params.reset,
+        brandName: params.brandName,
+        config: params.config,
+        geminiConfig: params.geminiConfig,
+        branches: params.branches,
+        catalog: params.products.slice(0, 200).map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description || '',
+          isAvailable: p.isAvailable !== false,
+          price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
+          basePrice: p.basePrice,
+          category: p.category,
+          hasSizes: Boolean(p.hasSizes),
+          sizes: Array.isArray(p.sizes)
+            ? p.sizes.map((s) => ({ id: s.id, name: s.name, price: s.price }))
+            : [],
+          extras: Array.isArray(p.allowedExtras)
+            ? p.allowedExtras.map((e) => ({ id: e.id, name: e.name, price: e.price }))
+            : [],
+        })),
+        orders: params.orders.slice(0, 80).map((o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          status: o.status,
+          total: o.total,
+          customerName: o.customerName,
+          customerPhone: o.customerPhone,
+          tenantId: o.tenantId,
+          driverName: o.assignedDriverName || '',
+          items: (o.items || []).map((i) => `${i.quantity}x ${i.productName}`),
+        })),
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.ok) {
+      return {
+        ok: true,
+        replyText: String(data.replyText || ''),
+        toolTrace: Array.isArray(data.toolTrace) ? data.toolTrace : [],
+        cart: Array.isArray(data.cart) ? data.cart : [],
+        createdOrder: data.createdOrder,
+        handoffTriggered: Boolean(data.handoffTriggered),
+        source: 'gemini_server',
+      };
+    }
+    return {
+      ok: false,
+      replyText: data?.error || `Error del servidor IA (HTTP ${resp.status})`,
+      toolTrace: [],
+      cart: [],
+      source: 'local_fallback',
+      error: data?.error || `HTTP ${resp.status}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      replyText:
+        'No se pudo conectar con el servidor Node.js para ejecutar Gemini en vivo. Verifica que el servidor esté activo en Configuración → Conexiones API.',
+      toolTrace: [],
+      cart: [],
+      source: 'local_fallback',
+      error: err instanceof Error ? err.message : 'Servidor no disponible',
     };
   }
 }
@@ -536,7 +772,7 @@ export async function fetchWhatsAppServerState(
 export async function testMetaConnection(
   creds: WhatsAppMetaCredentials,
   serverBaseUrl?: string
-): Promise<{ ok: boolean; verifiedName?: string; displayPhoneNumber?: string; qualityRating?: string; error?: string }> {
+): Promise<{ ok: boolean; verifiedName?: string; displayPhoneNumber?: string; qualityRating?: string; webhookUrl?: string; error?: string }> {
   const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/test-connection');
   try {
     const resp = await fetch(endpoint, {
@@ -544,6 +780,8 @@ export async function testMetaConnection(
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
+        provider: creds.provider || 'meta_cloud',
+        d360ApiKey: creds.d360ApiKey || '',
         phoneNumberId: creds.phoneNumberId,
         accessToken: creds.accessToken,
         apiVersion: creds.apiVersion || 'v25.0',
@@ -558,11 +796,40 @@ export async function testMetaConnection(
       verifiedName: data.verifiedName,
       displayPhoneNumber: data.displayPhoneNumber,
       qualityRating: data.qualityRating,
+      webhookUrl: data.webhookUrl,
     };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al probar conexión con Meta',
+      error: err instanceof Error ? err.message : 'Error de red al probar conexión con WhatsApp API',
+    };
+  }
+}
+
+export async function register360DialogWebhook(
+  creds: WhatsAppMetaCredentials,
+  serverBaseUrl?: string
+): Promise<{ ok: boolean; webhookUrl?: string; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/register-360dialog-webhook');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        d360ApiKey: creds.d360ApiKey || '',
+        webhookUrl: creds.webhookUrl,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true, webhookUrl: data.webhookUrl || creds.webhookUrl };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al registrar webhook en 360dialog',
     };
   }
 }
@@ -580,7 +847,7 @@ export async function sendMetaTemplateReply(params: {
   const cleanPhone = normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-template');
 
-  if (!creds.enabled || !creds.phoneNumberId || !creds.accessToken) {
+  if (!hasActiveWhatsAppCredentials(creds)) {
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'order_status',
@@ -589,7 +856,7 @@ export async function sendMetaTemplateReply(params: {
       summary: `[Plantilla ${params.templateName}] ${params.bodyText}`.slice(0, 120),
       templateName: params.templateName,
       status: 'simulated',
-      errorMessage: 'Modo simulación (credenciales Meta inactivas)',
+      errorMessage: 'Modo simulación (credenciales WhatsApp API inactivas)',
     });
     return { ok: true, simulated: true };
   }
@@ -640,7 +907,7 @@ export async function sendAgentWhatsAppReply(params: {
   const cleanPhone = normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-message');
 
-  if (!creds.enabled || !creds.phoneNumberId || !creds.accessToken) {
+  if (!hasActiveWhatsAppCredentials(creds)) {
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'agent_reply',
@@ -648,7 +915,7 @@ export async function sendAgentWhatsAppReply(params: {
       toPhone: cleanPhone || params.toPhone,
       summary: (params.text || params.mediaFilename || params.mediaType || '').slice(0, 120),
       status: 'simulated',
-      errorMessage: 'Modo simulación (credenciales Meta inactivas)',
+      errorMessage: 'Modo simulación (credenciales WhatsApp API inactivas)',
     });
     return { ok: true, simulated: true };
   }
@@ -722,7 +989,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   };
   const renderedBody = interpolateTemplateText(rule.bodyText, vars);
 
-  if (!creds.enabled || !creds.phoneNumberId || !creds.accessToken) {
+  if (!hasActiveWhatsAppCredentials(creds)) {
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'order_status',
@@ -732,7 +999,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       templateName: rule.useMetaTemplate ? rule.templateName : undefined,
       orderNumber: params.order.orderNumber,
       status: 'simulated',
-      errorMessage: 'Registrado en simulador (activa credenciales Meta para envío real)',
+      errorMessage: 'Registrado en simulador (activa credenciales WhatsApp API para envío real)',
     });
     return { ok: true, simulated: true };
   }
@@ -783,6 +1050,206 @@ export async function notifyOrderStatusViaWhatsApp(params: {
     });
     return { ok: false, error: msg };
   }
+}
+
+export interface ScheduleStatusSummary {
+  isBotEnabled: boolean;
+  isWithinSchedule: boolean;
+  mode: WhatsAppScheduleMode;
+  badgeLabel: string;
+  shortBadge: string;
+  detailLabel: string;
+  dateKey: string;
+}
+
+const WEEKDAY_NAMES_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+function getZonedDateParts(now: Date, timezone?: string): {
+  dayIndex: number;
+  minutesOfDay: number;
+  dateKey: string;
+} {
+  try {
+    const tz = timezone || 'America/Lima';
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = dtf.formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+    const weekdayMap: Record<string, number> = {
+      Sun: 0,
+      Mon: 1,
+      Tue: 2,
+      Wed: 3,
+      Thu: 4,
+      Fri: 5,
+      Sat: 6,
+    };
+    const dayIndex = weekdayMap[get('weekday')] ?? now.getDay();
+    const hour = parseInt(get('hour'), 10) % 24;
+    const minute = parseInt(get('minute'), 10) || 0;
+    const dateKey = `${get('year')}-${get('month')}-${get('day')}`;
+    return { dayIndex, minutesOfDay: hour * 60 + minute, dateKey };
+  } catch {
+    return {
+      dayIndex: now.getDay(),
+      minutesOfDay: now.getHours() * 60 + now.getMinutes(),
+      dateKey: now.toISOString().slice(0, 10),
+    };
+  }
+}
+
+function parseTimeMinutes(hhmm: string | undefined, fallbackMinutes: number): number {
+  const [hStr, mStr] = String(hhmm || '').split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return fallbackMinutes;
+  return Math.max(0, Math.min(23, h)) * 60 + Math.max(0, Math.min(59, m));
+}
+
+export function getScheduleStatus(
+  config: WhatsAppModuleConfig,
+  now: Date = new Date()
+): ScheduleStatusSummary {
+  const schedule = {
+    ...createDefaultAutoReplySchedule(),
+    ...(config.autoReplySchedule || {}),
+  };
+  const { dayIndex, minutesOfDay, dateKey } = getZonedDateParts(now, schedule.timezone);
+
+  if (!config.autoReplyEnabled) {
+    return {
+      isBotEnabled: false,
+      isWithinSchedule: false,
+      mode: schedule.mode,
+      badgeLabel: 'Bot Pausado',
+      shortBadge: 'Bot Off',
+      detailLabel: 'Las respuestas automáticas están desactivadas.',
+      dateKey,
+    };
+  }
+
+  if (schedule.mode === '24_7') {
+    return {
+      isBotEnabled: true,
+      isWithinSchedule: true,
+      mode: '24_7',
+      badgeLabel: 'Bot 24/7 activo',
+      shortBadge: 'Bot 24/7',
+      detailLabel: 'Atención automática continua los 7 días de la semana.',
+      dateKey,
+    };
+  }
+
+  const activeDays = Array.isArray(schedule.activeDays) ? schedule.activeDays : [1, 2, 3, 4, 5, 6];
+  const dayActive = activeDays.includes(dayIndex);
+
+  let hourActive = true;
+  if (schedule.restrictHours) {
+    const startMins = parseTimeMinutes(schedule.startTime, 9 * 60);
+    const endMins = parseTimeMinutes(schedule.endTime, 23 * 60);
+    hourActive =
+      startMins <= endMins
+        ? minutesOfDay >= startMins && minutesOfDay <= endMins
+        : minutesOfDay >= startMins || minutesOfDay <= endMins;
+  }
+
+  const isWithinSchedule = dayActive && hourActive;
+  const modeLabel = schedule.mode === '24_6' ? 'Bot 24/6' : 'Bot Programado';
+  const restDays = [0, 1, 2, 3, 4, 5, 6]
+    .filter((d) => !activeDays.includes(d))
+    .map((d) => WEEKDAY_NAMES_SHORT[d])
+    .join(', ');
+
+  if (!isWithinSchedule) {
+    return {
+      isBotEnabled: true,
+      isWithinSchedule: false,
+      mode: schedule.mode,
+      badgeLabel: `${modeLabel} · En descanso`,
+      shortBadge: 'En descanso',
+      detailLabel: !dayActive
+        ? `Hoy (${WEEKDAY_NAMES_SHORT[dayIndex]}) es día de descanso configurado.`
+        : `Fuera del horario configurado (${schedule.startTime} - ${schedule.endTime}).`,
+      dateKey,
+    };
+  }
+
+  return {
+    isBotEnabled: true,
+    isWithinSchedule: true,
+    mode: schedule.mode,
+    badgeLabel: `${modeLabel} activo`,
+    shortBadge: modeLabel,
+    detailLabel: restDays
+      ? `Activo hoy · Descanso: ${restDays}${schedule.restrictHours ? ` (${schedule.startTime}-${schedule.endTime})` : ''}`
+      : `Activo según horario (${schedule.startTime}-${schedule.endTime})`,
+    dateKey,
+  };
+}
+
+export type AutoReplyTurnDecision =
+  | { action: 'bot_flow' }
+  | { action: 'away_reply'; replyText: string; stampIso: string }
+  | { action: 'skip'; reason: string };
+
+export function evaluateAutoReplyTurn(params: {
+  config: WhatsAppModuleConfig;
+  conversation: WhatsAppConversation;
+  brandName: string;
+  now?: Date;
+}): AutoReplyTurnDecision {
+  const { config, conversation, brandName, now = new Date() } = params;
+  const status = getScheduleStatus(config, now);
+  if (!status.isBotEnabled) {
+    return { action: 'skip', reason: 'auto_reply_disabled' };
+  }
+  if (status.isWithinSchedule) {
+    return { action: 'bot_flow' };
+  }
+
+  const schedule = {
+    ...createDefaultAutoReplySchedule(),
+    ...(config.autoReplySchedule || {}),
+  };
+
+  if (schedule.offHoursBehavior === 'silent') {
+    return { action: 'skip', reason: 'off_hours_silent' };
+  }
+
+  if (schedule.offHoursBehavior === 'away_once_per_day' && conversation.lastOffHoursReplyAt) {
+    const prevDate = new Date(conversation.lastOffHoursReplyAt);
+    if (!Number.isNaN(prevDate.getTime())) {
+      const prevParts = getZonedDateParts(prevDate, schedule.timezone);
+      if (prevParts.dateKey === status.dateKey) {
+        return { action: 'skip', reason: 'away_already_sent_today' };
+      }
+    }
+  }
+
+  const storeUrl =
+    config.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://tu-tienda.com');
+  const replyText = interpolateTemplateText(
+    schedule.offHoursMessage || createDefaultAutoReplySchedule().offHoursMessage,
+    {
+      marca: brandName,
+      link_tienda: storeUrl,
+      cliente: conversation.customerName || 'cliente',
+    }
+  );
+
+  return {
+    action: 'away_reply',
+    replyText,
+    stampIso: now.toISOString(),
+  };
 }
 
 export interface LocalBotTurnResult {

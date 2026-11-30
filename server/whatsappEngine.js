@@ -6,10 +6,25 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { runAiAgentTurn } = require('./whatsappAiAgent');
 
 const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const MAX_LOGS = 200;
 const MAX_MESSAGES_PER_CHAT = 100;
+const D360_CLOUD_BASE = 'https://waba-v2.360dialog.io';
+const simulatorSessions = {};
+
+function is360Dialog(creds) {
+  return Boolean(creds && creds.provider === '360dialog');
+}
+
+function hasValidCredentials(creds) {
+  if (!creds || !creds.enabled) return false;
+  if (is360Dialog(creds)) {
+    return Boolean(creds.d360ApiKey && String(creds.d360ApiKey).trim());
+  }
+  return Boolean(creds.phoneNumberId && creds.accessToken);
+}
 
 function loadState() {
   try {
@@ -18,6 +33,8 @@ function loadState() {
       if (parsed && typeof parsed === 'object') {
         return {
           config: parsed.config || null,
+          brandName: parsed.brandName || '',
+          geminiConfig: parsed.geminiConfig || null,
           catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
           branches: Array.isArray(parsed.branches) ? parsed.branches : [],
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
@@ -31,6 +48,8 @@ function loadState() {
   }
   return {
     config: null,
+    brandName: '',
+    geminiConfig: null,
     catalog: [],
     branches: [],
     orders: [],
@@ -85,7 +104,7 @@ function resolveCredentials(branchId, incomingPhoneNumberId) {
     if (branchId && map[branchId]) {
       return { creds: map[branchId], branchId };
     }
-    const firstEntry = Object.entries(map).find(([, c]) => c && c.enabled && c.phoneNumberId);
+    const firstEntry = Object.entries(map).find(([, c]) => hasValidCredentials(c));
     if (firstEntry) {
       return { creds: firstEntry[1], branchId: firstEntry[0] };
     }
@@ -129,17 +148,26 @@ function verifyMetaSignature(rawBodyBuffer, signatureHeader, appSecret) {
 }
 
 async function sendMetaGraphPayload(creds, payload) {
-  if (!creds || !creds.enabled || !creds.phoneNumberId || !creds.accessToken) {
-    return { ok: false, simulated: true, error: 'Credenciales de Meta Cloud API no configuradas o desactivadas' };
+  if (!hasValidCredentials(creds)) {
+    return { ok: false, simulated: true, error: 'Credenciales de WhatsApp API no configuradas o desactivadas' };
   }
+  const use360 = is360Dialog(creds);
   const version = creds.apiVersion || 'v25.0';
-  const endpoint = `https://graph.facebook.com/${version}/${creds.phoneNumberId}/messages`;
+  const endpoint = use360
+    ? `${D360_CLOUD_BASE}/messages`
+    : `https://graph.facebook.com/${version}/${creds.phoneNumberId}/messages`;
+  const headers = use360
+    ? {
+        'Content-Type': 'application/json',
+        'D360-API-KEY': String(creds.d360ApiKey).trim(),
+      }
+    : {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${creds.accessToken}`,
+      };
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${creds.accessToken}`,
-    },
+    headers,
     body: JSON.stringify({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
@@ -151,7 +179,7 @@ async function sendMetaGraphPayload(creds, payload) {
     return {
       ok: false,
       simulated: false,
-      error: data?.error?.message || `HTTP ${resp.status}`,
+      error: data?.error?.message || data?.meta?.developer_message || `HTTP ${resp.status}`,
       raw: data,
     };
   }
@@ -216,12 +244,18 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
 async function uploadMediaToMeta(creds, dataUrl, filename) {
   const match = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
   if (!match) {
-    throw new Error('Formato dataUrl inválido para subir multimedia a Meta');
+    throw new Error('Formato dataUrl inválido para subir multimedia');
   }
   const mimeType = match[1] || 'application/octet-stream';
   const buffer = Buffer.from(match[2], 'base64');
+  const use360 = is360Dialog(creds);
   const version = creds.apiVersion || 'v25.0';
-  const endpoint = `https://graph.facebook.com/${version}/${creds.phoneNumberId}/media`;
+  const endpoint = use360
+    ? `${D360_CLOUD_BASE}/media`
+    : `https://graph.facebook.com/${version}/${creds.phoneNumberId}/media`;
+  const headers = use360
+    ? { 'D360-API-KEY': String(creds.d360ApiKey).trim() }
+    : { Authorization: `Bearer ${creds.accessToken}` };
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('type', mimeType);
@@ -229,12 +263,12 @@ async function uploadMediaToMeta(creds, dataUrl, filename) {
 
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${creds.accessToken}` },
+    headers,
     body: form,
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data?.id) {
-    throw new Error(data?.error?.message || `Error subiendo media a Meta (HTTP ${resp.status})`);
+    throw new Error(data?.error?.message || `Error subiendo media (HTTP ${resp.status})`);
   }
   return data.id;
 }
@@ -242,8 +276,8 @@ async function uploadMediaToMeta(creds, dataUrl, filename) {
 async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFilename, caption }) {
   const cleanTo = normalizePhone(toPhone);
   if (!cleanTo) return { ok: false, error: 'Número de destino inválido' };
-  if (!creds || !creds.enabled || !creds.phoneNumberId || !creds.accessToken) {
-    return { ok: false, simulated: true, error: 'Credenciales de Meta Cloud API no configuradas o desactivadas' };
+  if (!hasValidCredentials(creds)) {
+    return { ok: false, simulated: true, error: 'Credenciales de WhatsApp API no configuradas o desactivadas' };
   }
 
   const normalizedType = ['image', 'video', 'audio', 'document'].includes(mediaType) ? mediaType : 'document';
@@ -279,6 +313,103 @@ function buildMediaProxyUrl(mediaId, branchId) {
   const prefix = base || '/realtime';
   const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
   return `${prefix}/api/whatsapp/media/${encodeURIComponent(mediaId)}${query}`;
+}
+
+function getZonedDateParts(now, timezone) {
+  try {
+    const tz = timezone || 'America/Lima';
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = dtf.formatToParts(now);
+    const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
+    const weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    const dayIndex = weekdayMap[get('weekday')] ?? now.getDay();
+    const hour = parseInt(get('hour'), 10) % 24;
+    const minute = parseInt(get('minute'), 10) || 0;
+    const dateKey = `${get('year')}-${get('month')}-${get('day')}`;
+    return { dayIndex, minutesOfDay: hour * 60 + minute, dateKey };
+  } catch {
+    return {
+      dayIndex: now.getDay(),
+      minutesOfDay: now.getHours() * 60 + now.getMinutes(),
+      dateKey: now.toISOString().slice(0, 10),
+    };
+  }
+}
+
+function parseTimeMinutes(hhmm, fallbackMinutes) {
+  const [hStr, mStr] = String(hhmm || '').split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return fallbackMinutes;
+  return Math.max(0, Math.min(23, h)) * 60 + Math.max(0, Math.min(59, m));
+}
+
+function evaluateAutoReplySchedule(cfg, conv, now = new Date()) {
+  if (!cfg || cfg.autoReplyEnabled === false) {
+    return { action: 'skip', reason: 'auto_reply_disabled' };
+  }
+  const schedule = cfg.autoReplySchedule;
+  if (!schedule || schedule.mode === '24_7') {
+    return { action: 'bot_flow' };
+  }
+
+  const { dayIndex, minutesOfDay, dateKey } = getZonedDateParts(now, schedule.timezone);
+  const activeDays = Array.isArray(schedule.activeDays) ? schedule.activeDays : [1, 2, 3, 4, 5, 6];
+  const dayActive = activeDays.includes(dayIndex);
+
+  let hourActive = true;
+  if (schedule.restrictHours) {
+    const startMins = parseTimeMinutes(schedule.startTime, 9 * 60);
+    const endMins = parseTimeMinutes(schedule.endTime, 23 * 60);
+    hourActive =
+      startMins <= endMins
+        ? minutesOfDay >= startMins && minutesOfDay <= endMins
+        : minutesOfDay >= startMins || minutesOfDay <= endMins;
+  }
+
+  if (dayActive && hourActive) {
+    return { action: 'bot_flow' };
+  }
+
+  const behavior = schedule.offHoursBehavior || 'away_once_per_day';
+  if (behavior === 'silent') {
+    return { action: 'skip', reason: 'off_hours_silent' };
+  }
+
+  if (behavior === 'away_once_per_day' && conv.lastOffHoursReplyAt) {
+    const prevDate = new Date(conv.lastOffHoursReplyAt);
+    if (!Number.isNaN(prevDate.getTime())) {
+      const prevParts = getZonedDateParts(prevDate, schedule.timezone);
+      if (prevParts.dateKey === dateKey) {
+        return { action: 'skip', reason: 'away_already_sent_today' };
+      }
+    }
+  }
+
+  const storeUrl = cfg.storefrontBaseUrl || 'https://tu-tienda.com';
+  const brandName = (state.branches[0] && state.branches[0].name) || 'nuestra tienda';
+  const template =
+    schedule.offHoursMessage ||
+    '¡Hola {{cliente}}! Hoy es nuestro día de descanso / fuera de horario en *{{marca}}*. Tu mensaje quedó registrado y te responderemos en cuanto reanudemos atención.';
+  const replyText = String(template)
+    .replace(/\{\{cliente\}\}/g, conv.customerName || 'cliente')
+    .replace(/\{\{marca\}\}/g, brandName)
+    .replace(/\{\{link_tienda\}\}/g, storeUrl);
+
+  return {
+    action: 'away_reply',
+    replyText,
+    stampIso: now.toISOString(),
+  };
 }
 
 function buildBotReply(conv, userInput, buttonId) {
@@ -411,6 +542,10 @@ function buildBotReply(conv, userInput, buttonId) {
     );
   }
   if (!targetNode) {
+    const aiCfg = cfg.aiAgent || {};
+    if (aiCfg.enabled && aiCfg.fallbackWhenNoFlowMatch && !buttonId) {
+      return { useAiAgent: true, nodeInstruction: '' };
+    }
     if (cfg.numberMode === 'centralized' && state.branches.length > 1 && !conv.branchId) {
       return {
         text: '¡Hola! Bienvenido. Selecciona la *sucursal* más cercana para atenderte:',
@@ -434,6 +569,13 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   conv.currentNodeId = targetNode.id;
+
+  if (targetNode.type === 'ai_agent') {
+    return {
+      useAiAgent: true,
+      nodeInstruction: targetNode.messageBody || '',
+    };
+  }
 
   if (targetNode.type === 'handoff') {
     conv.controlMode = 'human';
@@ -503,6 +645,38 @@ function buildBotReply(conv, userInput, buttonId) {
       description: o.description,
     })),
   };
+}
+
+async function downloadMediaAsBase64(creds, mediaId) {
+  if (!mediaId || !creds) return null;
+  const use360 = is360Dialog(creds);
+  if (use360 ? !creds.d360ApiKey : !creds.accessToken) return null;
+  try {
+    const authHeaders = use360
+      ? { 'D360-API-KEY': String(creds.d360ApiKey).trim() }
+      : { Authorization: `Bearer ${creds.accessToken}` };
+    const version = creds.apiVersion || 'v25.0';
+    const metaUrl = use360
+      ? `${D360_CLOUD_BASE}/${mediaId}`
+      : `https://graph.facebook.com/${version}/${mediaId}`;
+    const metaResp = await fetch(metaUrl, { headers: authHeaders });
+    const metaInfo = await metaResp.json().catch(() => ({}));
+    if (!metaResp.ok || !metaInfo?.url) return null;
+
+    const downloadUrl = use360
+      ? String(metaInfo.url).replace(/^https:\/\/lookaside\.fbsbx\.com/i, D360_CLOUD_BASE)
+      : metaInfo.url;
+    const fileResp = await fetch(downloadUrl, { headers: authHeaders });
+    if (!fileResp.ok) return null;
+    const arrayBuf = await fileResp.arrayBuffer();
+    if (arrayBuf.byteLength > 8 * 1024 * 1024) return null; // Máx 8 MB para inlineData
+    return {
+      base64: Buffer.from(arrayBuf).toString('base64'),
+      mimeType: metaInfo.mime_type || fileResp.headers.get('content-type') || 'application/octet-stream',
+    };
+  } catch {
+    return null;
+  }
 }
 
 function readBodyBuffer(req, maxBytes) {
@@ -593,6 +767,8 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
         let mediaType;
         let mediaUrl;
         let mediaFilename;
+        let incomingMediaId = '';
+        let incomingLocation = null;
         if (msg.type === 'text') {
           userText = msg.text?.body || '';
         } else if (msg.type === 'interactive') {
@@ -603,8 +779,16 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
             buttonId = msg.interactive.list_reply.id || '';
             userText = msg.interactive.list_reply.title || buttonId;
           }
+        } else if (msg.type === 'location' && msg.location) {
+          const lat = Number(msg.location.latitude);
+          const lng = Number(msg.location.longitude);
+          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+            incomingLocation = { lat, lng };
+          }
+          userText = msg.location.address || msg.location.name || `[Ubicación GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
         } else if (msg.type === 'image' && msg.image?.id) {
           mediaType = 'image';
+          incomingMediaId = msg.image.id;
           mediaUrl = buildMediaProxyUrl(msg.image.id, resolved?.branchId);
           userText = msg.image.caption || '';
         } else if (msg.type === 'sticker' && msg.sticker?.id) {
@@ -618,6 +802,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           userText = msg.video.caption || '';
         } else if (msg.type === 'audio' && msg.audio?.id) {
           mediaType = 'audio';
+          incomingMediaId = msg.audio.id;
           mediaUrl = buildMediaProxyUrl(msg.audio.id, resolved?.branchId);
           userText = '';
         } else if (msg.type === 'document' && msg.document?.id) {
@@ -673,36 +858,114 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           conv.pausedUntil = undefined;
         }
 
-        // Auto-respuesta del chatbot
-        if (state.config?.autoReplyEnabled !== false && conv.controlMode === 'bot') {
-          const reply = buildBotReply(conv, userText, buttonId);
-          const sendRes = await sendInteractiveOrText(
-            creds,
-            fromPhone,
-            reply.text,
-            reply.interactiveType,
-            reply.options
-          );
+        // Auto-respuesta del chatbot (respeta esquema 24/7, 24/6 o horario personalizado)
+        if (conv.controlMode === 'bot') {
+          const decision = evaluateAutoReplySchedule(state.config, conv);
+          let reply = null;
+          if (decision.action === 'bot_flow') {
+            const aiCfg = (state.config && state.config.aiAgent) || {};
+            const wantsMultimodalAi =
+              aiCfg.enabled &&
+              (incomingLocation ||
+                (mediaType === 'audio' && aiCfg.enableVoiceNotes && incomingMediaId) ||
+                (mediaType === 'image' && aiCfg.enablePaymentVoucherVision && incomingMediaId));
 
-          conv.messages.push({
-            id: sendRes.messageId || `bot_${Date.now()}`,
-            sender: 'bot',
-            text: reply.text,
-            timestamp: new Date().toISOString(),
-            status: sendRes.ok ? 'sent' : 'failed',
-            interactiveType: reply.interactiveType,
-            buttons: reply.options,
-          });
+            const flowReply = wantsMultimodalAi
+              ? { useAiAgent: true, nodeInstruction: '' }
+              : buildBotReply(conv, userText, buttonId);
 
-          appendLog({
-            direction: 'outbound',
-            channelType: 'chatbot_flow',
-            branchId: conv.branchId || 'central',
-            toPhone: fromPhone,
-            summary: reply.text.slice(0, 120),
-            status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
-            errorMessage: sendRes.ok ? undefined : sendRes.error,
-          });
+            if (flowReply && flowReply.useAiAgent) {
+              let mediaData = null;
+              if (incomingMediaId && (mediaType === 'audio' || mediaType === 'image')) {
+                mediaData = await downloadMediaAsBase64(creds, incomingMediaId);
+              }
+              try {
+                const aiRes = await runAiAgentTurn({
+                  conv,
+                  userText,
+                  mediaData,
+                  location: incomingLocation,
+                  state,
+                  nodeInstruction: flowReply.nodeInstruction || '',
+                  onOrderCreated: (newOrder) => {
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'whatsapp_order_created',
+                        branchId: newOrder.tenantId || 'all',
+                        order: newOrder,
+                      });
+                    }
+                  },
+                });
+                if (aiRes.ok && aiRes.replyText) {
+                  reply = {
+                    text: aiRes.replyText,
+                    interactiveType: 'text',
+                    options: [],
+                  };
+                }
+              } catch (aiErr) {
+                console.warn('[WhatsAppAiAgent] Fallback por error Gemini:', aiErr.message);
+              }
+              if (!reply) {
+                // Respaldo seguro al nodo bienvenida si Gemini falla o falta API key
+                const fallbackNode =
+                  (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+                reply = fallbackNode
+                  ? {
+                      text: String(fallbackNode.messageBody || '').replace(
+                        /\{\{link_tienda\}\}/g,
+                        state.config?.storefrontBaseUrl || ''
+                      ),
+                      interactiveType: fallbackNode.interactionType || 'buttons',
+                      options: (fallbackNode.options || []).map((o) => ({
+                        id: `node:${o.nextNodeId}`,
+                        label: o.label,
+                      })),
+                    }
+                  : null;
+              }
+            } else {
+              reply = flowReply;
+            }
+          } else if (decision.action === 'away_reply') {
+            conv.lastOffHoursReplyAt = decision.stampIso;
+            reply = {
+              text: decision.replyText,
+              interactiveType: 'text',
+              options: [],
+            };
+          }
+
+          if (reply) {
+            const sendRes = await sendInteractiveOrText(
+              creds,
+              fromPhone,
+              reply.text,
+              reply.interactiveType,
+              reply.options
+            );
+
+            conv.messages.push({
+              id: sendRes.messageId || `bot_${Date.now()}`,
+              sender: 'bot',
+              text: reply.text,
+              timestamp: new Date().toISOString(),
+              status: sendRes.ok ? 'sent' : 'failed',
+              interactiveType: reply.interactiveType,
+              buttons: reply.options,
+            });
+
+            appendLog({
+              direction: 'outbound',
+              channelType: 'chatbot_flow',
+              branchId: conv.branchId || 'central',
+              toPhone: fromPhone,
+              summary: reply.text.slice(0, 120),
+              status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+              errorMessage: sendRes.ok ? undefined : sendRes.error,
+            });
+          }
         }
 
         persistState();
@@ -751,7 +1014,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           const resolved = resolveCredentials(null, incomingPhoneNumberId);
           const creds = resolved ? resolved.creds : null;
 
-          if (creds && creds.appSecret) {
+          if (creds && !is360Dialog(creds) && creds.appSecret) {
             const sig = String(req.headers['x-hub-signature-256'] || '');
             if (!verifyMetaSignature(rawBuf, sig, creds.appSecret)) {
               appendLog({
@@ -786,12 +1049,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 3. Sincronizar configuración, flujos, catálogo y pedidos desde el ERP
+  // 3. Sincronizar configuración, flujos, catálogo, Gemini y pedidos desde el ERP
   if (pathname === '/api/whatsapp/config' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
       if (payload.config) state.config = payload.config;
+      if (typeof payload.brandName === 'string') state.brandName = payload.brandName;
+      if (payload.geminiConfig && typeof payload.geminiConfig === 'object') {
+        state.geminiConfig = payload.geminiConfig;
+      }
       if (Array.isArray(payload.catalog)) state.catalog = payload.catalog;
       if (Array.isArray(payload.branches)) state.branches = payload.branches;
       if (Array.isArray(payload.orders)) state.orders = payload.orders;
@@ -800,6 +1067,87 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       res.end(JSON.stringify({ ok: true, syncedAt: new Date().toISOString() }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3B. Simulador en vivo del Agente IA (sin enviar mensajes reales a Meta)
+  if (pathname === '/api/whatsapp/ai-simulate' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const sessionId = String(payload.sessionId || 'sim_default');
+
+      if (payload.reset || !simulatorSessions[sessionId]) {
+        simulatorSessions[sessionId] = {
+          id: sessionId,
+          customerPhone: String(payload.customerPhone || '51999888777'),
+          customerName: String(payload.customerName || 'Cliente Simulador'),
+          branchId: (Array.isArray(payload.branches) && payload.branches[0]?.id) || 'tenant-1',
+          controlMode: 'bot',
+          cart: [],
+          messages: [],
+        };
+      }
+
+      const simConv = simulatorSessions[sessionId];
+      const userText = String(payload.userText || '').trim();
+      if (payload.reset && !userText) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, replyText: '', toolTrace: [], cart: [] }));
+        return true;
+      }
+
+      simConv.messages.push({
+        id: `sim_in_${Date.now()}`,
+        sender: 'customer',
+        text: userText,
+        timestamp: new Date().toISOString(),
+      });
+
+      const simState = {
+        config: payload.config || state.config,
+        brandName: payload.brandName || state.brandName || 'GastroERP',
+        geminiConfig: payload.geminiConfig || state.geminiConfig,
+        catalog: Array.isArray(payload.catalog) ? payload.catalog : state.catalog,
+        branches: Array.isArray(payload.branches) ? payload.branches : state.branches,
+        orders: Array.isArray(payload.orders) ? [...payload.orders] : [...state.orders],
+      };
+
+      const aiRes = await runAiAgentTurn({
+        conv: simConv,
+        userText,
+        location: payload.location || null,
+        state: simState,
+      });
+
+      if (!aiRes.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: aiRes.error || 'Error ejecutando Agente IA' }));
+        return true;
+      }
+
+      simConv.messages.push({
+        id: `sim_bot_${Date.now()}`,
+        sender: 'bot',
+        text: aiRes.replyText,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          replyText: aiRes.replyText,
+          toolTrace: aiRes.toolTrace || [],
+          cart: simConv.cart || [],
+          createdOrder: aiRes.createdOrder || undefined,
+          handoffTriggered: Boolean(aiRes.handoffTriggered),
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
     }
     return true;
@@ -955,16 +1303,21 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const resolved = resolveCredentials(branchId, null);
       const creds = resolved ? resolved.creds : null;
 
-      if (!mediaId || !creds || !creds.accessToken) {
+      const use360 = is360Dialog(creds);
+      if (!mediaId || !creds || (use360 ? !creds.d360ApiKey : !creds.accessToken)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'Media o credenciales no disponibles' }));
         return true;
       }
 
+      const authHeaders = use360
+        ? { 'D360-API-KEY': String(creds.d360ApiKey).trim() }
+        : { Authorization: `Bearer ${creds.accessToken}` };
       const version = creds.apiVersion || 'v25.0';
-      const metaResp = await fetch(`https://graph.facebook.com/${version}/${mediaId}`, {
-        headers: { Authorization: `Bearer ${creds.accessToken}` },
-      });
+      const metaUrl = use360
+        ? `${D360_CLOUD_BASE}/${mediaId}`
+        : `https://graph.facebook.com/${version}/${mediaId}`;
+      const metaResp = await fetch(metaUrl, { headers: authHeaders });
       const metaInfo = await metaResp.json().catch(() => ({}));
       if (!metaResp.ok || !metaInfo?.url) {
         res.writeHead(metaResp.status || 502, { 'Content-Type': 'application/json' });
@@ -972,9 +1325,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
-      const fileResp = await fetch(metaInfo.url, {
-        headers: { Authorization: `Bearer ${creds.accessToken}` },
-      });
+      const downloadUrl = use360
+        ? String(metaInfo.url).replace(/^https:\/\/lookaside\.fbsbx\.com/i, D360_CLOUD_BASE)
+        : metaInfo.url;
+      const fileResp = await fetch(downloadUrl, { headers: authHeaders });
       if (!fileResp.ok) {
         res.writeHead(fileResp.status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: `Error descargando media (${fileResp.status})` }));
@@ -997,11 +1351,51 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 6. Probar credenciales oficiales de Meta Graph API
+  // 6. Probar credenciales oficiales (Meta Cloud API o 360dialog Cloud API)
   if (pathname === '/api/whatsapp/test-connection' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
-      const { phoneNumberId, accessToken, apiVersion = 'v25.0' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const {
+        provider = 'meta_cloud',
+        d360ApiKey = '',
+        phoneNumberId,
+        accessToken,
+        apiVersion = 'v25.0',
+      } = JSON.parse(rawBuf.toString('utf8') || '{}');
+
+      if (provider === '360dialog') {
+        if (!d360ApiKey || !String(d360ApiKey).trim()) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'D360-API-KEY es obligatoria para 360dialog' }));
+          return true;
+        }
+        const resp = await fetch(`${D360_CLOUD_BASE}/v1/configs/webhook`, {
+          method: 'GET',
+          headers: { 'D360-API-KEY': String(d360ApiKey).trim() },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: data?.meta?.developer_message || data?.error?.message || `Error HTTP ${resp.status}`,
+            })
+          );
+          return true;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            verifiedName: '360dialog Cloud API',
+            displayPhoneNumber: phoneNumberId || 'Canal 360dialog activo',
+            webhookUrl: data?.url || '',
+          })
+        );
+        return true;
+      }
+
       if (!phoneNumberId || !accessToken) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'Phone Number ID y Access Token son obligatorios' }));
@@ -1025,6 +1419,44 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           qualityRating: data.quality_rating,
         })
       );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 6B. Registrar URL del Webhook automáticamente en 360dialog Cloud API
+  if (pathname === '/api/whatsapp/register-360dialog-webhook' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { d360ApiKey = '', webhookUrl = '' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      if (!d360ApiKey.trim() || !webhookUrl.trim()) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'D360-API-KEY y URL del Webhook son obligatorias' }));
+        return true;
+      }
+      const resp = await fetch(`${D360_CLOUD_BASE}/v1/configs/webhook`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'D360-API-KEY': String(d360ApiKey).trim(),
+        },
+        body: JSON.stringify({ url: String(webhookUrl).trim() }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.meta?.developer_message || data?.error?.message || `Error HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, webhookUrl: data?.url || webhookUrl }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

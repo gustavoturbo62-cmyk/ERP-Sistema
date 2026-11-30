@@ -425,17 +425,17 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
         }`}
       >
         {/* Top Brand, Store Attendance Kiosk Toggle & Theme Bar */}
-        <header className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             {activeLogo ? (
               <img
                 src={activeLogo}
                 alt={customization.appName}
-                className="h-10 w-10 rounded-xl object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 shadow-sm shrink-0"
+                className="h-9 w-9 rounded-xl object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 shadow-sm shrink-0"
               />
             ) : (
               <div
-                className="h-10 w-10 rounded-xl flex items-center justify-center text-white font-bold text-base shadow-sm shrink-0"
+                className="h-9 w-9 rounded-xl flex items-center justify-center text-white font-bold text-base shadow-sm shrink-0"
                 style={{ backgroundColor: customization.primaryColor }}
               >
                 {customization.collapsedLogo || '🍕'}
@@ -445,14 +445,16 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
               <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-950 dark:text-white truncate block">
                 {customization.appName}
               </span>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1.5">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 min-w-0">
                 <Store className="h-3 w-3 shrink-0" style={{ color: customization.primaryColor }} />
-                {tenants.length} sucursales · RUC {companyInfo.taxId}
+                <span className="truncate whitespace-nowrap">
+                  {tenants.length} sucursales · RUC {companyInfo.taxId}
+                </span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
             <button
               type="button"
               onClick={() => {
@@ -466,7 +468,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
               }}
               aria-pressed={panelMode === 'attendance_kiosk'}
               title="Abrir Reloj Biométrico / Marcador de Asistencia"
-              className={`h-10 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`h-9 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 panelMode === 'attendance_kiosk'
                   ? 'saas-option-active'
                   : 'saas-subcard text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white'
@@ -474,7 +476,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
             >
               <Clock className="h-3.5 w-3.5 shrink-0" style={{ color: customization.primaryColor }} />
               <span className="hidden sm:inline">
-                {panelMode === 'attendance_kiosk' ? 'Volver a Login' : 'Reloj Asistencia'}
+                {panelMode === 'attendance_kiosk' ? 'Login' : 'Asistencia'}
               </span>
             </button>
 
@@ -484,7 +486,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                 updateCustomization({ themePreference: isDarkResolved ? 'light' : 'dark' })
               }
               aria-label={isDarkResolved ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="h-10 w-10 rounded-xl saas-subcard flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 shrink-0"
+              className="h-9 w-9 rounded-xl saas-subcard flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 shrink-0"
             >
               {isDarkResolved ? (
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -498,10 +500,10 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                 type="button"
                 onClick={onNavigateToStore}
                 title="Volver a la Tienda Virtual de Clientes"
-                className="h-10 px-3 rounded-xl saas-subcard text-xs font-bold flex items-center gap-1.5 text-amber-500 hover:text-amber-400 transition-all whitespace-nowrap shrink-0"
+                className="h-9 px-2.5 rounded-xl saas-subcard text-[11px] font-bold flex items-center gap-1.5 text-amber-500 hover:text-amber-400 transition-all whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Tienda Virtual</span>
+                <span className="hidden sm:inline">Tienda</span>
               </button>
             )}
           </div>

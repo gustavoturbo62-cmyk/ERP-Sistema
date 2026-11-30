@@ -42,8 +42,8 @@ const TenantsTab = lazy(() =>
 const AuditHealthTab = lazy(() =>
   import('../tabs/AuditHealthTab').then(m => ({ default: m.AuditHealthTab }))
 );
-const DriveTab = lazy(() =>
-  import('../tabs/DriveTab').then(m => ({ default: m.DriveTab }))
+const ApiConnectionsTab = lazy(() =>
+  import('../tabs/ApiConnectionsTab').then(m => ({ default: m.ApiConnectionsTab }))
 );
 const ConnectionsTab = lazy(() =>
   import('../tabs/ConnectionsTab').then(m => ({ default: m.ConnectionsTab }))
@@ -62,7 +62,7 @@ import {
   ShieldCheck,
   Network,
   Activity,
-  Cloud,
+  Plug,
   Bot,
   Terminal,
   Search,
@@ -94,7 +94,7 @@ export const SETTINGS_TABS: TabItem[] = [
   { id: 'roles', label: 'Matriz RBAC', category: 'Empresa, Sedes y RBAC', icon: ShieldCheck, badge: '23 Mód', requiredPermission: 'settings:roles' },
   { id: 'tenants', label: 'Sucursales y Locales', category: 'Empresa, Sedes y RBAC', icon: Network, requiredPermission: 'settings:manage' },
   { id: 'audit', label: 'Auditoría y Salud', category: 'Empresa, Sedes y RBAC', icon: Activity, badge: 'Live', requiredPermission: 'settings:view' },
-  { id: 'drive', label: 'Google Drive Cloud', category: 'Cloud y DevOps', icon: Cloud, requiredPermission: 'settings:manage' },
+  { id: 'api-connections', label: 'Conexiones API', category: 'Cloud y DevOps', icon: Plug, badge: 'Meta', requiredPermission: 'settings:manage' },
   { id: 'connections', label: 'Google Gemini AI', category: 'Cloud y DevOps', icon: Bot, badge: 'IA', requiredPermission: 'settings:manage' },
   { id: 'system-update', label: 'Servidor y DevOps', category: 'Cloud y DevOps', icon: Terminal, badge: 'v2.8', requiredPermission: 'settings:system_update' },
 ];
@@ -130,7 +130,7 @@ export const SettingsView: React.FC = () => {
       case 'roles': return <RolesTab />;
       case 'tenants': return <TenantsTab />;
       case 'audit': return <AuditHealthTab />;
-      case 'drive': return <DriveTab />;
+      case 'api-connections': return <ApiConnectionsTab />;
       case 'connections': return <ConnectionsTab />;
       case 'system-update': return <SystemUpdateTab />;
       default: return <IdentityTab />;

@@ -2099,7 +2099,7 @@ export const ProductCatalogView: React.FC = () => {
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs shadow-xs"
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-500 text-zinc-950 font-bold text-xs shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Crear Primer Producto</span>
@@ -2145,7 +2145,7 @@ export const ProductCatalogView: React.FC = () => {
                   </h4>
                   <div className="flex items-center gap-1 mt-1 flex-wrap">
                     {prod.productType === 'half_and_half' && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-zinc-950 text-amber-400 border border-amber-400/50">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-zinc-950 text-brand-400 border border-amber-400/50">
                         Mitad y Mitad
                       </span>
                     )}
@@ -2160,7 +2160,7 @@ export const ProductCatalogView: React.FC = () => {
                       </span>
                     )}
                     {prod.badge && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-500 text-zinc-950">
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-brand-500 text-zinc-950">
                         {prod.badge}
                       </span>
                     )}
@@ -2197,14 +2197,14 @@ export const ProductCatalogView: React.FC = () => {
                           />
                         )}
                         <span>{s.name}:</span>
-                        <strong className="text-amber-600 dark:text-amber-400 font-bold">
+                        <strong className="text-brand-600 dark:text-brand-400 font-bold">
                           S/ {resolveSizePrice(prod, s, activeTenant?.id).toFixed(2)}
                         </strong>
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  <span className="text-xs font-bold text-brand-600 dark:text-brand-400">
                     Precio base: S/ {resolveProductBasePrice(prod, activeTenant?.id).toFixed(2)}
                   </span>
                 )}
@@ -2214,7 +2214,7 @@ export const ProductCatalogView: React.FC = () => {
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
                 <div className="flex items-center gap-2.5 text-[11px] text-zinc-500 dark:text-zinc-400">
                   <span className="flex items-center gap-1">
-                    <Sliders className="w-3 h-3 text-amber-500 shrink-0" />
+                    <Sliders className="w-3 h-3 text-brand-500 shrink-0" />
                     <span>
                       {(prod.subOptions || []).filter((o) => o.enabled !== false).length} grupos ({
                         (prod.subOptions || []).reduce((acc, g) => acc + (g.choices?.length || 0), 0)
@@ -2222,7 +2222,7 @@ export const ProductCatalogView: React.FC = () => {
                     </span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <Sparkles className="w-3 h-3 text-brand-500 shrink-0" />
                     <span>{(prod.allowedExtras || []).filter((e) => e.enabled !== false).length} extras</span>
                   </span>
                 </div>
@@ -3066,9 +3066,9 @@ export const ProductCatalogView: React.FC = () => {
 
                   {/* Add Size Form */}
                   {isAddingSize && (
-                    <div className="p-4 bg-white dark:bg-zinc-900 rounded-2xl border-2 border-amber-500/40 space-y-3 shadow-md">
+                    <div className="p-4 bg-white dark:bg-zinc-900 rounded-2xl border-2 border-brand-500/40 space-y-3 shadow-md">
                       <h4 className="text-xs font-black text-zinc-900 dark:text-white flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5 text-amber-500" /> Nuevo Tamaño
+                        <Plus className="w-3.5 h-3.5 text-brand-500" /> Nuevo Tamaño
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                         <div className="sm:col-span-2">
@@ -3103,7 +3103,7 @@ export const ProductCatalogView: React.FC = () => {
                             step="0.5"
                             value={newSizePrice}
                             onChange={(e) => setNewSizePrice(parseFloat(e.target.value) || 0)}
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs text-zinc-900 dark:text-white font-black text-amber-600"
+                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs text-zinc-900 dark:text-white font-black text-brand-600"
                           />
                         </div>
                       </div>
@@ -3135,7 +3135,7 @@ export const ProductCatalogView: React.FC = () => {
                               onSelect: (url) => setNewSizeImage(url),
                             })
                           }
-                          className="py-1.5 px-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:text-zinc-950 text-xs font-black flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
+                          className="py-1.5 px-3 rounded-xl border border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-zinc-950 text-xs font-black flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
                         >
                           <FileImage className="w-3.5 h-3.5" />
                           <span>Galería</span>
@@ -3161,7 +3161,7 @@ export const ProductCatalogView: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleAddNewSize}
-                        className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black shadow-xs"
+                        className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 text-zinc-950 text-xs font-black shadow-xs"
                       >
                         Confirmar Tamaño
                       </button>
@@ -3206,7 +3206,7 @@ export const ProductCatalogView: React.FC = () => {
                                     step="0.5"
                                     value={editSizePrice}
                                     onChange={e => setEditSizePrice(parseFloat(e.target.value) || 0)}
-                                    className="w-full px-2.5 py-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-bold text-amber-500"
+                                    className="w-full px-2.5 py-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-bold text-brand-500"
                                   />
                                 </div>
                               </div>
@@ -3224,7 +3224,7 @@ export const ProductCatalogView: React.FC = () => {
                                       onSelect: (url) => setEditSizeImage(url),
                                     })
                                   }
-                                  className="text-[11px] font-bold px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:text-zinc-950 flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
+                                  className="text-[11px] font-bold px-2 py-1 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-zinc-950 flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
                                 >
                                   <FileImage className="w-3 h-3" />
                                   <span>Galería</span>
@@ -3289,7 +3289,7 @@ export const ProductCatalogView: React.FC = () => {
                                     {sz.name}
                                   </span>
                                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
-                                    {sz.slices} cortes • <strong className="text-amber-500">S/ {sz.price.toFixed(2)}</strong>
+                                    {sz.slices} cortes • <strong className="text-brand-500">S/ {sz.price.toFixed(2)}</strong>
                                   </span>
                                 </div>
                               </div>
@@ -3392,7 +3392,7 @@ export const ProductCatalogView: React.FC = () => {
                         }}
                         className={`rounded-2xl border-2 bg-white dark:bg-zinc-900 p-4 sm:p-5 space-y-4 shadow-sm transition-all ${
                           isGroupDropTarget
-                            ? 'border-amber-500 ring-2 ring-amber-400/30'
+                            ? 'border-brand-500 ring-2 ring-brand-400/30'
                             : 'border-zinc-200 dark:border-zinc-800'
                         }`}
                       >
@@ -3437,7 +3437,7 @@ export const ProductCatalogView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDuplicateGroup(group.id)}
-                            className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors shrink-0"
+                            className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-brand-600 hover:bg-amber-50 dark:hover:bg-brand-950/30 transition-colors shrink-0"
                             title="Duplicar grupo"
                           >
                             <Copy className="w-4 h-4" />
@@ -3577,7 +3577,7 @@ export const ProductCatalogView: React.FC = () => {
                                 }}
                                 className={`rounded-2xl border bg-zinc-50/60 dark:bg-zinc-950/40 p-3.5 space-y-3 transition-all ${
                                   isChoiceDropTarget
-                                    ? 'border-amber-500 ring-2 ring-amber-400/30'
+                                    ? 'border-brand-500 ring-2 ring-brand-400/30'
                                     : 'border-zinc-200 dark:border-zinc-800'
                                 }`}
                               >
@@ -3622,7 +3622,7 @@ export const ProductCatalogView: React.FC = () => {
                                                 onSelect: (url) => handleUpdateChoice(group.id, choice.id, { imageUrl: url }),
                                               })
                                             }
-                                            className="p-1 rounded-md bg-amber-500 text-zinc-950 hover:bg-amber-400"
+                                            className="p-1 rounded-md bg-brand-500 text-zinc-950 hover:bg-brand-400"
                                             title="Cambiar desde Galería"
                                           >
                                             <FileImage className="w-3 h-3" />
@@ -3648,7 +3648,7 @@ export const ProductCatalogView: React.FC = () => {
                                               onSelect: (url) => handleUpdateChoice(group.id, choice.id, { imageUrl: url }),
                                             })
                                           }
-                                          className="w-full h-full flex flex-col items-center justify-center text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                                          className="w-full h-full flex flex-col items-center justify-center text-brand-600 dark:text-brand-400 hover:bg-brand-500/10 transition-colors"
                                           title="Elegir desde Galería de Medios"
                                         >
                                           <ImageIcon className="w-4 h-4" />
@@ -3686,7 +3686,7 @@ export const ProductCatalogView: React.FC = () => {
                                       step="0.5"
                                       value={choice.priceDelta}
                                       onChange={(e) => handleUpdateChoice(group.id, choice.id, { priceDelta: parseFloat(e.target.value) || 0 })}
-                                      className="w-16 bg-transparent text-xs font-black text-amber-500 focus:outline-none"
+                                      className="w-16 bg-transparent text-xs font-black text-brand-500 focus:outline-none"
                                     />
                                   </div>
 
@@ -3694,7 +3694,7 @@ export const ProductCatalogView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleDuplicateChoice(group.id, choice.id)}
-                                    className="p-2 rounded-xl text-zinc-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors shrink-0"
+                                    className="p-2 rounded-xl text-zinc-400 hover:text-brand-600 hover:bg-amber-50 dark:hover:bg-brand-950/30 transition-colors shrink-0"
                                     title="Duplicar opción"
                                   >
                                     <Copy className="w-4 h-4" />
@@ -3797,7 +3797,7 @@ export const ProductCatalogView: React.FC = () => {
                                                         handleUpdateNestedChoice(group.id, choice.id, nested.id, { imageUrl: url }),
                                                     })
                                                   }
-                                                  className="w-full h-full flex items-center justify-center text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                                                  className="w-full h-full flex items-center justify-center text-brand-600 dark:text-brand-400 hover:bg-brand-500/10"
                                                   title="Elegir desde Galería"
                                                 >
                                                   <ImageIcon className="w-3.5 h-3.5" />
@@ -3871,7 +3871,7 @@ export const ProductCatalogView: React.FC = () => {
                                                     priceDelta: parseFloat(e.target.value) || 0,
                                                   })
                                                 }
-                                                className="w-14 px-1.5 py-0.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded text-xs font-bold text-amber-500"
+                                                className="w-14 px-1.5 py-0.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded text-xs font-bold text-brand-500"
                                               />
                                             </div>
 
@@ -3918,7 +3918,7 @@ export const ProductCatalogView: React.FC = () => {
                                   <label
                                     className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                                       choice.isRecommended
-                                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-800 dark:text-amber-300'
+                                        ? 'bg-brand-500/20 border-brand-500/50 text-brand-800 dark:text-brand-300'
                                         : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
                                     }`}
                                   >
@@ -3932,7 +3932,7 @@ export const ProductCatalogView: React.FC = () => {
                                       }
                                       className="hidden"
                                     />
-                                    <Star className="w-3.5 h-3.5 text-amber-500" />
+                                    <Star className="w-3.5 h-3.5 text-brand-500" />
                                     <span>Recomendado</span>
                                   </label>
 
@@ -4135,9 +4135,9 @@ export const ProductCatalogView: React.FC = () => {
 
                 {/* Add Extra Form */}
                 {isAddingExtra && (
-                  <div className="p-4 bg-white dark:bg-zinc-900 rounded-2xl border-2 border-amber-500/40 space-y-3 shadow-md">
+                  <div className="p-4 bg-white dark:bg-zinc-900 rounded-2xl border-2 border-brand-500/40 space-y-3 shadow-md">
                     <h4 className="text-xs font-black text-zinc-900 dark:text-white flex items-center gap-1.5">
-                      <Plus className="w-3.5 h-3.5 text-amber-500" /> Nuevo Adicional / Extra
+                      <Plus className="w-3.5 h-3.5 text-brand-500" /> Nuevo Adicional / Extra
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -4170,7 +4170,7 @@ export const ProductCatalogView: React.FC = () => {
                           step="0.5"
                           value={newExtraPrice}
                           onChange={(e) => setNewExtraPrice(parseFloat(e.target.value) || 0)}
-                          className="w-full px-2.5 py-1.5 rounded-xl border text-xs font-bold text-amber-500"
+                          className="w-full px-2.5 py-1.5 rounded-xl border text-xs font-bold text-brand-500"
                         />
                       </div>
                     </div>
@@ -4202,7 +4202,7 @@ export const ProductCatalogView: React.FC = () => {
                             onSelect: (url) => setNewExtraImage(url),
                           })
                         }
-                        className="py-1.5 px-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:text-zinc-950 text-xs font-black flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
+                        className="py-1.5 px-3 rounded-xl border border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-zinc-950 text-xs font-black flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
                       >
                         <FileImage className="w-3.5 h-3.5" />
                         <span>Galería</span>
@@ -4233,7 +4233,7 @@ export const ProductCatalogView: React.FC = () => {
                           type="checkbox"
                           checked={newExtraIsIncluded}
                           onChange={(e) => setNewExtraIsIncluded(e.target.checked)}
-                          className="w-4 h-4 rounded text-amber-500"
+                          className="w-4 h-4 rounded text-brand-500"
                         />
                         <span>Está Incluido en el Producto (Gratis por defecto)</span>
                       </label>
@@ -4243,7 +4243,7 @@ export const ProductCatalogView: React.FC = () => {
                           type="checkbox"
                           checked={newExtraHasCond}
                           onChange={(e) => setNewExtraHasCond(e.target.checked)}
-                          className="w-4 h-4 rounded text-amber-500"
+                          className="w-4 h-4 rounded text-brand-500"
                         />
                         <span>Activar Regla Condicional de Precio por Cantidad</span>
                       </label>
@@ -4276,7 +4276,7 @@ export const ProductCatalogView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleAddExtraModifier}
-                      className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 text-xs font-black shadow-xs"
+                      className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-brand-500 text-zinc-950 text-xs font-black shadow-xs"
                     >
                       Confirmar y Guardar Adicional
                     </button>
@@ -4312,7 +4312,7 @@ export const ProductCatalogView: React.FC = () => {
                                   step="0.5"
                                   value={editExtraPrice}
                                   onChange={e => setEditExtraPrice(parseFloat(e.target.value) || 0)}
-                                  className="w-full px-2.5 py-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-bold text-amber-500"
+                                  className="w-full px-2.5 py-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-bold text-brand-500"
                                 />
                               </div>
                             </div>
@@ -4330,7 +4330,7 @@ export const ProductCatalogView: React.FC = () => {
                                     onSelect: (url) => setEditExtraImage(url),
                                   })
                                 }
-                                className="text-[11px] font-bold px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500 hover:text-zinc-950 flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
+                                className="text-[11px] font-bold px-2 py-1 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-zinc-950 flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
                               >
                                 <FileImage className="w-3 h-3" />
                                 <span>Galería</span>
@@ -4367,7 +4367,7 @@ export const ProductCatalogView: React.FC = () => {
                                 type="checkbox"
                                 checked={editExtraIncluded}
                                 onChange={e => setEditExtraIncluded(e.target.checked)}
-                                className="w-3.5 h-3.5 rounded text-amber-500"
+                                className="w-3.5 h-3.5 rounded text-brand-500"
                               />
                               <span>Incluido por defecto</span>
                             </label>
@@ -4397,7 +4397,7 @@ export const ProductCatalogView: React.FC = () => {
                                 <img src={extra.imageUrl} alt={extra.name} className="w-10 h-10 rounded-xl object-cover shrink-0" />
                               ) : (
                                 <div className="w-10 h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 shrink-0">
-                                  <Sparkles className="w-4 h-4 text-amber-500" />
+                                  <Sparkles className="w-4 h-4 text-brand-500" />
                                 </div>
                               )}
                               <div className="min-w-0">
@@ -4411,7 +4411,7 @@ export const ProductCatalogView: React.FC = () => {
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[11px] text-amber-500 font-bold block">
+                                <span className="text-[11px] text-brand-500 font-bold block">
                                   +S/ {extra.price.toFixed(2)}
                                   {extra.conditionalRule && (
                                     <span className="text-zinc-400 text-[10px] ml-1">
@@ -4524,7 +4524,7 @@ export const ProductCatalogView: React.FC = () => {
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950 shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
+                <div className="w-10 h-10 rounded-2xl bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-brand-500 shrink-0">
                   <FolderPlus className="w-5 h-5" />
                 </div>
                 <div>
@@ -4555,7 +4555,7 @@ export const ProductCatalogView: React.FC = () => {
               {/* Form */}
               <form onSubmit={handleSaveCategory} className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  <span className="text-xs font-black uppercase tracking-wider text-brand-600 dark:text-brand-400">
                     {editingCategoryId ? '✏️ Modificar Categoría' : '✨ Nueva Categoría'}
                   </span>
                   {editingCategoryId && (
@@ -4580,7 +4580,7 @@ export const ProductCatalogView: React.FC = () => {
                     value={catFormName}
                     onChange={(e) => setCatFormName(e.target.value)}
                     placeholder="Ej: Pastas, Calzones, Postres, etc."
-                    className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                 </div>
 
@@ -4669,7 +4669,7 @@ export const ProductCatalogView: React.FC = () => {
                             value={catFormIconSvg}
                             onChange={(e) => setCatFormIconSvg(e.target.value)}
                             placeholder="O pega código <svg>...</svg> aquí"
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-mono text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-amber-500"
+                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-mono text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
                           />
                         </>
                       ) : (
@@ -4704,7 +4704,7 @@ export const ProductCatalogView: React.FC = () => {
                             value={catFormIconImageUrl}
                             onChange={(e) => setCatFormIconImageUrl(e.target.value)}
                             placeholder="https://... (URL de icono PNG o imagen)"
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-amber-500"
+                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
                           />
                         </>
                       )}
@@ -4741,7 +4741,7 @@ export const ProductCatalogView: React.FC = () => {
                               title={hex}
                               className={`w-5 h-5 rounded-full border transition-transform ${
                                 catFormIconColor.toLowerCase() === hex.toLowerCase()
-                                  ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-zinc-900 scale-110'
+                                  ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-zinc-900 scale-110'
                                   : 'border-zinc-300 dark:border-zinc-700'
                               }`}
                             />
@@ -4790,7 +4790,7 @@ export const ProductCatalogView: React.FC = () => {
                             title={hex === 'transparent' ? 'Sin fondo (transparente)' : hex}
                             className={`w-5 h-5 rounded-full border transition-transform ${
                               catFormIconBgColor.toLowerCase() === hex.toLowerCase()
-                                ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-zinc-900 scale-110'
+                                ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-zinc-900 scale-110'
                                 : 'border-zinc-300 dark:border-zinc-700'
                             }`}
                           />
@@ -4811,7 +4811,7 @@ export const ProductCatalogView: React.FC = () => {
                       value={catFormImageUrl}
                       onChange={(e) => setCatFormImageUrl(e.target.value)}
                       placeholder="https://... (URL de la imagen)"
-                      className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                     />
                     <div className="flex items-center gap-2">
                       <label className="flex-1 py-1.5 px-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-xs">
@@ -4868,7 +4868,7 @@ export const ProductCatalogView: React.FC = () => {
                   )}
                   <button
                     type="submit"
-                    className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black shadow-xs transition-colors"
+                    className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-400 text-zinc-950 text-xs font-black shadow-xs transition-colors"
                   >
                     {editingCategoryId ? 'Guardar Cambios' : 'Crear Categoría'}
                   </button>
@@ -4889,7 +4889,7 @@ export const ProductCatalogView: React.FC = () => {
                         key={c.id}
                         className={`flex items-center justify-between p-2.5 rounded-2xl border transition-all ${
                           isBeingEdited
-                            ? 'bg-amber-500/10 border-amber-500/50'
+                            ? 'bg-brand-500/10 border-brand-500/50'
                             : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800/80'
                         }`}
                       >
@@ -4930,7 +4930,7 @@ export const ProductCatalogView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleStartEditCategory(c)}
-                            className="p-1.5 rounded-lg bg-zinc-100 hover:bg-amber-100 dark:bg-zinc-800 dark:hover:bg-amber-950/40 text-zinc-600 dark:text-zinc-300 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
+                            className="p-1.5 rounded-lg bg-zinc-100 hover:bg-amber-100 dark:bg-zinc-800 dark:hover:bg-amber-950/40 text-zinc-600 dark:text-zinc-300 hover:text-brand-700 dark:hover:text-brand-400 transition-colors"
                             title="Editar categoría"
                           >
                             <Edit2 className="w-3.5 h-3.5" />

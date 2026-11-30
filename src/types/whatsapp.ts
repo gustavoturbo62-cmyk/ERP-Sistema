@@ -5,6 +5,22 @@ export type WhatsAppSalesMode = 'in_chat_order' | 'storefront_link';
 
 export type WhatsAppInteractionType = 'text' | 'buttons' | 'list';
 
+export type WhatsAppScheduleMode = '24_7' | '24_6' | 'custom';
+export type WhatsAppOffHoursBehavior = 'away_once_per_day' | 'away_always' | 'silent';
+
+export interface WhatsAppAutoReplySchedule {
+  mode: WhatsAppScheduleMode;
+  /** Días de la semana activos (0 = Domingo, 1 = Lunes ... 6 = Sábado) */
+  activeDays: number[];
+  /** Si es true, restringe además la franja horaria diaria (startTime - endTime) */
+  restrictHours: boolean;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  offHoursBehavior: WhatsAppOffHoursBehavior;
+  offHoursMessage: string;
+}
+
 export type OmnichannelType = 'whatsapp' | 'facebook' | 'instagram';
 
 export type WhatsAppFlowNodeType =
@@ -16,10 +32,55 @@ export type WhatsAppFlowNodeType =
   | 'store_link'
   | 'faq'
   | 'handoff'
+  | 'ai_agent'
   | 'custom';
+
+export type WhatsAppKnowledgeCategory =
+  | 'politicas'
+  | 'faq'
+  | 'promociones'
+  | 'alergenos'
+  | 'otro';
+
+export interface WhatsAppKnowledgeEntry {
+  id: string;
+  category: WhatsAppKnowledgeCategory;
+  title: string;
+  content: string;
+  enabled: boolean;
+}
+
+export type WhatsAppAiTone = 'cercano' | 'profesional' | 'juvenil';
+
+export interface WhatsAppAiAgentConfig {
+  enabled: boolean;
+  /** Si es true, la IA responde automáticamente cuando el cliente escribe algo que no coincide con un botón o palabra clave de flujo */
+  fallbackWhenNoFlowMatch: boolean;
+  botPersonaName: string;
+  tone: WhatsAppAiTone;
+  customInstructions: string;
+  allowOrderCreation: boolean;
+  allowOrderTracking: boolean;
+  allowUpselling: boolean;
+  enableVoiceNotes: boolean;
+  enablePaymentVoucherVision: boolean;
+  autoHandoffOnComplaint: boolean;
+  maxHistoryTurns: number;
+  knowledgeBase: WhatsAppKnowledgeEntry[];
+}
+
+export interface WhatsAppAiToolTrace {
+  tool: string;
+  args: Record<string, unknown>;
+  resultSummary: string;
+}
+
+export type WhatsAppApiProvider = 'meta_cloud' | '360dialog';
 
 export interface WhatsAppMetaCredentials {
   enabled: boolean;
+  provider?: WhatsAppApiProvider;
+  d360ApiKey?: string;
   phoneNumberId: string;
   wabaId: string;
   accessToken: string;
@@ -74,6 +135,7 @@ export interface WhatsAppModuleConfig {
   numberMode: WhatsAppNumberMode;
   salesMode: WhatsAppSalesMode;
   autoReplyEnabled: boolean;
+  autoReplySchedule?: WhatsAppAutoReplySchedule;
   humanHandoffMinutes: number;
   storefrontBaseUrl: string;
   realtimeServerUrl: string;
@@ -82,6 +144,7 @@ export interface WhatsAppModuleConfig {
   metaSocialChannels: MetaSocialChannelsConfig;
   orderNotifications: WhatsAppOrderNotificationRule[];
   flowNodes: WhatsAppFlowNode[];
+  aiAgent?: WhatsAppAiAgentConfig;
   updatedAt: string;
 }
 
@@ -163,6 +226,7 @@ export interface WhatsAppConversation {
   firstResponseMs?: number;
   resolvedAt?: string;
   lastCustomerMessageAt?: string;
+  lastOffHoursReplyAt?: string;
   savedAddresses?: Array<{ label: string; address: string; reference?: string }>;
   linkedHandles?: { whatsapp?: string; facebook?: string; instagram?: string };
   reminders?: WhatsAppConversationReminder[];

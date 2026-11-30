@@ -6,7 +6,8 @@
 
 @ini_set('display_errors', '0');
 
-$fallbackSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#18181b"/><circle cx="32" cy="32" r="18" fill="none" stroke="#e11d48" stroke-width="4"/></svg>';
+$fallbackAccent = '#f97316';
+$fallbackSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#120e0c"/><circle cx="32" cy="32" r="18" fill="none" stroke="' . $fallbackAccent . '" stroke-width="4"/></svg>';
 
 if (file_exists(__DIR__ . '/config.local.php')) {
     require_once __DIR__ . '/config.local.php';

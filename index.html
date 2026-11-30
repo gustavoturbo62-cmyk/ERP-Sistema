@@ -25,73 +25,294 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       onload="this.onload=null;this.rel='stylesheet'"
     />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Geist:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
-      media="print"
-      onload="this.media='all'"
-    />
     <noscript>
-      <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Geist:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     </noscript>
   </head>
   <body class="bg-zinc-100 dark:bg-[#09090b]">
     <div id="root">
       <div
         id="kh-brand-splash"
-        style="position:relative;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#09090b;overflow:hidden;font-family:'Inter',system-ui,-apple-system,sans-serif;transition:background 0.15s ease;"
+        class="kh-boot-splash"
+        style="--kh-accent:#f97316;--kh-surface:#09090b;--kh-title:#f4f4f5;--kh-sub:#a1a1aa;--kh-track:rgba(255,255,255,0.12);"
       >
-        <div
-          id="kh-splash-glow"
-          style="position:absolute;width:340px;height:340px;border-radius:9999px;background:radial-gradient(circle, rgba(225,29,72,0.18) 0%, rgba(225,29,72,0) 70%);filter:blur(24px);pointer-events:none;animation:khPulseGlow 2.4s ease-in-out infinite;"
-        ></div>
+        <div id="kh-splash-glow" class="kh-boot-aura" aria-hidden="true"></div>
 
-        <div
-          id="kh-favicon-shell"
-          style="position:relative;z-index:1;width:84px;height:84px;border-radius:24px;padding:6px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);box-shadow:0 20px 50px -12px rgba(0,0,0,0.55), 0 0 0 1px rgba(225,29,72,0.22);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(12px);"
-        >
+        <div id="kh-favicon-shell" class="kh-boot-card">
           <img
             id="kh-splash-favicon"
             src="/api/favicon.php"
             alt="Logo"
-            style="width:100%;height:100%;border-radius:18px;object-fit:cover;display:block;background:#18181b;"
+            class="kh-boot-logo"
           />
+          <span class="kh-boot-sheen" aria-hidden="true"></span>
         </div>
 
-        <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;">
-          <div
-            id="kh-splash-title"
-            style="font-size:15px;font-weight:800;letter-spacing:-0.02em;color:#f4f4f5;"
-          >
+        <div class="kh-boot-meta">
+          <div id="kh-splash-title" class="kh-boot-title">
             Gastro Restaurante
           </div>
 
-          <div
-            id="kh-splash-track"
-            style="width:148px;height:3px;border-radius:9999px;background:rgba(255,255,255,0.1);overflow:hidden;position:relative;"
-          >
-            <div
-              id="kh-splash-bar"
-              style="position:absolute;inset-y:0;top:0;bottom:0;width:46%;border-radius:9999px;background:linear-gradient(90deg, transparent, #e11d48, transparent);animation:khSweep 1.25s cubic-bezier(0.4,0,0.2,1) infinite;"
-            ></div>
-          </div>
-
-          <div
-            id="kh-splash-sub"
-            style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#71717a;"
-          >
-            Cargando experiencia...
+          <div class="kh-boot-status">
+            <progress
+              id="kh-splash-spinner"
+              class="kh-loader-spinner"
+              aria-label="Cargando aplicación"
+            ></progress>
+            <span id="kh-splash-sub" class="kh-boot-sub">
+              Cargando experiencia...
+            </span>
           </div>
         </div>
       </div>
       <style>
-        @keyframes khSweep {
-          0% { transform: translateX(-110%); }
-          100% { transform: translateX(240%); }
+        @property --kh-arc-start {
+          syntax: "<angle>";
+          inherits: false;
+          initial-value: 0deg;
         }
-        @keyframes khPulseGlow {
-          0%, 100% { transform: scale(0.94); opacity: 0.75; }
-          50% { transform: scale(1.06); opacity: 1; }
+        @property --kh-arc-end {
+          syntax: "<angle>";
+          inherits: false;
+          initial-value: 0deg;
+        }
+        @property --kh-dash-anim {
+          syntax: "*";
+          inherits: false;
+          initial-value: , khSpinnerDash 2.2s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+        }
+        .kh-boot-splash {
+          position: relative;
+          min-height: 100svh;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 18px;
+          background: var(--kh-surface, #09090b);
+          overflow: hidden;
+          font-family: 'Inter', system-ui, -apple-system, sans-serif;
+          transition: background-color 180ms ease;
+        }
+        .kh-boot-aura {
+          position: absolute;
+          width: 320px;
+          height: 320px;
+          border-radius: 9999px;
+          background: radial-gradient(circle, color-mix(in srgb, var(--kh-accent, #e11d48) 20%, transparent) 0%, transparent 68%);
+          filter: blur(28px);
+          pointer-events: none;
+          opacity: 0.72;
+        }
+        .kh-boot-card {
+          position: relative;
+          z-index: 1;
+          width: 80px;
+          height: 80px;
+          border-radius: 22px;
+          padding: 5px;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          box-shadow: 0 22px 48px -14px rgba(0, 0, 0, 0.58), 0 0 0 1px color-mix(in srgb, var(--kh-accent, #e11d48) 24%, transparent);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+        .kh-boot-splash[data-boot-theme="light"] .kh-boot-card {
+          background: #ffffff;
+          border-color: rgba(15, 23, 42, 0.08);
+          box-shadow: 0 20px 45px -14px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.04);
+        }
+        .kh-boot-logo {
+          width: 100%;
+          height: 100%;
+          border-radius: 17px;
+          object-fit: cover;
+          display: block;
+          background: #18181b;
+        }
+        .kh-boot-splash[data-boot-theme="light"] .kh-boot-logo {
+          background: #ffffff;
+        }
+        .kh-boot-sheen {
+          position: absolute;
+          inset: -25%;
+          width: 45%;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+          pointer-events: none;
+          opacity: 0;
+        }
+        .kh-boot-meta {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 10px;
+          text-align: center;
+        }
+        .kh-boot-title {
+          font-size: 15px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+          color: var(--kh-title, #f4f4f5);
+        }
+        .kh-boot-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 9px;
+          padding: 6px 13px 6px 10px;
+          border-radius: 9999px;
+          background: rgba(255, 255, 255, 0.04);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .kh-boot-splash[data-boot-theme="light"] .kh-boot-status {
+          background: rgba(15, 23, 42, 0.035);
+          border-color: rgba(15, 23, 42, 0.08);
+        }
+        .kh-boot-sub {
+          font-size: 12px;
+          font-weight: 500;
+          letter-spacing: -0.005em;
+          color: var(--kh-sub, #a1a1aa);
+        }
+        progress.kh-loader-spinner:indeterminate::-webkit-progress-bar {
+          display: none;
+          background: none;
+        }
+        progress.kh-loader-spinner:indeterminate::-webkit-progress-value {
+          display: none;
+          background: none;
+        }
+        progress.kh-loader-spinner:indeterminate::-moz-progress-bar {
+          display: none;
+          background: none;
+        }
+        progress.kh-loader-spinner:indeterminate {
+          --_from: calc(90deg + var(--kh-arc-start, 0deg));
+          --_to: calc(90deg + var(--kh-arc-end, 158deg));
+          --size: 17px;
+          --thickness: 2.25px;
+          --spinner-color: var(--kh-accent, #e11d48);
+          --track-color: var(--kh-track, rgba(255, 255, 255, 0.14));
+          --spinner-duration: 1.15s;
+          --_used-spinner-duration: var(--spinner-duration);
+
+          position: relative;
+          flex-shrink: 0;
+          width: var(--size);
+          height: var(--size);
+          border-radius: 50%;
+          appearance: none;
+          border: 0;
+          background: conic-gradient(
+              from var(--_from),
+              var(--spinner-color) calc(var(--_to) - var(--_from)),
+              transparent 0
+            )
+            var(--track-color);
+          animation:
+            khSpinnerRotate var(--_used-spinner-duration) linear infinite
+            var(--kh-dash-anim, );
+        }
+        @supports (background-clip: border-area) {
+          progress.kh-loader-spinner:indeterminate {
+            background-clip: border-area;
+            border: var(--thickness) solid transparent;
+            background-origin: border-box;
+          }
+        }
+        @supports not (background-clip: border-area) {
+          progress.kh-loader-spinner:indeterminate {
+            --clip-boundary: calc(100% - var(--thickness));
+            -webkit-mask-image: radial-gradient(
+              farthest-side,
+              transparent var(--clip-boundary),
+              black var(--clip-boundary)
+            );
+            mask-image: radial-gradient(
+              farthest-side,
+              transparent var(--clip-boundary),
+              black var(--clip-boundary)
+            );
+          }
+        }
+        @media (forced-colors: active) {
+          progress.kh-loader-spinner:indeterminate {
+            forced-color-adjust: none;
+            --spinner-color: CanvasText;
+            --track-color: Canvas;
+          }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .kh-boot-card {
+            animation: khBootEnter 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+          }
+          .kh-boot-meta {
+            animation: khBootEnter 240ms cubic-bezier(0.23, 1, 0.32, 1) 45ms both;
+          }
+          .kh-boot-aura {
+            animation: khAuraBreathe 3.2s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+          }
+          .kh-boot-sheen {
+            opacity: 1;
+            animation: khCardSheen 2.8s cubic-bezier(0.77, 0, 0.175, 1) 0.4s infinite;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          progress.kh-loader-spinner:indeterminate {
+            --_used-spinner-duration: 6s;
+            --kh-dash-anim: ;
+            --kh-arc-end: 158deg;
+          }
+        }
+        @keyframes khBootEnter {
+          from {
+            opacity: 0;
+            transform: translateY(5px) scale(0.95);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+        @keyframes khAuraBreathe {
+          0%, 100% {
+            transform: scale(0.95);
+            opacity: 0.56;
+          }
+          50% {
+            transform: scale(1.05);
+            opacity: 0.88;
+          }
+        }
+        @keyframes khCardSheen {
+          0% {
+            transform: translateX(-180%) rotate(22deg);
+          }
+          45%, 100% {
+            transform: translateX(340%) rotate(22deg);
+          }
+        }
+        @keyframes khSpinnerRotate {
+          to {
+            rotate: 1turn;
+          }
+        }
+        @keyframes khSpinnerDash {
+          from {
+            --kh-arc-start: 0deg;
+            --kh-arc-end: 14deg;
+          }
+          50% {
+            --kh-arc-start: 96deg;
+            --kh-arc-end: 348deg;
+          }
+          to {
+            --kh-arc-start: 360deg;
+            --kh-arc-end: 374deg;
+          }
         }
       </style>
       <script>
@@ -181,10 +402,6 @@
             if (metaTheme) metaTheme.setAttribute('content', surfaceBg);
 
             var splash = document.getElementById('kh-brand-splash');
-            var shell = document.getElementById('kh-favicon-shell');
-            var glow = document.getElementById('kh-splash-glow');
-            var bar = document.getElementById('kh-splash-bar');
-            var track = document.getElementById('kh-splash-track');
             var titleEl = document.getElementById('kh-splash-title');
             var subEl = document.getElementById('kh-splash-sub');
             var img = document.getElementById('kh-splash-favicon');
@@ -198,31 +415,18 @@
                 : 'Preparando la carta...';
             }
 
-            if (splash) {
-              splash.style.background = surfaceBg;
-              if (useLight) {
-                if (shell) {
-                  shell.style.background = '#ffffff';
-                  shell.style.border = '1px solid rgba(15,23,42,0.08)';
-                  shell.style.boxShadow = '0 20px 45px -12px rgba(15,23,42,0.14), 0 0 0 1px rgba(15,23,42,0.04)';
-                }
-                if (img) img.style.background = '#ffffff';
-                if (titleEl) titleEl.style.color = '#09090b';
-                if (track) track.style.background = 'rgba(15,23,42,0.08)';
-                if (subEl) subEl.style.color = '#64748b';
-              }
-            }
-
             var resolvedPrimary = useLight ? (savedAccentLight || primary) : (savedAccentDark || primary);
-            var accent = resolvedPrimary && /^#[0-9a-fA-F]{6}$/.test(resolvedPrimary) ? resolvedPrimary : '#e11d48';
-            if (shell && !useLight) {
-              shell.style.boxShadow = '0 20px 50px -12px rgba(0,0,0,0.55), 0 0 0 1px ' + accent + '38';
-            }
-            if (glow) {
-              glow.style.background = 'radial-gradient(circle, ' + accent + '30 0%, rgba(0,0,0,0) 70%)';
-            }
-            if (bar) {
-              bar.style.background = 'linear-gradient(90deg, transparent, ' + accent + ', transparent)';
+            var accent = resolvedPrimary && /^#[0-9a-fA-F]{6}$/.test(resolvedPrimary) ? resolvedPrimary : '#f97316';
+
+            if (splash) {
+              splash.style.setProperty('--kh-surface', surfaceBg);
+              splash.style.setProperty('--kh-accent', accent);
+              if (useLight) {
+                splash.setAttribute('data-boot-theme', 'light');
+                splash.style.setProperty('--kh-title', '#09090b');
+                splash.style.setProperty('--kh-sub', '#64748b');
+                splash.style.setProperty('--kh-track', 'rgba(15,23,42,0.1)');
+              }
             }
 
             if (icon && img) {

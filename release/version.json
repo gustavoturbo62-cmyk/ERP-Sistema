@@ -1,8 +1,8 @@
 {
-  "buildId": "20261130003935",
-  "builtAt": "2026-11-30T00:39:35.895Z",
-  "commitSha": "e0ba47c",
-  "message": "feat(catalog,store): switch para ocultar precio base en producto extra y hidePrice solo visual — release 20261128040820",
-  "totalFiles": 131,
-  "manifestSha256": "55945fe15d13c6741386cc82d5ee28b15ce5f651d46cb85c0b062fc5c0d06479"
+  "buildId": "20261130034616",
+  "builtAt": "2026-11-30T03:46:16.005Z",
+  "commitSha": "0ab1ab9",
+  "message": "feat(inventory,ui): CRUD completo en todas las pestanas, UX rapida y Enter en modales — release 20261130003935",
+  "totalFiles": 134,
+  "manifestSha256": "c5d48e738398e97e00025a8f4b171bc366d220729842713c37d50359da0b5df7"
 }

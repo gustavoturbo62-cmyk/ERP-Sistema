@@ -1,0 +1,1262 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Propuesta Comercial — GastroERP</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ecebe7;
+    --surface: #e1dfd9;
+    --paper: #ffffff;
+    --ink: #22280f;
+    --brand: #38450f;
+    --brand-soft: #eef0e6;
+    --muted: #5a6537;
+    --line: rgba(56, 69, 15, 0.16);
+    --line-strong: rgba(56, 69, 15, 0.3);
+    --font-sans: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* =========================
+     CUSTOMIZER BAR (SCREEN ONLY)
+     ========================= */
+  .builder-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--brand);
+    color: #ecebe7;
+    border-bottom: 1px solid rgba(236, 235, 231, 0.18);
+    padding: 14px 20px;
+    box-shadow: 0 12px 30px -18px rgba(34, 40, 15, 0.55);
+  }
+
+  .builder-bar__inner {
+    max-width: 1080px;
+    margin: 0 auto;
+    display: grid;
+    gap: 12px;
+  }
+
+  .builder-bar__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .builder-bar__title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+  }
+
+  .builder-bar__badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(236, 235, 231, 0.14);
+    color: #ecebe7;
+  }
+
+  .builder-bar__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 9px 14px;
+    font: 500 13px/1 var(--font-sans);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  .btn--light {
+    background: #ecebe7;
+    color: var(--brand);
+  }
+
+  .btn--light:hover {
+    background: #ffffff;
+  }
+
+  .btn--ghost {
+    background: rgba(236, 235, 231, 0.1);
+    color: #ecebe7;
+    border-color: rgba(236, 235, 231, 0.25);
+  }
+
+  .btn--ghost:hover {
+    background: rgba(236, 235, 231, 0.18);
+  }
+
+  .builder-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (max-width: 960px) {
+    .builder-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 600px) {
+    .builder-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .ctrl {
+    display: grid;
+    gap: 4px;
+  }
+
+  .ctrl label {
+    font-size: 11px;
+    color: rgba(236, 235, 231, 0.78);
+    font-weight: 500;
+  }
+
+  .ctrl input,
+  .ctrl select {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(236, 235, 231, 0.24);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font: 400 13px/1 var(--font-sans);
+  }
+
+  .ctrl select option {
+    color: var(--ink);
+    background: #ffffff;
+  }
+
+  .ctrl input::placeholder {
+    color: rgba(236, 235, 231, 0.45);
+  }
+
+  .copy-status {
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: #d7e3a8;
+    min-height: 16px;
+  }
+
+  /* =========================
+     DOCUMENT PAGES (A4)
+     ========================= */
+  .doc-wrap {
+    max-width: 900px;
+    margin: 28px auto 64px;
+    padding: 0 16px;
+    display: grid;
+    gap: 28px;
+  }
+
+  .sheet {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 44px 48px;
+    box-shadow: 0 24px 56px -34px rgba(56, 69, 15, 0.28);
+    display: grid;
+    gap: 24px;
+  }
+
+  @media (max-width: 720px) {
+    .sheet {
+      padding: 26px 20px;
+    }
+  }
+
+  /* Header */
+  .doc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1.5px solid var(--brand);
+  }
+
+  .brand-lockup {
+    display: grid;
+    gap: 6px;
+  }
+
+  .brand-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--brand);
+  }
+
+  .brand-mark__icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--brand);
+    color: #ecebe7;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .brand-sub {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .doc-meta {
+    text-align: right;
+    display: grid;
+    gap: 3px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .doc-meta strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .doc-meta .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Hero Title Block */
+  .proposal-hero {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 24px 26px;
+    display: grid;
+    gap: 10px;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0;
+  }
+
+  .proposal-hero h1 {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .proposal-hero p {
+    margin: 0;
+    font-size: 14.5px;
+    color: var(--ink);
+    max-width: 68ch;
+  }
+
+  .client-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding-top: 12px;
+    margin-top: 4px;
+    border-top: 1px solid var(--line);
+  }
+
+  .client-strip__item {
+    display: grid;
+    gap: 2px;
+  }
+
+  .client-strip__item span {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-family: var(--font-mono);
+  }
+
+  .client-strip__item strong {
+    font-size: 14px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Section Headings */
+  .sec {
+    display: grid;
+    gap: 12px;
+  }
+
+  .sec-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--brand);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sec-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: var(--brand);
+    color: #ecebe7;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+
+  /* Problem + ROI Grid */
+  .two-col {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 16px;
+  }
+
+  @media (max-width: 720px) {
+    .two-col,
+    .pillars,
+    .client-strip {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .card {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 18px 20px;
+    background: #fafaf7;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+
+  .card--dark {
+    background: var(--brand);
+    color: #ecebe7;
+    border-color: var(--brand);
+  }
+
+  .card h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .card--dark h3 {
+    color: #ecebe7;
+  }
+
+  .clean-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+    font-size: 13.5px;
+  }
+
+  .clean-list li {
+    position: relative;
+    padding-left: 16px;
+  }
+
+  .clean-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand);
+  }
+
+  .card--dark .clean-list li::before {
+    background: #d7e3a8;
+  }
+
+  .roi-rows {
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .roi-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(236, 235, 231, 0.16);
+  }
+
+  .roi-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+    padding-top: 4px;
+  }
+
+  .roi-row strong {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+    white-space: nowrap;
+  }
+
+  .roi-highlight {
+    background: rgba(236, 235, 231, 0.12);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: #ecebe7;
+  }
+
+  /* 3 Pillars */
+  .pillars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .pillar {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 16px;
+    background: #ffffff;
+    display: grid;
+    gap: 8px;
+    align-content: start;
+  }
+
+  .pillar__tag {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--brand);
+    background: var(--brand-soft);
+    padding: 3px 8px;
+    border-radius: 999px;
+    width: fit-content;
+    font-weight: 500;
+  }
+
+  .pillar h4 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .pillar p {
+    margin: 0;
+    font-size: 12.8px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+
+  /* Tables */
+  table.pricing-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  table.pricing-table th,
+  table.pricing-table td {
+    text-align: left;
+    padding: 11px 13px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+
+  table.pricing-table thead th {
+    background: var(--bg);
+    color: var(--brand);
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-family: var(--font-mono);
+  }
+
+  table.pricing-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  table.pricing-table tbody tr.is-selected {
+    background: var(--brand-soft);
+  }
+
+  table.pricing-table td.num,
+  table.pricing-table th.num {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .pill-rec {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--brand);
+    color: #ecebe7;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  /* Selected Investment Summary */
+  .quote-box {
+    background: var(--brand);
+    color: #ecebe7;
+    border-radius: var(--radius-md);
+    padding: 22px 24px;
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 20px;
+    align-items: center;
+  }
+
+  @media (max-width: 720px) {
+    .quote-box {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .quote-box h3 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #ffffff;
+  }
+
+  .quote-box__sub {
+    margin: 0;
+    font-size: 13px;
+    color: rgba(236, 235, 231, 0.85);
+  }
+
+  .quote-figures {
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(236, 235, 231, 0.2);
+    border-radius: var(--radius-sm);
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+  }
+
+  .quote-figures__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .quote-figures__row strong {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    color: #ffffff;
+    white-space: nowrap;
+  }
+
+  .quote-figures__row.is-minor strong {
+    font-size: 14px;
+    color: #ecebe7;
+  }
+
+  .quote-figures__divider {
+    height: 1px;
+    background: rgba(236, 235, 231, 0.2);
+  }
+
+  .strike {
+    text-decoration: line-through;
+    opacity: 0.65;
+    font-size: 13px;
+    margin-right: 6px;
+  }
+
+  /* Implementation checklist */
+  .impl-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    background: #fafaf7;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+  }
+
+  @media (max-width: 680px) {
+    .impl-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .impl-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 13px;
+  }
+
+  .impl-check {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #ecebe7;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* Conditions & Footer */
+  .terms-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  @media (max-width: 680px) {
+    .terms-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .terms-grid strong {
+    color: var(--ink);
+  }
+
+  .signoff {
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    font-size: 12.5px;
+  }
+
+  .signoff__contact {
+    display: grid;
+    gap: 3px;
+  }
+
+  .signoff__contact strong {
+    color: var(--brand);
+    font-size: 14px;
+  }
+
+  .signoff__cta {
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: 10px 14px;
+    font-size: 12.5px;
+    color: var(--ink);
+  }
+
+  .signoff__cta strong {
+    color: var(--brand);
+  }
+
+  /* =========================
+     PRINT / PDF STYLES
+     ========================= */
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  @media print {
+    * {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    html, body {
+      background: #ffffff !important;
+      font-size: 12.5px;
+    }
+
+    .builder-bar {
+      display: none !important;
+    }
+
+    .doc-wrap {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      gap: 0;
+    }
+
+    .sheet {
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      padding: 0;
+      gap: 16px;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .sheet:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    .card, .pillar, .quote-box, .impl-grid, .proposal-hero {
+      break-inside: avoid;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- BARRA DE PERSONALIZACIÓN (NO SE IMPRIME EN PDF) -->
+<aside class="builder-bar" aria-label="Personalizador de propuesta">
+  <div class="builder-bar__inner">
+    <div class="builder-bar__top">
+      <div class="builder-bar__title">
+        <span>Generador de Propuesta Comercial · GastroERP</span>
+        <span class="builder-bar__badge">Listo para PDF / WhatsApp</span>
+      </div>
+      <div class="builder-bar__actions">
+        <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
+        <button type="button" class="btn btn--ghost" id="btn-copy-wa">Copiar resumen WhatsApp</button>
+        <button type="button" class="btn btn--light" id="btn-print">Imprimir / Guardar PDF</button>
+      </div>
+    </div>
+
+    <div class="builder-grid">
+      <div class="ctrl">
+        <label for="in-brand">Restaurante / Marca</label>
+        <input id="in-brand" type="text" value="Pizzería Artesanal Napoli" placeholder="Ej. Pizza Club">
+      </div>
+      <div class="ctrl">
+        <label for="in-contact">Contacto / Dueño</label>
+        <input id="in-contact" type="text" value="Carlos Mendoza" placeholder="Nombre del decisor">
+      </div>
+      <div class="ctrl">
+        <label for="in-tier">Plan ERP sugerido</label>
+        <select id="in-tier">
+          <option value="local">Local Único (1 sede · S/ 290/mes)</option>
+          <option value="crecimiento" selected>Crecimiento (Hasta 3 sedes · S/ 490/mes)</option>
+          <option value="cadena">Cadena (Sedes ilimitadas · S/ 890/mes)</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label for="in-mkt">Marketing / Redes</label>
+        <select id="in-mkt">
+          <option value="solo_erp" selected>Solo ERP (+ S/ 0/mes)</option>
+          <option value="redes">Gestión de Redes (+ S/ 650/mes)</option>
+          <option value="marketing_total">Marketing + Redes (+ S/ 1,150/mes)</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label for="in-setup-disc">Implementación única</label>
+        <select id="in-setup-disc">
+          <option value="0" selected>Precio regular (0% desc.)</option>
+          <option value="50">50% desc. (Pago anual)</option>
+          <option value="100">Bonificada (Oferta fundador)</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label for="in-sales">Asesor / WhatsApp</label>
+        <input id="in-sales" type="text" value="César · +51 999 000 000" placeholder="Tu nombre y WhatsApp">
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- DOCUMENTO PROPUESTA (2 PÁGINAS A4) -->
+<main class="doc-wrap">
+
+  <!-- ==================== PÁGINA 1 ==================== -->
+  <article class="sheet">
+    <header class="doc-head">
+      <div class="brand-lockup">
+        <div class="brand-mark">
+          <span class="brand-mark__icon" aria-hidden="true">GE</span>
+          <span>GastroERP</span>
+        </div>
+        <p class="brand-sub">Sistema operativo, canal de ventas 0% comisión y crecimiento para restaurantes</p>
+      </div>
+      <div class="doc-meta">
+        <span><strong>Propuesta Comercial</strong></span>
+        <span class="mono" id="out-code">PROP-2026-001</span>
+        <span>Emisión: <strong class="mono" id="out-date">—</strong></span>
+        <span>Validez: <strong>15 días calendario</strong></span>
+      </div>
+    </header>
+
+    <section class="proposal-hero">
+      <p class="eyebrow">Propuesta personalizada de transformación operativa</p>
+      <h1>Vende más por tu propio canal (0% comisión) y controla caja, cocina y delivery en un solo sistema.</h1>
+      <p>
+        Diseñada para que <strong id="out-brand-inline">Pizzería Artesanal Napoli</strong> reduzca su dependencia de apps con comisiones del 20% al 30%, automatice pedidos por WhatsApp y opere caja, SUNAT, cocina KDS y motorizados en tiempo real.
+      </p>
+      <div class="client-strip">
+        <div class="client-strip__item">
+          <span>Cliente / Marca</span>
+          <strong id="out-brand">Pizzería Artesanal Napoli</strong>
+        </div>
+        <div class="client-strip__item">
+          <span>Preparado para</span>
+          <strong id="out-contact">Carlos Mendoza</strong>
+        </div>
+        <div class="client-strip__item">
+          <span>Puesta en marcha</span>
+          <strong>24 a 48 horas hábiles</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">01</span> Diagnóstico y Retorno de Inversión (ROI)</h2>
+      <div class="two-col">
+        <div class="card">
+          <h3>Fugas habituales que resolvemos</h3>
+          <ul class="clean-list">
+            <li><strong>Comisiones altas en apps:</strong> perder entre 20% y 30% de cada pedido en clientes que ya conocen tu marca.</li>
+            <li><strong>WhatsApp colapsado en hora punta:</strong> responder precios a mano, perder pedidos los fines de semana y digitar comandas dos veces.</li>
+            <li><strong>Descuadres y falta de control:</strong> diferencias entre efectivo, Yape/Plin y tarjeta, comandas perdidas en cocina y mermas de insumos sin trazabilidad.</li>
+            <li><strong>Delivery a ciegas:</strong> tarifas mal cobradas por zona y cero evidencia de entrega del motorizado.</li>
+          </ul>
+        </div>
+
+        <div class="card card--dark">
+          <h3>Ejemplo real de retorno mensual</h3>
+          <div class="roi-rows">
+            <div class="roi-row">
+              <span>Ventas mensuales en apps (referencial)</span>
+              <strong>S/ 15,000</strong>
+            </div>
+            <div class="roi-row">
+              <span>Comisión promedio en apps (25%)</span>
+              <strong>- S/ 3,750 / mes</strong>
+            </div>
+            <div class="roi-row">
+              <span>Si migras solo el 30% a tu tienda web / WhatsApp</span>
+              <strong>+ S/ 1,125 / mes</strong>
+            </div>
+            <div class="roi-row">
+              <span>Inversión mensual GastroERP (desde)</span>
+              <strong>S/ 290 / mes</strong>
+            </div>
+          </div>
+          <div class="roi-highlight">
+            <strong>Conclusión:</strong> con migrar apenas <strong>1 de cada 3 clientes recurrentes</strong> a tu canal propio con cupones y tarjetas de sellos, GastroERP se paga solo más de <strong>3 veces cada mes</strong>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">02</span> Tu ecosistema operativo en 3 bloques</h2>
+      <div class="pillars">
+        <div class="pillar">
+          <span class="pillar__tag">0% comisión</span>
+          <h4>Canal de ventas propio</h4>
+          <p>Tienda online con tu marca, personalizador de productos (sabores, tamaños, adicionales), pagos online (Culqi/Yape), cupones, Bot de WhatsApp y tarjeta de fidelización en Google Wallet.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar__tag">Caja + Cocina</span>
+          <h4>POS, SUNAT y KDS</h4>
+          <p>Caja táctil rápida, emisión automática de boleta y factura electrónica SUNAT, impresión térmica 80 mm por estación (caja, barra, horno), pantalla KDS en cocina y cierre de turno exacto.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar__tag">Control total</span>
+          <h4>Delivery e Inventario</h4>
+          <p>Torre de delivery con mapa y tarifas por geocerca, asignación de motorizados con foto de entrega, descuento automático de stock por receta (Kardex) y vista consolidada multi-sede.</p>
+        </div>
+      </div>
+    </section>
+  </article>
+
+  <!-- ==================== PÁGINA 2 ==================== -->
+  <article class="sheet">
+    <header class="doc-head">
+      <div class="brand-lockup">
+        <div class="brand-mark">
+          <span class="brand-mark__icon" aria-hidden="true">GE</span>
+          <span>GastroERP</span>
+        </div>
+        <p class="brand-sub">Planes, implementación llave en mano y condiciones comerciales</p>
+      </div>
+      <div class="doc-meta">
+        <span>Cliente: <strong id="out-brand-p2">Pizzería Artesanal Napoli</strong></span>
+        <span>Moneda: <strong>Soles (PEN) · No incluye IGV</strong></span>
+      </div>
+    </header>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">03</span> Planes de Sistema Operativo (ERP)</h2>
+      <table class="pricing-table" aria-label="Planes ERP">
+        <thead>
+          <tr>
+            <th>Plan</th>
+            <th>Alcance y módulos incluidos</th>
+            <th class="num">Implementación única</th>
+            <th class="num">Mensualidad</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr id="row-tier-local">
+            <td><strong>Local Único</strong></td>
+            <td>1 sede · POS táctil, SUNAT, KDS, Tienda Web 0%, WhatsApp Bot, Delivery con mapa, CRM e Inventario.</td>
+            <td class="num">S/ 490</td>
+            <td class="num"><strong>S/ 290 / mes</strong></td>
+          </tr>
+          <tr id="row-tier-crecimiento">
+            <td><strong>Crecimiento</strong><span class="pill-rec">Popular</span></td>
+            <td>Hasta 3 sedes · Todo lo de Local Único + precios propios por sede, transferencias de stock y reportes consolidados.</td>
+            <td class="num">S/ 790</td>
+            <td class="num"><strong>S/ 490 / mes</strong></td>
+          </tr>
+          <tr id="row-tier-cadena">
+            <td><strong>Cadena</strong></td>
+            <td>Sedes ilimitadas · Operación multi-sucursal completa, roles avanzados (RBAC) y soporte prioritario.</td>
+            <td class="num">S/ 1,290</td>
+            <td class="num"><strong>S/ 890 / mes</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">04</span> Opcional: Marketing y Gestión de Redes Sociales</h2>
+      <table class="pricing-table" aria-label="Módulos de Marketing">
+        <thead>
+          <tr>
+            <th>Modalidad</th>
+            <th>Entregables mensuales</th>
+            <th class="num">Adicional mensual</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr id="row-mkt-solo_erp">
+            <td><strong>Solo ERP</strong></td>
+            <td>Software completo operado por tu equipo. Puedes sumar gestión de redes en cualquier mes posterior.</td>
+            <td class="num">S/ 0 / mes</td>
+          </tr>
+          <tr id="row-mkt-redes">
+            <td><strong>Gestión de Redes</strong></td>
+            <td>12 piezas mensuales (Reels y fotos para Instagram, TikTok y Facebook), calendario editorial y cupones ligados a tu tienda web.</td>
+            <td class="num"><strong>+ S/ 650 / mes</strong></td>
+          </tr>
+          <tr id="row-mkt-marketing_total">
+            <td><strong>Marketing + Redes</strong></td>
+            <td>16 piezas mensuales + campañas geolocalizadas (radio 3 km por sede) en Meta Ads y Google + reporte ligado a ventas reales del ERP.</td>
+            <td class="num"><strong>+ S/ 1,150 / mes</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="quote-box" aria-label="Resumen de inversión recomendada">
+      <div>
+        <p class="eyebrow" style="color: #d7e3a8; margin-bottom: 4px;">Configuración recomendada para tu marca</p>
+        <h3 id="out-summary-title">Plan Crecimiento · Solo ERP</h3>
+        <p class="quote-box__sub" id="out-summary-desc">
+          Hasta 3 sedes con POS, SUNAT, cocina KDS, tienda web 0% comisión, WhatsApp Bot y torre de delivery.
+        </p>
+      </div>
+      <div class="quote-figures">
+        <div class="quote-figures__row is-minor">
+          <span>Implementación llave en mano (pago único)</span>
+          <strong id="out-setup-price">S/ 790</strong>
+        </div>
+        <div class="quote-figures__divider"></div>
+        <div class="quote-figures__row">
+          <span>Inversión mensual total</span>
+          <strong id="out-monthly-price">S/ 490 / mes</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">05</span> Qué incluye tu Implementación Llave en Mano (24–48 h)</h2>
+      <div class="impl-grid">
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>Identidad y tienda web:</strong> configuración de logo, colores, dominio/subdominio y catálogo online.</div>
+        </div>
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>Carga inicial de carta:</strong> productos, tamaños, sabores, adicionales y precios diferenciados por canal.</div>
+        </div>
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>SUNAT e impresión térmica:</strong> conexión de facturación electrónica y tickets de 80 mm por estación.</div>
+        </div>
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>WhatsApp Bot y Delivery:</strong> activación del bot de pedidos y configuración de geocercas con tarifas.</div>
+        </div>
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>Capacitación en vivo:</strong> sesión práctica para caja, cocina (KDS) y administración.</div>
+        </div>
+        <div class="impl-item">
+          <span class="impl-check" aria-hidden="true">✓</span>
+          <div><strong>Acompañamiento de arranque:</strong> soporte directo durante tus primeros 3 días de operación en hora punta.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2 class="sec-title"><span class="sec-num">06</span> Condiciones claras y siguiente paso</h2>
+      <div class="terms-grid">
+        <div><strong>0% comisiones ocultas:</strong> nunca cobramos porcentaje por pedidos en tienda web, kiosco o WhatsApp.</div>
+        <div><strong>Sin contratos forzosos:</strong> renovación mensual libre. En pago anual obtienes 50% de descuento en la implementación.</div>
+        <div><strong>Presupuesto de pauta:</strong> en el plan Marketing + Redes, la inversión publicitaria se paga directo a Meta o Google.</div>
+        <div><strong>Opcional Kardex masivo:</strong> si deseas carga completa de recetas (+80 insumos) por nuestro equipo, el adicional único es S/ 350.</div>
+      </div>
+
+      <footer class="signoff">
+        <div class="signoff__contact">
+          <span style="color: var(--muted);">Contacto comercial</span>
+          <strong id="out-sales">César · +51 999 000 000</strong>
+          <span style="color: var(--muted);">GastroERP · Perú</span>
+        </div>
+        <div class="signoff__cta">
+          <strong>Siguiente paso:</strong> confirma por WhatsApp para agendar tu <strong>demo de 25 min</strong> o iniciar la implementación en 24 horas.
+        </div>
+      </footer>
+    </section>
+  </article>
+
+</main>
+
+<script>
+  const TIERS = {
+    local: {
+      name: 'Local Único',
+      setup: 490,
+      monthly: 290,
+      desc: '1 sede con POS táctil, SUNAT, cocina KDS, tienda web 0% comisión, WhatsApp Bot y torre de delivery.'
+    },
+    crecimiento: {
+      name: 'Crecimiento',
+      setup: 790,
+      monthly: 490,
+      desc: 'Hasta 3 sedes con precios propios por sede, POS, SUNAT, KDS, tienda web 0% comisión y delivery con mapa.'
+    },
+    cadena: {
+      name: 'Cadena',
+      setup: 1290,
+      monthly: 890,
+      desc: 'Sedes ilimitadas con operación multi-sucursal, RBAC avanzado, reportes consolidados y soporte prioritario.'
+    }
+  };
+
+  const MKTS = {
+    solo_erp: {
+      name: 'Solo ERP',
+      monthly: 0,
+      note: ''
+    },
+    redes: {
+      name: 'Gestión de Redes',
+      monthly: 650,
+      note: ' Incluye 12 piezas mensuales para redes y cupones sincronizados.'
+    },
+    marketing_total: {
+      name: 'Marketing + Redes',
+      monthly: 1150,
+      note: ' Incluye 16 piezas mensuales + pauta geolocalizada (3 km) y reporte ligado a ventas reales.'
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function fmt(n) {
+    return 'S/ ' + Number(n).toLocaleString('es-PE');
+  }
+
+  function formatToday() {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+
+  function render() {
+    const brand = ($('in-brand').value || 'Tu Restaurante').trim();
+    const contact = ($('in-contact').value || 'Gerencia General').trim();
+    const sales = ($('in-sales').value || 'Equipo Comercial GastroERP').trim();
+    const tierKey = $('in-tier').value;
+    const mktKey = $('in-mkt').value;
+    const discPct = Number($('in-setup-disc').value || 0);
+
+    const tier = TIERS[tierKey];
+    const mkt = MKTS[mktKey];
+
+    const finalSetup = Math.round(tier.setup * (1 - discPct / 100));
+    const totalMonthly = tier.monthly + mkt.monthly;
+
+    $('out-brand').textContent = brand;
+    $('out-brand-inline').textContent = brand;
+    $('out-brand-p2').textContent = brand;
+    $('out-contact').textContent = contact;
+    $('out-sales').textContent = sales;
+    $('out-date').textContent = formatToday();
+
+    // Highlight selected rows
+    Object.keys(TIERS).forEach((k) => {
+      $('row-tier-' + k).classList.toggle('is-selected', k === tierKey);
+    });
+    Object.keys(MKTS).forEach((k) => {
+      $('row-mkt-' + k).classList.toggle('is-selected', k === mktKey);
+    });
+
+    $('out-summary-title').textContent = `Plan ${tier.name} · ${mkt.name}`;
+    $('out-summary-desc').textContent = tier.desc + mkt.note;
+
+    if (discPct > 0) {
+      const label = discPct === 100 ? 'S/ 0 (Bonificado)' : fmt(finalSetup);
+      $('out-setup-price').innerHTML = `<span class="strike">${fmt(tier.setup)}</span>${label}`;
+    } else {
+      $('out-setup-price').textContent = fmt(finalSetup);
+    }
+
+    $('out-monthly-price').textContent = `${fmt(totalMonthly)} / mes`;
+
+    document.title = `Propuesta Comercial GastroERP — ${brand}`;
+  }
+
+  function buildWhatsAppText() {
+    const brand = ($('in-brand').value || 'tu restaurante').trim();
+    const contact = ($('in-contact').value || '').trim();
+    const tierKey = $('in-tier').value;
+    const mktKey = $('in-mkt').value;
+    const discPct = Number($('in-setup-disc').value || 0);
+
+    const tier = TIERS[tierKey];
+    const mkt = MKTS[mktKey];
+    const finalSetup = Math.round(tier.setup * (1 - discPct / 100));
+    const totalMonthly = tier.monthly + mkt.monthly;
+
+    const setupLine = discPct === 100
+      ? `S/ 0 (Bonificada · regular ${fmt(tier.setup)})`
+      : discPct > 0
+        ? `${fmt(finalSetup)} (${discPct}% desc. · regular ${fmt(tier.setup)})`
+        : `${fmt(finalSetup)} (pago único)`;
+
+    return [
+      `Hola${contact ? ' ' + contact : ''}, te comparto el resumen de la propuesta *GastroERP* para *${brand}*:`,
+      ``,
+      `• *Plan sugerido:* ${tier.name} + ${mkt.name}`,
+      `• *Implementación llave en mano (24–48 h):* ${setupLine}`,
+      `• *Inversión mensual:* ${fmt(totalMonthly)} / mes (0% comisión por pedido)`,
+      ``,
+      `*Incluye:* POS táctil, facturación SUNAT, cocina KDS, tienda web 0% comisión, Bot de WhatsApp, torre de delivery con mapa, fidelización y capacitación en vivo.`,
+      ``,
+      `¿Te parece si vemos una demo de 25 min para enseñarte cómo entraría un pedido de ${brand} directo a tu cocina?`
+    ].join('\n');
+  }
+
+  ['in-brand', 'in-contact', 'in-tier', 'in-mkt', 'in-setup-disc', 'in-sales'].forEach((id) => {
+    $(id).addEventListener('input', render);
+    $(id).addEventListener('change', render);
+  });
+
+  $('btn-print').addEventListener('click', () => window.print());
+
+  $('btn-copy-wa').addEventListener('click', async () => {
+    const status = $('copy-status');
+    try {
+      await navigator.clipboard.writeText(buildWhatsAppText());
+      status.textContent = 'Resumen copiado para WhatsApp ✓';
+    } catch {
+      status.textContent = 'No se pudo copiar automáticamente';
+    }
+    setTimeout(() => { status.textContent = ''; }, 3000);
+  });
+
+  render();
+</script>
+</body>
+</html>

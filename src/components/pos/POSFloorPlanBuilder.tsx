@@ -4,6 +4,7 @@ import {
   FloorPlanFixture,
   FloorFixtureType,
   Order,
+  PublicReservation,
 } from '../../types/catalog';
 import { NoticeModalOptions } from '../../types/settings';
 import {
@@ -85,6 +86,7 @@ interface POSFloorPlanBuilderProps {
   onChangeZoneFilter: (zone: string) => void;
   selectedTable: RestaurantTable | null;
   activeSalonOrdersByTable: Map<string, Order>;
+  upcomingReservationsByTable?: Map<string, { reservation: PublicReservation; minutesUntil: number }>;
   isBuilderMode: boolean;
   onToggleBuilderMode: () => void;
   onSelectTable: (table: RestaurantTable, activeOrder: Order | undefined) => void;
@@ -226,9 +228,9 @@ export function buildDefaultFixturesForZone(tenantId: string, zone: string): Flo
       zone: z,
       type: 'cashier',
       label: 'Caja POS',
-      x: 11,
-      y: 52,
-      size: 'md',
+      x: 50,
+      y: 91,
+      size: 'sm',
       rotation: 0,
     },
   ];
@@ -290,6 +292,7 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
   onChangeZoneFilter,
   selectedTable,
   activeSalonOrdersByTable,
+  upcomingReservationsByTable,
   isBuilderMode,
   onToggleBuilderMode,
   onSelectTable,
@@ -1290,10 +1293,11 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
                 selectedEntity?.kind === 'table' &&
                 selectedEntity.id === table.id;
               const activeOrder = activeSalonOrdersByTable.get(table.id);
+              const upcomingRes = upcomingReservationsByTable?.get(table.id);
               const isReady = activeOrder?.status === 'listo';
               const isOccupied = Boolean(activeOrder);
               const isBillReq = Boolean(isOccupied && table.billRequested);
-              const isReserved = Boolean(!isOccupied && table.reservation);
+              const isReserved = Boolean(!isOccupied && (table.reservation || upcomingRes));
 
               const cap = Math.max(2, Math.min(12, table.capacity || 4));
               const topChairs = Math.ceil((cap - 2) / 2);
@@ -1460,6 +1464,16 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
                               {isBillReq ? '🧾 Cuenta pedida' : activeOrder.orderNumber}
                             </span>
                           )}
+                        </div>
+                      ) : upcomingRes ? (
+                        <div
+                          className={`text-[9px] font-black truncate px-1.5 py-0.5 rounded-md ${
+                            upcomingRes.minutesUntil <= 30
+                              ? 'bg-rose-500 text-white animate-pulse'
+                              : 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                          }`}
+                        >
+                          🔔 {upcomingRes.minutesUntil <= 0 ? '¡Ya!' : `${upcomingRes.minutesUntil}m`} · {upcomingRes.reservation.customerName}
                         </div>
                       ) : isReserved && table.reservation ? (
                         <div className="text-[9px] font-semibold text-purple-700 dark:text-purple-300 truncate">

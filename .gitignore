@@ -41,3 +41,12 @@ public/uploads/branding/
 release/uploads/branding/
 
 data/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Temporary browser checks & TS build info
+.taste-skill/
+*.tsbuildinfo

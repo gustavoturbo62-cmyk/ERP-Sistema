@@ -23,6 +23,8 @@ const loadPOSView = () =>
   import('./pos/POSView').then(m => ({ default: m.POSView }));
 const loadKitchenKDSView = () =>
   import('./kitchen/KitchenKDSView').then(m => ({ default: m.KitchenKDSView }));
+const loadKitchenStationView = () =>
+  import('./kitchen/KitchenStationView').then(m => ({ default: m.KitchenStationView }));
 const loadDeliveryView = () =>
   import('./delivery/DeliveryView').then(m => ({ default: m.DeliveryView }));
 const loadOrdersManagementView = () =>
@@ -61,6 +63,7 @@ const SettingsView = lazy(loadSettingsView);
 const HRModuleView = lazy(loadHRModuleView);
 const POSView = lazy(loadPOSView);
 const KitchenKDSView = lazy(loadKitchenKDSView);
+const KitchenStationView = lazy(loadKitchenStationView);
 const DeliveryView = lazy(loadDeliveryView);
 const OrdersManagementView = lazy(loadOrdersManagementView);
 const ClientsCRMView = lazy(loadClientsCRMView);
@@ -84,6 +87,7 @@ import {
   Settings,
   Pizza,
   Flame,
+  ChefHat,
   Users,
   Bike,
   ClipboardList,
@@ -127,6 +131,7 @@ export type MainModuleId =
   | 'pos'
   | 'kiosk'
   | 'kitchen'
+  | 'kitchen_station'
   | 'delivery'
   | 'orders'
   | 'clients'
@@ -153,6 +158,7 @@ const MODULE_MOBILE_LABELS: Record<MainModuleId, string> = {
   pos: 'Caja POS',
   kiosk: 'Kiosco',
   kitchen: 'Cocina KDS',
+  kitchen_station: 'Estación de Cocina',
   delivery: 'Delivery',
   orders: 'Pedidos',
   clients: 'Clientes CRM',
@@ -188,6 +194,7 @@ const MODULE_PERMISSION_MAP: Record<MainModuleId, string[]> = {
   pos: ['pos:view', 'tables:view'],
   kiosk: ['kiosk:view', 'pos:view'],
   kitchen: ['kds:view'],
+  kitchen_station: ['kds:view', 'inventory:view', 'inventory:create'],
   delivery: ['delivery:view'],
   benefits: ['benefits:view'],
 };
@@ -199,6 +206,7 @@ const ALL_MAIN_MODULES_ORDER: MainModuleId[] = [
   'inbox',
   'whatsapp',
   'kitchen',
+  'kitchen_station',
   'delivery',
   'clients',
   'products',
@@ -1654,7 +1662,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
           </div>
           )}
 
-          {(['pos', 'kiosk', 'kitchen', 'delivery', 'benefits'] as MainModuleId[]).some(canAccessModule) && (
+          {(['pos', 'kiosk', 'kitchen', 'kitchen_station', 'delivery', 'benefits'] as MainModuleId[]).some(canAccessModule) && (
           <div className="space-y-0.5">
             {(!sidebarCollapsed || mobileMenuOpen) && (
               <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
@@ -1760,6 +1768,38 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                       ).length;
                       return activeKitchenCount > 0 ? `${activeKitchenCount} en cola 🔥` : 'Horno 🔥';
                     })()}
+                  </span>
+                </div>
+              )}
+            </button>
+            )}
+
+            {/* Estación de Cocina Button */}
+            {canAccessModule('kitchen_station') && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainModule('kitchen_station');
+                setMobileMenuOpen(false);
+              }}
+              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+              } ${
+                activeMainModule === 'kitchen_station'
+                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
+              }`}
+              title="Estación de Cocina (Preparación, Recetario, Mermas y Turno)"
+            >
+              <ChefHat
+                className="h-4 w-4 shrink-0 transition-colors"
+                style={activeMainModule === 'kitchen_station' ? { color: customization.primaryColor } : undefined}
+              />
+              {(!sidebarCollapsed || mobileMenuOpen) && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Estación de Cocina</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-700 dark:text-purple-300 font-bold">
+                    Chef
                   </span>
                 </div>
               )}
@@ -2149,6 +2189,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 />
               ) : activeMainModule === 'kitchen' ? (
                 <KitchenKDSView />
+              ) : activeMainModule === 'kitchen_station' ? (
+                <KitchenStationView onOpenKDS={() => setActiveMainModule('kitchen')} />
               ) : activeMainModule === 'delivery' ? (
                 <DeliveryView />
               ) : activeMainModule === 'orders' ? (

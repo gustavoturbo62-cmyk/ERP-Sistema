@@ -282,6 +282,7 @@ export interface PublicReservation {
   guests?: number;
   zone?: string;
   tableId?: string;
+  tableName?: string;
   customerName: string;
   customerPhone: string;
   customerDni?: string;

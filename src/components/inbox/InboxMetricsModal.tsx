@@ -11,10 +11,16 @@ import {
   DollarSign,
   Sliders,
 } from 'lucide-react';
-import { InboxOperationsConfig, WhatsAppConversation, WhatsAppDeliveryLog } from '../../types/whatsapp';
+import {
+  InboxOperationsConfig,
+  WhatsAppConversation,
+  WhatsAppDeliveryLog,
+  WhatsAppModuleConfig,
+} from '../../types/whatsapp';
 import { User } from '../../types/settings';
 import { Order as CatalogOrder } from '../../types/catalog';
 import { computeInboxAnalytics, isNightShiftActive } from './inboxIntelligence';
+import { WhatsAppSchedulePanel } from '../whatsapp/WhatsAppSchedulePanel';
 
 interface InboxMetricsModalProps {
   isOpen: boolean;
@@ -26,6 +32,8 @@ interface InboxMetricsModalProps {
   opsConfig: InboxOperationsConfig;
   onUpdateOpsConfig: (patch: Partial<InboxOperationsConfig>) => void;
   onUnblockPhone: (phone: string) => void;
+  waConfig?: WhatsAppModuleConfig;
+  onUpdateWaConfig?: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
   primaryColor: string;
 }
 
@@ -39,6 +47,8 @@ export const InboxMetricsModal: React.FC<InboxMetricsModalProps> = ({
   opsConfig,
   onUpdateOpsConfig,
   onUnblockPhone,
+  waConfig,
+  onUpdateWaConfig,
   primaryColor,
 }) => {
   const [tab, setTab] = useState<'analytics' | 'operations'>('analytics');
@@ -271,6 +281,15 @@ export const InboxMetricsModal: React.FC<InboxMetricsModalProps> = ({
             </>
           ) : (
             <div className="space-y-4">
+              {waConfig && onUpdateWaConfig && (
+                <WhatsAppSchedulePanel
+                  config={waConfig}
+                  onUpdateConfig={onUpdateWaConfig}
+                  primaryColor={primaryColor}
+                  compact
+                />
+              )}
+
               {/* Reglas operativas */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">

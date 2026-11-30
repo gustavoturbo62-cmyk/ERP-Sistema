@@ -495,6 +495,6 @@ export type TabId =
   | 'roles'
   | 'tenants'
   | 'audit'
-  | 'drive'
+  | 'api-connections'
   | 'connections'
   | 'system-update';

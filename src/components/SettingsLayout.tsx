@@ -15,7 +15,7 @@ import { CompanyTab } from './tabs/CompanyTab';
 import { UsersTab } from './tabs/UsersTab';
 import { RolesTab } from './tabs/RolesTab';
 import { TenantsTab } from './tabs/TenantsTab';
-import { DriveTab } from './tabs/DriveTab';
+import { ApiConnectionsTab } from './tabs/ApiConnectionsTab';
 import { ConnectionsTab } from './tabs/ConnectionsTab';
 import { SystemUpdateTab } from './tabs/SystemUpdateTab';
 
@@ -29,7 +29,7 @@ import {
   Users,
   ShieldCheck,
   Network,
-  Cloud,
+  Plug,
   Bot,
   Terminal,
   Save,
@@ -61,7 +61,7 @@ const TABS: TabItem[] = [
   { id: 'users', label: 'Gestión de Usuarios & PIN', category: 'Seguridad', icon: Users, badge: 'RBAC', requiredPermission: 'settings:users' },
   { id: 'roles', label: 'Matriz RBAC de Roles', category: 'Seguridad', icon: ShieldCheck, badge: 'Seguridad', requiredPermission: 'settings:roles' },
   { id: 'tenants', label: 'Sucursales y Locales', category: 'Empresa', icon: Network, badge: 'Sedes', requiredPermission: 'settings:manage' },
-  { id: 'drive', label: 'Google Drive Cloud', category: 'Infraestructura', icon: Cloud, requiredPermission: 'settings:manage' },
+  { id: 'api-connections', label: 'Conexiones API', category: 'Integraciones', icon: Plug, badge: 'Meta', requiredPermission: 'settings:manage' },
   { id: 'connections', label: 'Google Gemini AI', category: 'Integraciones', icon: Bot, badge: 'IA Flash', requiredPermission: 'settings:manage' },
   { id: 'system-update', label: 'DevOps & Actualizaciones', category: 'Infraestructura', icon: Terminal, badge: 'v2.8.4', requiredPermission: 'settings:system_update' },
 ];
@@ -101,7 +101,7 @@ export const SettingsLayout: React.FC = () => {
       case 'users': return <UsersTab />;
       case 'roles': return <RolesTab />;
       case 'tenants': return <TenantsTab />;
-      case 'drive': return <DriveTab />;
+      case 'api-connections': return <ApiConnectionsTab />;
       case 'connections': return <ConnectionsTab />;
       case 'system-update': return <SystemUpdateTab />;
       default: return <IdentityTab />;

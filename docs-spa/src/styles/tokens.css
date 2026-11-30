@@ -1,0 +1,174 @@
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  /* Neutral paper-stone (light) to charcoal-graphite (dark) ramp */
+  --bg-page: light-dark(#faf9f7, #111113);
+  --bg-sidebar: light-dark(#f4f2ee, #161619);
+  --bg-surface: light-dark(#ffffff, #1b1b1f);
+  --bg-surface-subtle: light-dark(#f7f5f2, #222227);
+  --bg-surface-hover: light-dark(#eeebe5, #28282f);
+  --bg-chrome: light-dark(rgba(250, 249, 247, 0.78), rgba(17, 17, 19, 0.78));
+
+  /* Hairline borders */
+  --border-subtle: light-dark(rgba(24, 24, 27, 0.08), rgba(250, 250, 250, 0.08));
+  --border-strong: light-dark(rgba(24, 24, 27, 0.14), rgba(250, 250, 250, 0.15));
+
+  /* Three text roles */
+  --text-primary: light-dark(#18181b, #f4f4f5);
+  --text-secondary: light-dark(#44403c, #b4b4bc);
+  --text-muted: light-dark(#78716c, #82828c);
+
+  /* Single brand accent (oven amber) with >= 4.5:1 contrast */
+  --accent: light-dark(#c2410c, #fb923c);
+  --accent-solid-bg: light-dark(#c2410c, #ea580c);
+  --accent-solid-fg: #ffffff;
+  --accent-soft: light-dark(rgba(194, 65, 12, 0.09), rgba(251, 146, 60, 0.13));
+  --accent-border: light-dark(rgba(194, 65, 12, 0.24), rgba(251, 146, 60, 0.28));
+
+  /* Toned semantic status */
+  --status-done: light-dark(#15803d, #4ade80);
+  --status-done-soft: light-dark(rgba(21, 128, 61, 0.1), rgba(74, 222, 128, 0.12));
+  --status-warn: light-dark(#b45309, #fbbf24);
+  --status-warn-soft: light-dark(rgba(180, 83, 9, 0.09), rgba(251, 191, 36, 0.11));
+
+  /* Shadows (soft neutral on light, hairline-led on dark) */
+  --shadow-sm: light-dark(0 1px 2px rgba(24, 24, 27, 0.05), none);
+  --shadow-modal: light-dark(
+    0 20px 48px rgba(24, 24, 27, 0.16),
+    0 24px 56px rgba(0, 0, 0, 0.55)
+  );
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Nested radii */
+  --radius-panel: 16px;
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-keycap: 6px;
+
+  /* Easing & motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 120ms;
+  --dur-ui: 180ms;
+  --dur-panel: 240ms;
+
+  /* Layout metrics */
+  --header-h: 56px;
+  --sidebar-w: 272px;
+  --toc-w: 224px;
+  --target-min: 36px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-min: 44px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --bg-chrome: var(--bg-page);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border-subtle: light-dark(rgba(24, 24, 27, 0.28), rgba(250, 250, 250, 0.3));
+    --border-strong: light-dark(rgba(24, 24, 27, 0.45), rgba(250, 250, 250, 0.48));
+    --text-muted: light-dark(#52525b, #b4b4bc);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--header-h) + 24px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+  background-color: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.pressable {
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-ui) var(--ease-out), border-color var(--dur-ui) var(--ease-out), color var(--dur-ui) var(--ease-out);
+}
+
+.pressable:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .pressable:active {
+    transition: opacity 150ms ease, background-color 150ms ease;
+    transform: none;
+  }
+}

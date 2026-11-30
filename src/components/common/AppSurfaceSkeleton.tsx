@@ -4,6 +4,7 @@ export interface InitialBrandBootTheme {
   isLight: boolean;
   primaryColor: string;
   faviconUrl: string;
+  brandName: string;
   surfaceType: 'storefront' | 'admin' | 'kiosk';
 }
 
@@ -13,6 +14,7 @@ export function resolveInitialBootTheme(pathname?: string): InitialBrandBootThem
       isLight: false,
       primaryColor: '#e11d48',
       faviconUrl: '/api/favicon.php',
+      brandName: 'Gastro Restaurante',
       surfaceType: 'storefront',
     };
   }
@@ -29,6 +31,7 @@ export function resolveInitialBootTheme(pathname?: string): InitialBrandBootThem
 
   let faviconUrl = '/api/favicon.php';
   let primaryColor = '#e11d48';
+  let brandName = 'Gastro Restaurante';
   let erpTheme = '';
   let storeThemeMode: 'light' | 'dark' | '' = '';
 
@@ -51,6 +54,10 @@ export function resolveInitialBootTheme(pathname?: string): InitialBrandBootThem
           faviconUrl;
         primaryColor = localStorage.getItem('kh_brand_primary_v1') || c.primaryColor || primaryColor;
         erpTheme = erpTheme || c.themePreference || '';
+        if (c.appName) brandName = c.appName;
+      }
+      if (parsed?.companyInfo?.commercialName) {
+        brandName = parsed.companyInfo.commercialName;
       }
     }
 
@@ -93,6 +100,7 @@ export function resolveInitialBootTheme(pathname?: string): InitialBrandBootThem
     isLight,
     primaryColor: /^#[0-9a-fA-F]{6}$/.test(primaryColor) ? primaryColor : '#e11d48',
     faviconUrl,
+    brandName,
     surfaceType,
   };
 }
@@ -209,67 +217,45 @@ export const StorefrontSkeleton: React.FC<{ isLight?: boolean; accentColor?: str
  * Splash continuo sin parpadeo para /admin y /kiosco (idéntico al splash inicial de index.html).
  */
 export const BrandBootSplash: React.FC<{ pathname?: string }> = ({ pathname }) => {
-  const { isLight, primaryColor, faviconUrl, surfaceType } = resolveInitialBootTheme(pathname);
+  const { isLight, primaryColor, faviconUrl, brandName, surfaceType } =
+    resolveInitialBootTheme(pathname);
 
   if (surfaceType === 'storefront') {
     return <StorefrontSkeleton isLight={isLight} accentColor={primaryColor} />;
   }
 
+  const statusLabel =
+    surfaceType === 'kiosk' ? 'Preparando Autoservicio...' : 'Iniciando Panel ERP...';
+
   return (
     <div
+      className="kh-boot-splash"
+      data-boot-theme={isLight ? 'light' : 'dark'}
       aria-busy="true"
-      aria-label="Iniciando sistema..."
-      style={{
-        minHeight: '100dvh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: isLight ? '#f4f4f5' : '#09090b',
-      }}
+      aria-label={statusLabel}
+      style={
+        {
+          '--kh-surface': isLight ? '#f4f4f5' : '#09090b',
+          '--kh-accent': primaryColor,
+          '--kh-title': isLight ? '#09090b' : '#f4f4f5',
+          '--kh-sub': isLight ? '#64748b' : '#a1a1aa',
+          '--kh-track': isLight ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.14)',
+        } as React.CSSProperties
+      }
     >
-      <div
-        style={{
-          position: 'relative',
-          padding: '7px',
-          borderRadius: '26px',
-          background: isLight ? '#ffffff' : 'rgba(255,255,255,0.04)',
-          border: `2px solid ${primaryColor}88`,
-          boxShadow: isLight
-            ? '0 18px 40px -10px rgba(15,23,42,0.16), inset 0 0 0 1px rgba(15,23,42,0.06)'
-            : `0 16px 38px -8px ${primaryColor}40, inset 0 0 0 1px rgba(255,255,255,0.12)`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <div
-          className="animate-spin"
-          style={{
-            position: 'absolute',
-            inset: '-6px',
-            borderRadius: '31px',
-            border: '2px solid transparent',
-            borderTopColor: primaryColor,
-            borderRightColor: `${primaryColor}44`,
-            pointerEvents: 'none',
-          }}
-        />
-        <img
-          src={faviconUrl}
-          alt="Logo"
-          style={{
-            width: '74px',
-            height: '74px',
-            borderRadius: '19px',
-            objectFit: 'cover',
-            display: 'block',
-            border: isLight
-              ? '2px solid rgba(15,23,42,0.12)'
-              : '2px solid rgba(255,255,255,0.28)',
-            background: isLight ? '#ffffff' : '#18181b',
-          }}
-        />
+      <div className="kh-boot-aura" aria-hidden="true" />
+
+      <div className="kh-boot-card">
+        <img src={faviconUrl} alt={brandName} className="kh-boot-logo" />
+        <span className="kh-boot-sheen" aria-hidden="true" />
+      </div>
+
+      <div className="kh-boot-meta">
+        <div className="kh-boot-title">{brandName}</div>
+        <div className="kh-boot-status">
+          <progress className="kh-loader-spinner" aria-label={statusLabel} />
+          <span className="kh-boot-sub">{statusLabel}</span>
+        </div>
       </div>
     </div>
   );

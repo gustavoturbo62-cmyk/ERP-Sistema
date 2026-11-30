@@ -1518,6 +1518,53 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return newOrder;
   };
 
+  // Inyectar en tiempo real pedidos creados por el Agente IA de WhatsApp vía SSE
+  const createOrderRef = useRef(createOrder);
+  createOrderRef.current = createOrder;
+  const productsRef = useRef(products);
+  productsRef.current = products;
+
+  useEffect(() => {
+    const handleWaOrder = (ev: Event) => {
+      const incoming = (ev as CustomEvent)?.detail;
+      if (!incoming || !incoming.orderNumber || !Array.isArray(incoming.items)) return;
+      const alreadyExists = ordersRef.current.some(
+        (o) => o.orderNumber === incoming.orderNumber || o.id === incoming.id
+      );
+      if (alreadyExists) return;
+
+      createOrderRef.current({
+        tenantId: incoming.tenantId || activeTenant.id,
+        channel: incoming.channel === 'pos-takeaway' ? 'pos-takeaway' : 'online',
+        customerName: String(incoming.customerName || 'Cliente WhatsApp'),
+        customerPhone: String(incoming.customerPhone || ''),
+        deliveryAddress: String(incoming.deliveryAddress || 'Por confirmar'),
+        deliveryReference: String(incoming.deliveryReference || 'Pedido tomado por Agente IA WhatsApp'),
+        paymentMethod: incoming.paymentMethod || 'yape_plin',
+        paymentStatus: 'pendiente',
+        subtotal: Number(incoming.subtotal || incoming.total || 0),
+        deliveryFee: Number(incoming.deliveryFee || 0),
+        discount: 0,
+        total: Number(incoming.total || 0),
+        estimatedMinutes: Number(incoming.estimatedMinutes || 35),
+        items: incoming.items.map((item: { itemId?: string; productId: string; productName: string; unitPrice: number; quantity: number; totalPrice?: number }, idx: number) => ({
+          itemId: item.itemId || `wa_ai_${Date.now()}_${idx}`,
+          productId: item.productId,
+          productName: item.productName,
+          productImage: productsRef.current.find((p) => p.id === item.productId)?.imageUrl || '',
+          subOptions: [],
+          extras: [],
+          unitPrice: Number(item.unitPrice || 0),
+          quantity: Number(item.quantity || 1),
+          totalPrice: Number(item.totalPrice ?? Number(item.unitPrice || 0) * Number(item.quantity || 1)),
+        })),
+      });
+    };
+
+    window.addEventListener('kh-sse-whatsapp-order-created', handleWaOrder);
+    return () => window.removeEventListener('kh-sse-whatsapp-order-created', handleWaOrder);
+  }, [activeTenant.id]);
+
   const updateOrderStatus = (orderId: string, status: OrderStatus, patch?: OrderStatusPatch) => {
     const targetOrder = orders.find((o) => o.id === orderId);
     const nowIso = new Date().toISOString();

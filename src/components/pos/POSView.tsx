@@ -11,6 +11,7 @@ import {
   RestaurantTable,
   TableShape,
   Customer,
+  PublicReservation,
 } from '../../types/catalog';
 import {
   emitInvoiceFacturalo,
@@ -25,7 +26,12 @@ import {
   loadHeldOrders,
   saveHeldOrders,
   appendSunatInvoiceRecord,
+  PUBLIC_RESERVATIONS_KEY,
+  loadPublicReservations,
+  savePublicReservations,
+  getUpcomingReservationsForTenant,
 } from '../../utils/posOperations';
+import { POSReservationsModal } from './POSReservationsModal';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { getStoreCategories } from '../store/StorefrontWidgets';
 import { useSettings } from '../../context/SettingsContext';
@@ -108,6 +114,8 @@ import {
   SlidersHorizontal,
   MessageSquarePlus,
   Map as MapIcon,
+  CalendarClock,
+  BellRing,
 } from 'lucide-react';
 import { useBenefits } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
@@ -288,6 +296,152 @@ export const POSView: React.FC<POSViewProps> = ({
   const [isHoldModalOpen, setIsHoldModalOpen] = useState(false);
   const [holdLabelInput, setHoldLabelInput] = useState('');
   const [isHeldListOpen, setIsHeldListOpen] = useState(false);
+
+  // Reservas (Búsqueda por Nombre / DNI + Alertas 30-60 min antes)
+  const [publicReservations, setPublicReservations] = useState<PublicReservation[]>(() =>
+    loadPublicReservations()
+  );
+  const [isReservationsModalOpen, setIsReservationsModalOpen] = useState(false);
+  const [reservationQuickSearch, setReservationQuickSearch] = useState('');
+  const [reservationTick, setReservationTick] = useState(0);
+  const alertedReservationKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PUBLIC_RESERVATIONS_KEY) {
+        setPublicReservations(loadPublicReservations());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    const interval = window.setInterval(() => {
+      setPublicReservations(loadPublicReservations());
+      setReservationTick((t) => t + 1);
+    }, 30000);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const upcomingReservations = useMemo(() => {
+    void reservationTick;
+    return getUpcomingReservationsForTenant(publicReservations, activeTenant.id, 60);
+  }, [publicReservations, activeTenant.id, reservationTick]);
+
+  const upcomingReservationsByTable = useMemo(() => {
+    const map = new Map<string, { reservation: PublicReservation; minutesUntil: number }>();
+    for (const item of upcomingReservations) {
+      if (item.reservation.tableId && !map.has(item.reservation.tableId)) {
+        map.set(item.reservation.tableId, item);
+      }
+    }
+    return map;
+  }, [upcomingReservations]);
+
+  const todayActiveReservationsCount = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    return publicReservations.filter(
+      (r) =>
+        r.tenantId === activeTenant.id &&
+        r.date === todayStr &&
+        (r.status === 'pendiente' || r.status === 'confirmada')
+    ).length;
+  }, [publicReservations, activeTenant.id]);
+
+  // Proactive toast alerts at ≤ 60 min and ≤ 30 min before reservation time
+  useEffect(() => {
+    for (const { reservation, minutesUntil } of upcomingReservations) {
+      const tableLabel = reservation.tableName || reservation.zone || 'Mesa';
+      if (minutesUntil <= 30) {
+        const key30 = `${reservation.id}::30`;
+        if (!alertedReservationKeysRef.current.has(key30)) {
+          alertedReservationKeysRef.current.add(key30);
+          alertedReservationKeysRef.current.add(`${reservation.id}::60`);
+          dispatchToast(
+            minutesUntil <= 0
+              ? 'Reserva llegando ahora'
+              : `Reserva próxima en ${minutesUntil} min`,
+            `${reservation.customerName}${reservation.customerDni ? ` (DNI ${reservation.customerDni})` : ''} · ${tableLabel} (${reservation.time}).`,
+            'warning'
+          );
+        }
+      } else if (minutesUntil <= 60) {
+        const key60 = `${reservation.id}::60`;
+        if (!alertedReservationKeysRef.current.has(key60)) {
+          alertedReservationKeysRef.current.add(key60);
+          dispatchToast(
+            `Reserva en ${minutesUntil} min`,
+            `${reservation.customerName} · ${tableLabel} a las ${reservation.time}.`,
+            'info'
+          );
+        }
+      }
+    }
+  }, [upcomingReservations, dispatchToast]);
+
+  const handleUpdateReservationStatus = (
+    reservationId: string,
+    status: PublicReservation['status']
+  ) => {
+    const next = loadPublicReservations().map((r) =>
+      r.id === reservationId ? { ...r, status } : r
+    );
+    savePublicReservations(next);
+    setPublicReservations(next);
+    const target = next.find((r) => r.id === reservationId);
+    if (target?.tableId && (status === 'cancelada' || status === 'no_show')) {
+      setTableReservation(target.tableId, null);
+    }
+    dispatchToast(
+      'Reserva Actualizada',
+      status === 'no_show'
+        ? 'Reserva marcada como No llegó y mesa liberada.'
+        : 'Estado de reserva actualizado.',
+      'info'
+    );
+  };
+
+  const handleSeatReservation = (res: PublicReservation, tableId?: string) => {
+    const finalTableId = tableId || res.tableId;
+    const targetTable = finalTableId
+      ? branchTables.find((t) => t.id === finalTableId)
+      : undefined;
+
+    const next = loadPublicReservations().map((r) =>
+      r.id === res.id
+        ? {
+            ...r,
+            status: 'sentada' as const,
+            tableId: targetTable?.id || r.tableId,
+            tableName: targetTable?.name || r.tableName,
+          }
+        : r
+    );
+    savePublicReservations(next);
+    setPublicReservations(next);
+
+    if (res.type === 'mesa' && targetTable) {
+      setSelectedTableId(targetTable.id);
+      setChannel('pos-salon');
+      setTableReservation(targetTable.id, null);
+    } else if (res.type === 'pedido') {
+      setChannel(res.deliveryMode === 'delivery' ? 'pos-delivery' : 'pos-takeaway');
+    }
+
+    if (res.preOrderItems && res.preOrderItems.length > 0) {
+      setTicketItems((prev) => [...prev, ...res.preOrderItems!]);
+    }
+
+    setIsReservationsModalOpen(false);
+    setActivePosTab('carta');
+    dispatchToast(
+      res.type === 'mesa' ? 'Cliente Sentado en Mesa' : 'Pedido Programado Cargado',
+      `${res.customerName}${targetTable ? ` en ${targetTable.name}` : ''}${
+        res.preOrderItems?.length ? ` · ${res.preOrderItems.length} producto(s) pre-ordenados cargados` : ''
+      }.`,
+      'success'
+    );
+  };
 
   // Comprobante SUNAT en Checkout
   const [invoiceDocType, setInvoiceDocType] = useState<InvoiceDocumentType>('boleta_simple');
@@ -1546,7 +1700,7 @@ export const POSView: React.FC<POSViewProps> = ({
               }}
               className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
                 active
-                  ? 'bg-amber-500 text-zinc-950 font-black shadow-xs'
+                  ? 'bg-brand-500 text-brand-foreground font-black shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
@@ -1560,12 +1714,12 @@ export const POSView: React.FC<POSViewProps> = ({
       {/* Comanda Header */}
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Receipt className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+          <Receipt className="w-4 h-4 text-brand-500 shrink-0" aria-hidden="true" />
           <span className="text-xs font-black uppercase tracking-wider text-zinc-900 dark:text-white truncate">
             {currentTableActiveOrder && ticketItems.length === 0 ? 'Mesa en Consumo' : 'Comanda Activa'}
           </span>
         </div>
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 uppercase shrink-0">
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 uppercase shrink-0">
           {channel === 'pos-salon' ? 'Salón' : channel === 'pos-takeaway' ? 'Para Llevar' : 'Delivery'}
         </span>
       </div>
@@ -1578,17 +1732,17 @@ export const POSView: React.FC<POSViewProps> = ({
             setIsMobileCartOpen(false);
             setActivePosTab('mesas');
           }}
-          className="min-h-[44px] w-full px-3 py-2 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 flex items-center justify-between gap-2 text-left transition-colors"
+          className="min-h-[44px] w-full px-3 py-2 rounded-2xl bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/30 flex items-center justify-between gap-2 text-left transition-colors"
         >
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400 block">
               Mesa Asignada
             </span>
             <span className="text-xs font-black text-zinc-900 dark:text-white truncate block">
               {selectedTable ? `${selectedTable.name} · ${selectedTable.zone} (${selectedTable.capacity}p)` : 'Toca para elegir mesa'}
             </span>
           </div>
-          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0 bg-amber-500/20 px-2 py-1 rounded-xl">
+          <span className="text-[11px] font-bold text-brand-700 dark:text-brand-300 shrink-0 bg-brand-500/20 px-2 py-1 rounded-xl">
             Ver Plano 🪑
           </span>
         </button>
@@ -1599,12 +1753,12 @@ export const POSView: React.FC<POSViewProps> = ({
         <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-2">
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-              <UserIcon className="w-3 h-3 text-amber-500" aria-hidden="true" /> Cliente (API DNI / CRM)
+              <UserIcon className="w-3 h-3 text-brand-500" aria-hidden="true" /> Cliente (API DNI / CRM)
             </span>
             <button
               type="button"
               onClick={() => openCustomerModal(selectedCustomer || undefined)}
-              className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline"
+              className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
             >
               {selectedCustomer ? 'Editar Datos' : '+ Manual'}
             </button>
@@ -1620,7 +1774,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     {selectedCustomer.whatsapp ? ` · ${selectedCustomer.whatsapp}` : ''}
                   </p>
                   {selectedCustomer.address && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400 truncate mt-0.5">
+                    <p className="text-[10px] text-brand-600 dark:text-brand-400 truncate mt-0.5">
                       📍 {selectedCustomer.address}
                     </p>
                   )}
@@ -1642,8 +1796,8 @@ export const POSView: React.FC<POSViewProps> = ({
               {/* Loyalty Points & Active Rewards */}
               <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-amber-500" />
+                  <span className="text-[10px] font-black uppercase text-brand-600 dark:text-brand-400 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-brand-500" />
                     Puntos Club: {customerPoints} pts
                   </span>
                   {appliedReward && (
@@ -1687,12 +1841,12 @@ export const POSView: React.FC<POSViewProps> = ({
                               setAppliedReward(r);
                               dispatchToast('Premio Seleccionado', `Se aplicará "${r.title}" al ticket.`, 'info');
                             }}
-                            className="w-full p-1.5 rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50/50 dark:bg-amber-950/20 hover:border-amber-500 text-left text-xs flex items-center justify-between transition-all"
+                            className="w-full p-1.5 rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50/50 dark:bg-amber-950/20 hover:border-brand-500 text-left text-xs flex items-center justify-between transition-all"
                           >
                             <span className="truncate text-zinc-900 dark:text-white font-medium">
                               {r.badgeIcon} {r.title} ({r.pointsCost} pts)
                             </span>
-                            <span className="text-[10px] font-black text-amber-700 dark:text-amber-300 shrink-0 ml-1">
+                            <span className="text-[10px] font-black text-brand-700 dark:text-brand-300 shrink-0 ml-1">
                               Canjear
                             </span>
                           </button>
@@ -1740,13 +1894,13 @@ export const POSView: React.FC<POSViewProps> = ({
                   }}
                   placeholder="DNI (8 dígitos) o Nombre..."
                   aria-label="Buscar cliente por DNI o Nombre"
-                  className="min-h-[40px] flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="min-h-[40px] flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                 />
                 <button
                   type="button"
                   disabled={isLookingUpDni}
                   onClick={() => void handleQuickCustomerSearch()}
-                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
+                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
                 >
                   {isLookingUpDni ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1786,7 +1940,7 @@ export const POSView: React.FC<POSViewProps> = ({
                             'success'
                           );
                         }}
-                        className="w-full text-left p-2.5 hover:bg-amber-500/10 border-b border-zinc-100 dark:border-zinc-800 last:border-0 flex items-center justify-between gap-2"
+                        className="w-full text-left p-2.5 hover:bg-brand-500/10 border-b border-zinc-100 dark:border-zinc-800 last:border-0 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">{c.fullName}</p>
@@ -1794,7 +1948,7 @@ export const POSView: React.FC<POSViewProps> = ({
                             {c.dni ? `DNI ${c.dni}` : 'Sin DNI'} {c.whatsapp ? `· ${c.whatsapp}` : ''}
                           </p>
                         </div>
-                        <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-md shrink-0">
+                        <span className="text-[10px] font-black text-brand-600 dark:text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md shrink-0">
                           ⭐ {pts} pts
                         </span>
                       </button>
@@ -1811,12 +1965,12 @@ export const POSView: React.FC<POSViewProps> = ({
       {currentTableActiveOrder && ticketItems.length === 0 ? (
         // OCCUPIED TABLE: Shows the current active order waiting to be billed/paid
         <div className="flex-1 min-h-[170px] max-h-[320px] lg:max-h-[340px] overflow-y-auto saas-scroll space-y-2 pr-0.5">
-          <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center justify-between">
+          <div className="p-2 rounded-xl bg-brand-500/10 border border-brand-500/30 text-xs font-bold text-amber-800 dark:text-brand-300 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-amber-500" />
+              <Flame className="w-3.5 h-3.5 text-brand-500" />
               <span>Cuenta Activa {currentTableActiveOrder.orderNumber}</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500 text-zinc-950">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-brand-500 text-brand-foreground">
               {currentTableActiveOrder.status === 'en_horno'
                 ? 'En Horno 🔥'
                 : currentTableActiveOrder.status === 'listo'
@@ -1843,7 +1997,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         </span>
                       )}
                       {item.size && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
                           {item.size.name}
                         </span>
                       )}
@@ -1854,7 +2008,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       </div>
                     )}
                     {item.extras && item.extras.length > 0 && (
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                      <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
                         + {item.extras.map((e) => (e.quantity > 1 ? `${e.quantity}x ${e.name}` : e.name)).join(', ')}
                       </div>
                     )}
@@ -1874,7 +2028,7 @@ export const POSView: React.FC<POSViewProps> = ({
             <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
               ¿Desean pedir algo más a la mesa?
             </p>
-            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-0.5">
+            <p className="text-[10px] text-brand-600 dark:text-brand-400 font-bold mt-0.5">
               Toca cualquier producto de la carta para agregar adicionales a la cuenta.
             </p>
           </div>
@@ -1916,7 +2070,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         {item.productName}
                       </span>
                       {item.size && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
                           {item.size.name}
                         </span>
                       )}
@@ -1929,13 +2083,13 @@ export const POSView: React.FC<POSViewProps> = ({
                     )}
 
                     {item.extras.length > 0 && (
-                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                      <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
                         + {item.extras.map((e) => (e.quantity > 1 ? `${e.quantity}x ${e.name}` : e.name)).join(', ')}
                       </div>
                     )}
 
                     {item.notes && editingNoteItemId !== item.itemId && (
-                      <div className="text-[10px] text-amber-700 dark:text-amber-300 italic mt-0.5">
+                      <div className="text-[10px] text-brand-700 dark:text-brand-300 italic mt-0.5">
                         Nota: "{item.notes}"
                       </div>
                     )}
@@ -1953,7 +2107,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       }
                       className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors ${
                         item.notes || editingNoteItemId === item.itemId
-                          ? 'text-amber-600 dark:text-amber-400 bg-amber-500/15'
+                          ? 'text-brand-600 dark:text-brand-400 bg-brand-500/15'
                           : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
@@ -1984,7 +2138,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       }}
                       placeholder="Nota cocina (ej: sin cebolla, bien cocido)..."
                       autoFocus
-                      className="w-full px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-amber-500/50 text-[11px] text-zinc-900 dark:text-white focus:outline-none"
+                      className="w-full px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-brand-500/50 text-[11px] text-zinc-900 dark:text-white focus:outline-none"
                     />
                   </div>
                 )}
@@ -2012,7 +2166,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     </button>
                   </div>
 
-                  <span className="font-mono font-bold text-xs tabular-nums text-amber-600 dark:text-amber-400">
+                  <span className="font-mono font-bold text-xs tabular-nums text-brand-600 dark:text-brand-400">
                     S/ {item.totalPrice.toFixed(2)}
                   </span>
                 </div>
@@ -2031,7 +2185,7 @@ export const POSView: React.FC<POSViewProps> = ({
               setHoldLabelInput(selectedCustomer?.fullName || '');
               setIsHoldModalOpen(true);
             }}
-            className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-amber-500/20 transition-colors whitespace-nowrap shrink-0"
+            className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-brand-500/20 transition-colors whitespace-nowrap shrink-0"
           >
             <PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />
             <span>En Espera</span>
@@ -2040,9 +2194,9 @@ export const POSView: React.FC<POSViewProps> = ({
         <button
           type="button"
           onClick={() => setIsHeldListOpen(true)}
-          className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:border-amber-500/50 transition-colors whitespace-nowrap shrink-0"
+          className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:border-brand-500/50 transition-colors whitespace-nowrap shrink-0"
         >
-          <PlayCircle className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+          <PlayCircle className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" />
           <span>Espera ({branchHeldOrders.length})</span>
         </button>
         <button
@@ -2084,7 +2238,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 }}
                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold border flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
                   isSplitPayment
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300'
+                    ? 'bg-brand-500/20 border-brand-500 text-brand-700 dark:text-brand-300'
                     : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
                 }`}
               >
@@ -2110,7 +2264,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         onClick={() => setPaymentMethod(pm.id)}
                         className={`min-h-[40px] px-2 py-1 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
                           active
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40'
+                            ? 'border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-300 ring-1 ring-brand-500/40'
                             : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                         }`}
                       >
@@ -2143,7 +2297,7 @@ export const POSView: React.FC<POSViewProps> = ({
                           key={bill}
                           type="button"
                           onClick={() => setCashReceivedInput(String(bill))}
-                          className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold text-zinc-700 dark:text-zinc-300 hover:border-amber-500"
+                          className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold text-zinc-700 dark:text-zinc-300 hover:border-brand-500"
                         >
                           S/{bill}
                         </button>
@@ -2220,7 +2374,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     onClick={() =>
                       setPaymentSplits((prev) => [...prev, { method: 'tarjeta', amount: 0 }])
                     }
-                    className="font-bold text-amber-600 dark:text-amber-400 hover:underline"
+                    className="font-bold text-brand-600 dark:text-brand-400 hover:underline"
                   >
                     + Agregar método
                   </button>
@@ -2245,7 +2399,7 @@ export const POSView: React.FC<POSViewProps> = ({
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-                  <FileCheck2 className="w-3 h-3 text-amber-500" aria-hidden="true" />
+                  <FileCheck2 className="w-3 h-3 text-brand-500" aria-hidden="true" />
                   Comprobante SUNAT
                 </span>
               </div>
@@ -2261,7 +2415,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     onClick={() => setInvoiceDocType(docOpt.id)}
                     className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-bold transition-colors ${
                       invoiceDocType === docOpt.id
-                        ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        ? 'border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-300'
                         : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
                     }`}
                   >
@@ -2294,7 +2448,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       type="button"
                       onClick={() => void handleLookupInvoiceRuc()}
                       disabled={isLookingUpRuc}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500 text-zinc-950 text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-lg bg-brand-500 text-brand-foreground text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1"
                     >
                       {isLookingUpRuc ? <Loader2 className="w-3 h-3 animate-spin" /> : 'RUC'}
                     </button>
@@ -2342,7 +2496,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 onClick={() => handlePrintTableBill(currentTableActiveOrder)}
                 className="min-h-[46px] whitespace-nowrap shrink-0 py-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
               >
-                <Printer className="w-4 h-4 text-amber-500" />
+                <Printer className="w-4 h-4 text-brand-500" />
                 <span>Pre-cuenta</span>
               </button>
 
@@ -2372,13 +2526,13 @@ export const POSView: React.FC<POSViewProps> = ({
             </div>
             <div className="flex justify-between text-base font-black text-zinc-900 dark:text-white pt-1">
               <span>Total Adicional</span>
-              <span className="text-amber-600 dark:text-amber-400">S/ {total.toFixed(2)}</span>
+              <span className="text-brand-600 dark:text-brand-400">S/ {total.toFixed(2)}</span>
             </div>
 
             <button
               type="button"
               onClick={() => handleSendAdditionalToKitchen(currentTableActiveOrder)}
-              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
+              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-brand-500 hover:bg-brand-600 text-brand-foreground shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
             >
               <span className="flex items-center gap-1.5">
                 <Flame className="w-4 h-4" aria-hidden="true" />
@@ -2408,14 +2562,14 @@ export const POSView: React.FC<POSViewProps> = ({
             )}
             <div className="flex justify-between text-base font-black text-zinc-900 dark:text-white pt-1">
               <span>Total</span>
-              <span className="text-amber-600 dark:text-amber-400">S/ {total.toFixed(2)}</span>
+              <span className="text-brand-600 dark:text-brand-400">S/ {total.toFixed(2)}</span>
             </div>
 
             <button
               type="button"
               onClick={handleSendToKitchen}
               disabled={ticketItems.length === 0}
-              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
+              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-amber-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
             >
               <span className="flex items-center gap-1.5">
                 <Flame className="w-4 h-4" aria-hidden="true" />
@@ -2437,11 +2591,11 @@ export const POSView: React.FC<POSViewProps> = ({
         <header className="p-3 sm:px-4 sm:py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
           {/* Left: Branding & Branch & Cash badge */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 font-bold text-lg overflow-hidden">
+            <div className="w-10 h-10 rounded-xl bg-brand-500/15 border border-brand-500/30 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0 font-bold text-lg overflow-hidden">
               {customization.favicon ? (
                 <img src={customization.favicon} alt="Favicon" className="w-7 h-7 object-contain rounded-lg" />
               ) : (
-                <UtensilsCrossed className="w-5 h-5 text-amber-500" />
+                <UtensilsCrossed className="w-5 h-5 text-brand-500" />
               )}
             </div>
             <div className="min-w-0">
@@ -2463,7 +2617,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsAperturaModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-500/15 hover:bg-brand-500/25 text-brand-700 dark:text-brand-300 border border-brand-500/30 transition-colors"
                   >
                     <Lock className="w-3 h-3" />
                     <span>Abrir Caja</span>
@@ -2487,7 +2641,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
+              <UtensilsCrossed className="w-3.5 h-3.5 text-brand-500" />
               <span>Carta</span>
               <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                 {availableBranchProducts.length}
@@ -2503,12 +2657,12 @@ export const POSView: React.FC<POSViewProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <MapIcon className="w-3.5 h-3.5 text-amber-500" />
+              <MapIcon className="w-3.5 h-3.5 text-brand-500" />
               <span>Plano de Salón</span>
               <span
                 className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded font-bold ${
                   occupiedTablesCount > 0
-                    ? 'bg-amber-500 text-zinc-950'
+                    ? 'bg-brand-500 text-brand-foreground'
                     : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
                 }`}
               >
@@ -2517,8 +2671,41 @@ export const POSView: React.FC<POSViewProps> = ({
             </button>
           </div>
 
-          {/* Right: Quick Gasto + Offline Badge + User Popover */}
+          {/* Right: Quick Reservas + Quick Gasto + Offline Badge + User Popover */}
           <div className="flex items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setReservationQuickSearch('');
+                setIsReservationsModalOpen(true);
+              }}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-[0.97] ${
+                upcomingReservations.length > 0
+                  ? 'border-brand-500 bg-brand-500/15 text-amber-800 dark:text-brand-300'
+                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 hover:border-brand-500/50 text-zinc-700 dark:text-zinc-200'
+              }`}
+              title="Buscar reserva por nombre o DNI"
+            >
+              {upcomingReservations.length > 0 ? (
+                <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse" />
+              ) : (
+                <CalendarClock className="w-3.5 h-3.5 text-brand-500" />
+              )}
+              <span className="hidden sm:inline">Reservas</span>
+              {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
+                <span
+                  className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
+                    upcomingReservations.length > 0
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
+                  }`}
+                >
+                  {upcomingReservations.length > 0
+                    ? upcomingReservations.length
+                    : todayActiveReservationsCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={handleOpenExpenseModal}
@@ -2533,9 +2720,9 @@ export const POSView: React.FC<POSViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsUserMenuOpen((v) => !v)}
-                className="min-h-[42px] px-3.5 py-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 hover:border-amber-500/50 bg-zinc-50 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 flex items-center gap-2.5 transition-all shadow-xs"
+                className="min-h-[42px] px-3.5 py-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 hover:border-brand-500/50 bg-zinc-50 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 flex items-center gap-2.5 transition-all shadow-xs"
               >
-                <div className="w-7 h-7 rounded-xl bg-amber-500 text-zinc-950 font-black text-xs flex items-center justify-center">
+                <div className="w-7 h-7 rounded-xl bg-brand-500 text-brand-foreground font-black text-xs flex items-center justify-center">
                   {currentUser.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="text-left hidden sm:block">
@@ -2555,13 +2742,13 @@ export const POSView: React.FC<POSViewProps> = ({
                   {/* User Info Header */}
                   <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-800/80">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-amber-500 text-zinc-950 font-black text-sm flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-brand-500 text-brand-foreground font-black text-sm flex items-center justify-center shrink-0">
                         {currentUser.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-black text-zinc-900 dark:text-white truncate">{currentUser.name}</p>
                         <p className="text-[11px] text-zinc-400 truncate">{currentUser.email}</p>
-                        <span className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                        <span className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
                           {currentUser.roleName} · {activeTenant.name.replace('Gastro - ', '')}
                         </span>
                       </div>
@@ -2581,12 +2768,12 @@ export const POSView: React.FC<POSViewProps> = ({
                       }}
                       className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
                         activePosTab === 'carta'
-                          ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border border-amber-500/30'
+                          ? 'bg-brand-500/15 text-amber-900 dark:text-amber-200 border border-brand-500/30'
                           : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <UtensilsCrossed className="w-4 h-4 text-amber-500" />
+                        <UtensilsCrossed className="w-4 h-4 text-brand-500" />
                         <span>Carta de Productos</span>
                       </span>
                       {activePosTab === 'carta' && (
@@ -2602,17 +2789,17 @@ export const POSView: React.FC<POSViewProps> = ({
                       }}
                       className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
                         activePosTab === 'mesas'
-                          ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border border-amber-500/30'
+                          ? 'bg-brand-500/15 text-amber-900 dark:text-amber-200 border border-brand-500/30'
                           : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <LayoutGrid className="w-4 h-4 text-amber-500" />
+                        <LayoutGrid className="w-4 h-4 text-brand-500" />
                         <span>Plano de Mesas</span>
                       </span>
                       <div className="flex items-center gap-1.5">
                         {occupiedTablesCount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-zinc-950">
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-brand-500 text-brand-foreground">
                             {occupiedTablesCount} ocup.
                           </span>
                         )}
@@ -2686,10 +2873,10 @@ export const POSView: React.FC<POSViewProps> = ({
                     className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
                   >
                     <span className="flex items-center gap-2">
-                      <Printer className="w-4 h-4 text-amber-500" />
+                      <Printer className="w-4 h-4 text-brand-500" />
                       <span>Formato de Recibos y Comandas</span>
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
                       80/58mm
                     </span>
                   </button>
@@ -2704,7 +2891,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   >
                     <span className="flex items-center gap-2">
                       {isDarkResolved ? (
-                        <Sun className="w-4 h-4 text-amber-400" />
+                        <Sun className="w-4 h-4 text-brand-400" />
                       ) : (
                         <Moon className="w-4 h-4 text-indigo-500" />
                       )}
@@ -2734,7 +2921,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
+              <UtensilsCrossed className="w-3.5 h-3.5 text-brand-500" />
               <span>Carta ({availableBranchProducts.length})</span>
             </button>
             <button
@@ -2746,12 +2933,44 @@ export const POSView: React.FC<POSViewProps> = ({
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <MapIcon className="w-3.5 h-3.5 text-amber-500" />
+              <MapIcon className="w-3.5 h-3.5 text-brand-500" />
               <span>Plano de Salón ({occupiedTablesCount}/{branchTables.length})</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setReservationQuickSearch('');
+                setIsReservationsModalOpen(true);
+              }}
+              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold flex items-center gap-1.5 active:scale-[0.97] ${
+                upcomingReservations.length > 0
+                  ? 'border-brand-500 bg-brand-500/15 text-amber-800 dark:text-brand-300'
+                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-brand-500/50'
+              }`}
+            >
+              {upcomingReservations.length > 0 ? (
+                <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse" />
+              ) : (
+                <CalendarClock className="w-3.5 h-3.5 text-brand-500" />
+              )}
+              <span>Reservas</span>
+              {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
+                <span
+                  className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
+                    upcomingReservations.length > 0
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
+                  }`}
+                >
+                  {upcomingReservations.length > 0
+                    ? upcomingReservations.length
+                    : todayActiveReservationsCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={handleOpenExpenseModal}
@@ -2763,12 +2982,60 @@ export const POSView: React.FC<POSViewProps> = ({
             <button
               type="button"
               onClick={() => setIsThermalModalOpen(true)}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 flex items-center gap-1 hover:border-amber-500/50 active:scale-[0.97]"
+              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 flex items-center gap-1 hover:border-brand-500/50 active:scale-[0.97]"
             >
-              <Printer className="w-3.5 h-3.5 text-amber-500" />
+              <Printer className="w-3.5 h-3.5 text-brand-500" />
               <span>Tickets</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Proactive Upcoming Reservations Alert Strip (30-60 min before) */}
+      {upcomingReservations.length > 0 && (
+        <div className="px-3.5 py-2.5 rounded-2xl border border-brand-500/50 bg-amber-50/90 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-brand-500 text-brand-foreground flex items-center justify-center shrink-0 animate-pulse">
+              <BellRing className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-amber-950 dark:text-amber-200 truncate">
+                {upcomingReservations.length === 1
+                  ? `Reserva próxima ${
+                      upcomingReservations[0].minutesUntil <= 0
+                        ? '¡AHORA!'
+                        : `en ${upcomingReservations[0].minutesUntil} min`
+                    }: ${upcomingReservations[0].reservation.customerName}${
+                      upcomingReservations[0].reservation.customerDni
+                        ? ` · DNI ${upcomingReservations[0].reservation.customerDni}`
+                        : ''
+                    }`
+                  : `${upcomingReservations.length} reservas próximas en la siguiente hora`}
+              </p>
+              <p className="text-[11px] text-amber-800/80 dark:text-brand-300/80 truncate">
+                {upcomingReservations
+                  .slice(0, 3)
+                  .map(
+                    ({ reservation, minutesUntil }) =>
+                      `${reservation.tableName || reservation.zone || 'Mesa'} (${reservation.time}${
+                        minutesUntil > 0 ? ` · en ${minutesUntil}m` : ' · ahora'
+                      })`
+                  )
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setReservationQuickSearch('');
+              setIsReservationsModalOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black whitespace-nowrap shrink-0"
+          >
+            Ver / Sentar
+          </button>
         </div>
       )}
 
@@ -2787,6 +3054,7 @@ export const POSView: React.FC<POSViewProps> = ({
               onChangeZoneFilter={setActiveZoneFilter}
               selectedTable={selectedTable}
               activeSalonOrdersByTable={activeSalonOrdersByTable}
+              upcomingReservationsByTable={upcomingReservationsByTable}
               isBuilderMode={isTableBuilderMode}
               onToggleBuilderMode={() => setIsTableBuilderMode((v) => !v)}
               onSelectTable={(table, activeOrder) => {
@@ -2835,7 +3103,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Buscar producto por nombre o ingrediente..."
                       aria-label="Buscar productos en el catálogo POS"
-                      className="min-h-[40px] w-full pl-10 pr-8 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-amber-500 transition-colors"
+                      className="min-h-[40px] w-full pl-10 pr-8 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-brand-500 transition-colors"
                     />
                     {searchQuery && (
                       <button
@@ -2854,7 +3122,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setActivePosTab('mesas')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-xs font-semibold text-zinc-900 dark:text-white flex items-center justify-between sm:justify-center gap-2 shrink-0 transition-colors active:scale-[0.97]"
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/12 hover:bg-brand-500/20 border border-brand-500/30 text-xs font-semibold text-zinc-900 dark:text-white flex items-center justify-between sm:justify-center gap-2 shrink-0 transition-colors active:scale-[0.97]"
                     >
                       <span className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-amber-500" />
@@ -2863,7 +3131,7 @@ export const POSView: React.FC<POSViewProps> = ({
                           ({selectedTable.zone})
                         </span>
                       </span>
-                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 underline">
+                      <span className="text-[11px] font-bold text-brand-700 dark:text-brand-300 underline">
                         Plano 2D
                       </span>
                     </button>
@@ -2918,7 +3186,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       setSearchQuery('');
                       setActiveCategory('todos');
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-zinc-950 text-xs font-bold"
+                    className="px-3.5 py-1.5 rounded-xl bg-brand-500 text-brand-foreground text-xs font-bold"
                   >
                     Ver toda la carta
                   </button>
@@ -2968,7 +3236,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         }}
                         className={`p-2.5 bg-white dark:bg-zinc-900 border rounded-2xl flex flex-col justify-between text-left transition-colors cursor-pointer select-none group active:scale-[0.98] shadow-2xs ${
                           inTicket
-                            ? 'border-amber-500 ring-1 ring-amber-500/35'
+                            ? 'border-brand-500 ring-1 ring-brand-500/35'
                             : 'border-zinc-200/90 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
                         }`}
                       >
@@ -2981,7 +3249,7 @@ export const POSView: React.FC<POSViewProps> = ({
                               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                             />
                             {p.badge && (
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900/85 text-white backdrop-blur-xs">
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900/90 text-white">
                                 {p.badge}
                               </span>
                             )}
@@ -2994,7 +3262,7 @@ export const POSView: React.FC<POSViewProps> = ({
                                 e.stopPropagation();
                                 setSelectedProduct(p);
                               }}
-                              className="absolute top-2 right-2 h-7 px-2 rounded-lg bg-black/65 hover:bg-black/80 text-white text-[10px] font-semibold backdrop-blur-xs flex items-center gap-1 transition-colors"
+                              className="absolute top-2 right-2 h-7 px-2 rounded-lg bg-zinc-950/80 hover:bg-zinc-950 text-white text-[10px] font-semibold flex items-center gap-1 transition-colors"
                             >
                               <SlidersHorizontal className="w-3 h-3" />
                               <span>Opciones</span>
@@ -3004,7 +3272,7 @@ export const POSView: React.FC<POSViewProps> = ({
                             {inTicket && (
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute bottom-2 left-2 right-2 px-2 py-1 rounded-xl bg-zinc-950/90 text-white backdrop-blur-md flex items-center justify-between shadow-md"
+                                className="absolute bottom-2 left-2 right-2 px-2 py-1 rounded-xl bg-zinc-950/95 text-white flex items-center justify-between shadow-md"
                               >
                                 <button
                                   type="button"
@@ -3014,14 +3282,14 @@ export const POSView: React.FC<POSViewProps> = ({
                                 >
                                   <Minus className="w-3 h-3" />
                                 </button>
-                                <span className="text-[11px] font-mono font-bold tabular-nums text-amber-400">
+                                <span className="text-[11px] font-mono font-bold tabular-nums text-brand-400">
                                   {inTicket.qty} en comanda
                                 </span>
                                 <button
                                   type="button"
                                   aria-label="Sumar unidad"
                                   onClick={() => handleUpdateItemQty(inTicket.lastItemId, 1)}
-                                  className="w-6 h-6 rounded-lg bg-amber-500 text-zinc-950 flex items-center justify-center active:scale-95"
+                                  className="w-6 h-6 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center active:scale-95"
                                 >
                                   <Plus className="w-3 h-3 stroke-[2.5]" />
                                 </button>
@@ -3047,7 +3315,7 @@ export const POSView: React.FC<POSViewProps> = ({
                                   key={sz.id}
                                   type="button"
                                   onClick={() => handleQuickAddProduct(p, sz)}
-                                  className="px-2 py-1 rounded-lg bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-amber-500 hover:text-zinc-950 text-zinc-800 dark:text-zinc-200 text-[10px] font-semibold flex items-center justify-between gap-1 transition-colors active:scale-95"
+                                  className="px-2 py-1 rounded-lg bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-brand-500 hover:text-zinc-950 text-zinc-800 dark:text-zinc-200 text-[10px] font-semibold flex items-center justify-between gap-1 transition-colors active:scale-95"
                                   title={`Agregar ${p.name} (${sz.name})`}
                                 >
                                   <span className="truncate">{sz.name.slice(0, 6)}.</span>
@@ -3063,7 +3331,7 @@ export const POSView: React.FC<POSViewProps> = ({
                             <span className="text-xs sm:text-sm font-mono font-bold tabular-nums text-zinc-900 dark:text-white">
                               S/ {basePrice.toFixed(2)}
                             </span>
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 group-hover:bg-amber-500 text-amber-700 dark:text-amber-300 group-hover:text-zinc-950 text-[11px] font-bold transition-colors">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-500/15 group-hover:bg-brand-500 text-brand-700 dark:text-brand-300 group-hover:text-zinc-950 text-[11px] font-bold transition-colors">
                               <Plus className="w-3 h-3 stroke-[2.5]" />
                               <span>{canQuickAddSingle ? 'Agregar' : 'Elegir'}</span>
                             </span>
@@ -3110,7 +3378,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsMobileCartOpen(true)}
-                  className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-between shadow-md active:scale-[0.98]"
+                  className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground font-black text-xs sm:text-sm flex items-center justify-between shadow-md active:scale-[0.98]"
                 >
                   <span className="flex items-center gap-2">
                     <Receipt className="w-4 h-4" aria-hidden="true" />
@@ -3169,7 +3437,7 @@ export const POSView: React.FC<POSViewProps> = ({
           <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl p-6 text-zinc-900 dark:text-zinc-100 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
-                <Coins className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                <Coins className="w-5 h-5 text-brand-500" aria-hidden="true" />
                 <h2 id={aperturaTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
                   Apertura de Caja del Turno
                 </h2>
@@ -3198,7 +3466,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     required
                     value={inputFloatAmount}
                     onChange={(e) => setInputFloatAmount(e.target.value)}
-                    className="min-h-[44px] w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                 </div>
                 <p className="text-[11px] text-zinc-500 mt-1">
@@ -3216,7 +3484,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-md shadow-amber-500/20"
+                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold shadow-md shadow-amber-500/20"
                 >
                   Confirmar Apertura de Caja
                 </button>
@@ -3248,7 +3516,7 @@ export const POSView: React.FC<POSViewProps> = ({
             <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl p-6 text-zinc-900 dark:text-zinc-100 space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-amber-500/15 text-amber-500">
+                  <div className="p-2 rounded-xl bg-brand-500/15 text-brand-500">
                     <Lock className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
@@ -3330,7 +3598,7 @@ export const POSView: React.FC<POSViewProps> = ({
 
                   <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800">
                     <span className="font-bold text-zinc-900 dark:text-white">Efectivo esperado en gaveta</span>
-                    <span className="text-base font-black text-amber-600 dark:text-amber-400">
+                    <span className="text-base font-black text-brand-600 dark:text-brand-400">
                       S/ {expectedDrawerCash.toFixed(2)}
                     </span>
                   </div>
@@ -3349,7 +3617,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       placeholder={expectedDrawerCash.toFixed(2)}
                       value={countedCashInput}
                       onChange={(e) => setCountedCashInput(e.target.value)}
-                      className="min-h-[42px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      className="min-h-[42px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                     />
                   </div>
                   {cashDiff !== null && (
@@ -3385,7 +3653,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-md shadow-amber-500/20"
+                    className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold shadow-md shadow-amber-500/20"
                   >
                     Confirmar y Cerrar Caja
                   </button>
@@ -3500,7 +3768,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         onClick={() => setExpSource(src)}
                         className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-center text-[11px] font-bold leading-tight transition-colors ${
                           active
-                            ? 'bg-amber-500/15 border-amber-500 text-amber-800 dark:text-amber-300'
+                            ? 'bg-brand-500/15 border-brand-500 text-amber-800 dark:text-brand-300'
                             : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                         }`}
                       >
@@ -3569,7 +3837,7 @@ export const POSView: React.FC<POSViewProps> = ({
           <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl overflow-hidden text-zinc-900 dark:text-zinc-100">
             <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950">
               <div className="flex items-center gap-2">
-                <Fingerprint className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                <Fingerprint className="w-5 h-5 text-brand-500" aria-hidden="true" />
                 <div>
                   <h2 id={customerTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
                     Identificar o Registrar Cliente (CRM)
@@ -3604,13 +3872,13 @@ export const POSView: React.FC<POSViewProps> = ({
                     value={custDni}
                     onChange={(e) => setCustDni(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     placeholder="Ej: 45891234"
-                    className="min-h-[44px] flex-1 px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] flex-1 px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                   <button
                     type="button"
                     disabled={isLookingUpDni}
                     onClick={() => void handleModalDniLookup()}
-                    className="min-h-[44px] whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 shadow-sm"
+                    className="min-h-[44px] whitespace-nowrap shrink-0 px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black flex items-center gap-1.5 shadow-sm"
                   >
                     {isLookingUpDni ? (
                       <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -3621,7 +3889,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   </button>
                 </div>
                 {dniFeedbackMsg && (
-                  <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400 mt-1">
+                  <p className="text-[11px] font-medium text-brand-600 dark:text-brand-400 mt-1">
                     {dniFeedbackMsg}
                   </p>
                 )}
@@ -3641,7 +3909,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   value={custFullName}
                   onChange={(e) => setCustFullName(e.target.value)}
                   placeholder="Ej: Rodrigo Alejandro Mendoza Salazar"
-                  className="min-h-[44px] w-full px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="min-h-[44px] w-full px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                 />
               </div>
 
@@ -3661,7 +3929,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       value={custWhatsapp}
                       onChange={(e) => setCustWhatsapp(e.target.value)}
                       placeholder="+51 999 888 777"
-                      className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                     />
                   </div>
                 </div>
@@ -3680,7 +3948,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       value={custEmail}
                       onChange={(e) => setCustEmail(e.target.value)}
                       placeholder="cliente@correo.com"
-                      className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                     />
                   </div>
                 </div>
@@ -3695,7 +3963,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsMapPickerOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-xl transition-all shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-brand-600 dark:text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 border border-brand-500/30 rounded-xl transition-all shadow-xs cursor-pointer"
                   >
                     <MapPin className="w-3.5 h-3.5" />
                     <span>Marcar en Mapa con PIN</span>
@@ -3712,7 +3980,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     value={custAddress}
                     onChange={(e) => setCustAddress(e.target.value)}
                     placeholder="Av. / Jr. / Calle, Número, Dpto, Distrito"
-                    className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                 </div>
                 {custDistanceKm !== undefined && (
@@ -3740,7 +4008,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   value={custReference}
                   onChange={(e) => setCustReference(e.target.value)}
                   placeholder="Ej: Frente al parque, casa reja blanca, timbre 2"
-                  className="min-h-[44px] w-full px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="min-h-[44px] w-full px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                 />
               </div>
 
@@ -3754,7 +4022,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black shadow-md shadow-amber-500/20"
+                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black shadow-md shadow-amber-500/20"
                 >
                   Guardar Cliente y Vincular
                 </button>
@@ -3791,7 +4059,7 @@ export const POSView: React.FC<POSViewProps> = ({
           <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl p-6 text-zinc-900 dark:text-zinc-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
               <div className="flex items-center gap-2">
-                <LayoutGrid className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                <LayoutGrid className="w-5 h-5 text-brand-500" aria-hidden="true" />
                 <h2 id={tableEditorTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
                   {editingTable ? `Editar ${editingTable.name}` : 'Nueva Mesa en Salón'}
                 </h2>
@@ -3819,7 +4087,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     value={tblName}
                     onChange={(e) => setTblName(e.target.value)}
                     placeholder="Ej: Mesa 7, VIP 1"
-                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                 </div>
                 <div>
@@ -3834,7 +4102,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     value={tblZone}
                     onChange={(e) => setTblZone(e.target.value)}
                     placeholder="Salón Principal, Terraza..."
-                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   />
                   <datalist id="pos-zones-list">
                     {availableZones.map((z) => (
@@ -3853,7 +4121,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     id="tbl-cap"
                     value={tblCapacity}
                     onChange={(e) => setTblCapacity(parseInt(e.target.value, 10) || 4)}
-                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   >
                     {[2, 4, 6, 8, 10, 12].map((n) => (
                       <option key={n} value={n}>
@@ -3871,7 +4139,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     id="tbl-shape"
                     value={tblShape}
                     onChange={(e) => setTblShape(e.target.value as TableShape)}
-                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="min-h-[44px] w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
                   >
                     <option value="square">Cuadrada</option>
                     <option value="round">Redonda</option>
@@ -3890,7 +4158,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black shadow-md"
+                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black shadow-md"
                 >
                   {editingTable ? 'Guardar Mesa' : 'Crear Mesa'}
                 </button>
@@ -4024,7 +4292,7 @@ export const POSView: React.FC<POSViewProps> = ({
           <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-                <PauseCircle className="w-5 h-5 text-amber-500" />
+                <PauseCircle className="w-5 h-5 text-brand-500" />
                 <span>Aparcar Pedido en Espera</span>
               </h3>
               <button
@@ -4059,7 +4327,7 @@ export const POSView: React.FC<POSViewProps> = ({
               <button
                 type="button"
                 onClick={handleParkCurrentOrder}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black whitespace-nowrap shrink-0"
+                className="px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black whitespace-nowrap shrink-0"
               >
                 Guardar en Espera
               </button>
@@ -4078,7 +4346,7 @@ export const POSView: React.FC<POSViewProps> = ({
           <div className="w-full max-w-xl rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-                <PlayCircle className="w-5 h-5 text-amber-500" />
+                <PlayCircle className="w-5 h-5 text-brand-500" />
                 <span>Pedidos en Espera ({branchHeldOrders.length})</span>
               </h3>
               <button
@@ -4123,7 +4391,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleResumeHeldOrder(held)}
-                          className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black whitespace-nowrap shrink-0"
+                          className="px-3.5 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black whitespace-nowrap shrink-0"
                         >
                           Retomar
                         </button>
@@ -4194,7 +4462,7 @@ export const POSView: React.FC<POSViewProps> = ({
                             {ord.status}
                           </span>
                           {ord.sunatSerieNumero && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300">
                               {ord.sunatSerieNumero}
                             </span>
                           )}
@@ -4221,7 +4489,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     Anulando {voidTargetOrder.orderNumber} — S/ {voidTargetOrder.total.toFixed(2)}
                   </p>
                   {(voidTargetOrder.status === 'en_cocina' || voidTargetOrder.status === 'en_horno') && (
-                    <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    <p className="text-[11px] font-bold text-brand-700 dark:text-brand-300">
                       ⚠️ Atención: este pedido ya entró a cocina/horno ({voidTargetOrder.status}).
                     </p>
                   )}
@@ -4264,6 +4532,18 @@ export const POSView: React.FC<POSViewProps> = ({
           </div>
         </div>
       )}
+      {/* Modal de Búsqueda y Gestión Rápida de Reservas (Nombre / DNI) */}
+      <POSReservationsModal
+        isOpen={isReservationsModalOpen}
+        onClose={() => setIsReservationsModalOpen(false)}
+        tenantId={activeTenant.id}
+        tenantName={activeTenant.name}
+        reservations={publicReservations}
+        branchTables={branchTables}
+        initialQuery={reservationQuickSearch}
+        onSeatReservation={handleSeatReservation}
+        onUpdateReservationStatus={handleUpdateReservationStatus}
+      />
     </div>
   );
 };

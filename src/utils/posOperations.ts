@@ -145,3 +145,104 @@ export function saveReservationSettingsForTenant(
     [tenantId]: config,
   });
 }
+
+export function parseReservationDateTime(date: string, time: string): Date | null {
+  if (!date || !time) return null;
+  const dateParts = date.split('-').map(Number);
+  const timeParts = time.split(':').map(Number);
+  if (dateParts.length !== 3 || timeParts.length < 2) return null;
+  const [year, month, day] = dateParts;
+  const [hours, minutes] = timeParts;
+  if ([year, month, day, hours, minutes].some((n) => !Number.isFinite(n))) return null;
+  return new Date(year, month - 1, day, hours, minutes, 0, 0);
+}
+
+export function getMinutesUntilReservation(
+  res: Pick<PublicReservation, 'date' | 'time'>,
+  now: Date = new Date()
+): number | null {
+  const dt = parseReservationDateTime(res.date, res.time);
+  if (!dt) return null;
+  return Math.round((dt.getTime() - now.getTime()) / 60000);
+}
+
+export function isTableReservedForSlot(
+  reservations: PublicReservation[],
+  tenantId: string,
+  tableId: string,
+  date: string,
+  time: string,
+  durationMinutes = 90
+): PublicReservation | null {
+  const targetDt = parseReservationDateTime(date, time);
+  if (!targetDt) return null;
+  const windowMs = Math.max(30, durationMinutes) * 60000;
+
+  for (const res of reservations) {
+    if (res.tenantId !== tenantId) continue;
+    if (res.type !== 'mesa' || res.tableId !== tableId) continue;
+    if (res.status === 'cancelada' || res.status === 'no_show') continue;
+    const resDt = parseReservationDateTime(res.date, res.time);
+    if (!resDt) continue;
+    if (Math.abs(resDt.getTime() - targetDt.getTime()) < windowMs) {
+      return res;
+    }
+  }
+  return null;
+}
+
+export interface UpcomingReservationItem {
+  reservation: PublicReservation;
+  minutesUntil: number;
+}
+
+export function getUpcomingReservationsForTenant(
+  reservations: PublicReservation[],
+  tenantId: string,
+  windowMinutes = 60,
+  now: Date = new Date()
+): UpcomingReservationItem[] {
+  const results: UpcomingReservationItem[] = [];
+  for (const res of reservations) {
+    if (res.tenantId !== tenantId) continue;
+    if (res.status !== 'pendiente' && res.status !== 'confirmada') continue;
+    const mins = getMinutesUntilReservation(res, now);
+    if (mins === null) continue;
+    // Include reservations from 15 minutes past start up to windowMinutes ahead
+    if (mins >= -15 && mins <= windowMinutes) {
+      results.push({ reservation: res, minutesUntil: mins });
+    }
+  }
+  return results.sort((a, b) => a.minutesUntil - b.minutesUntil);
+}
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function searchReservationsByQuery(
+  reservations: PublicReservation[],
+  tenantId: string,
+  query: string
+): PublicReservation[] {
+  const branchList = reservations.filter((r) => r.tenantId === tenantId);
+  const q = normalizeSearchText(query);
+  if (!q) return branchList;
+  return branchList.filter((r) => {
+    const haystack = normalizeSearchText(
+      [
+        r.customerName,
+        r.customerDni || '',
+        r.customerPhone || '',
+        r.code || '',
+        r.tableName || '',
+        r.zone || '',
+      ].join(' ')
+    );
+    return haystack.includes(q);
+  });
+}
