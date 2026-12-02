@@ -2320,7 +2320,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
                                 {slide.actionType !== 'none' && (
                                   <div>
                                     <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                                      Texto del Botón CTA
+                                      Texto del Botón CTA (opcional)
                                     </label>
                                     <input
                                       type="text"
@@ -2328,11 +2328,40 @@ export const ElementorBuilderSidebar: React.FC = () => {
                                       onChange={e =>
                                         updateSlide(slide.id, { ctaLabel: e.target.value })
                                       }
-                                      placeholder="Ej: Ordenar Ahora"
+                                      placeholder="Déjalo vacío o usa el switch para solo imagen clickeable"
                                       className="w-full px-2.5 py-1.5 rounded-lg bg-[#181b26] border border-[#2a2e3f] text-xs text-white"
                                     />
                                   </div>
                                 )}
+
+                                <div className="pt-1 space-y-1.5">
+                                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#181b26] border border-[#2a2e3f] cursor-pointer">
+                                    <span className="text-[11px] font-semibold text-zinc-200">
+                                      Ocultar textos sobre la imagen
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(slide.hideTexts)}
+                                      onChange={e =>
+                                        updateSlide(slide.id, { hideTexts: e.target.checked })
+                                      }
+                                      className="rounded accent-amber-500"
+                                    />
+                                  </label>
+                                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#181b26] border border-[#2a2e3f] cursor-pointer">
+                                    <span className="text-[11px] font-semibold text-zinc-200">
+                                      Ocultar botón CTA (clic directo en la imagen)
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(slide.hideButton)}
+                                      onChange={e =>
+                                        updateSlide(slide.id, { hideButton: e.target.checked })
+                                      }
+                                      className="rounded accent-amber-500"
+                                    />
+                                  </label>
+                                </div>
                               </div>
                             </div>
                           )}

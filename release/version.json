@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202144504",
-  "builtAt": "2026-12-02T14:45:04.082Z",
-  "commitSha": "da3371a",
-  "message": "feat(login,notifications): redisenar login segun DESIGN.md y separar alertas/PWA entre tienda y backend — release 20261202031054",
+  "buildId": "20261202151515",
+  "builtAt": "2026-12-02T15:15:15.165Z",
+  "commitSha": "98c31d3",
+  "message": "fix(culqi): restringir metodos de pasarela Culqi unicamente a Tarjeta y Yape — release 20261202144504",
   "totalFiles": 134,
-  "manifestSha256": "0f94912937261c08321c0ab39eabdd9e8bb21360dd4e65dfaf9d75e3d3957e09"
+  "manifestSha256": "c29117ce9332aa751661adcb3b119712e84d32837b59870c2a53b07a24750845"
 }

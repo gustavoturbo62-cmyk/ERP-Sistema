@@ -471,14 +471,28 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                 ? `calc((100% - ${(resolvedSliderCols - 1) * 14}px) / ${resolvedSliderCols})`
                 : '100%';
 
+            const showSlideTexts = !slide.hideTexts;
+            const showSlideButton =
+              !slide.hideButton && Boolean(slide.ctaLabel?.trim()) && isClickable;
+            const hasOverlayContent =
+              (showSlideTexts && Boolean(slide.badge || slide.headline || slide.subheadline)) ||
+              showSlideButton;
+
             return (
               <div
                 key={slide.id}
-                role="group"
+                role={isClickable ? 'button' : 'group'}
+                tabIndex={isClickable ? 0 : undefined}
                 aria-roledescription="slide"
-                aria-label={`${idx + 1} de ${slides.length}`}
+                aria-label={`${idx + 1} de ${slides.length}${slide.headline ? `: ${slide.headline}` : ''}`}
                 onClick={() => {
-                  if (isClickable && !slide.ctaLabel) {
+                  if (isClickable) {
+                    handleSlideTrigger(slide);
+                  }
+                }}
+                onKeyDown={e => {
+                  if (isClickable && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
                     handleSlideTrigger(slide);
                   }
                 }}
@@ -488,7 +502,7 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                   borderRadius: resolvedSliderCols > 1 ? `${Math.max(12, (block.borderRadiusPx ?? 20) - 4)}px` : undefined,
                 }}
                 className={`kh-cq-card relative snap-center overflow-hidden select-none ${
-                  isClickable && !slide.ctaLabel ? 'cursor-pointer' : ''
+                  isClickable ? 'cursor-pointer' : ''
                 } ${
                   sliderStyle === 'magazine'
                     ? 'ring-2 ring-inset ring-white/25'
@@ -498,7 +512,7 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                 {sliderStyle === 'split_card' ? (
                   <div className="w-full h-full grid grid-cols-1 sm:grid-cols-2 bg-neutral-950">
                     <div className="p-5 sm:p-8 flex flex-col justify-center items-start space-y-2.5 text-white order-2 sm:order-1">
-                      {slide.badge && (
+                      {showSlideTexts && slide.badge && (
                         <span
                           style={{ backgroundColor: accentColor }}
                           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase text-neutral-950"
@@ -506,17 +520,17 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                           {slide.badge}
                         </span>
                       )}
-                      {slide.headline && (
+                      {showSlideTexts && slide.headline && (
                         <h2 className="kh-cq-title text-lg sm:text-2xl font-black tracking-tight leading-tight">
                           {slide.headline}
                         </h2>
                       )}
-                      {slide.subheadline && (
+                      {showSlideTexts && slide.subheadline && (
                         <p className="text-xs text-zinc-300 line-clamp-2 leading-relaxed">
                           {slide.subheadline}
                         </p>
                       )}
-                      {(slide.ctaLabel || linkedProduct) && isClickable && (
+                      {showSlideButton && (
                         <button
                           type="button"
                           onClick={e => {
@@ -571,11 +585,11 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                       />
                     )}
 
-                    {sliderStyle === 'cinema' && (
+                    {sliderStyle === 'cinema' && hasOverlayContent && (
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
                     )}
 
-                    {(slide.badge || slide.headline || slide.subheadline || ((slide.ctaLabel || linkedProduct) && isClickable)) && (
+                    {hasOverlayContent && (
                       <div
                         className={`relative z-10 h-full px-5 sm:px-10 py-5 flex flex-col text-white ${
                           sliderStyle === 'cinema'
@@ -592,25 +606,25 @@ export const StoreSliderWidget: React.FC<StoreSliderWidgetProps> = ({
                               : 'space-y-2'
                           }
                         >
-                          {slide.badge && (
+                          {showSlideTexts && slide.badge && (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] sm:text-[11px] font-bold border border-white/30 bg-zinc-900/75 text-white shadow-sm">
                               {slide.badge}
                             </span>
                           )}
 
-                          {slide.headline && (
+                          {showSlideTexts && slide.headline && (
                             <h2 className="text-lg sm:text-3xl md:text-4xl font-black tracking-tight leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
                               {slide.headline}
                             </h2>
                           )}
 
-                          {slide.subheadline && (
+                          {showSlideTexts && slide.subheadline && (
                             <p className="text-xs sm:text-sm text-white max-w-lg line-clamp-2 leading-relaxed font-medium drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)]">
                               {slide.subheadline}
                             </p>
                           )}
 
-                          {(slide.ctaLabel || linkedProduct) && isClickable && (
+                          {showSlideButton && (
                             <div className="pt-1.5">
                               <button
                                 type="button"

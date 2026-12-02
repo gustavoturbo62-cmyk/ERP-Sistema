@@ -11,6 +11,7 @@ import {
   PaymentMethod,
 } from '../types/catalog';
 import { useSettings } from './SettingsContext';
+import { isInitialReconcileCompleted } from '../utils/diskPersistence';
 import { soundSynth } from '../utils/audio';
 import { getAuthHeaders, syncPendingOfflineQueue } from '../utils/diskPersistence';
 import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
@@ -680,12 +681,36 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const deliveryFee = 5.0;
 
-  // Ensure every configured sucursal (including newly created locales like Local Merino) has floor tables
+  // Ensure every configured sucursal has floor tables ONLY AFTER server hydration completes
+  // (prevents overwriting custom POS floor plans with default seed tables on system updates / reloads)
+  const [serverReconciled, setServerReconciled] = useState<boolean>(() => isInitialReconcileCompleted());
   useEffect(() => {
+    if (serverReconciled) return;
+    const onDone = () => setServerReconciled(true);
+    window.addEventListener('kh:initial-reconcile-complete', onDone);
+    if (isInitialReconcileCompleted()) setServerReconciled(true);
+    return () => window.removeEventListener('kh:initial-reconcile-complete', onDone);
+  }, [serverReconciled]);
+
+  useEffect(() => {
+    if (!serverReconciled) return;
     const allTenantIds = Array.from(new Set([activeTenant.id, ...tenants.map((t) => t.id)]));
     setTables((prev) => {
-      let changed = false;
-      let next = [...prev];
+      // Re-read authoritative storage first in case hydration just populated it
+      let base = prev;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.tables);
+        if (raw) {
+          const parsed: RestaurantTable[] = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            base = parsed;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      let changed = base !== prev;
+      let next = [...base];
       for (const tid of allTenantIds) {
         if (tid && !next.some((tb) => tb.tenantId === tid)) {
           next = [...next, ...buildDefaultTablesForTenant(tid)];
@@ -702,7 +727,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
       return prev;
     });
-  }, [activeTenant.id, tenants]);
+  }, [activeTenant.id, tenants, serverReconciled]);
 
   const emitRealtimeSync = useCallback(
     (

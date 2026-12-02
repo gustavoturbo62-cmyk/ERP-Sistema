@@ -24,6 +24,8 @@ export interface SliderSlideItem {
   headline: string;
   subheadline?: string;
   ctaLabel?: string;
+  hideTexts?: boolean;
+  hideButton?: boolean;
   overlayOpacity: number;
   imageDesktop: string;
   imageTablet: string;

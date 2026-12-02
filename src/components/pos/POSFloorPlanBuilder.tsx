@@ -7,6 +7,7 @@ import {
   PublicReservation,
 } from '../../types/catalog';
 import { NoticeModalOptions } from '../../types/settings';
+import { isInitialReconcileCompleted } from '../../utils/diskPersistence';
 import {
   LayoutGrid,
   Map as MapIcon,
@@ -403,8 +404,29 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
     });
   };
 
-  // Seed default architectural fixtures ONLY ONCE per (tenantId + zone) so user deletions are permanent
+  // Seed default architectural fixtures ONLY AFTER server hydration completes and ONLY ONCE per (tenantId + zone)
+  const [serverReconciled, setServerReconciled] = useState<boolean>(() => isInitialReconcileCompleted());
   useEffect(() => {
+    if (serverReconciled) return;
+    const onDone = () => {
+      try {
+        const raw = localStorage.getItem(FIXTURES_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setAllFixtures(parsed);
+        }
+      } catch {
+        // ignore
+      }
+      setServerReconciled(true);
+    };
+    window.addEventListener('kh:initial-reconcile-complete', onDone);
+    if (isInitialReconcileCompleted()) onDone();
+    return () => window.removeEventListener('kh:initial-reconcile-complete', onDone);
+  }, [serverReconciled]);
+
+  useEffect(() => {
+    if (!serverReconciled) return;
     const record = loadBranchFloorZonesRecord();
     const seedKey = `${tenantId}::${effectiveZone}`;
     if (record.seededZones[seedKey]) return;
@@ -423,7 +445,7 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, effectiveZone]);
+  }, [tenantId, effectiveZone, serverReconciled]);
 
   const zoneFixtures = useMemo(() => {
     return allFixtures.filter((f) => f.tenantId === tenantId && f.zone === effectiveZone);

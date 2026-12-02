@@ -1168,7 +1168,11 @@ export async function initDiskPersistence(): Promise<void> {
     } catch {
       // Fallback fluido a caché local
     } finally {
+      const wasCompleted = initialReconcileCompleted;
       initialReconcileCompleted = true;
+      if (!wasCompleted && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('kh:initial-reconcile-complete'));
+      }
     }
   };
 
