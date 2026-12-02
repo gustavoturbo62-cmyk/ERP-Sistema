@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202023118",
-  "builtAt": "2026-12-02T02:31:18.869Z",
-  "commitSha": "bd446bd",
-  "message": "fix(culqi): procesar tokenizacion y cobro Yape desde backend PHP para evitar bloqueo CORS — release 20261202022158",
+  "buildId": "20261202024823",
+  "builtAt": "2026-12-02T02:48:23.733Z",
+  "commitSha": "c62aeb1",
+  "message": "fix(culqi): usar Culqi Checkout v4 oficial estilizado con logo HTTPS y banner oscuro — release 20261202023118",
   "totalFiles": 134,
-  "manifestSha256": "79e4b03b2fcb012101a1e367e29d4f937863719dae8ec5610f242bc1c61cfe7e"
+  "manifestSha256": "c492136eb6e24145a66d7e9e479a288dffca10f4e11bd580ff8ceb1a38c45268"
 }

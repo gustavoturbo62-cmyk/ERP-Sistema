@@ -30,6 +30,7 @@ import {
   saveWhatsAppConfig,
   syncWhatsAppConfigToServer,
   testMetaConnection,
+  testMetaSocialConnection,
 } from '../../utils/whatsappService';
 import { WhatsAppSchedulePanel } from '../whatsapp/WhatsAppSchedulePanel';
 
@@ -48,6 +49,8 @@ export const ApiConnectionsTab: React.FC = () => {
   const [logs, setLogs] = useState<WhatsAppDeliveryLog[]>(() => loadWhatsAppLogs());
   const [credsBranchId, setCredsBranchId] = useState<string>(activeTenant.id);
   const [isTestingMeta, setIsTestingMeta] = useState(false);
+  const [isTestingFacebook, setIsTestingFacebook] = useState(false);
+  const [isTestingInstagram, setIsTestingInstagram] = useState(false);
   const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
   const [isSyncingServer, setIsSyncingServer] = useState(false);
 
@@ -111,6 +114,81 @@ export const ApiConnectionsTab: React.FC = () => {
           (is360Provider
             ? 'Verifica tu D360-API-KEY y que tu servidor Node.js esté activo.'
             : 'Verifica tu Phone Number ID, Access Token y que tu servidor Node.js esté activo.'),
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleTestSocialChannel = async (channel: 'facebook' | 'instagram') => {
+    const isIg = channel === 'instagram';
+    if (isIg) setIsTestingInstagram(true);
+    else setIsTestingFacebook(true);
+
+    const res = await testMetaSocialConnection({
+      channel,
+      pageId: config.metaSocialChannels.facebookPageId,
+      accountId: config.metaSocialChannels.instagramAccountId,
+      accessToken: isIg
+        ? config.metaSocialChannels.instagramAccessToken
+        : config.metaSocialChannels.facebookAccessToken,
+      apiVersion: currentCreds.apiVersion || 'v21.0',
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+
+    if (isIg) setIsTestingInstagram(false);
+    else setIsTestingFacebook(false);
+
+    if (res.ok) {
+      let updatedCfg = config;
+      updateConfig((prev) => {
+        updatedCfg = {
+          ...prev,
+          metaSocialChannels: {
+            ...prev.metaSocialChannels,
+            ...(isIg
+              ? { instagramUsername: res.username || res.name || prev.metaSocialChannels.instagramUsername }
+              : { facebookPageName: res.name || prev.metaSocialChannels.facebookPageName }),
+          },
+        };
+        return updatedCfg;
+      });
+      dispatchToast(
+        isIg ? 'Instagram Direct conectado' : 'Facebook Messenger conectado',
+        isIg
+          ? `Cuenta verificada: ${res.username ? `@${res.username}` : res.name || res.id}`
+          : `Página verificada: ${res.name || res.id}${res.category ? ` (${res.category})` : ''}`,
+        'success'
+      );
+      void syncWhatsAppConfigToServer({
+        config: updatedCfg,
+        products,
+        brandName: customization.appName,
+        geminiConfig: {
+          apiKey: geminiConfig.apiKey,
+          defaultModel: geminiConfig.defaultModel,
+          temperature: geminiConfig.temperature,
+        },
+        branches: tenants.map((t) => ({
+          id: t.id,
+          name: t.name,
+          address: t.operations?.address,
+          lat: t.operations?.latitude,
+          lng: t.operations?.longitude,
+          deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+          deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+        })),
+        orders,
+      });
+    } else {
+      openNoticeModal({
+        title: isIg ? 'No se pudo validar Instagram Direct' : 'No se pudo validar Facebook Messenger',
+        message:
+          res.error ||
+          (isIg
+            ? 'Verifica el Instagram Business Account ID, el Access Token (permisos instagram_basic e instagram_manage_messages) y que el servidor Node.js esté activo.'
+            : 'Verifica el Facebook Page ID, el Page Access Token (permiso pages_messaging) y que el servidor Node.js esté activo.'),
         tone: 'danger',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -682,21 +760,82 @@ export const ApiConnectionsTab: React.FC = () => {
 
       {/* Canales Sociales Meta (Facebook Messenger & Instagram DM) */}
       <div className="saas-card p-5 space-y-4">
-        <div>
-          <h3 className="font-bold text-base text-zinc-900 dark:text-white">
-            Facebook Messenger & Instagram DM (Meta Graph API)
-          </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Conecta tu Página de Facebook y cuenta profesional de Instagram para recibir y responder mensajes desde el módulo Bandeja Omnicanal.
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-base text-zinc-900 dark:text-white">
+              Facebook Messenger & Instagram DM (Meta Graph API)
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Conecta tu Página de Facebook y cuenta profesional de Instagram para recibir y responder mensajes en tiempo real desde la Bandeja Omnicanal.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSyncServer}
+            disabled={isSyncingServer}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
+            Sincronizar con servidor
+          </button>
+        </div>
+
+        {/* Webhook compartido para Messenger e Instagram */}
+        <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-2">
+          <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200">
+            Webhook compartido en Meta for Developers (Messenger e Instagram)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
+              <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Callback URL:</span>
+              <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
+                {currentCreds.webhookUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => handleCopyText(currentCreds.webhookUrl, 'Webhook URL')}
+                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
+                title="Copiar Webhook URL"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
+              <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Verify Token:</span>
+              <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
+                {currentCreds.verifyToken}
+              </code>
+              <button
+                type="button"
+                onClick={() => handleCopyText(currentCreds.verifyToken, 'Verify Token')}
+                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
+                title="Copiar Verify Token"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            Suscribe los campos <code className="font-mono text-zinc-700 dark:text-zinc-300">messages</code>,{' '}
+            <code className="font-mono text-zinc-700 dark:text-zinc-300">messaging_postbacks</code> y{' '}
+            <code className="font-mono text-zinc-700 dark:text-zinc-300">message_reads</code> en los productos Messenger e Instagram de tu App de Meta.
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Facebook Messenger */}
           <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-[#0084FF]">Facebook Messenger</span>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm text-[#0084FF]">Facebook Messenger</span>
+                {config.metaSocialChannels.facebookPageName && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-[10px] font-semibold text-[#0084FF] truncate">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    {config.metaSocialChannels.facebookPageName}
+                  </span>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={config.metaSocialChannels.facebookEnabled}
@@ -744,13 +883,32 @@ export const ApiConnectionsTab: React.FC = () => {
               placeholder="Page Access Token (Meta)"
               className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
             />
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => void handleTestSocialChannel('facebook')}
+                disabled={isTestingFacebook}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0084FF]/40 text-[#0084FF] hover:bg-[#0084FF]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Plug className={`w-3.5 h-3.5 ${isTestingFacebook ? 'animate-pulse' : ''}`} />
+                {isTestingFacebook ? 'Verificando...' : 'Probar Messenger'}
+              </button>
+            </div>
           </div>
 
           {/* Instagram DM */}
           <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-[#E1306C]">Instagram Direct (DM)</span>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm text-[#E1306C]">Instagram Direct (DM)</span>
+                {config.metaSocialChannels.instagramUsername && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 dark:bg-pink-950/50 text-[10px] font-semibold text-[#E1306C] truncate">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    @{config.metaSocialChannels.instagramUsername.replace(/^@/, '')}
+                  </span>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={config.metaSocialChannels.instagramEnabled}
@@ -798,6 +956,17 @@ export const ApiConnectionsTab: React.FC = () => {
               placeholder="Instagram Access Token (Meta)"
               className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
             />
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => void handleTestSocialChannel('instagram')}
+                disabled={isTestingInstagram}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E1306C]/40 text-[#E1306C] hover:bg-[#E1306C]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                <Plug className={`w-3.5 h-3.5 ${isTestingInstagram ? 'animate-pulse' : ''}`} />
+                {isTestingInstagram ? 'Verificando...' : 'Probar Instagram'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

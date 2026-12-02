@@ -475,17 +475,23 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         const next = [...prev];
 
         for (const srv of res.conversations) {
-          const srvPhone = normalizeWhatsAppPhone(srv.customerPhone);
+          const srvChannel = srv.channel || 'whatsapp';
+          const isSocialSrv = srvChannel === 'facebook' || srvChannel === 'instagram';
+          const srvPhone = isSocialSrv ? String(srv.customerPhone || '').trim() : normalizeWhatsAppPhone(srv.customerPhone);
           const idx = next.findIndex(
             (c) =>
               c.id === srv.id ||
-              (c.channel === 'whatsapp' && srvPhone && normalizeWhatsAppPhone(c.customerPhone) === srvPhone)
+              (c.channel === srvChannel &&
+                srvPhone &&
+                (isSocialSrv
+                  ? String(c.customerPhone || '').trim() === srvPhone
+                  : normalizeWhatsAppPhone(c.customerPhone) === srvPhone))
           );
 
           if (idx === -1) {
             next.unshift({
               ...srv,
-              channel: 'whatsapp',
+              channel: srvChannel,
               branchId: srv.branchId || activeTenant.id,
               tags: Array.isArray(srv.tags) ? srv.tags : [],
               cart: Array.isArray(srv.cart) ? srv.cart : [],
@@ -1261,9 +1267,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       );
       if (soundEnabled) playSubtleInboxChime();
 
-      if (activeConversation.channel === 'whatsapp') {
+      if (
+        activeConversation.channel === 'whatsapp' ||
+        activeConversation.channel === 'facebook' ||
+        activeConversation.channel === 'instagram'
+      ) {
         void sendAgentWhatsAppReply({
           config,
+          channel: activeConversation.channel,
           branchId: activeConversation.branchId || activeTenant.id,
           toPhone: activeConversation.customerPhone,
           text: msg.text,

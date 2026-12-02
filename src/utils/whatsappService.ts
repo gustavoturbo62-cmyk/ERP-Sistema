@@ -5,6 +5,7 @@ import {
   InboxNoteItem,
   InboxQuickReply,
   InboxTagItem,
+  OmnichannelType,
   WhatsAppAiAgentConfig,
   WhatsAppAiToolTrace,
   WhatsAppAutoReplySchedule,
@@ -806,6 +807,47 @@ export async function testMetaConnection(
   }
 }
 
+export async function testMetaSocialConnection(params: {
+  channel: 'facebook' | 'instagram';
+  pageId?: string;
+  accountId?: string;
+  accessToken: string;
+  apiVersion?: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; id?: string; name?: string; username?: string; category?: string; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/test-social-connection');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        channel: params.channel,
+        pageId: params.pageId || '',
+        accountId: params.accountId || '',
+        accessToken: params.accessToken,
+        apiVersion: params.apiVersion || 'v21.0',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      id: data.id,
+      name: data.name,
+      username: data.username,
+      category: data.category,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al probar conexión con Meta Graph API',
+    };
+  }
+}
+
 export async function register360DialogWebhook(
   creds: WhatsAppMetaCredentials,
   serverBaseUrl?: string
@@ -896,6 +938,7 @@ export async function sendMetaTemplateReply(params: {
 
 export async function sendAgentWhatsAppReply(params: {
   config: WhatsAppModuleConfig;
+  channel?: OmnichannelType;
   branchId: string;
   toPhone: string;
   text: string;
@@ -903,19 +946,31 @@ export async function sendAgentWhatsAppReply(params: {
   mediaUrl?: string;
   mediaFilename?: string;
 }): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
+  const channel: OmnichannelType = params.channel || 'whatsapp';
+  const isSocial = channel === 'facebook' || channel === 'instagram';
   const creds = resolveActiveCredentials(params.config, params.branchId);
-  const cleanPhone = normalizeWhatsAppPhone(params.toPhone);
+  const social = params.config.metaSocialChannels;
+  const cleanRecipient = isSocial ? String(params.toPhone || '').trim() : normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-message');
 
-  if (!hasActiveWhatsAppCredentials(creds)) {
+  const hasSocialCreds =
+    channel === 'facebook'
+      ? Boolean(social?.facebookEnabled && social?.facebookPageId && social?.facebookAccessToken)
+      : channel === 'instagram'
+        ? Boolean(social?.instagramEnabled && social?.instagramAccountId && social?.instagramAccessToken)
+        : false;
+
+  if (isSocial ? !hasSocialCreds : !hasActiveWhatsAppCredentials(creds)) {
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'agent_reply',
       branchId: params.branchId,
-      toPhone: cleanPhone || params.toPhone,
-      summary: (params.text || params.mediaFilename || params.mediaType || '').slice(0, 120),
+      toPhone: cleanRecipient || params.toPhone,
+      summary: `${isSocial ? `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ` : ''}${params.text || params.mediaFilename || params.mediaType || ''}`.slice(0, 120),
       status: 'simulated',
-      errorMessage: 'Modo simulación (credenciales WhatsApp API inactivas)',
+      errorMessage: isSocial
+        ? `Modo simulación (credenciales de ${channel === 'instagram' ? 'Instagram DM' : 'Facebook Messenger'} inactivas)`
+        : 'Modo simulación (credenciales WhatsApp API inactivas)',
     });
     return { ok: true, simulated: true };
   }
@@ -925,13 +980,14 @@ export async function sendAgentWhatsAppReply(params: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({
+        channel,
         branchId: params.branchId,
-        toPhone: cleanPhone,
+        toPhone: cleanRecipient,
         text: params.text,
         mediaType: params.mediaType,
         mediaUrl: params.mediaUrl,
         mediaFilename: params.mediaFilename,
-        credentialsOverride: creds,
+        ...(isSocial ? { socialCredentialsOverride: social } : { credentialsOverride: creds }),
       }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -939,8 +995,8 @@ export async function sendAgentWhatsAppReply(params: {
       direction: 'outbound',
       channelType: 'agent_reply',
       branchId: params.branchId,
-      toPhone: cleanPhone,
-      summary: params.text.slice(0, 120),
+      toPhone: cleanRecipient,
+      summary: `${isSocial ? `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ` : ''}${params.text || params.mediaFilename || params.mediaType || ''}`.slice(0, 120),
       status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
       errorMessage: data?.ok ? undefined : data?.error,
     });
@@ -951,7 +1007,7 @@ export async function sendAgentWhatsAppReply(params: {
       direction: 'outbound',
       channelType: 'agent_reply',
       branchId: params.branchId,
-      toPhone: cleanPhone,
+      toPhone: cleanRecipient,
       summary: params.text.slice(0, 120),
       status: 'failed',
       errorMessage: msg,

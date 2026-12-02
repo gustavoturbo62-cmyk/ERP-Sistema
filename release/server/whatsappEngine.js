@@ -315,6 +315,151 @@ function buildMediaProxyUrl(mediaId, branchId) {
   return `${prefix}/api/whatsapp/media/${encodeURIComponent(mediaId)}${query}`;
 }
 
+function getMetaSocialConfig(override) {
+  const base = (state.config && state.config.metaSocialChannels) || {};
+  return override && typeof override === 'object' ? { ...base, ...override } : base;
+}
+
+function getMetaGraphApiVersion() {
+  return String(state.config?.centralizedCredentials?.apiVersion || 'v21.0').trim() || 'v21.0';
+}
+
+async function fetchMetaSocialUserProfile(channel, senderId, accessToken, apiVersion) {
+  const fallback =
+    channel === 'instagram'
+      ? `Instagram ${String(senderId).slice(-4)}`
+      : `Messenger ${String(senderId).slice(-4)}`;
+  if (!senderId || !accessToken) return { name: fallback };
+  const version = apiVersion || getMetaGraphApiVersion();
+  const fields = channel === 'instagram' ? 'name,username' : 'name,first_name,last_name';
+  try {
+    const resp = await fetch(
+      `https://graph.facebook.com/${version}/${encodeURIComponent(senderId)}?fields=${fields}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!resp.ok) return { name: fallback };
+    const data = await resp.json().catch(() => ({}));
+    if (channel === 'instagram') {
+      const uname = data.username ? `@${String(data.username).replace(/^@/, '')}` : '';
+      const fullName = String(data.name || '').trim();
+      const display = fullName && uname ? `${fullName} (${uname})` : fullName || uname || fallback;
+      return { name: display, username: uname };
+    }
+    const fbName =
+      String(data.name || '').trim() ||
+      [data.first_name, data.last_name].filter(Boolean).join(' ').trim() ||
+      fallback;
+    return { name: fbName };
+  } catch {
+    return { name: fallback };
+  }
+}
+
+async function sendMetaSocialMessage(channel, recipientId, payload = {}, socialOverride = null) {
+  const cleanRecipient = String(recipientId || '').trim();
+  if (!cleanRecipient) {
+    return { ok: false, error: 'Destinatario de Messenger/Instagram inválido' };
+  }
+
+  const social = getMetaSocialConfig(socialOverride);
+  const version = getMetaGraphApiVersion();
+  const isInstagram = channel === 'instagram';
+  const enabled = isInstagram ? Boolean(social.instagramEnabled) : Boolean(social.facebookEnabled);
+  const accountId = String(isInstagram ? social.instagramAccountId : social.facebookPageId || '').trim();
+  const accessToken = String(isInstagram ? social.instagramAccessToken : social.facebookAccessToken || '').trim();
+
+  if (!enabled || !accountId || !accessToken) {
+    return {
+      ok: false,
+      simulated: true,
+      error: isInstagram
+        ? 'Instagram DM no está activado o faltan credenciales (Instagram Business Account ID / Access Token)'
+        : 'Facebook Messenger no está activado o faltan credenciales (Page ID / Page Access Token)',
+    };
+  }
+
+  const endpoint = `https://graph.facebook.com/${version}/${encodeURIComponent(accountId)}/messages`;
+  const text = String(payload.text || '').trim();
+  const mediaType = payload.mediaType || '';
+  const mediaUrl = String(payload.mediaUrl || '').trim();
+  const hasPublicMediaUrl = /^https?:\/\//i.test(mediaUrl);
+
+  const postToGraph = async (messageObj) => {
+    const body = isInstagram
+      ? {
+          recipient: { id: cleanRecipient },
+          message: messageObj,
+        }
+      : {
+          messaging_type: 'RESPONSE',
+          recipient: { id: cleanRecipient },
+          message: messageObj,
+        };
+
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        error: data?.error?.message || `Error Meta Graph API HTTP ${resp.status}`,
+        raw: data,
+      };
+    }
+    return {
+      ok: true,
+      messageId: data?.message_id || `meta_${Date.now()}`,
+      raw: data,
+    };
+  };
+
+  try {
+    if (mediaUrl && mediaType) {
+      if (!hasPublicMediaUrl) {
+        if (!text) {
+          return {
+            ok: false,
+            error:
+              'Para enviar archivos a Messenger/Instagram se requiere una URL pública HTTPS (los adjuntos locales en base64 no son aceptados directamente por Meta).',
+          };
+        }
+      } else {
+        const attachmentType =
+          mediaType === 'document' ? (isInstagram ? 'image' : 'file') : mediaType;
+        const mediaRes = await postToGraph({
+          attachment: {
+            type: attachmentType,
+            payload: isInstagram
+              ? { url: mediaUrl }
+              : { url: mediaUrl, is_reusable: true },
+          },
+        });
+        if (!mediaRes.ok) return mediaRes;
+        if (text && !text.startsWith('Adjunto:')) {
+          await postToGraph({ text: text.slice(0, 2000) });
+        }
+        return mediaRes;
+      }
+    }
+
+    if (!text) {
+      return { ok: false, error: 'El mensaje está vacío' };
+    }
+    return await postToGraph({ text: text.slice(0, 2000) });
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
 function getZonedDateParts(now, timezone) {
   try {
     const tz = timezone || 'America/Lima';
@@ -981,6 +1126,220 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
   }
 }
 
+async function processMetaSocialWebhookEntries(objectType, entries, broadcastSseEvent) {
+  const channel = objectType === 'instagram' ? 'instagram' : 'facebook';
+  const social = getMetaSocialConfig();
+  const accessToken = channel === 'instagram' ? social.instagramAccessToken : social.facebookAccessToken;
+  const apiVersion = getMetaGraphApiVersion();
+  const defaultBranchId = (state.branches[0] && state.branches[0].id) || 'branch-1';
+
+  for (const entry of entries) {
+    const messagingEvents = Array.isArray(entry.messaging) ? entry.messaging : [];
+    for (const ev of messagingEvents) {
+      const senderId = String(ev?.sender?.id || '').trim();
+      const recipientId = String(ev?.recipient?.id || '').trim();
+      if (!senderId) continue;
+
+      // Ignorar ecos enviados por nuestra propia página/cuenta
+      if (ev.message && ev.message.is_echo) continue;
+
+      const convKey = `${channel}_${defaultBranchId}_${senderId}`;
+
+      // Recibos de entrega o lectura
+      if (ev.delivery || ev.read) {
+        const existingConv = state.conversations[convKey];
+        if (existingConv && Array.isArray(existingConv.messages)) {
+          const watermark = Number(ev.read?.watermark || ev.delivery?.watermark || 0);
+          const newStatus = ev.read ? 'read' : 'delivered';
+          let changed = false;
+          for (const m of existingConv.messages) {
+            if (m.sender !== 'customer') {
+              const msgTs = Date.parse(m.timestamp || '');
+              if (!watermark || (Number.isFinite(msgTs) && msgTs <= watermark)) {
+                if (m.status !== 'read' && m.status !== newStatus) {
+                  m.status = newStatus;
+                  changed = true;
+                }
+              }
+            }
+          }
+          if (changed) {
+            persistState();
+            if (typeof broadcastSseEvent === 'function') {
+              broadcastSseEvent({
+                action: 'whatsapp_status',
+                branchId: existingConv.branchId || 'all',
+                conversation: existingConv,
+              });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (!ev.message && !ev.postback) continue;
+
+      let userText = String(ev.message?.text || ev.postback?.title || '').trim();
+      const buttonId = String(ev.postback?.payload || ev.message?.quick_reply?.payload || '').trim();
+      let mediaType;
+      let mediaUrl;
+      let mediaFilename;
+
+      const firstAttachment = Array.isArray(ev.message?.attachments) ? ev.message.attachments[0] : null;
+      if (firstAttachment) {
+        const attType = String(firstAttachment.type || '').toLowerCase();
+        const attUrl = String(firstAttachment.payload?.url || '').trim();
+        if (['image', 'video', 'audio', 'file'].includes(attType)) {
+          mediaType = attType === 'file' ? 'document' : attType;
+          mediaUrl = attUrl || undefined;
+          mediaFilename = `${channel}_${attType}_${Date.now()}`;
+          if (!userText) {
+            userText =
+              attType === 'image'
+                ? '[Imagen]'
+                : attType === 'video'
+                  ? '[Video]'
+                  : attType === 'audio'
+                    ? '[Audio]'
+                    : '[Archivo adjunto]';
+          }
+        } else if (attType === 'story_mention' || attType === 'share') {
+          if (!userText) userText = '[Mención / Publicación compartida]';
+          if (attUrl) mediaUrl = attUrl;
+        }
+      }
+
+      if (!userText && !buttonId && !mediaUrl) continue;
+
+      const nowIso = ev.timestamp ? new Date(Number(ev.timestamp)).toISOString() : new Date().toISOString();
+      let conv = state.conversations[convKey];
+      if (!conv) {
+        const profile = await fetchMetaSocialUserProfile(channel, senderId, accessToken, apiVersion);
+        conv = {
+          id: convKey,
+          channel,
+          customerPhone: senderId,
+          customerName: profile.name,
+          branchId: defaultBranchId,
+          controlMode: 'bot',
+          tags: [],
+          cart: [],
+          unreadCount: 0,
+          lastMessageAt: nowIso,
+          lastCustomerMessageAt: nowIso,
+          messages: [],
+        };
+        state.conversations[convKey] = conv;
+      } else if (!conv.channel) {
+        conv.channel = channel;
+      }
+
+      const incomingId = ev.message?.mid || `meta_in_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+      if (conv.messages.some((m) => m.id === incomingId)) continue;
+
+      conv.lastMessageAt = nowIso;
+      conv.lastCustomerMessageAt = nowIso;
+      conv.unreadCount = (conv.unreadCount || 0) + 1;
+      conv.messages.push({
+        id: incomingId,
+        sender: 'customer',
+        senderName: conv.customerName,
+        text: userText || buttonId,
+        timestamp: nowIso,
+        ...(mediaType ? { mediaType } : {}),
+        ...(mediaUrl ? { mediaUrl } : {}),
+        ...(mediaFilename ? { mediaFilename } : {}),
+      });
+      if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
+        conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
+      }
+
+      appendLog({
+        direction: 'inbound',
+        channelType: 'webhook',
+        branchId: conv.branchId || defaultBranchId,
+        toPhone: senderId,
+        summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ${(userText || buttonId).slice(0, 100)}`,
+        status: 'delivered',
+      });
+
+      if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
+        conv.controlMode = 'bot';
+        conv.pausedUntil = undefined;
+      }
+
+      if (conv.controlMode === 'bot') {
+        const decision = evaluateAutoReplySchedule(state.config, conv);
+        let reply = null;
+        if (decision.action === 'bot_flow') {
+          const flowReply = buildBotReply(conv, userText, buttonId);
+          if (flowReply && flowReply.useAiAgent) {
+            try {
+              const aiRes = await runAiAgentTurn({
+                conv,
+                userText,
+                mediaData: null,
+                location: null,
+                state,
+                nodeInstruction: flowReply.nodeInstruction || '',
+                onOrderCreated: (newOrder) => {
+                  if (typeof broadcastSseEvent === 'function') {
+                    broadcastSseEvent({
+                      action: 'whatsapp_order_created',
+                      branchId: newOrder.tenantId || 'all',
+                      order: newOrder,
+                    });
+                  }
+                },
+              });
+              if (aiRes.ok && aiRes.replyText) {
+                reply = { text: aiRes.replyText, interactiveType: 'text', options: [] };
+              }
+            } catch (aiErr) {
+              console.warn(`[MetaSocial:${channel}] Fallback por error Gemini:`, aiErr.message);
+            }
+          } else {
+            reply = flowReply;
+          }
+        } else if (decision.action === 'away_reply') {
+          conv.lastOffHoursReplyAt = decision.stampIso;
+          reply = { text: decision.replyText, interactiveType: 'text', options: [] };
+        }
+
+        if (reply && reply.text) {
+          const sendRes = await sendMetaSocialMessage(channel, senderId, { text: reply.text });
+          conv.messages.push({
+            id: sendRes.messageId || `bot_${channel}_${Date.now()}`,
+            sender: 'bot',
+            text: reply.text,
+            timestamp: new Date().toISOString(),
+            status: sendRes.ok ? 'sent' : 'failed',
+            errorMessage: sendRes.ok ? undefined : sendRes.error,
+          });
+          appendLog({
+            direction: 'outbound',
+            channelType: 'chatbot_flow',
+            branchId: conv.branchId || defaultBranchId,
+            toPhone: senderId,
+            summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ${reply.text.slice(0, 100)}`,
+            status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+            errorMessage: sendRes.ok ? undefined : sendRes.error,
+          });
+        }
+      }
+
+      persistState();
+      if (typeof broadcastSseEvent === 'function') {
+        broadcastSseEvent({
+          action: 'whatsapp_message',
+          branchId: conv.branchId || 'all',
+          conversation: conv,
+        });
+      }
+    }
+  }
+}
+
 async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, broadcastSseEvent) {
   // 1. Verificación oficial de Webhook Meta (GET)
   if (pathname === '/api/whatsapp/webhook' && req.method === 'GET') {
@@ -999,37 +1358,61 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 2. Recepción de mensajes y estados desde Meta (POST)
+  // 2. Recepción de mensajes y estados desde Meta (POST — WhatsApp, Messenger e Instagram)
   if (pathname === '/api/whatsapp/webhook' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const body = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const objectType = String(body.object || '').toLowerCase();
       const entries = Array.isArray(body.entry) ? body.entry : [];
+      const isSocialMeta = objectType === 'page' || objectType === 'instagram';
 
-      for (const entry of entries) {
-        const changes = Array.isArray(entry.changes) ? entry.changes : [];
-        for (const change of changes) {
-          const val = change.value || {};
-          const incomingPhoneNumberId = val?.metadata?.phone_number_id || '';
-          const resolved = resolveCredentials(null, incomingPhoneNumberId);
-          const creds = resolved ? resolved.creds : null;
+      if (isSocialMeta) {
+        const centralSecret = state.config?.centralizedCredentials?.appSecret || '';
+        if (centralSecret) {
+          const sig = String(req.headers['x-hub-signature-256'] || '');
+          if (!verifyMetaSignature(rawBuf, sig, centralSecret)) {
+            appendLog({
+              direction: 'inbound',
+              channelType: 'webhook',
+              branchId: 'central',
+              toPhone: objectType,
+              summary: `Firma X-Hub-Signature-256 inválida en webhook ${objectType}`,
+              status: 'failed',
+              errorMessage: 'Invalid X-Hub-Signature-256',
+            });
+            persistState();
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Invalid X-Hub-Signature-256' }));
+            return true;
+          }
+        }
+      } else {
+        for (const entry of entries) {
+          const changes = Array.isArray(entry.changes) ? entry.changes : [];
+          for (const change of changes) {
+            const val = change.value || {};
+            const incomingPhoneNumberId = val?.metadata?.phone_number_id || '';
+            const resolved = resolveCredentials(null, incomingPhoneNumberId);
+            const creds = resolved ? resolved.creds : null;
 
-          if (creds && !is360Dialog(creds) && creds.appSecret) {
-            const sig = String(req.headers['x-hub-signature-256'] || '');
-            if (!verifyMetaSignature(rawBuf, sig, creds.appSecret)) {
-              appendLog({
-                direction: 'inbound',
-                channelType: 'webhook',
-                branchId: resolved?.branchId || 'central',
-                toPhone: incomingPhoneNumberId || 'webhook',
-                summary: 'Firma X-Hub-Signature-256 inválida (revisa App Secret)',
-                status: 'failed',
-                errorMessage: 'Invalid X-Hub-Signature-256',
-              });
-              persistState();
-              res.writeHead(401, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ ok: false, error: 'Invalid X-Hub-Signature-256' }));
-              return true;
+            if (creds && !is360Dialog(creds) && creds.appSecret) {
+              const sig = String(req.headers['x-hub-signature-256'] || '');
+              if (!verifyMetaSignature(rawBuf, sig, creds.appSecret)) {
+                appendLog({
+                  direction: 'inbound',
+                  channelType: 'webhook',
+                  branchId: resolved?.branchId || 'central',
+                  toPhone: incomingPhoneNumberId || 'webhook',
+                  summary: 'Firma X-Hub-Signature-256 inválida (revisa App Secret)',
+                  status: 'failed',
+                  errorMessage: 'Invalid X-Hub-Signature-256',
+                });
+                persistState();
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: false, error: 'Invalid X-Hub-Signature-256' }));
+                return true;
+              }
             }
           }
         }
@@ -1039,9 +1422,15 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
 
-      void processWebhookEntries(entries, broadcastSseEvent).catch((err) => {
-        console.warn('[WhatsAppEngine] Error procesando webhook en segundo plano:', err.message);
-      });
+      if (isSocialMeta) {
+        void processMetaSocialWebhookEntries(objectType, entries, broadcastSseEvent).catch((err) => {
+          console.warn(`[WhatsAppEngine] Error procesando webhook ${objectType} en segundo plano:`, err.message);
+        });
+      } else {
+        void processWebhookEntries(entries, broadcastSseEvent).catch((err) => {
+          console.warn('[WhatsAppEngine] Error procesando webhook en segundo plano:', err.message);
+        });
+      }
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -1210,27 +1599,49 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 5. Enviar respuesta manual de un asesor humano (texto o multimedia)
+  // 5. Enviar respuesta manual de un asesor humano (texto o multimedia — WhatsApp, Messenger o Instagram)
   if (pathname === '/api/whatsapp/send-message' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
-      const { branchId, toPhone, text, mediaType, mediaUrl, mediaFilename, credentialsOverride } = JSON.parse(
-        rawBuf.toString('utf8') || '{}'
-      );
-      const resolved = resolveCredentials(branchId, null);
-      const creds = credentialsOverride || (resolved ? resolved.creds : null);
-      const cleanTo = normalizePhone(toPhone);
+      const {
+        channel = 'whatsapp',
+        branchId,
+        toPhone,
+        text,
+        mediaType,
+        mediaUrl,
+        mediaFilename,
+        credentialsOverride,
+        socialCredentialsOverride,
+      } = JSON.parse(rawBuf.toString('utf8') || '{}');
+
+      const targetChannel = ['whatsapp', 'facebook', 'instagram'].includes(channel) ? channel : 'whatsapp';
+      const isSocial = targetChannel === 'facebook' || targetChannel === 'instagram';
+      const cleanTo = isSocial ? String(toPhone || '').trim() : normalizePhone(toPhone);
       const cleanCaption =
         mediaUrl && text && String(text).startsWith('Adjunto:') ? '' : text || '';
-      const result =
-        mediaUrl && mediaType
-          ? await sendMediaMessage(creds, cleanTo, {
-              mediaType,
-              mediaUrl,
-              mediaFilename,
-              caption: cleanCaption,
-            })
-          : await sendInteractiveOrText(creds, cleanTo, text || '', 'text', []);
+
+      let result;
+      if (isSocial) {
+        result = await sendMetaSocialMessage(
+          targetChannel,
+          cleanTo,
+          { text: text || '', mediaType, mediaUrl, mediaFilename },
+          socialCredentialsOverride
+        );
+      } else {
+        const resolved = resolveCredentials(branchId, null);
+        const creds = credentialsOverride || (resolved ? resolved.creds : null);
+        result =
+          mediaUrl && mediaType
+            ? await sendMediaMessage(creds, cleanTo, {
+                mediaType,
+                mediaUrl,
+                mediaFilename,
+                caption: cleanCaption,
+              })
+            : await sendInteractiveOrText(creds, cleanTo, text || '', 'text', []);
+      }
 
       // Sincronizar respuesta del asesor en state.conversations y pausar bot (controlMode = 'human')
       const nowIso = new Date().toISOString();
@@ -1238,11 +1649,20 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       let matchedConv = null;
       for (const conv of Object.values(state.conversations)) {
         if (!conv) continue;
-        const convPhone = normalizePhone(conv.customerPhone);
-        if (convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9)) {
-          if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
+        const convChannel = conv.channel || 'whatsapp';
+        if (convChannel !== targetChannel) continue;
+        if (isSocial) {
+          if (String(conv.customerPhone || '').trim() === cleanTo) {
             matchedConv = conv;
             break;
+          }
+        } else {
+          const convPhone = normalizePhone(conv.customerPhone);
+          if (convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9)) {
+            if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
+              matchedConv = conv;
+              break;
+            }
           }
         }
       }
@@ -1457,6 +1877,71 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, webhookUrl: data?.url || webhookUrl }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 6C. Probar conexión de Facebook Messenger o Instagram Direct (Meta Graph API)
+  if (pathname === '/api/whatsapp/test-social-connection' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const {
+        channel = 'facebook',
+        pageId = '',
+        accountId = '',
+        accessToken = '',
+        apiVersion = getMetaGraphApiVersion(),
+      } = JSON.parse(rawBuf.toString('utf8') || '{}');
+
+      const isInstagram = channel === 'instagram';
+      const targetId = String(isInstagram ? accountId : pageId).trim();
+      const token = String(accessToken || '').trim();
+      if (!targetId || !token) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: isInstagram
+              ? 'Instagram Business Account ID y Access Token son obligatorios'
+              : 'Facebook Page ID y Page Access Token son obligatorios',
+          })
+        );
+        return true;
+      }
+
+      const fields = isInstagram ? 'id,username,name' : 'id,name,category';
+      const resp = await fetch(
+        `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(targetId)}?fields=${fields}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.error?.message || `Error HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          channel: isInstagram ? 'instagram' : 'facebook',
+          id: data.id || targetId,
+          name: data.name || '',
+          username: data.username || '',
+          category: data.category || '',
+        })
+      );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
