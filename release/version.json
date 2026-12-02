@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202014020",
-  "builtAt": "2026-12-02T01:40:20.237Z",
-  "commitSha": "251dd9d",
-  "message": "fix(culqi): ejecutar cargo real en Culqi Charges API v2 y corregir endpoint webhook — release 20261202011321",
+  "buildId": "20261202014403",
+  "builtAt": "2026-12-02T01:44:03.787Z",
+  "commitSha": "f98dfcc",
+  "message": "feat(culqi): habilitar Yape/Multipagos via Orders API y enviar correo de confirmacion de pago — release 20261202014020",
   "totalFiles": 134,
-  "manifestSha256": "ff14de8256acdae4766b0d275b76a1ef4b12c2d8911187fa0c42382cda3f2ab2"
+  "manifestSha256": "b160e0ec619702ab959f37b64d32a4a91a700e2932aca2ca214255fc5b9f0da5"
 }

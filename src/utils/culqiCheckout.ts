@@ -431,19 +431,6 @@ export function calculateDynamicDeliveryFee(params: {
   };
 }
 
-function resolveCulqiBackendBase(config?: CulqiGatewayConfig): string {
-  const endpoint = config?.backendChargeEndpoint?.trim();
-  if (endpoint) {
-    try {
-      const parsed = new URL(endpoint, typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
-      return parsed.origin;
-    } catch {
-      // fallback to relative
-    }
-  }
-  return '';
-}
-
 export interface SaveCardTokenResult {
   ok: boolean;
   mode: 'live_culqi' | 'sandbox';
@@ -498,15 +485,16 @@ export async function createCulqiCardTokenAndSave(params: {
         };
       }
 
-      const base = resolveCulqiBackendBase(params.config);
       const nameParts = params.fullName.trim().split(/\s+/);
-      const saveResp = await fetch(`${base}/api/culqi/save-card`, {
+      const saveEndpoint = params.config?.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
+      const saveResp = await fetch(saveEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          mode: 'save_card',
           email: params.email.trim(),
           firstName: nameParts[0] || 'Cliente',
-          lastName: nameParts.slice(1).join(' ') || 'Gastro',
+          lastName: nameParts.slice(1).join(' ') || 'Khalessi',
           phoneNumber: params.phone,
           address: params.address || 'Lima, Peru',
           tokenId: tokenData.id,
@@ -514,19 +502,29 @@ export async function createCulqiCardTokenAndSave(params: {
         }),
       });
 
-      if (saveResp.ok) {
-        const saveData = await saveResp.json();
-        if (saveData?.ok && saveData?.cardId) {
-          return {
-            ok: true,
-            mode: 'live_culqi',
-            culqiCustomerId: saveData.customerId,
-            culqiCardId: saveData.cardId,
-          };
-        }
+      const ct = saveResp.headers.get('content-type') || '';
+      const saveData = ct.includes('application/json') ? await saveResp.json() : null;
+      if (saveResp.ok && saveData?.ok && saveData?.cardId) {
+        return {
+          ok: true,
+          mode: 'live_culqi',
+          culqiCustomerId: saveData.customerId,
+          culqiCardId: saveData.cardId,
+        };
       }
+      return {
+        ok: false,
+        mode: 'live_culqi',
+        culqiCardId: '',
+        errorMessage: saveData?.error || 'No se pudo registrar la tarjeta en Culqi. Verifica los datos e intenta nuevamente.',
+      };
     } catch {
-      // Si el backend no está levantado aún, degradar de forma controlada al modo sandbox local
+      return {
+        ok: false,
+        mode: 'live_culqi',
+        culqiCardId: '',
+        errorMessage: 'Error de conexión al guardar la tarjeta con Culqi.',
+      };
     }
   }
 
@@ -554,34 +552,46 @@ export async function chargeSavedCulqiCard(params: {
   amountSoles: number;
   email: string;
   description?: string;
+  customerName?: string;
+  customerPhone?: string;
 }): Promise<ChargeSavedCardResult> {
   const cardId = (params.culqiCardId || '').trim();
   const amountCents = Math.max(100, Math.round(params.amountSoles * 100));
+  const hasRealKey = isRealCulqiPublicKey(resolveCulqiPublicKey(params.config));
 
-  if (cardId && !cardId.startsWith('crd_sandbox_') && isRealCulqiPublicKey(resolveCulqiPublicKey(params.config))) {
+  if (hasRealKey) {
+    if (!cardId || cardId.startsWith('crd_sandbox_')) {
+      return {
+        ok: false,
+        errorMessage:
+          'Esta tarjeta fue guardada en modo prueba. Elimínala en tu perfil y vuelve a registrarla para pagar en 1 clic.',
+      };
+    }
     try {
-      const base = resolveCulqiBackendBase(params.config);
-      const resp = await fetch(`${base}/api/culqi/charge-saved`, {
+      const chargeEndpoint = params.config?.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
+      const resp = await fetch(chargeEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          mode: 'charge_saved',
           amountCents,
           currencyCode: 'PEN',
           email: params.email.trim(),
           sourceId: cardId,
-          description: params.description || 'Pedido Gastro Restaurante',
+          description: params.description || 'Pedido Pizza Khalessi',
+          customerName: params.customerName || '',
+          customerPhone: params.customerPhone || '',
         }),
       });
-      const data = await resp.json();
+      const ct = resp.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await resp.json() : null;
       if (resp.ok && data?.ok && data?.chargeId) {
         return { ok: true, chargeId: data.chargeId };
       }
-      if (data?.reason !== 'missing_secret_key') {
-        return {
-          ok: false,
-          errorMessage: data?.error || 'No se pudo procesar el cobro con tu tarjeta guardada.',
-        };
-      }
+      return {
+        ok: false,
+        errorMessage: data?.error || 'No se pudo procesar el cobro con tu tarjeta guardada.',
+      };
     } catch {
       return {
         ok: false,

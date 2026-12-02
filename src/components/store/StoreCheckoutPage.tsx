@@ -8,7 +8,12 @@ import { PointReward } from '../../types/benefits';
 import { useSettings } from '../../context/SettingsContext';
 import { lookupPersonByDni } from '../../utils/dniLookup';
 import { lookupRucFacturalo, emitInvoiceFacturalo } from '../../utils/facturaloApi';
-import { isRealCulqiPublicKey, openOfficialCulqiCheckout, resolveCulqiPublicKey } from '../../utils/culqiCheckout';
+import {
+  chargeSavedCulqiCard,
+  isRealCulqiPublicKey,
+  openOfficialCulqiCheckout,
+  resolveCulqiPublicKey,
+} from '../../utils/culqiCheckout';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -237,6 +242,27 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     return 'efectivo';
   });
 
+  const savedCulqiCards = useMemo(
+    () => (currentCustomer?.paymentMethods || []).filter(pm => pm.type === 'tarjeta'),
+    [currentCustomer?.paymentMethods]
+  );
+  const [selectedSavedCardId, setSelectedSavedCardId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (savedCulqiCards.length === 0) {
+      setSelectedSavedCardId(null);
+      return;
+    }
+    const stillExists = savedCulqiCards.some(c => c.id === selectedSavedCardId);
+    if (!stillExists) {
+      const def =
+        savedCulqiCards.find(c => c.isDefault && c.culqiCardId && !c.culqiCardId.startsWith('crd_sandbox_')) ||
+        savedCulqiCards.find(c => c.culqiCardId && !c.culqiCardId.startsWith('crd_sandbox_')) ||
+        null;
+      setSelectedSavedCardId(def ? def.id : null);
+    }
+  }, [savedCulqiCards]);
+
   useEffect(() => {
     const isCurrentValid =
       (paymentMethod === 'culqi' && culqiEnabled) ||
@@ -453,9 +479,36 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
 
     setIsSubmitting(true);
 
-    // Culqi Checkout Integration
+    // Culqi Checkout Integration (1-Click Saved Card OR Official Checkout v4 Modal)
     if (paymentMethod === 'culqi' && payableTotal > 0) {
       const culqiCfg = companyInfo.culqiConfig;
+      const chosenSavedCard = selectedSavedCardId
+        ? savedCulqiCards.find(c => c.id === selectedSavedCardId)
+        : undefined;
+
+      if (chosenSavedCard) {
+        const chargeRes = await chargeSavedCulqiCard({
+          config: culqiCfg,
+          culqiCardId: chosenSavedCard.culqiCardId,
+          amountSoles: payableTotal,
+          email: currentCustomer?.email || 'cliente@pizzakhalessi.com',
+          description: `Pedido ${companyInfo.commercialName || customization.appName}`,
+          customerName,
+          customerPhone,
+        });
+        if (!chargeRes.ok) {
+          setIsSubmitting(false);
+          dispatchToast(
+            'Pago no completado',
+            chargeRes.errorMessage || 'No se pudo procesar el cobro con tu tarjeta guardada.',
+            'warning'
+          );
+          return;
+        }
+        finalizeOrder({ culqiReference: chargeRes.chargeId, isPaid: true });
+        return;
+      }
+
       if (culqiCfg && isRealCulqiPublicKey(resolveCulqiPublicKey(culqiCfg))) {
         const res = await openOfficialCulqiCheckout({
           config: culqiCfg,
@@ -1217,6 +1270,68 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               </div>
 
               {/* Payment Details Accordion */}
+              {paymentMethod === 'culqi' && savedCulqiCards.length > 0 && (
+                <div className={`p-4 rounded-2xl border space-y-2.5 mb-3 ${isLightTheme ? 'bg-rose-50/40 border-rose-200/80 text-zinc-900' : 'bg-rose-950/20 border-rose-900/50 text-zinc-100'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                      Tus tarjetas guardadas (Pago en 1 clic)
+                    </span>
+                    <span className="text-[10px] font-bold text-zinc-500 dark:text-neutral-400">
+                      Culqi Seguro
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {savedCulqiCards.map(card => {
+                      const isSelected = selectedSavedCardId === card.id;
+                      const isLegacySandbox = !card.culqiCardId || card.culqiCardId.startsWith('crd_sandbox_');
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => setSelectedSavedCardId(card.id)}
+                          className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                            isSelected
+                              ? 'border-rose-500 bg-white dark:bg-neutral-900 shadow-sm'
+                              : isLightTheme
+                              ? 'border-zinc-200 bg-white/70 hover:border-zinc-300'
+                              : 'border-neutral-800 bg-neutral-950/70 hover:border-neutral-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <CreditCard className={`w-4 h-4 shrink-0 ${isSelected ? 'text-rose-600' : 'text-zinc-400'}`} />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                {card.alias || `${card.cardBrand || 'Tarjeta'} •••• ${card.cardLast4 || '****'}`}
+                              </div>
+                              <div className="text-[10px] text-zinc-500 dark:text-neutral-400">
+                                {isLegacySandbox
+                                  ? 'Guardada en modo prueba · vuelve a registrarla en tu perfil'
+                                  : `Vence ${card.cardExpiry || '--/--'} · Cobro directo sin volver a digitar`}
+                              </div>
+                            </div>
+                          </div>
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSavedCardId(null)}
+                      className={`w-full p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                        selectedSavedCardId === null
+                          ? 'border-rose-500 bg-white dark:bg-neutral-900 shadow-sm'
+                          : isLightTheme
+                          ? 'border-dashed border-zinc-300 hover:border-zinc-400 bg-transparent'
+                          : 'border-dashed border-neutral-700 hover:border-neutral-600 bg-transparent'
+                      }`}
+                    >
+                      <span className="text-xs font-bold">Usar otra tarjeta o Yape (Abrir pasarela Culqi)</span>
+                      {selectedSavedCardId === null && <CheckCircle2 className="w-4 h-4 text-rose-600 shrink-0" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {paymentMethod === 'yape_plin' && (
                 <div className={`p-4 rounded-2xl border space-y-3 ${isLightTheme ? 'bg-purple-50/60 border-purple-200 text-purple-900' : 'bg-purple-950/30 border-purple-800 text-purple-200'}`}>
                   {(companyInfo.wallets || []).length > 0 ? (

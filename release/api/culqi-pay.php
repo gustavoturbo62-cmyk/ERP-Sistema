@@ -634,6 +634,203 @@ if (($payload['mode'] ?? '') === 'direct') {
 }
 
 // =========================================================================
+// MODO 1C: GUARDAR TARJETA EN CULQI (POST /v2/customers + POST /v2/cards)
+// =========================================================================
+if (($payload['mode'] ?? '') === 'save_card') {
+    $tokenId = trim((string)($payload['tokenId'] ?? ''));
+    $email = trim((string)($payload['email'] ?? ''));
+    $firstName = trim((string)($payload['firstName'] ?? 'Cliente'));
+    $lastName = trim((string)($payload['lastName'] ?? 'Khalessi'));
+    $phoneNumber = preg_replace('/\D+/', '', (string)($payload['phoneNumber'] ?? ''));
+    $address = trim((string)($payload['address'] ?? 'Lima, Peru'));
+    $existingCustomerId = trim((string)($payload['existingCustomerId'] ?? ''));
+
+    if ($tokenId === '' || strpos($tokenId, 'tkn_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Token de tarjeta Culqi inválido.'], 400);
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        sendResponse(['ok' => false, 'error' => 'Ingresa un correo electrónico válido para guardar tu tarjeta.'], 400);
+    }
+
+    $auth = resolveCulqiServerAuth($pdo);
+    $secretKey = $auth['secretKey'];
+    $env = $auth['env'];
+
+    $isLiveToken = strpos($tokenId, 'tkn_live_') === 0;
+    if ($isLiveToken && strpos($secretKey, 'sk_live_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar la Llave Secreta de Producción (sk_live_) en el servidor.'], 500);
+    }
+    if (preg_match('/^sk_(test|live)_[A-Za-z0-9]{12,}$/', $secretKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una Llave Secreta válida de Culqi en el servidor.'], 500);
+    }
+    if (!function_exists('curl_init')) {
+        sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
+    }
+
+    $customerId = '';
+    if (preg_match('/^cus_(test|live)_[A-Za-z0-9]+$/', $existingCustomerId) === 1) {
+        // Verificar que corresponda al mismo entorno (live vs test)
+        $isLiveCus = strpos($existingCustomerId, 'cus_live_') === 0;
+        if ($isLiveCus === $isLiveToken) {
+            $customerId = $existingCustomerId;
+        }
+    }
+
+    // 1. Crear o recuperar Customer en Culqi
+    if ($customerId === '') {
+        if (strlen($phoneNumber) < 6) $phoneNumber = '999999999';
+        $cusBody = [
+            'first_name'   => mb_substr($firstName !== '' ? $firstName : 'Cliente', 0, 50),
+            'last_name'    => mb_substr($lastName !== '' ? $lastName : 'Khalessi', 0, 50),
+            'email'        => $email,
+            'address'      => mb_substr($address !== '' ? $address : 'Lima, Peru', 0, 100),
+            'address_city' => 'Lima',
+            'country_code' => 'PE',
+            'phone_number' => mb_substr($phoneNumber, 0, 15),
+        ];
+
+        $ch = curl_init('https://api.culqi.com/v2/customers');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $secretKey,
+            ],
+            CURLOPT_POSTFIELDS     => json_encode($cusBody, JSON_UNESCAPED_UNICODE),
+        ]);
+        $cusResp = curl_exec($ch);
+        $cusHttp = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        $cusJson = json_decode((string)$cusResp, true);
+        if ($cusHttp >= 200 && $cusHttp < 300 && is_array($cusJson) && !empty($cusJson['id'])) {
+            $customerId = (string)$cusJson['id'];
+        } else {
+            // Si el cliente ya existe en Culqi con ese email, buscarlo por email
+            $chFind = curl_init('https://api.culqi.com/v2/customers?email=' . urlencode($email));
+            curl_setopt_array($chFind, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 15,
+                CURLOPT_HTTPHEADER     => [
+                    'Authorization: Bearer ' . $secretKey,
+                ],
+            ]);
+            $findResp = curl_exec($chFind);
+            curl_close($chFind);
+            $findJson = json_decode((string)$findResp, true);
+            if (is_array($findJson['data'] ?? null) && !empty($findJson['data'][0]['id'])) {
+                $customerId = (string)$findJson['data'][0]['id'];
+            } else {
+                $errMsg = is_array($cusJson)
+                    ? (string)($cusJson['user_message'] ?? $cusJson['merchant_message'] ?? 'No se pudo registrar el cliente en Culqi.')
+                    : 'No se pudo registrar el cliente en Culqi.';
+                sendResponse(['ok' => false, 'error' => $errMsg], 402);
+            }
+        }
+    }
+
+    // 2. Crear Card (crd_...) asociada al Customer usando el token
+    $cardBody = [
+        'customer_id' => $customerId,
+        'token_id'    => $tokenId,
+        'validate'    => true,
+    ];
+    $chCard = curl_init('https://api.culqi.com/v2/cards');
+    curl_setopt_array($chCard, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_HTTPHEADER     => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $secretKey,
+        ],
+        CURLOPT_POSTFIELDS     => json_encode($cardBody, JSON_UNESCAPED_UNICODE),
+    ]);
+    $cardResp = curl_exec($chCard);
+    $cardHttp = (int)curl_getinfo($chCard, CURLINFO_HTTP_CODE);
+    curl_close($chCard);
+
+    $cardJson = json_decode((string)$cardResp, true);
+    if ($cardHttp < 200 || $cardHttp >= 300 || !is_array($cardJson) || empty($cardJson['id'])) {
+        $errMsg = is_array($cardJson)
+            ? (string)($cardJson['user_message'] ?? $cardJson['merchant_message'] ?? 'Culqi rechazó el registro de la tarjeta.')
+            : 'Culqi rechazó el registro de la tarjeta.';
+        sendResponse(['ok' => false, 'error' => $errMsg], 402);
+    }
+
+    sendResponse([
+        'ok'          => true,
+        'customerId'  => $customerId,
+        'cardId'      => (string)$cardJson['id'],
+        'environment' => $env,
+    ]);
+}
+
+// =========================================================================
+// MODO 1D: COBRO ONE-CLICK CON TARJETA GUARDADA (source_id = crd_...)
+// =========================================================================
+if (($payload['mode'] ?? '') === 'charge_saved') {
+    $sourceId = trim((string)($payload['sourceId'] ?? $payload['cardId'] ?? ''));
+    $amountCents = (int)($payload['amountCents'] ?? $payload['amount'] ?? 0);
+    $email = trim((string)($payload['email'] ?? 'cliente@pizzakhalessi.com'));
+    $description = trim((string)($payload['description'] ?? 'Pedido Pizza Khalessi'));
+    $customerName = trim((string)($payload['customerName'] ?? ''));
+    $customerPhone = trim((string)($payload['customerPhone'] ?? ''));
+
+    if ($sourceId === '' || strpos($sourceId, 'crd_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Identificador de tarjeta guardada inválido.'], 400);
+    }
+    if ($amountCents < 100) {
+        sendResponse(['ok' => false, 'error' => 'El monto mínimo para cobrar con Culqi es S/ 1.00.'], 400);
+    }
+
+    $auth = resolveCulqiServerAuth($pdo);
+    $settings = $auth['settings'];
+    $secretKey = $auth['secretKey'];
+    $env = $auth['env'];
+
+    $isLiveCard = strpos($sourceId, 'crd_live_') === 0;
+    if ($isLiveCard && strpos($secretKey, 'sk_live_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'La tarjeta es de Producción, pero falta activar la Llave Secreta de Producción (sk_live_).'], 500);
+    }
+    if (preg_match('/^sk_(test|live)_[A-Za-z0-9]{12,}$/', $secretKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una Llave Secreta válida de Culqi en el servidor.'], 500);
+    }
+
+    $meta = ['source' => 'saved_card_one_click'];
+    if ($customerName !== '') $meta['customer_name'] = mb_substr($customerName, 0, 100);
+    if ($customerPhone !== '') $meta['customer_phone'] = mb_substr($customerPhone, 0, 40);
+
+    $charge = executeCulqiCharge($secretKey, $amountCents, $email, $sourceId, $description, $meta);
+    if (empty($charge['ok'])) {
+        sendResponse([
+            'ok'    => false,
+            'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo con tu tarjeta guardada.'),
+        ], (int)($charge['httpCode'] ?? 402));
+    }
+
+    $emailSent = sendPaymentConfirmationEmail(
+        $settings,
+        $email,
+        (string)$charge['chargeId'],
+        $amountCents,
+        $description,
+        $customerName,
+        'Tarjeta guardada (Culqi 1-Clic)'
+    );
+
+    sendResponse([
+        'ok'          => true,
+        'chargeId'    => $charge['chargeId'],
+        'reference'   => $charge['chargeId'],
+        'environment' => $env,
+        'emailSent'   => $emailSent,
+    ]);
+}
+
+// =========================================================================
 // MODO 2: COBRO DIRECTO DESDE ENLACE DE PAGO (/pagar/:orderId)
 // =========================================================================
 $orderId = trim((string)($payload['orderId'] ?? ''));
