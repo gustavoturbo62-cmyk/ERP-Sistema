@@ -222,7 +222,7 @@ export interface CulqiCheckoutResult {
   alreadyCharged?: boolean;
 }
 
-export async function openOfficialCulqiCheckout(params: {
+export interface CulqiCheckoutParams {
   config: CulqiGatewayConfig;
   storeTitle: string;
   amountSoles: number;
@@ -232,7 +232,88 @@ export async function openOfficialCulqiCheckout(params: {
   customerEmail?: string;
   customerName?: string;
   customerPhone?: string;
-}): Promise<CulqiCheckoutResult> {
+}
+
+/**
+ * Abre la pasarela de pago con diseño propio de la marca (Tarjeta + Yape),
+ * tokenizando directamente contra secure.culqi.com/v2/tokens y cobrando en /api/culqi-pay.php.
+ * Incluye enlace opcional al modal clásico de Culqi Checkout v4 para PagoEfectivo / Agentes.
+ */
+export async function openOfficialCulqiCheckout(
+  params: CulqiCheckoutParams
+): Promise<CulqiCheckoutResult> {
+  if (typeof document === 'undefined') {
+    return { ok: false, errorMessage: 'Entorno de navegador no disponible.' };
+  }
+
+  const activePublicKey = resolveCulqiPublicKey(params.config);
+  if (!isRealCulqiPublicKey(activePublicKey)) {
+    return {
+      ok: false,
+      errorMessage: 'Falta configurar una llave pública válida de Culqi.',
+    };
+  }
+
+  const [{ createElement }, { createRoot }, { CulqiCustomCheckoutModal }] = await Promise.all([
+    import('react'),
+    import('react-dom/client'),
+    import('../components/store/CulqiCustomCheckoutModal'),
+  ]);
+
+  return new Promise(resolve => {
+    const container = document.createElement('div');
+    container.id = `kh-culqi-custom-modal-${Date.now()}`;
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    let settled = false;
+
+    const cleanup = () => {
+      try {
+        root.unmount();
+      } catch {
+        /* noop */
+      }
+      if (container.parentNode) {
+        container.parentNode.removeChild(container);
+      }
+    };
+
+    const finish = (result: CulqiCheckoutResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const handleFallbackClassic = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      openClassicCulqiCheckout(params).then(resolve);
+    };
+
+    root.render(
+      createElement(CulqiCustomCheckoutModal, {
+        config: params.config,
+        publicKey: activePublicKey,
+        storeTitle: params.storeTitle,
+        amountSoles: params.amountSoles,
+        accentColor: params.accentColor,
+        logoUrl: params.logoUrl,
+        skipBackendCharge: params.skipBackendCharge,
+        customerEmail: params.customerEmail,
+        customerName: params.customerName,
+        customerPhone: params.customerPhone,
+        onResolve: finish,
+        onFallbackClassic: handleFallbackClassic,
+      })
+    );
+  });
+}
+
+export async function openClassicCulqiCheckout(
+  params: CulqiCheckoutParams
+): Promise<CulqiCheckoutResult> {
   const loaded = await ensureCulqiScriptLoaded();
   if (!loaded || !window.Culqi) {
     return {

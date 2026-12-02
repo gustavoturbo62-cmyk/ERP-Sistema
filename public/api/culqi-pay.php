@@ -569,7 +569,8 @@ if (($payload['mode'] ?? '') === 'direct') {
     $customerName = trim((string)($payload['customerName'] ?? ''));
     $customerPhone = trim((string)($payload['customerPhone'] ?? ''));
 
-    if ($tokenId === '' || strpos($tokenId, 'tkn_') !== 0) {
+    $isValidToken = (strpos($tokenId, 'tkn_') === 0 || strpos($tokenId, 'ype_') === 0);
+    if ($tokenId === '' || !$isValidToken) {
         sendResponse(['ok' => false, 'error' => 'Token de pago Culqi inválido o ausente.'], 400);
     }
     if ($amountCents < 100) {
@@ -586,13 +587,14 @@ if (($payload['mode'] ?? '') === 'direct') {
         ? trim((string)($culqiCfg['liveSecretKey'] ?? $culqiCfg['secretKey'] ?? ''))
         : trim((string)($culqiCfg['testSecretKey'] ?? $culqiCfg['secretKey'] ?? ''));
 
-    // Validar coherencia entre prefijo del token (tkn_live_ / tkn_test_) y llave secreta
-    $isLiveToken = strpos($tokenId, 'tkn_live_') === 0;
+    // Validar coherencia entre prefijo del token (tkn_live_ / ype_live_) y llave secreta
+    $isLiveToken = (strpos($tokenId, 'tkn_live_') === 0 || strpos($tokenId, 'ype_live_') === 0);
+    $isYapeToken = (strpos($tokenId, 'ype_') === 0);
     if ($isLiveToken && strpos($secretKey, 'sk_live_') !== 0) {
         // Fallback seguro: si hay liveSecretKey guardada pero env aún no se cambió, rechazar con mensaje claro
         sendResponse([
             'ok'    => false,
-            'error' => 'El token es de Producción (tkn_live_), pero falta configurar o activar la Llave Secreta de Producción (sk_live_) en Configuración → Culqi.',
+            'error' => 'El token es de Producción, pero falta configurar o activar la Llave Secreta de Producción (sk_live_) en Configuración → Culqi.',
         ], 500);
     }
     if (!$isLiveToken && strpos($secretKey, 'sk_test_') !== 0 && strpos($secretKey, 'sk_live_') !== 0) {
@@ -602,7 +604,7 @@ if (($payload['mode'] ?? '') === 'direct') {
         ], 500);
     }
 
-    $meta = ['source' => 'store_checkout'];
+    $meta = ['source' => $isYapeToken ? 'store_checkout_yape' : 'store_checkout_card'];
     if ($customerName !== '') $meta['customer_name'] = mb_substr($customerName, 0, 100);
     if ($customerPhone !== '') $meta['customer_phone'] = mb_substr($customerPhone, 0, 40);
 
@@ -621,7 +623,7 @@ if (($payload['mode'] ?? '') === 'direct') {
         $amountCents,
         $description,
         $customerName,
-        'Culqi (Tarjeta / Yape)'
+        $isYapeToken ? 'Yape vía Culqi' : 'Tarjeta vía Culqi'
     );
 
     sendResponse([
@@ -884,7 +886,7 @@ if ($env === 'live' || $hasRealSecret) {
     if ($isSandbox) {
         sendResponse(['ok' => false, 'error' => 'El modo sandbox está deshabilitado cuando existe una llave secreta de Culqi configurada.'], 400);
     }
-    if ($tokenId === '' || strpos($tokenId, 'tkn_') !== 0) {
+    if ($tokenId === '' || (strpos($tokenId, 'tkn_') !== 0 && strpos($tokenId, 'ype_') !== 0)) {
         sendResponse(['ok' => false, 'error' => 'Token de pago Culqi inválido o ausente.'], 400);
     }
     if (!$hasRealSecret) {

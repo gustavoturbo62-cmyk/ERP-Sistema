@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202014918",
-  "builtAt": "2026-12-02T01:49:18.396Z",
-  "commitSha": "c893de0",
-  "message": "feat(culqi): guardar tarjetas reales en Culqi Cards API y pago en 1 clic en checkout — release 20261202014403",
-  "totalFiles": 134,
-  "manifestSha256": "207579e38e5d632ed04b0aefa7382ead38604bcd515fe2fa756e5485137f5202"
+  "buildId": "20261202021622",
+  "builtAt": "2026-12-02T02:16:22.750Z",
+  "commitSha": "a632630",
+  "message": "feat(ux,culqi): mostrar overlay bloqueante de procesamiento durante validacion de pago — release 20261202014918",
+  "totalFiles": 135,
+  "manifestSha256": "0045edc1ae1ba59848a9079b85025425b2e87b6a3548edf8cf8c9c9176fc7901"
 }
