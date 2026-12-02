@@ -288,6 +288,215 @@ if (isset($_GET['webhook']) && $_GET['webhook'] === '1') {
 }
 
 // =========================================================================
+// HELPER: ENVIAR CORREO DE CONFIRMACIÓN DE PAGO AL CLIENTE (Y COPIA COMERCIO)
+// =========================================================================
+function sendPaymentConfirmationEmail(
+    array $settings,
+    string $toEmail,
+    string $chargeId,
+    int $amountCents,
+    string $description,
+    string $customerName = '',
+    string $methodLabel = 'Culqi (Tarjeta / Yape)'
+): bool {
+    $toEmail = trim($toEmail);
+    if (!filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $company = is_array($settings['companyInfo'] ?? null) ? $settings['companyInfo'] : [];
+    $brandName = trim((string)($company['commercialName'] ?? 'Pizza Khalessi'));
+    if ($brandName === '') $brandName = 'Pizza Khalessi';
+
+    $host = preg_replace('/^www\./i', '', (string)($_SERVER['HTTP_HOST'] ?? 'pizzakhalessi.com'));
+    $host = preg_replace('/:\d+$/', '', (string)$host);
+    if ($host === '' || $host === 'localhost') $host = 'pizzakhalessi.com';
+
+    $fromEmail = 'no-reply@' . $host;
+    $merchantEmail = trim((string)($company['email'] ?? ''));
+
+    // No enviar correo al correo fallback genérico si el cliente no ingresó uno real
+    if (strtolower($toEmail) === 'cliente@pizzakhalessi.com') {
+        if (!filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        $toEmail = $merchantEmail;
+        $merchantEmail = '';
+    }
+
+    $amountFormatted = number_format($amountCents / 100, 2, '.', ',');
+    try {
+        $tz = new DateTimeZone('America/Lima');
+        $dateStr = (new DateTimeImmutable('now', $tz))->format('d/m/Y h:i A');
+    } catch (Throwable $e) {
+        $dateStr = date('d/m/Y H:i');
+    }
+
+    $safeBrand = htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8');
+    $safeName = htmlspecialchars($customerName !== '' ? $customerName : 'Cliente', ENT_QUOTES, 'UTF-8');
+    $safeDesc = htmlspecialchars($description !== '' ? $description : 'Pedido Online', ENT_QUOTES, 'UTF-8');
+    $safeRef = htmlspecialchars($chargeId, ENT_QUOTES, 'UTF-8');
+    $safeMethod = htmlspecialchars($methodLabel, ENT_QUOTES, 'UTF-8');
+
+    $subject = '=?UTF-8?B?' . base64_encode("Confirmación de pago S/ {$amountFormatted} — {$brandName}") . '?=';
+    $html = <<<HTML
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><title>Confirmación de Pago</title></head>
+<body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
+  <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
+    <div style="background:#18181b;color:#ffffff;padding:20px 24px;">
+      <div style="font-size:18px;font-weight:700;">{$safeBrand}</div>
+      <div style="font-size:12px;color:#a1a1aa;margin-top:4px;">Comprobante de pago aprobado</div>
+    </div>
+    <div style="padding:24px;">
+      <p style="margin:0 0 12px;font-size:14px;">Hola <strong>{$safeName}</strong>,</p>
+      <p style="margin:0 0 18px;font-size:14px;color:#3f3f46;">Tu pago ha sido procesado correctamente a través de nuestra pasarela Culqi.</p>
+      <div style="background:#f9fafb;border:1px solid #e4e4e7;border-radius:12px;padding:16px;margin-bottom:18px;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <tr><td style="padding:6px 0;color:#71717a;">Monto pagado</td><td style="padding:6px 0;text-align:right;font-weight:700;font-size:16px;color:#059669;">S/ {$amountFormatted}</td></tr>
+          <tr><td style="padding:6px 0;color:#71717a;">Concepto</td><td style="padding:6px 0;text-align:right;font-weight:600;">{$safeDesc}</td></tr>
+          <tr><td style="padding:6px 0;color:#71717a;">Método</td><td style="padding:6px 0;text-align:right;">{$safeMethod}</td></tr>
+          <tr><td style="padding:6px 0;color:#71717a;">Código de operación</td><td style="padding:6px 0;text-align:right;font-family:monospace;">{$safeRef}</td></tr>
+          <tr><td style="padding:6px 0;color:#71717a;">Fecha y hora</td><td style="padding:6px 0;text-align:right;">{$dateStr}</td></tr>
+        </table>
+      </div>
+      <p style="margin:0;font-size:12px;color:#71717a;">Conserva este correo como constancia de tu compra. Si tienes alguna consulta, contáctanos indicando tu código de operación.</p>
+    </div>
+  </div>
+</body>
+</html>
+HTML;
+
+    $headers = [
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=UTF-8',
+        'From: ' . '=?UTF-8?B?' . base64_encode($brandName) . '?= <' . $fromEmail . '>',
+    ];
+    if (filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+        $headers[] = 'Reply-To: ' . $merchantEmail;
+        if (strtolower($merchantEmail) !== strtolower($toEmail)) {
+            $headers[] = 'Bcc: ' . $merchantEmail;
+        }
+    }
+
+    return @mail($toEmail, $subject, $html, implode("\r\n", $headers));
+}
+
+// =========================================================================
+// HELPER: RESOLVER LLAVE SECRETA CULQI DESDE AJUSTES DEL SERVIDOR
+// =========================================================================
+function resolveCulqiServerAuth(PDO $pdo): array {
+    $settingsRaw = kvGet($pdo, KH_SETTINGS_KEY);
+    $settings = $settingsRaw ? json_decode($settingsRaw, true) : [];
+    if (!is_array($settings)) $settings = [];
+    $culqiCfg = is_array($settings['companyInfo']['culqiConfig'] ?? null)
+        ? $settings['companyInfo']['culqiConfig']
+        : [];
+    $env = (string)($culqiCfg['environment'] ?? 'test');
+    $secretKey = $env === 'live'
+        ? trim((string)($culqiCfg['liveSecretKey'] ?? $culqiCfg['secretKey'] ?? ''))
+        : trim((string)($culqiCfg['testSecretKey'] ?? $culqiCfg['secretKey'] ?? ''));
+
+    return [
+        'settings'  => $settings,
+        'culqiCfg'  => $culqiCfg,
+        'env'       => $env,
+        'secretKey' => $secretKey,
+    ];
+}
+
+// =========================================================================
+// MODO 1A: CREAR ORDEN CULQI (POST /v2/orders) PARA HABILITAR YAPE / MULTIPAGOS
+// =========================================================================
+if (($payload['mode'] ?? '') === 'create_order') {
+    $amountCents = (int)($payload['amountCents'] ?? $payload['amount'] ?? 0);
+    $email = trim((string)($payload['email'] ?? ''));
+    $description = trim((string)($payload['description'] ?? 'Pedido Pizza Khalessi'));
+    $customerName = trim((string)($payload['customerName'] ?? ''));
+    $customerPhone = preg_replace('/\D+/', '', (string)($payload['customerPhone'] ?? ''));
+
+    if ($amountCents < 100) {
+        sendResponse(['ok' => false, 'error' => 'El monto mínimo para generar una orden Culqi es S/ 1.00.'], 400);
+    }
+
+    $auth = resolveCulqiServerAuth($pdo);
+    $secretKey = $auth['secretKey'];
+    $env = $auth['env'];
+
+    if (preg_match('/^sk_(test|live)_[A-Za-z0-9]{12,}$/', $secretKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una llave secreta válida de Culqi en el servidor.'], 500);
+    }
+    if (!function_exists('curl_init')) {
+        sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
+    }
+
+    $nameParts = preg_split('/\s+/', $customerName !== '' ? $customerName : 'Cliente Khalessi');
+    $firstName = mb_substr($nameParts[0] ?? 'Cliente', 0, 50);
+    $lastName = mb_substr(count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 1)) : 'Online', 0, 50);
+    $safeEmail = filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : 'cliente@pizzakhalessi.com';
+
+    if (strlen($customerPhone) === 9 && $customerPhone[0] === '9') {
+        $phoneFormatted = '+51' . $customerPhone;
+    } elseif (strlen($customerPhone) >= 10) {
+        $phoneFormatted = '+' . $customerPhone;
+    } else {
+        $phoneFormatted = '+51999999999';
+    }
+
+    $orderNumber = 'KH-' . date('ymdHis') . '-' . substr(bin2hex(random_bytes(3)), 0, 6);
+    $orderBody = [
+        'amount'          => $amountCents,
+        'currency_code'   => 'PEN',
+        'description'     => mb_substr($description !== '' ? $description : 'Pedido Pizza Khalessi', 0, 80),
+        'order_number'    => $orderNumber,
+        'expiration_date' => time() + 3600,
+        'confirm'         => false,
+        'client_details'  => [
+            'first_name'   => $firstName,
+            'last_name'    => $lastName,
+            'email'        => $safeEmail,
+            'phone_number' => $phoneFormatted,
+        ],
+    ];
+
+    $ch = curl_init('https://api.culqi.com/v2/orders');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_HTTPHEADER     => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $secretKey,
+        ],
+        CURLOPT_POSTFIELDS     => json_encode($orderBody, JSON_UNESCAPED_UNICODE),
+    ]);
+    $respBody = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($respBody === false) {
+        sendResponse(['ok' => false, 'error' => 'Error de conexión al crear orden Culqi: ' . $curlErr], 502);
+    }
+
+    $respJson = json_decode((string)$respBody, true);
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($respJson) || empty($respJson['id'])) {
+        $errMsg = is_array($respJson)
+            ? (string)($respJson['user_message'] ?? $respJson['merchant_message'] ?? 'No se pudo crear la orden en Culqi')
+            : 'No se pudo crear la orden en Culqi';
+        sendResponse(['ok' => false, 'error' => $errMsg, 'culqiHttp' => $httpCode], 200);
+    }
+
+    sendResponse([
+        'ok'          => true,
+        'orderId'     => (string)$respJson['id'],
+        'orderNumber' => $orderNumber,
+        'environment' => $env,
+    ]);
+}
+
+// =========================================================================
 // HELPER: EJECUTAR CARGO REAL EN CULQI CHARGES API v2
 // =========================================================================
 function executeCulqiCharge(
@@ -405,11 +614,22 @@ if (($payload['mode'] ?? '') === 'direct') {
         ], (int)($charge['httpCode'] ?? 402));
     }
 
+    $emailSent = sendPaymentConfirmationEmail(
+        $settings,
+        $email,
+        (string)$charge['chargeId'],
+        $amountCents,
+        $description,
+        $customerName,
+        'Culqi (Tarjeta / Yape)'
+    );
+
     sendResponse([
         'ok'          => true,
         'chargeId'    => $charge['chargeId'],
         'reference'   => $charge['chargeId'],
         'environment' => $env,
+        'emailSent'   => $emailSent,
     ]);
 }
 
@@ -495,6 +715,15 @@ if ($env === 'live' || $hasRealSecret) {
     }
 
     $chargeReference = (string)$charge['chargeId'];
+    sendPaymentConfirmationEmail(
+        $settings,
+        $email,
+        $chargeReference,
+        $amountCents,
+        'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
+        (string)($targetOrder['customerName'] ?? ''),
+        $methodUsed === 'yape' ? 'Yape vía Culqi' : 'Tarjeta vía Culqi'
+    );
 } else {
     // Modo Sandbox puro (solo permitido cuando env !== 'live' y no hay Secret Key real configurada)
     $chargeReference = $tokenId !== '' ? $tokenId : ('CULQI-LINK-' . strtoupper(substr(md5($orderId . microtime()), 0, 8)));

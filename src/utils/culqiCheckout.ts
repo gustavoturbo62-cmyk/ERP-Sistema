@@ -34,7 +34,7 @@ declare global {
       }) => void;
       open: () => void;
       close: () => void;
-      token?: { id: string; email?: string };
+      token?: { id: string; email?: string; type?: string };
       order?: { id: string; payment_code?: string };
       error?: { user_message?: string; merchant_message?: string };
     };
@@ -111,6 +111,42 @@ export async function openOfficialCulqiCheckout(params: {
 
   const amountCents = Math.max(100, Math.round(params.amountSoles * 100));
 
+  // En Culqi Checkout v4, pasar `order` (ord_live_... / ord_test_...) en Culqi.settings habilita Yape y Multipagos
+  let culqiOrderId: string | undefined;
+  const wantsOrderMethods =
+    Boolean(params.config.yapeEnabled) ||
+    Boolean(params.config.billeteraEnabled) ||
+    Boolean(params.config.multipayEnabled);
+
+  if (wantsOrderMethods) {
+    try {
+      const orderEndpoint = params.config.backendOrderEndpoint?.trim() || '/api/culqi-pay.php';
+      const orderRes = await fetch(orderEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'create_order',
+          amountCents,
+          amount: amountCents,
+          currency_code: 'PEN',
+          email: params.customerEmail || 'cliente@pizzakhalessi.com',
+          description: params.storeTitle,
+          customerName: params.customerName || '',
+          customerPhone: params.customerPhone || '',
+        }),
+      });
+      const ct = orderRes.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const orderData = await orderRes.json();
+        if (orderData?.ok && typeof orderData.orderId === 'string' && orderData.orderId.startsWith('ord_')) {
+          culqiOrderId = orderData.orderId;
+        }
+      }
+    } catch {
+      // Fallback limpio: si la cuenta no tiene Orders API habilitado, continuar con pago de tarjeta / Yape estándar
+    }
+  }
+
   return new Promise(resolve => {
     let settled = false;
     let frameSeen = false;
@@ -146,6 +182,8 @@ export async function openOfficialCulqiCheckout(params: {
         }
         const tokenId = culqi.token.id;
         const tokenEmail = culqi.token.email || params.customerEmail || 'cliente@pizzakhalessi.com';
+        const detectedMethod: 'tarjeta' | 'yape' =
+          culqi.token.type?.toLowerCase() === 'yape' ? 'yape' : 'tarjeta';
         culqi.close();
 
         // Ejecutar el cargo real en el servidor PHP (/api/culqi-pay.php) salvo cuando el caller lo hace manualmente (p. ej. /pagar/:orderId)
@@ -182,7 +220,7 @@ export async function openOfficialCulqiCheckout(params: {
             finish({
               ok: true,
               referenceId: data.chargeId || data.reference || tokenId,
-              methodUsed: 'tarjeta',
+              methodUsed: detectedMethod,
               alreadyCharged: true,
             });
             return;
@@ -198,7 +236,7 @@ export async function openOfficialCulqiCheckout(params: {
         finish({
           ok: true,
           referenceId: tokenId,
-          methodUsed: 'tarjeta',
+          methodUsed: detectedMethod,
           alreadyCharged: false,
         });
         return;
@@ -236,17 +274,18 @@ export async function openOfficialCulqiCheckout(params: {
       title: params.storeTitle,
       currency: 'PEN',
       amount: amountCents,
+      ...(culqiOrderId ? { order: culqiOrderId } : {}),
     });
     window.Culqi!.options({
       lang: 'es',
       installments: false,
       paymentMethods: {
         tarjeta: true,
-        yape: params.config.yapeEnabled,
-        billetera: params.config.billeteraEnabled,
-        bancaMovil: Boolean(params.config.multipayEnabled),
-        agente: Boolean(params.config.multipayEnabled),
-        cuotealo: Boolean(params.config.multipayEnabled),
+        yape: Boolean(params.config.yapeEnabled),
+        billetera: Boolean(culqiOrderId && params.config.billeteraEnabled),
+        bancaMovil: Boolean(culqiOrderId && params.config.multipayEnabled),
+        agente: Boolean(culqiOrderId && params.config.multipayEnabled),
+        cuotealo: Boolean(culqiOrderId && params.config.multipayEnabled),
       },
       style: {
         logo: params.logoUrl || undefined,
