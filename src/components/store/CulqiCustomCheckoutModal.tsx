@@ -391,36 +391,49 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
     }
 
     setIsProcessing(true);
-    setProcessingLabel('Validando código de aprobación Yape...');
+    setProcessingLabel('Validando y confirmando tu Yape...');
 
     try {
-      const tokenResp = await fetch('https://secure.culqi.com/v2/tokens/yape', {
+      const chargeEndpoint = config.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
+      const resp = await fetch(chargeEndpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicKey}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          mode: 'yape_charge',
           otp,
           number_phone: cleanPhone,
-          amount: String(amountCents),
+          amountCents,
+          email: cleanEmail || 'cliente@pizzakhalessi.com',
+          description: storeTitle,
+          customerName: customerName || '',
+          tokenOnly: Boolean(skipBackendCharge),
         }),
       });
-      const tokenData = await tokenResp.json();
-      if (!tokenResp.ok || !tokenData?.id) {
+      const ct = resp.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await resp.json() : null;
+      if (!resp.ok || !data?.ok) {
         throw new Error(
-          tokenData?.user_message ||
-            tokenData?.merchant_message ||
+          data?.error ||
             'Código de aprobación Yape inválido o expirado. Genera uno nuevo en tu app Yape.'
         );
       }
 
-      const result = await executeChargeOnBackend(
-        tokenData.id,
-        cleanEmail || 'cliente@pizzakhalessi.com',
-        'yape'
-      );
-      onResolve(result);
+      if (skipBackendCharge) {
+        onResolve({
+          ok: true,
+          referenceId: data.tokenId,
+          methodUsed: 'yape',
+          alreadyCharged: false,
+        });
+        return;
+      }
+
+      onResolve({
+        ok: true,
+        referenceId: data.chargeId || data.reference,
+        methodUsed: 'yape',
+        alreadyCharged: true,
+      });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'No se pudo completar el pago con Yape.'

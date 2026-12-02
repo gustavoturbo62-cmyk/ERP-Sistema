@@ -397,13 +397,129 @@ function resolveCulqiServerAuth(PDO $pdo): array {
     $secretKey = $env === 'live'
         ? trim((string)($culqiCfg['liveSecretKey'] ?? $culqiCfg['secretKey'] ?? ''))
         : trim((string)($culqiCfg['testSecretKey'] ?? $culqiCfg['secretKey'] ?? ''));
+    $publicKey = $env === 'live'
+        ? trim((string)($culqiCfg['livePublicKey'] ?? $culqiCfg['publicKey'] ?? ''))
+        : trim((string)($culqiCfg['testPublicKey'] ?? $culqiCfg['publicKey'] ?? ''));
 
     return [
         'settings'  => $settings,
         'culqiCfg'  => $culqiCfg,
         'env'       => $env,
         'secretKey' => $secretKey,
+        'publicKey' => $publicKey,
     ];
+}
+
+// =========================================================================
+// MODO 1Y: COBRO DIRECTO YAPE (POST /v2/tokens/yape + POST /v2/charges sin CORS)
+// =========================================================================
+if (($payload['mode'] ?? '') === 'yape_charge') {
+    $otp = preg_replace('/\D+/', '', (string)($payload['otp'] ?? ''));
+    $phone = preg_replace('/\D+/', '', (string)($payload['number_phone'] ?? $payload['phone'] ?? ''));
+    $amountCents = (int)($payload['amountCents'] ?? $payload['amount'] ?? 0);
+    $email = trim((string)($payload['email'] ?? 'cliente@pizzakhalessi.com'));
+    $description = trim((string)($payload['description'] ?? 'Pedido Pizza Khalessi'));
+    $customerName = trim((string)($payload['customerName'] ?? ''));
+
+    if (strlen($phone) !== 9 || $phone[0] !== '9') {
+        sendResponse(['ok' => false, 'error' => 'Número de celular Yape inválido (debe tener 9 dígitos y empezar con 9).'], 400);
+    }
+    if (strlen($otp) !== 6) {
+        sendResponse(['ok' => false, 'error' => 'El código de aprobación Yape debe tener exactamente 6 dígitos.'], 400);
+    }
+    if ($amountCents < 100) {
+        sendResponse(['ok' => false, 'error' => 'El monto mínimo para pagar con Yape es S/ 1.00.'], 400);
+    }
+
+    $auth = resolveCulqiServerAuth($pdo);
+    $settings = $auth['settings'];
+    $secretKey = $auth['secretKey'];
+    $publicKey = $auth['publicKey'];
+    $env = $auth['env'];
+
+    if (preg_match('/^pk_(test|live)_[A-Za-z0-9]{12,}$/', $publicKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una Llave Pública válida de Culqi en el servidor.'], 500);
+    }
+    if (preg_match('/^sk_(test|live)_[A-Za-z0-9]{12,}$/', $secretKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una Llave Secreta válida de Culqi en el servidor.'], 500);
+    }
+    if (!function_exists('curl_init')) {
+        sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
+    }
+
+    // 1. Tokenizar Yape server-to-server en https://secure.culqi.com/v2/tokens/yape
+    $yapeBody = [
+        'otp'          => $otp,
+        'number_phone' => $phone,
+        'amount'       => $amountCents,
+    ];
+    $chYape = curl_init('https://secure.culqi.com/v2/tokens/yape');
+    curl_setopt_array($chYape, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_HTTPHEADER     => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $publicKey,
+        ],
+        CURLOPT_POSTFIELDS     => json_encode($yapeBody, JSON_UNESCAPED_UNICODE),
+    ]);
+    $yapeResp = curl_exec($chYape);
+    $yapeHttp = (int)curl_getinfo($chYape, CURLINFO_HTTP_CODE);
+    $yapeErr = curl_error($chYape);
+    curl_close($chYape);
+
+    if ($yapeResp === false) {
+        sendResponse(['ok' => false, 'error' => 'Error de conexión con Culqi Yape: ' . $yapeErr], 502);
+    }
+
+    $yapeJson = json_decode((string)$yapeResp, true);
+    if ($yapeHttp < 200 || $yapeHttp >= 300 || !is_array($yapeJson) || empty($yapeJson['id'])) {
+        $errMsg = is_array($yapeJson)
+            ? (string)($yapeJson['user_message'] ?? $yapeJson['merchant_message'] ?? 'Código de aprobación Yape inválido o expirado.')
+            : 'No se pudo validar tu código de aprobación Yape.';
+        sendResponse(['ok' => false, 'error' => $errMsg], 402);
+    }
+
+    $yapeTokenId = (string)$yapeJson['id'];
+
+    // Si el caller solo pidió token (p. ej. /pagar/:orderId), devolver el token sin cobrar aún
+    if (!empty($payload['tokenOnly'])) {
+        sendResponse([
+            'ok'      => true,
+            'tokenId' => $yapeTokenId,
+        ]);
+    }
+
+    // 2. Ejecutar el cargo real en https://api.culqi.com/v2/charges
+    $meta = ['source' => 'store_checkout_yape', 'yape_phone' => $phone];
+    if ($customerName !== '') $meta['customer_name'] = mb_substr($customerName, 0, 100);
+
+    $charge = executeCulqiCharge($secretKey, $amountCents, $email, $yapeTokenId, $description, $meta);
+    if (empty($charge['ok'])) {
+        sendResponse([
+            'ok'    => false,
+            'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo con Yape.'),
+        ], (int)($charge['httpCode'] ?? 402));
+    }
+
+    $emailSent = sendPaymentConfirmationEmail(
+        $settings,
+        $email,
+        (string)$charge['chargeId'],
+        $amountCents,
+        $description,
+        $customerName,
+        'Yape vía Culqi'
+    );
+
+    sendResponse([
+        'ok'          => true,
+        'chargeId'    => $charge['chargeId'],
+        'reference'   => $charge['chargeId'],
+        'environment' => $env,
+        'emailSent'   => $emailSent,
+    ]);
 }
 
 // =========================================================================

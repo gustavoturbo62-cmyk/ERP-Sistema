@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202021622",
-  "builtAt": "2026-12-02T02:16:22.750Z",
-  "commitSha": "a632630",
-  "message": "feat(ux,culqi): mostrar overlay bloqueante de procesamiento durante validacion de pago — release 20261202014918",
+  "buildId": "20261202022158",
+  "builtAt": "2026-12-02T02:21:58.413Z",
+  "commitSha": "2b2a322",
+  "message": "feat(culqi,ui): redisenar pasarela con modal propio de marca para Tarjeta y Yape — release 20261202021622",
   "totalFiles": 135,
-  "manifestSha256": "0045edc1ae1ba59848a9079b85025425b2e87b6a3548edf8cf8c9c9176fc7901"
+  "manifestSha256": "6aa01aa80d9cc8856f39b6782d413f1362e437ba2fd934ce06e201d937e4950c"
 }
