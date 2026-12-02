@@ -19,7 +19,20 @@ export type AttendanceEventType =
   | 'break_end'
   | 'check_out';
 
-export type AttendanceMethod = 'biometric' | 'dni_pin' | 'totp_override';
+export type AttendanceMethod = 'biometric' | 'dni_pin' | 'totp_override' | 'photo_gps';
+
+export interface AttendanceEvidence {
+  photoDataUrl: string;
+  gesturePrompt: string;
+  lightingScore: number; // 0-255 average luminance
+  gpsLat?: number;
+  gpsLng?: number;
+  gpsAccuracyMeters?: number;
+  gpsDistanceMeters?: number;
+  gpsStatus: 'in_range' | 'out_of_range' | 'unavailable';
+  detectedBranchId?: string;
+  detectedBranchName?: string;
+}
 
 export type AttendanceStatus =
   | 'puntual'
@@ -68,6 +81,7 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   lateMinutes: number;
   notes?: string;
+  evidence?: AttendanceEvidence;
 }
 
 export type ShiftType = 'apertura' | 'tarde' | 'punta_noche' | 'descanso';

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202151515",
-  "builtAt": "2026-12-02T15:15:15.165Z",
-  "commitSha": "98c31d3",
-  "message": "fix(culqi): restringir metodos de pasarela Culqi unicamente a Tarjeta y Yape — release 20261202144504",
+  "buildId": "20261202170312",
+  "builtAt": "2026-12-02T17:03:12.174Z",
+  "commitSha": "84e740b",
+  "message": "feat(store,pos): toggles para ocultar textos/boton en slider con imagen clickeable y blindar plano de mesas al actualizar — release 20261202151515",
   "totalFiles": 134,
-  "manifestSha256": "c29117ce9332aa751661adcb3b119712e84d32837b59870c2a53b07a24750845"
+  "manifestSha256": "4dda9b2c526d2daae1e8229823668bd0cbe483cd1510465eb5db3aabd7c2e80c"
 }

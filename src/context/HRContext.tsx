@@ -5,6 +5,7 @@ import {
   AttendanceRecord,
   AttendanceEventType,
   AttendanceMethod,
+  AttendanceEvidence,
   WeeklyShiftAssignment,
   ShiftType,
   PayrollMovement,
@@ -447,6 +448,7 @@ interface HRContextType {
     eventType: AttendanceEventType;
     method: AttendanceMethod;
     branchId?: string;
+    evidence?: AttendanceEvidence;
   }) => { ok: boolean; message: string; record?: AttendanceRecord };
 
   simulateBiometricPunchForUser: (userId: string, branchId?: string) => void;
@@ -839,6 +841,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     eventType: AttendanceEventType;
     method: AttendanceMethod;
     branchId?: string;
+    evidence?: AttendanceEvidence;
   }): { ok: boolean; message: string; record?: AttendanceRecord } => {
     const cleanInput = params.codeOrUserId.trim();
     const matchedUser =
@@ -894,6 +897,18 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
       const lateMinutes = diff > profile.toleranceMinutes ? diff : 0;
       const computedStatus = lateMinutes > 0 ? 'tardanza' : 'puntual';
 
+      const evidenceNote = params.evidence
+        ? [
+            `Foto verificada (Seña: ${params.evidence.gesturePrompt})`,
+            `Luz: ${Math.round((params.evidence.lightingScore / 255) * 100)}%`,
+            params.evidence.gpsStatus === 'in_range'
+              ? `GPS en rango (${params.evidence.gpsDistanceMeters ?? 0} m)`
+              : params.evidence.gpsStatus === 'out_of_range'
+              ? `Alerta GPS fuera de rango (${params.evidence.gpsDistanceMeters ?? 0} m)`
+              : 'GPS no disponible',
+          ].join(' · ')
+        : undefined;
+
       const newRecord: AttendanceRecord = {
         id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         userId: matchedUser.id,
@@ -908,21 +923,27 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
         status: computedStatus,
         lateMinutes,
         notes:
-          params.method === 'biometric'
+          evidenceNote ||
+          (params.method === 'biometric'
             ? `Huella validada en ${securityPolicy.biometricDeviceName}`
-            : 'Marcación en terminal táctil de tienda',
+            : 'Marcación en terminal táctil de tienda'),
+        evidence: params.evidence,
       };
+
+      const isGpsWarning = params.evidence?.gpsStatus === 'out_of_range';
 
       setAttendanceRecords(prev => [newRecord, ...prev]);
       logAuditEvent(
         'hr',
-        lateMinutes > 0 ? 'warning' : 'info',
-        params.method === 'biometric'
+        isGpsWarning || lateMinutes > 0 ? 'warning' : 'info',
+        params.method === 'photo_gps'
+          ? 'Marcación de Entrada con Foto y GPS'
+          : params.method === 'biometric'
           ? 'Marcación Biométrica de Entrada'
           : 'Marcación de Entrada en Tienda',
         `${matchedUser.name} marcó entrada en ${branchShortName} (${nowTime})${
           lateMinutes > 0 ? ` · Tardanza: ${lateMinutes} min` : ' · Puntual'
-        }.`,
+        }${evidenceNote ? ` · ${evidenceNote}` : ''}.`,
         { name: matchedUser.name, role: matchedUser.roleName }
       );
 
