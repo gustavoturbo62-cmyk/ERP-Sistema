@@ -191,7 +191,7 @@ export const DialogsTab: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={clearAllToasts}
+                onClick={() => clearAllToasts('admin')}
                 className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors whitespace-nowrap"
               >
                 Limpiar alertas activas

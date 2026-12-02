@@ -1,5 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useSettings, ToastItem } from '../../context/SettingsContext';
+import {
+  getCurrentNotificationSurface,
+  NotificationSurfaceScope,
+} from '../../utils/pwaManager';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -13,7 +17,7 @@ import {
   Pin,
 } from 'lucide-react';
 
-export const ToastContainer: React.FC = () => {
+export const ToastContainer: React.FC<{ scope?: NotificationSurfaceScope }> = ({ scope }) => {
   const {
     toasts,
     removeToast,
@@ -23,6 +27,12 @@ export const ToastContainer: React.FC = () => {
     showUnsavedModal,
   } = useSettings();
 
+  const effectiveScope: NotificationSurfaceScope = scope ?? getCurrentNotificationSurface();
+  const scopedToasts = useMemo(
+    () => toasts.filter((t) => (t.scope ?? 'admin') === effectiveScope),
+    [toasts, effectiveScope]
+  );
+
   const [isExpanded, setIsExpanded] = useState(false);
   const [swipingId, setSwipingId] = useState<string | null>(null);
   const [swipeX, setSwipeX] = useState(0);
@@ -30,13 +40,13 @@ export const ToastContainer: React.FC = () => {
 
   // Auto-collapse stack when 1 or 0 toasts remain
   useEffect(() => {
-    if (toasts.length <= 1) {
+    if (scopedToasts.length <= 1) {
       setIsExpanded(false);
     }
-  }, [toasts.length]);
+  }, [scopedToasts.length]);
 
-  const latestAnnouncement = toasts[0]
-    ? `${toasts[0].title}. ${toasts[0].message}`
+  const latestAnnouncement = scopedToasts[0]
+    ? `${scopedToasts[0].title}. ${scopedToasts[0].message}`
     : '';
 
   // Per modern-web-guidance: suppress background toast clutter while a modal dialog is open
@@ -125,8 +135,9 @@ export const ToastContainer: React.FC = () => {
   };
 
   const stackingEnabled = customization.toastStacking !== false;
-  const visibleToasts = stackingEnabled && !isExpanded ? toasts.slice(0, 3) : toasts.slice(0, 5);
-  const extraCount = Math.max(0, toasts.length - 1);
+  const visibleToasts =
+    stackingEnabled && !isExpanded ? scopedToasts.slice(0, 3) : scopedToasts.slice(0, 5);
+  const extraCount = Math.max(0, scopedToasts.length - 1);
 
   const renderSingleToastBody = (toast: ToastItem, idx: number) => {
     const tone = getToneVisuals(toast.type);
@@ -311,10 +322,10 @@ export const ToastContainer: React.FC = () => {
         {latestAnnouncement ? `Notificación del sistema: ${latestAnnouncement}` : ''}
       </div>
 
-      {toasts.length > 0 && !isModalBlocking && (
+      {scopedToasts.length > 0 && !isModalBlocking && (
         <div
           role="region"
-          aria-label="Notificaciones del sistema"
+          aria-label={effectiveScope === 'storefront' ? 'Notificaciones de la tienda' : 'Notificaciones del sistema'}
           className={`fixed z-50 flex flex-col w-[calc(100%-1.75rem)] sm:w-full max-w-[430px] pointer-events-none transition-all duration-300 ${getPositionClasses()}`}
         >
           <div
@@ -326,7 +337,7 @@ export const ToastContainer: React.FC = () => {
           </div>
 
           {/* Quick Collapse / Clear Action Bar when stack is expanded */}
-          {stackingEnabled && isExpanded && toasts.length > 1 && (
+          {stackingEnabled && isExpanded && scopedToasts.length > 1 && (
             <div className="pointer-events-auto mt-1.5 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 text-zinc-200 text-[11px] font-medium border border-white/10 shadow-lg backdrop-blur-md">
               <button
                 type="button"
@@ -338,10 +349,10 @@ export const ToastContainer: React.FC = () => {
               <span className="text-zinc-600">•</span>
               <button
                 type="button"
-                onClick={clearAllToasts}
+                onClick={() => clearAllToasts(effectiveScope)}
                 className="text-rose-400 hover:text-rose-300 font-semibold transition-colors whitespace-nowrap"
               >
-                Descartar todas ({toasts.length})
+                Descartar todas ({scopedToasts.length})
               </button>
             </div>
           )}

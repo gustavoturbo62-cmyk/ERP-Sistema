@@ -298,11 +298,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
   useEffect(() => {
     const prev = prevOrderStatusRef.current;
     const statusLabels: Record<string, string> = {
-      pendiente: 'Pedido recibido en tienda',
-      en_horno: '¡Tu pizza entró al horno!',
-      listo: 'Tu pedido está listo para entrega',
-      en_camino: 'El repartidor va en camino',
-      entregado: 'Pedido entregado. ¡Buen provecho!',
+      recibido: 'Pedido recibido en tienda',
+      en_cocina: 'Nuestro maestro pizzero está preparando tu pedido',
+      en_horno: 'Tu pizza entró al horno',
+      listo: 'Tu pedido está listo para entrega o recojo',
+      en_ruta: 'El repartidor va en camino',
+      entregado: 'Pedido entregado. Buen provecho',
+      cancelado: 'Tu pedido fue cancelado',
     };
 
     customerOrders.forEach((order) => {
@@ -310,7 +312,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       if (lastStatus && lastStatus !== order.status && statusLabels[order.status]) {
         void showOrderStatusNotification({
           orderNumber: order.orderNumber,
-          title: `Pedido #${String(order.orderNumber).replace(/^#/, '')} — Gastro Restaurante`,
+          title: `Pedido #${String(order.orderNumber).replace(/^#/, '')} — ${customization.appName}`,
           body: statusLabels[order.status],
           url: '/?view=orders',
           icon:
@@ -325,6 +327,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     });
   }, [
     customerOrders,
+    customization.appName,
     customization.favicon,
     customization.storeHeaderLogo,
     customization.logoDark,
@@ -2301,7 +2304,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       }`}
     >
       <SeasonalOverlay surface="storefront" />
-      <ToastContainer />
+      <ToastContainer scope="storefront" />
       <SystemNoticeModal />
 
       {/* =====================================================================

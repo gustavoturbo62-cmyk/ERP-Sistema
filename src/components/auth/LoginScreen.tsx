@@ -4,6 +4,7 @@ import { useHR } from '../../context/HRContext';
 import { User } from '../../types/settings';
 import { AttendanceEventType } from '../../types/hr';
 import { soundSynth } from '../../utils/audio';
+import { getAccessibleForeground } from '../../utils/themeTokens';
 import {
   authenticateAndHydrateServer,
   authenticateServer,
@@ -71,6 +72,9 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [shakeNonce, setShakeNonce] = useState(0);
+
+  const triggerErrorShake = () => setShakeNonce((n) => n + 1);
 
   // Attendance Gate & Google Authenticator Unlock State
   const [pendingUser, setPendingUser] = useState<User | null>(null);
@@ -100,6 +104,11 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
     ? customization.logoDark || customization.logoLight
     : customization.logoLight || customization.logoDark;
   const actionColor = customization.loginConfig.buttonColor || customization.primaryColor;
+  const actionForeground = getAccessibleForeground(actionColor);
+  const appInitial = (customization.appName || 'K').trim().slice(0, 1).toUpperCase();
+  const branchCountLabel =
+    tenants.length === 1 ? '1 sucursal' : `${tenants.length} sucursales`;
+  const taxIdClean = String(companyInfo.taxId || '').trim();
 
   // Keep active input focused on desktop mount / mode switch
   useEffect(() => {
@@ -131,6 +140,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
     const clean = candidateCode.replace(/\D/g, '');
     if (clean.length !== 4 && clean.length !== 6 && clean.length !== 8) {
       setErrorMsg('Ingresa 8 dígitos (DNI / C.E.), o un código autorizado de 6 o 4 dígitos.');
+      triggerErrorShake();
       inputRef.current?.focus();
       return;
     }
@@ -183,6 +193,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
     if (!matchedUser) {
       setIsSubmitting(false);
       setErrorMsg(credResult.error || 'Credencial inválida.');
+      triggerErrorShake();
       inputRef.current?.focus();
       return;
     }
@@ -202,6 +213,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
     if (matchedUser.status === 'suspended') {
       setIsSubmitting(false);
       setErrorMsg(`La cuenta de ${matchedUser.name} se encuentra temporalmente suspendida.`);
+      triggerErrorShake();
       inputRef.current?.focus();
       return;
     }
@@ -257,6 +269,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
     if (!res.ok) {
       setSuccessMsg('');
       setErrorMsg(res.message);
+      triggerErrorShake();
       return;
     }
 
@@ -288,6 +301,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
 
     if (!verification.ok) {
       setTotpError(verification.error || 'Código de Google Authenticator inválido.');
+      triggerErrorShake();
       totpInputRef.current?.focus();
       return;
     }
@@ -395,7 +409,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
 
   return (
     <div
-      className="min-h-dvh w-full flex flex-col lg:flex-row erp-shell-surface text-zinc-900 dark:text-zinc-100 antialiased selection:bg-brand-500 selection:text-white relative overflow-x-hidden"
+      className="min-h-dvh w-full flex flex-col lg:flex-row erp-shell-surface text-erp-text antialiased selection:bg-brand-500 selection:text-brand-foreground relative overflow-x-hidden"
       style={{ fontFamily: customization.fontFamily }}
     >
       {/* Optional Centered Mode Ambient Background (Desktop only) */}
@@ -411,50 +425,54 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
         </div>
       )}
 
-      {/* LEFT COLUMN (OR CENTERED PANEL): MODERN NUMERIC KEYPAD + ATTENDANCE / TOTP GATE */}
+      {/* LEFT COLUMN (OR CENTERED PANEL): TACTILE NUMERIC ACCESS + ATTENDANCE / TOTP GATE */}
       <section
         aria-label="Acceso numérico y validación de asistencia"
-        className={`relative z-10 flex flex-col justify-between w-full min-h-dvh px-4 py-5 sm:px-8 sm:py-7 ${
+        className={`relative z-10 flex flex-col justify-between w-full min-h-dvh px-5 py-5 sm:px-8 sm:py-7 erp-mobile-safe-top erp-mobile-safe-bottom ${
           isCenteredMode
-            ? 'lg:min-h-0 lg:my-auto lg:mx-auto lg:max-w-[500px] lg:rounded-3xl lg:border lg:border-zinc-200/90 dark:lg:border-zinc-800 lg:shadow-2xl erp-canvas-surface'
-            : 'lg:w-[490px] xl:w-[540px] 2xl:w-[565px] shrink-0 erp-canvas-surface lg:border-r lg:border-zinc-200/90 dark:lg:border-zinc-800/90'
+            ? 'lg:min-h-0 lg:my-auto lg:mx-auto lg:max-w-[480px] lg:rounded-3xl lg:border lg:border-erp-border lg:shadow-xl dark:lg:shadow-none erp-canvas-surface'
+            : 'lg:w-[468px] xl:w-[504px] 2xl:w-[532px] shrink-0 erp-canvas-surface lg:border-r lg:border-erp-border'
         } ${
           customization.loginConfig.glassmorphism && isCenteredMode
-            ? 'lg:backdrop-blur-2xl lg:bg-white/90 dark:lg:bg-[#111114]/90'
+            ? 'lg:backdrop-blur-2xl lg:bg-white/92 dark:lg:bg-[#111114]/92'
             : ''
         }`}
       >
         {/* Top Brand, Store Attendance Kiosk Toggle & Theme Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             {activeLogo ? (
               <img
                 src={activeLogo}
                 alt={customization.appName}
-                className="h-9 w-9 rounded-xl object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 shadow-sm shrink-0"
+                className="h-9 w-9 rounded-xl object-cover border border-erp-border shrink-0"
               />
             ) : (
               <div
-                className="h-9 w-9 rounded-xl flex items-center justify-center text-white font-bold text-base shadow-sm shrink-0"
-                style={{ backgroundColor: customization.primaryColor }}
+                className="h-9 w-9 rounded-xl flex items-center justify-center font-semibold text-sm shrink-0"
+                style={{
+                  backgroundColor: customization.primaryColor,
+                  color: getAccessibleForeground(customization.primaryColor),
+                }}
               >
-                {customization.collapsedLogo || '🍕'}
+                {appInitial}
               </div>
             )}
             <div className="min-w-0">
-              <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-950 dark:text-white truncate block">
+              <span className="text-sm font-semibold tracking-tight text-erp-text truncate block leading-snug">
                 {customization.appName}
               </span>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 min-w-0">
-                <Store className="h-3 w-3 shrink-0" style={{ color: customization.primaryColor }} />
-                <span className="truncate whitespace-nowrap">
-                  {tenants.length} sucursales · RUC {companyInfo.taxId}
+              <span className="text-xs text-erp-muted flex items-center gap-1.5 min-w-0 tabular-nums">
+                <Store className="h-3.5 w-3.5 shrink-0 text-erp-muted" />
+                <span className="truncate">
+                  {branchCountLabel}
+                  {taxIdClean ? ` · RUC ${taxIdClean}` : ''}
                 </span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -467,16 +485,16 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                 }
               }}
               aria-pressed={panelMode === 'attendance_kiosk'}
-              title="Abrir Reloj Biométrico / Marcador de Asistencia"
-              className={`h-9 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              title="Abrir reloj biométrico y marcador de asistencia"
+              className={`h-9 px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 touch-manipulation transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 panelMode === 'attendance_kiosk'
                   ? 'saas-option-active'
-                  : 'saas-subcard text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white'
+                  : 'saas-subcard text-erp-text hover:border-erp-border-strong'
               }`}
             >
-              <Clock className="h-3.5 w-3.5 shrink-0" style={{ color: customization.primaryColor }} />
+              <Clock className="h-3.5 w-3.5 shrink-0 text-erp-muted" />
               <span className="hidden sm:inline">
-                {panelMode === 'attendance_kiosk' ? 'Login' : 'Asistencia'}
+                {panelMode === 'attendance_kiosk' ? 'Acceso' : 'Asistencia'}
               </span>
             </button>
 
@@ -486,10 +504,10 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                 updateCustomization({ themePreference: isDarkResolved ? 'light' : 'dark' })
               }
               aria-label={isDarkResolved ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-              className="h-9 w-9 rounded-xl saas-subcard flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 shrink-0"
+              className="h-9 w-9 rounded-xl saas-subcard flex items-center justify-center text-erp-muted hover:text-erp-text hover:border-erp-border-strong touch-manipulation active:scale-[0.96] transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 shrink-0"
             >
               {isDarkResolved ? (
-                <Sun className="h-4 w-4 text-amber-400" />
+                <Sun className="h-4 w-4" />
               ) : (
                 <Moon className="h-4 w-4" />
               )}
@@ -499,10 +517,10 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
               <button
                 type="button"
                 onClick={onNavigateToStore}
-                title="Volver a la Tienda Virtual de Clientes"
-                className="h-9 px-2.5 rounded-xl saas-subcard text-[11px] font-bold flex items-center gap-1.5 text-amber-500 hover:text-amber-400 transition-all whitespace-nowrap shrink-0"
+                title="Volver a la tienda virtual de clientes"
+                className="h-9 px-3 rounded-xl saas-subcard text-xs font-medium flex items-center gap-1.5 text-erp-muted hover:text-erp-text hover:border-erp-border-strong touch-manipulation active:scale-[0.97] transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Tienda</span>
               </button>
             )}
@@ -510,23 +528,26 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
         </header>
 
         {/* Main Keypad Container */}
-        <div className="w-full max-w-md mx-auto my-auto py-3 sm:py-4 space-y-4">
+        <div
+          key={panelMode}
+          className="w-full max-w-[408px] mx-auto my-auto py-6 sm:py-8 space-y-5 kh-panel-enter"
+        >
           {panelMode === 'totp_unlock' && pendingUser ? (
             /* ============================================================
                MODE 2: ATTENDANCE GATE + GOOGLE AUTHENTICATOR UNLOCK
                ============================================================ */
             <>
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/25">
                     <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                    Asistencia Previa No Registrada
+                    Asistencia sin registrar
                   </span>
 
                   <button
                     type="button"
                     onClick={resetToStandardLogin}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-erp-muted hover:text-erp-text transition-colors whitespace-nowrap shrink-0"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     Cambiar usuario
@@ -535,68 +556,80 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
 
                 {/* Collaborator Identity Summary */}
                 <div className="p-3 rounded-2xl saas-subcard flex items-center gap-3">
-                  <img
-                    src={pendingUser.avatarUrl}
-                    alt={pendingUser.name}
-                    className="h-11 w-11 rounded-full object-cover ring-2 ring-amber-500/40 shrink-0"
-                  />
+                  {pendingUser.avatarUrl ? (
+                    <img
+                      src={pendingUser.avatarUrl}
+                      alt={pendingUser.name}
+                      className="h-11 w-11 rounded-full object-cover ring-1 ring-erp-border-strong shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className="h-11 w-11 rounded-full flex items-center justify-center font-semibold text-sm shrink-0"
+                      style={{
+                        backgroundColor: customization.primaryColor,
+                        color: getAccessibleForeground(customization.primaryColor),
+                      }}
+                    >
+                      {(pendingUser.name || 'U').trim().slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-zinc-950 dark:text-white truncate">
+                    <p className="text-sm font-semibold text-erp-text truncate">
                       {pendingUser.name}
                     </p>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
-                      {pendingUser.roleName} · Sin marcación hoy en biométrico o reloj
+                    <p className="text-xs text-erp-muted truncate">
+                      {pendingUser.roleName} · Sin marcación hoy
                     </p>
                   </div>
                 </div>
               </div>
 
-              <form method="POST" onSubmit={handlePrimarySubmit} noValidate className="space-y-3.5">
-                <div className="space-y-1.5">
+              <form method="POST" onSubmit={handlePrimarySubmit} noValidate className="space-y-4">
+                <div className="space-y-2">
                   <label
                     htmlFor={totpInputId}
-                    className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5"
+                    className="text-xs font-medium text-erp-text flex items-center gap-1.5"
                   >
-                    <KeyRound className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
-                    Desbloqueo con Google Authenticator
+                    <KeyRound className="h-3.5 w-3.5 text-erp-muted" />
+                    Código de Google Authenticator
                   </label>
 
-                  {/* Hint placed ABOVE the input per modern-web-guidance sms-otp-form */}
-                  <p id={totpHintId} className="text-xs text-zinc-600 dark:text-zinc-400">
-                    Ingresa el código temporal de <strong>6 dígitos</strong> de Google Authenticator para autorizar el ingreso sin marcación previa.
+                  <p id={totpHintId} className="text-xs text-erp-muted leading-relaxed">
+                    Ingresa los 6 dígitos temporales para autorizar el ingreso sin marcación previa
                   </p>
 
-                  {/* Single accessible <input type="text" inputmode="numeric" autocomplete="one-time-code"> */}
-                  <input
-                    ref={totpInputRef}
-                    type="text"
-                    id={totpInputId}
-                    name="totp"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    pattern="\d{6}"
-                    maxLength={6}
-                    required
-                    placeholder="000000"
-                    value={totpCode}
-                    aria-invalid={Boolean(totpError)}
-                    aria-describedby={totpError ? `${totpHintId} ${totpErrorId}` : totpHintId}
-                    onChange={e => updateTotpValue(e.target.value)}
-                    className={`w-full min-h-[54px] px-4 py-2.5 rounded-2xl text-center font-mono text-2xl font-bold tracking-[0.38em] saas-input ${
-                      totpError
-                        ? 'border-rose-500 dark:border-rose-500 ring-2 ring-rose-500/20'
-                        : ''
-                    }`}
-                  />
+                  <div key={`totp-shake-${shakeNonce}`} className={totpError ? 'kh-login-shake' : ''}>
+                    <input
+                      ref={totpInputRef}
+                      type="text"
+                      id={totpInputId}
+                      name="totp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      pattern="\d{6}"
+                      maxLength={6}
+                      required
+                      placeholder="000000"
+                      value={totpCode}
+                      aria-invalid={Boolean(totpError)}
+                      aria-describedby={totpError ? `${totpHintId} ${totpErrorId}` : totpHintId}
+                      onChange={e => updateTotpValue(e.target.value)}
+                      className={`w-full min-h-[54px] px-4 py-2.5 rounded-2xl text-center font-mono text-2xl font-semibold tracking-[0.34em] tabular-nums saas-input ${
+                        totpError
+                          ? 'border-rose-500 dark:border-rose-500 ring-2 ring-rose-500/20'
+                          : ''
+                      }`}
+                    />
+                  </div>
 
-                  <div role="status" aria-live="polite" className="min-h-[18px]">
+                  <div role="status" aria-live="polite" className="min-h-[20px]">
                     {totpError ? (
                       <p
                         id={totpErrorId}
-                        className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
                       >
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         <span>{totpError}</span>
@@ -605,18 +638,18 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                   </div>
                 </div>
 
-                {/* Large Shared Tactile Numeric Keypad */}
+                {/* Tactile Numeric Keypad */}
                 <div
                   role="group"
                   aria-label="Teclado numérico para Google Authenticator"
-                  className="grid grid-cols-3 gap-2 sm:gap-2.5 select-none"
+                  className="grid grid-cols-3 gap-2 select-none"
                 >
                   {KEYPAD_NUMBERS.map(num => (
                     <button
                       key={num}
                       type="button"
                       onClick={() => handleDigitPress(num)}
-                      className="min-h-[58px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-card hover:bg-zinc-100/90 dark:hover:bg-zinc-800/90 active:scale-[0.97] transition-all flex items-center justify-center text-2xl font-bold font-mono text-zinc-950 dark:text-white shadow-sm"
+                      className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-card hover:bg-erp-subcard hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xl font-semibold tabular-nums text-erp-text shadow-xs dark:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                     >
                       {num}
                     </button>
@@ -624,14 +657,14 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                   <button
                     type="button"
                     onClick={handleClear}
-                    className="min-h-[58px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-subcard hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 active:scale-[0.97] transition-all flex items-center justify-center text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-subcard hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color,color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xs font-medium text-erp-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     Limpiar
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDigitPress('0')}
-                    className="min-h-[58px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-card hover:bg-zinc-100/90 dark:hover:bg-zinc-800/90 active:scale-[0.97] transition-all flex items-center justify-center text-2xl font-bold font-mono text-zinc-950 dark:text-white shadow-sm"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-card hover:bg-erp-subcard hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xl font-semibold tabular-nums text-erp-text shadow-xs dark:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     0
                   </button>
@@ -639,13 +672,13 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                     type="button"
                     onClick={handleBackspace}
                     aria-label="Borrar último dígito"
-                    className="min-h-[58px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-subcard hover:bg-zinc-200/80 dark:hover:bg-zinc-800 active:scale-[0.97] transition-all flex items-center justify-center text-zinc-700 dark:text-zinc-200"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-subcard hover:bg-erp-card hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color,color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-erp-muted hover:text-erp-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     <Delete className="h-5 w-5" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -653,20 +686,20 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                       setKioskEvent('check_in');
                       setPanelMode('attendance_kiosk');
                     }}
-                    className="min-h-[48px] px-3.5 rounded-2xl text-xs font-bold saas-btn-secondary flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="min-h-[48px] px-4 rounded-xl text-xs font-semibold saas-btn-secondary flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 touch-manipulation active:scale-[0.97] transition-[transform,background-color,border-color] duration-150"
                   >
-                    <Fingerprint className="h-4 w-4 shrink-0" style={{ color: customization.primaryColor }} />
-                    Marcar Asistencia Ahora
+                    <Fingerprint className="h-4 w-4 shrink-0 text-erp-muted" />
+                    Marcar asistencia
                   </button>
 
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="min-h-[48px] px-4 rounded-2xl text-xs sm:text-sm font-bold text-white shadow-lg flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.99] transition-all disabled:opacity-60 whitespace-nowrap shrink-0"
-                    style={{ backgroundColor: actionColor }}
+                    className="min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-semibold shadow-sm dark:shadow-none flex items-center justify-center gap-1.5 hover:brightness-95 active:scale-[0.97] touch-manipulation transition-[transform,filter,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] disabled:opacity-60 whitespace-nowrap shrink-0"
+                    style={{ backgroundColor: actionColor, color: actionForeground }}
                   >
                     <KeyRound className="h-4 w-4 shrink-0" />
-                    <span>{isSubmitting ? 'Validando...' : 'Desbloquear Acceso'}</span>
+                    <span>{isSubmitting ? 'Validando...' : 'Desbloquear acceso'}</span>
                   </button>
                 </div>
               </form>
@@ -676,43 +709,36 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                MODE 1 (STANDARD LOGIN) & MODE 3 (STORE ATTENDANCE KIOSK)
                ============================================================ */
             <>
-              <div className="space-y-1 text-center sm:text-left">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold saas-subcard text-zinc-700 dark:text-zinc-300 mb-1">
-                  <Fingerprint className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
+              <div className="space-y-1.5">
+                {panelMode === 'attendance_kiosk' && (
+                  <p className="text-xs font-medium text-erp-muted flex items-center gap-1.5">
+                    <Fingerprint className="h-3.5 w-3.5 shrink-0" style={{ color: customization.primaryColor }} />
+                    <span className="truncate">{securityPolicy.biometricDeviceName}</span>
+                  </p>
+                )}
+                <h1 className="text-2xl font-semibold tracking-[-0.02em] text-erp-text leading-tight">
                   {panelMode === 'attendance_kiosk'
-                    ? securityPolicy.biometricDeviceName
-                    : 'Identificación Rápida Multisucursal'}
-                </div>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-950 dark:text-white">
-                  {panelMode === 'attendance_kiosk'
-                    ? 'Reloj Biométrico y Asistencia'
-                    : 'Ingresa tu Documento o PIN'}
+                    ? 'Reloj de asistencia'
+                    : 'Ingresa tu documento o PIN'}
                 </h1>
-                <p id={helperTextId} className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-                  {panelMode === 'attendance_kiosk' ? (
-                    <>
-                      Registra tu marcación con <strong>DNI (8d)</strong> o huella biométrica antes de iniciar turno.
-                    </>
-                  ) : (
-                    <>
-                      DNI / C.E. de <strong>8 dígitos</strong> (estándar), o código de{' '}
-                      <strong>6</strong> o <strong>4 dígitos</strong>.
-                    </>
-                  )}
+                <p id={helperTextId} className="text-sm text-erp-muted leading-relaxed">
+                  {panelMode === 'attendance_kiosk'
+                    ? 'Marca con tu DNI de 8 dígitos o huella biométrica antes de iniciar turno'
+                    : 'DNI o C.E. de 8 dígitos, o código de 6 o 4 dígitos'}
                 </p>
               </div>
 
               {panelMode === 'attendance_kiosk' && (
-                <div className="p-2.5 rounded-2xl saas-subcard space-y-2">
+                <div className="p-3 rounded-2xl saas-subcard space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                      Sede de Marcación
+                    <span className="text-xs font-medium text-erp-muted">
+                      Sede de marcación
                     </span>
                     <select
                       aria-label="Seleccionar sucursal de marcación"
                       value={kioskBranchId}
                       onChange={e => setKioskBranchId(e.target.value)}
-                      className="text-xs font-semibold bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer"
+                      className="text-xs font-semibold bg-transparent text-erp-text focus:outline-none cursor-pointer max-w-[200px] truncate"
                     >
                       {tenants.map(t => (
                         <option
@@ -732,7 +758,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                         key={opt.id}
                         type="button"
                         onClick={() => setKioskEvent(opt.id)}
-                        className={`px-2 py-1.5 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap ${
+                        className={`px-2 py-2 rounded-xl text-xs font-medium touch-manipulation active:scale-[0.97] transition-[transform,background-color,border-color,color] duration-150 whitespace-nowrap ${
                           kioskEvent === opt.id ? 'saas-option-active' : 'saas-option'
                         }`}
                       >
@@ -745,19 +771,24 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
 
               <form onSubmit={handlePrimarySubmit} noValidate className="space-y-4">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor={codeInputId}
-                      className="text-[11px] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300"
-                    >
-                      Credencial Numérica ({code.length}/8 dígitos)
-                    </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <label
+                        htmlFor={codeInputId}
+                        className="text-xs font-medium text-erp-text"
+                      >
+                        Credencial numérica
+                      </label>
+                      <span className="text-xs font-mono tabular-nums text-erp-muted">
+                        {code.length}/8
+                      </span>
+                    </div>
 
                     <button
                       type="button"
                       aria-pressed={showDigits}
                       onClick={() => setShowDigits(prev => !prev)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium text-erp-muted hover:text-erp-text hover:bg-erp-subcard touch-manipulation transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                     >
                       {showDigits ? (
                         <>
@@ -773,11 +804,12 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
 
                   {/* Interactive Slot Container bound to a single real <input> */}
                   <div
+                    key={`code-shake-${shakeNonce}`}
                     onClick={() => inputRef.current?.focus()}
-                    className={`relative p-3 sm:p-3.5 rounded-2xl saas-subcard cursor-text transition-all ${
+                    className={`relative p-3 rounded-2xl saas-subcard cursor-text transition-[border-color,box-shadow] duration-150 ${
                       errorMsg
-                        ? 'border-rose-500 dark:border-rose-500 ring-2 ring-rose-500/20'
-                        : 'focus-within:border-brand-500 dark:focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/25'
+                        ? 'border-rose-500 dark:border-rose-500 ring-2 ring-rose-500/20 kh-login-shake'
+                        : 'focus-within:border-brand-500 dark:focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/20'
                     }`}
                   >
                     <input
@@ -800,24 +832,28 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                       className="sr-only"
                     />
 
-                    {/* 8 Visual Digit Boxes */}
-                    <div aria-hidden="true" className="grid grid-cols-8 gap-1.5 sm:gap-2">
+                    {/* 8 Visual Digit Boxes — Nested radius (16px outer - 12px pad -> 10px inner) */}
+                    <div aria-hidden="true" className="grid grid-cols-8 gap-1.5">
                       {Array.from({ length: 8 }).map((_, idx) => {
                         const char = code[idx];
                         const isFilled = Boolean(char);
                         const isCurrentCursor = idx === code.length;
                         const milestoneLabel =
                           idx === 3 ? '4d' : idx === 5 ? '6d' : idx === 7 ? 'DNI' : null;
+                        const isMilestoneReached =
+                          (idx === 3 && code.length === 4) ||
+                          (idx === 5 && code.length === 6) ||
+                          (idx === 7 && code.length === 8);
 
                         return (
                           <div key={idx} className="flex flex-col items-center gap-1">
                             <div
-                              className={`w-full h-11 sm:h-12 rounded-xl flex items-center justify-center font-mono text-lg sm:text-xl font-bold border transition-all ${
+                              className={`w-full h-11 sm:h-12 rounded-[10px] flex items-center justify-center font-mono text-lg font-semibold tabular-nums border transition-[background-color,border-color,box-shadow] duration-150 ${
                                 isFilled
-                                  ? 'bg-white dark:bg-zinc-900 border-zinc-400 dark:border-zinc-500 text-zinc-950 dark:text-white shadow-sm'
+                                  ? 'bg-erp-card border-erp-border-strong text-erp-text shadow-xs dark:shadow-none'
                                   : isCurrentCursor
-                                  ? 'bg-white/70 dark:bg-zinc-900/70 border-brand-500 dark:border-brand-400 ring-2 ring-brand-500/20'
-                                  : 'bg-zinc-100/80 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 text-zinc-400'
+                                  ? 'bg-erp-card/85 border-brand-500 dark:border-brand-400 ring-2 ring-brand-500/15'
+                                  : 'bg-transparent border-erp-border text-erp-muted'
                               }`}
                               style={
                                 isFilled
@@ -825,15 +861,22 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                                   : undefined
                               }
                             >
-                              {isFilled ? (showDigits ? char : '•') : ''}
+                              {isFilled ? (
+                                <span
+                                  key={`${idx}-${char}-${showDigits ? 'v' : 'm'}`}
+                                  className="kh-digit-pop leading-none"
+                                >
+                                  {showDigits ? char : '•'}
+                                </span>
+                              ) : (
+                                ''
+                              )}
                             </div>
                             <span
-                              className={`text-[9px] font-mono font-semibold tracking-tight ${
-                                (idx === 3 && code.length === 4) ||
-                                (idx === 5 && code.length === 6) ||
-                                (idx === 7 && code.length === 8)
+                              className={`text-[10px] font-mono tabular-nums font-medium leading-none ${
+                                isMilestoneReached
                                   ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-zinc-400 dark:text-zinc-500'
+                                  : 'text-erp-muted/75'
                               }`}
                             >
                               {milestoneLabel || '\u00A0'}
@@ -849,39 +892,39 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                     {errorMsg ? (
                       <p
                         id={errorTextId}
-                        className="text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
                       >
                         <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                         <span>{errorMsg}</span>
                       </p>
                     ) : successMsg ? (
-                      <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span>{successMsg}</span>
                       </p>
                     ) : code.length === 4 || code.length === 6 || code.length === 8 ? (
-                      <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 tabular-nums">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span>
-                          Formato de {code.length} dígitos listo — presiona confirmar o continúa a 8 dígitos.
+                          Código de {code.length} dígitos listo para confirmar
                         </span>
                       </p>
                     ) : null}
                   </div>
                 </div>
 
-                {/* LARGE MODERN NUMERIC KEYPAD */}
+                {/* TACTILE POS NUMERIC KEYPAD */}
                 <div
                   role="group"
                   aria-label="Teclado numérico táctil"
-                  className="grid grid-cols-3 gap-2 sm:gap-2.5 select-none"
+                  className="grid grid-cols-3 gap-2 select-none"
                 >
                   {KEYPAD_NUMBERS.map(num => (
                     <button
                       key={num}
                       type="button"
                       onClick={() => handleDigitPress(num)}
-                      className="min-h-[54px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-card hover:bg-zinc-100/90 dark:hover:bg-zinc-800/90 hover:border-zinc-300 dark:hover:border-zinc-600 active:scale-[0.97] transition-all flex items-center justify-center text-xl sm:text-2xl font-bold font-mono text-zinc-950 dark:text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-card hover:bg-erp-subcard hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xl font-semibold tabular-nums text-erp-text shadow-xs dark:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                     >
                       {num}
                     </button>
@@ -891,7 +934,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                     type="button"
                     onClick={handleClear}
                     aria-label="Borrar todos los dígitos"
-                    className="min-h-[54px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-subcard hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30 active:scale-[0.97] transition-all flex flex-col items-center justify-center text-xs sm:text-sm font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-subcard hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30 active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color,color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xs font-medium text-erp-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     Limpiar
                   </button>
@@ -899,7 +942,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                   <button
                     type="button"
                     onClick={() => handleDigitPress('0')}
-                    className="min-h-[54px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-card hover:bg-zinc-100/90 dark:hover:bg-zinc-800/90 hover:border-zinc-300 dark:hover:border-zinc-600 active:scale-[0.97] transition-all flex items-center justify-center text-xl sm:text-2xl font-bold font-mono text-zinc-950 dark:text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-card hover:bg-erp-subcard hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-xl font-semibold tabular-nums text-erp-text shadow-xs dark:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     0
                   </button>
@@ -908,30 +951,30 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                     type="button"
                     onClick={handleBackspace}
                     aria-label="Borrar último dígito"
-                    className="min-h-[54px] sm:min-h-[64px] lg:min-h-[52px] rounded-2xl saas-subcard hover:bg-zinc-200/80 dark:hover:bg-zinc-800 active:scale-[0.97] transition-all flex items-center justify-center text-zinc-700 dark:text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="min-h-[52px] sm:min-h-[56px] rounded-xl saas-subcard hover:bg-erp-card hover:border-erp-border-strong active:scale-[0.96] touch-manipulation transition-[transform,background-color,border-color,color] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] flex items-center justify-center text-erp-muted hover:text-erp-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    <Delete className="h-5 w-5 sm:h-6 sm:w-6 lg:h-5 lg:w-5" />
+                    <Delete className="h-5 w-5" />
                   </button>
                 </div>
 
                 {/* Primary Submit Action(s) */}
                 {panelMode === 'attendance_kiosk' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => attemptKioskClock(code, 'biometric')}
-                      className="min-h-[52px] px-4 rounded-2xl text-xs sm:text-sm font-bold saas-btn-secondary flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                      className="min-h-[50px] px-4 rounded-xl text-xs sm:text-sm font-semibold saas-btn-secondary flex items-center justify-center gap-2 whitespace-nowrap shrink-0 touch-manipulation active:scale-[0.97] transition-[transform,background-color,border-color] duration-150"
                     >
-                      <Fingerprint className="h-4 w-4 shrink-0" style={{ color: customization.primaryColor }} />
-                      <span>Huella Biométrica</span>
+                      <Fingerprint className="h-4 w-4 shrink-0 text-erp-muted" />
+                      <span>Huella biométrica</span>
                     </button>
 
                     <button
                       type="submit"
-                      className="min-h-[52px] px-4 rounded-2xl text-xs sm:text-sm font-bold text-white shadow-lg flex items-center justify-center gap-2 hover:opacity-95 active:scale-[0.99] transition-all whitespace-nowrap shrink-0"
-                      style={{ backgroundColor: actionColor }}
+                      className="min-h-[50px] px-4 rounded-xl text-xs sm:text-sm font-semibold shadow-sm dark:shadow-none flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.97] touch-manipulation transition-[transform,filter] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] whitespace-nowrap shrink-0"
+                      style={{ backgroundColor: actionColor, color: actionForeground }}
                     >
-                      <span>Marcar con Código</span>
+                      <span>Marcar con código</span>
                       <ArrowRight className="h-4 w-4 shrink-0" />
                     </button>
                   </div>
@@ -939,11 +982,11 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full min-h-[54px] sm:min-h-[58px] lg:min-h-[52px] px-5 rounded-2xl text-sm sm:text-base font-bold text-white shadow-lg flex items-center justify-center gap-2 hover:opacity-95 active:scale-[0.99] transition-all disabled:opacity-60 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                    style={{ backgroundColor: actionColor }}
+                    className="w-full min-h-[50px] sm:min-h-[52px] px-5 rounded-xl text-sm font-semibold shadow-sm dark:shadow-none flex items-center justify-center gap-2 hover:brightness-95 active:scale-[0.97] touch-manipulation transition-[transform,filter,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] disabled:opacity-60 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={{ backgroundColor: actionColor, color: actionForeground }}
                   >
-                    <span>{isSubmitting ? 'Verificando credencial...' : 'Iniciar Turno en ERP'}</span>
-                    <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+                    <span>{isSubmitting ? 'Verificando credencial...' : 'Iniciar turno en ERP'}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" />
                   </button>
                 )}
               </form>
@@ -951,10 +994,13 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
           )}
         </div>
 
-        <div aria-hidden="true" className="h-2 shrink-0" />
+        <footer className="flex items-center justify-between text-[11px] text-erp-muted pt-2">
+          <span className="truncate">Teclado físico y táctil habilitado</span>
+          <span className="font-mono tabular-nums shrink-0">Enter ↵</span>
+        </footer>
       </section>
 
-      {/* RIGHT COLUMN: FULL-BLEED SLIDER / CAROUSEL (Desktop lg+ Only; Hidden on Mobile so Keypad stays Large!) */}
+      {/* RIGHT COLUMN: EDITORIAL PHOTOGRAPHY STAGE (Desktop lg+ Only) */}
       {!isCenteredMode && (
         <aside
           aria-label="Galería corporativa de sucursales y cocina"
@@ -964,74 +1010,96 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
           onBlur={() => setIsCarouselPaused(false)}
           className="hidden lg:flex flex-1 min-h-dvh relative overflow-hidden bg-zinc-950 select-none"
         >
-          {slides.map((slide, idx) => {
-            const isCurrent = idx === activeSlideIdx;
-            return (
-              <div
-                key={slide.id}
-                aria-hidden={!isCurrent}
-                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-                  isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                }`}
-              >
-                <img
-                  src={slide.imageUrl}
-                  alt={slide.title}
-                  fetchPriority={idx === 0 ? 'high' : 'low'}
-                  loading={idx === 0 ? undefined : 'lazy'}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/25" />
-                <div className="absolute inset-0 bg-gradient-to-r from-black/50 via-transparent to-transparent" />
-              </div>
-            );
-          })}
+          {slides.length > 0 ? (
+            slides.map((slide, idx) => {
+              const isCurrent = idx === activeSlideIdx;
+              return (
+                <div
+                  key={slide.id}
+                  aria-hidden={!isCurrent}
+                  className={`absolute inset-0 transition-opacity duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                    isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+                  }`}
+                >
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.title}
+                    fetchPriority={idx === 0 ? 'high' : 'low'}
+                    loading={idx === 0 ? undefined : 'lazy'}
+                    className="w-full h-full object-cover"
+                  />
+                  {/* Balanced multi-stop scrim so photography breathes while text stays crisp */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/30" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-black/35 via-transparent to-transparent" />
+                </div>
+              );
+            })
+          ) : (
+            <div className="absolute inset-0 bg-zinc-950" />
+          )}
 
-          <div className="relative z-20 w-full flex flex-col justify-between p-10 xl:p-14 text-white">
-            <div className="flex items-center justify-between gap-4">
-              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Red Multisucursal Unificada · {companyInfo.legalName}</span>
+          <div className="relative z-20 w-full flex flex-col justify-between p-8 xl:p-12 text-white">
+            {/* Quiet translucent top telemetry bar — overflow-safe for many or long branch names */}
+            <div className="flex items-center justify-between gap-4 min-w-0">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 backdrop-blur-xl border border-white/15 text-xs font-medium text-white/95 kh-login-glass min-w-0 max-w-[46%]">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+                <span className="truncate">
+                  Red multisucursal · {companyInfo.legalName || customization.appName}
+                </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
                 {tenants.slice(0, 3).map(t => (
                   <span
                     key={t.id}
-                    className="px-3 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[11px] font-semibold text-zinc-200"
+                    className="px-2.5 py-1.5 rounded-full bg-black/45 backdrop-blur-xl border border-white/12 text-[11px] font-medium text-white/90 kh-login-glass max-w-[168px] truncate"
+                    title={`${t.operations?.branchCode || 'SUC'} · ${t.name.replace('Gastro - ', '')}`}
                   >
-                    {t.operations?.branchCode || 'SUC'} · {t.name.replace('Gastro - ', '')}
+                    <span className="font-mono text-white/70 mr-1">
+                      {t.operations?.branchCode || 'SUC'}
+                    </span>
+                    {t.name.replace('Gastro - ', '')}
                   </span>
                 ))}
+                {tenants.length > 3 && (
+                  <span className="px-2.5 py-1.5 rounded-full bg-black/45 backdrop-blur-xl border border-white/12 text-[11px] font-mono tabular-nums text-white/85 kh-login-glass shrink-0">
+                    +{tenants.length - 3}
+                  </span>
+                )}
               </div>
             </div>
 
-            {slides[activeSlideIdx] && (
-              <div className="max-w-2xl space-y-6">
+            {/* Bottom Editorial Material Card */}
+            {slides[activeSlideIdx] ? (
+              <div className="max-w-xl space-y-5">
                 <div
-                  className={`space-y-3 ${
+                  key={slides[activeSlideIdx].id}
+                  className={`space-y-3 kh-panel-enter ${
                     customization.loginConfig.glassmorphism
-                      ? 'p-7 rounded-3xl bg-black/40 backdrop-blur-xl border border-white/15 shadow-2xl'
+                      ? 'p-7 rounded-2xl bg-black/50 backdrop-blur-2xl border border-white/15 border-t-white/25 shadow-2xl kh-login-glass'
                       : ''
                   }`}
                 >
-                  <span
-                    className="inline-block px-3 py-1 rounded-lg text-[11px] font-bold uppercase tracking-widest text-white"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    {customization.slogan || 'Operación Gastronómica en Tiempo Real'}
-                  </span>
-                  <h2 className="text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: customization.primaryColor }}
+                    />
+                    <span className="text-xs font-medium text-white/85 tracking-normal">
+                      {customization.slogan || 'Operación gastronómica en tiempo real'}
+                    </span>
+                  </div>
+                  <h2 className="text-3xl xl:text-[34px] font-semibold tracking-[-0.025em] text-white leading-[1.12]">
                     {slides[activeSlideIdx].title}
                   </h2>
-                  <p className="text-sm xl:text-base text-zinc-200/95 leading-relaxed">
+                  <p className="text-sm xl:text-[15px] text-white/80 leading-relaxed">
                     {slides[activeSlideIdx].subtitle}
                   </p>
                 </div>
 
                 {slides.length > 1 && (
                   <div className="flex items-center justify-between gap-6">
-                    <div className="flex items-center gap-2 flex-1 max-w-xs">
+                    <div className="flex items-center gap-2 flex-1 max-w-[240px]">
                       {slides.map((s, idx) => {
                         const active = idx === activeSlideIdx;
                         return (
@@ -1044,8 +1112,8 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                             className="group py-2 flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white rounded"
                           >
                             <span
-                              className={`block h-1.5 rounded-full transition-all ${
-                                active ? 'w-full' : 'w-full bg-white/30 group-hover:bg-white/55'
+                              className={`block h-1 rounded-full transition-[background-color,opacity] duration-200 ${
+                                active ? 'opacity-100' : 'bg-white/30 group-hover:bg-white/60'
                               }`}
                               style={active ? { backgroundColor: customization.primaryColor } : undefined}
                             />
@@ -1054,28 +1122,42 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
                       })}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveSlideIdx(prev => (prev - 1 + slides.length) % slides.length)
-                        }
-                        aria-label="Diapositiva anterior"
-                        className="h-10 w-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 backdrop-blur-md flex items-center justify-center text-white active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-                      >
-                        <ChevronLeft className="h-5 w-5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveSlideIdx(prev => (prev + 1) % slides.length)}
-                        aria-label="Siguiente diapositiva"
-                        className="h-10 w-10 rounded-full bg-black/45 hover:bg-black/70 border border-white/20 backdrop-blur-md flex items-center justify-center text-white active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-                      >
-                        <ChevronRight className="h-5 w-5" />
-                      </button>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs font-mono tabular-nums text-white/75">
+                        {String(activeSlideIdx + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveSlideIdx(prev => (prev - 1 + slides.length) % slides.length)
+                          }
+                          aria-label="Diapositiva anterior"
+                          className="h-9 w-9 rounded-full bg-black/50 hover:bg-black/70 border border-white/18 backdrop-blur-xl kh-login-glass flex items-center justify-center text-white active:scale-[0.95] touch-manipulation transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSlideIdx(prev => (prev + 1) % slides.length)}
+                          aria-label="Siguiente diapositiva"
+                          className="h-9 w-9 rounded-full bg-black/50 hover:bg-black/70 border border-white/18 backdrop-blur-xl kh-login-glass flex items-center justify-center text-white active:scale-[0.95] touch-manipulation transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
+              </div>
+            ) : (
+              <div className="max-w-lg space-y-2">
+                <h2 className="text-3xl font-semibold tracking-[-0.025em] text-white">
+                  {customization.appName}
+                </h2>
+                <p className="text-sm text-white/75">
+                  {customization.slogan || 'Operación gastronómica multisucursal en tiempo real'}
+                </p>
               </div>
             )}
           </div>
@@ -1083,7 +1165,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = ({ onNa
       )}
 
       {/* Global Overlays so Toasts and Custom Modals render on Login too */}
-      <ToastContainer />
+      <ToastContainer scope="admin" />
       <SystemNoticeModal />
     </div>
   );

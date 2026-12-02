@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { showBrowserNotification } from '../../utils/pwaManager';
 import {
   ArrowLeft,
   Inbox,
@@ -1428,9 +1429,13 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       messages: [...convWithIncoming.messages, botMsg],
     };
 
-    if (sentiment === 'angry' && typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification(`Atención urgente: ${activeConversation.customerName}`, {
+    if (sentiment === 'angry' && typeof document !== 'undefined' && document.hidden) {
+      void showBrowserNotification({
+        scope: 'admin',
+        title: `Atención urgente: ${activeConversation.customerName}`,
         body: incomingMsg.text.slice(0, 100),
+        tag: `inbox-urgent-${activeConversation.id}`,
+        url: '/admin',
       });
     }
 

@@ -82,18 +82,41 @@ export async function requestOrderNotifications(): Promise<NotificationPermissio
   }
 }
 
-export async function showOrderStatusNotification(params: {
-  orderNumber: string;
+export type NotificationSurfaceScope = 'storefront' | 'admin';
+
+export function getCurrentNotificationSurface(): NotificationSurfaceScope {
+  if (typeof window === 'undefined') return 'storefront';
+  const pathname = window.location.pathname || '/';
+  const hash = window.location.hash || '';
+  if (
+    pathname.startsWith('/admin') ||
+    hash.startsWith('#admin') ||
+    pathname.startsWith('/inbox') ||
+    pathname.startsWith('/kiosk') ||
+    pathname.startsWith('/portal')
+  ) {
+    return 'admin';
+  }
+  return 'storefront';
+}
+
+export async function showBrowserNotification(params: {
+  scope: NotificationSurfaceScope;
   title: string;
   body: string;
+  tag?: string;
   url?: string;
   icon?: string;
 }): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const tag = `gastro-order-${params.orderNumber}`;
-  const targetUrl = params.url || '/?view=orders';
+  // Aislamiento estricto: nunca disparar notificaciones nativas de otra superficie
+  if (params.scope !== getCurrentNotificationSurface()) return;
+
+  const prefix = params.scope === 'admin' ? 'kh-erp' : 'kh-store';
+  const cleanTag = params.tag ? `${prefix}-${params.tag}` : `${prefix}-notice`;
+  const targetUrl = params.url || (params.scope === 'admin' ? '/admin' : '/?view=orders');
   let storedFavicon = '';
   try {
     storedFavicon = localStorage.getItem('kh_brand_favicon_v1') || '';
@@ -105,9 +128,10 @@ export async function showOrderStatusNotification(params: {
   if (swRegistration?.active) {
     swRegistration.active.postMessage({
       type: 'SHOW_LOCAL_NOTIFICATION',
+      scope: params.scope,
       title: params.title,
       body: params.body,
-      tag,
+      tag: cleanTag,
       url: targetUrl,
       icon: resolvedIcon,
     });
@@ -121,8 +145,8 @@ export async function showOrderStatusNotification(params: {
         body: params.body,
         icon: resolvedIcon,
         badge: resolvedIcon,
-        tag,
-        data: { url: targetUrl },
+        tag: cleanTag,
+        data: { url: targetUrl, scope: params.scope },
       });
       return;
     }
@@ -134,11 +158,28 @@ export async function showOrderStatusNotification(params: {
     new Notification(params.title, {
       body: params.body,
       icon: resolvedIcon,
-      tag,
+      tag: cleanTag,
     });
   } catch {
     // Ignore in environments disallowing Notification constructor
   }
+}
+
+export async function showOrderStatusNotification(params: {
+  orderNumber: string;
+  title: string;
+  body: string;
+  url?: string;
+  icon?: string;
+}): Promise<void> {
+  await showBrowserNotification({
+    scope: 'storefront',
+    title: params.title,
+    body: params.body,
+    tag: `order-${params.orderNumber}`,
+    url: params.url || '/?view=orders',
+    icon: params.icon,
+  });
 }
 
 import { StoreSeoConfig } from '../types/settings';

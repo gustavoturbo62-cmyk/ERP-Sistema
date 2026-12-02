@@ -312,7 +312,7 @@ export const InboxAppView: React.FC = () => {
             <OmnichannelInboxView onLogout={handleLogoutConfirm} />
           </Suspense>
         </div>
-        <ToastContainer />
+        <ToastContainer scope="admin" />
         <SystemNoticeModal />
       </>
     );
@@ -358,7 +358,7 @@ export const InboxAppView: React.FC = () => {
             </button>
           </div>
         </div>
-        <ToastContainer />
+        <ToastContainer scope="admin" />
         <SystemNoticeModal />
       </>
     );
@@ -638,7 +638,7 @@ export const InboxAppView: React.FC = () => {
           {serverUrl ? `Servidor: ${serverUrl}` : 'Modo conectado al servidor del ERP'}
         </p>
       </div>
-      <ToastContainer />
+      <ToastContainer scope="admin" />
       <SystemNoticeModal />
     </>
   );

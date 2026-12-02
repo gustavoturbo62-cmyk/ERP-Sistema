@@ -1064,7 +1064,8 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
           order.status === 'en_ruta' && order.assignedDriverName
             ? `Motorizado asignado: ${order.assignedDriverName}. ${meta.message}`
             : meta.message,
-          meta.tone
+          meta.tone,
+          { scope: 'storefront' }
         );
       }
     });

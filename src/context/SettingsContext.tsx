@@ -28,6 +28,11 @@ import {
 } from './RBACContext';
 import { soundSynth } from '../utils/audio';
 import {
+  getCurrentNotificationSurface,
+  NotificationSurfaceScope,
+  showBrowserNotification,
+} from '../utils/pwaManager';
+import {
   buildBrandScale,
   getAccessibleForeground,
   RADIUS_SCALE_MAP,
@@ -542,8 +547,17 @@ export interface ToastItem {
   title: string;
   message: string;
   type: 'success' | 'error' | 'info' | 'warning' | 'critical';
+  scope: NotificationSurfaceScope;
   pinned?: boolean;
   createdAt: number;
+}
+
+export interface ToastDispatchOptions {
+  pinned?: boolean;
+  scope?: NotificationSurfaceScope;
+  browserNotify?: boolean;
+  browserTag?: string;
+  browserUrl?: string;
 }
 
 interface PersistedSnapshot {
@@ -917,16 +931,16 @@ interface SettingsContextType {
   systemMetrics: SystemMetrics;
   saveAllSettings: () => Promise<void>;
 
-  // Toasts (3D Stacked Dynamic Island)
+  // Toasts (3D Stacked Dynamic Island — strictly isolated by surface: storefront vs admin)
   toasts: ToastItem[];
   dispatchToast: (
     title: string,
     message: string,
     type?: ToastItem['type'],
-    options?: { pinned?: boolean }
+    options?: ToastDispatchOptions
   ) => void;
   removeToast: (id: string) => void;
-  clearAllToasts: () => void;
+  clearAllToasts: (scope?: NotificationSurfaceScope) => void;
 
   // Persistent ERP Notification Center
   notifications: ErpNotificationItem[];
@@ -1832,18 +1846,41 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     title: string,
     message: string,
     type: ToastItem['type'] = 'success',
-    options?: { pinned?: boolean }
+    options?: ToastDispatchOptions
   ) => {
+    const activeSurface = getCurrentNotificationSurface();
+    const targetScope: NotificationSurfaceScope = options?.scope ?? activeSurface;
     const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const isPinned = Boolean(options?.pinned || type === 'critical');
-
     const createdAt = Date.now();
+
+    // La campanita del ERP solo almacena notificaciones del backend/admin (nunca de la tienda pública)
+    if (targetScope === 'admin') {
+      setNotifications(prev => [
+        {
+          id,
+          title,
+          message,
+          type,
+          createdAt,
+          read: false,
+        },
+        ...prev,
+      ].slice(0, 80));
+    }
+
+    // Aislamiento estricto: si la notificación pertenece a otra superficie, no se muestra ni suena aquí
+    if (targetScope !== activeSurface) {
+      return;
+    }
+
     setToasts(prev => {
       const next: ToastItem = {
         id,
         title,
         message,
         type,
+        scope: targetScope,
         pinned: isPinned,
         createdAt,
       };
@@ -1851,33 +1888,51 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       return [next, ...prev].slice(0, 8);
     });
 
-    setNotifications(prev => [
-      {
-        id,
-        title,
-        message,
-        type,
-        createdAt,
-        read: false,
-      },
-      ...prev,
-    ].slice(0, 80));
-
     soundSynth.play(customization.toastAudioTheme);
+
+    // Notificación nativa del navegador / PWA móvil (solo para la superficie activa)
+    const isTabHidden = typeof document !== 'undefined' && document.hidden;
+    const shouldFireBrowserNotice =
+      Boolean(options?.browserNotify) ||
+      (targetScope === 'admin' && type === 'critical' && isTabHidden);
+
+    if (shouldFireBrowserNotice) {
+      void showBrowserNotification({
+        scope: targetScope,
+        title,
+        body: message,
+        tag: options?.browserTag || id,
+        url: options?.browserUrl || (targetScope === 'admin' ? '/admin' : '/?view=orders'),
+        icon:
+          customization.favicon ||
+          customization.logoDark ||
+          customization.logoLight ||
+          '/api/favicon.php',
+      });
+    }
 
     if (!isPinned) {
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
       }, 5200);
     }
-  }, [customization.toastAudioTheme]);
+  }, [
+    customization.toastAudioTheme,
+    customization.favicon,
+    customization.logoDark,
+    customization.logoLight,
+  ]);
 
   const removeToast = (id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   };
 
-  const clearAllToasts = () => {
-    setToasts([]);
+  const clearAllToasts = (scope?: NotificationSurfaceScope) => {
+    if (!scope) {
+      setToasts([]);
+      return;
+    }
+    setToasts(prev => prev.filter(t => t.scope !== scope));
   };
 
   const unreadNotificationsCount = React.useMemo(

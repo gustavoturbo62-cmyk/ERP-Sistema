@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202024823",
-  "builtAt": "2026-12-02T02:48:23.733Z",
-  "commitSha": "c62aeb1",
-  "message": "fix(culqi): usar Culqi Checkout v4 oficial estilizado con logo HTTPS y banner oscuro — release 20261202023118",
+  "buildId": "20261202031054",
+  "builtAt": "2026-12-02T03:10:54.045Z",
+  "commitSha": "d178e39",
+  "message": "feat(inbox,meta): conectar webhook y envio real para Facebook Messenger e Instagram DM — release 20261202024823",
   "totalFiles": 134,
-  "manifestSha256": "c492136eb6e24145a66d7e9e479a288dffca10f4e11bd580ff8ceb1a38c45268"
+  "manifestSha256": "a79aecc96c74d1ffef7d1adeff35cbe7ae7a7d474963433b51156b45f2c87ac0"
 }

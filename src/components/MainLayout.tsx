@@ -566,7 +566,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         className="w-full h-dvh flex flex-col erp-shell-surface text-zinc-900 dark:text-zinc-100 antialiased overflow-hidden"
         style={{ fontFamily: customization.fontFamily }}
       >
-        <ToastContainer />
+        <ToastContainer scope="admin" />
         <SystemNoticeModal />
         <NotificationCenterDrawer
           isOpen={isNotificationsOpen}
@@ -2368,7 +2368,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       )}
 
       {/* Global Accessible Native Overlays */}
-      <ToastContainer />
+      <ToastContainer scope="admin" />
       <UnsavedChangesModal />
       <SystemNoticeModal />
       <NotificationCenterDrawer

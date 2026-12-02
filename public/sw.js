@@ -97,18 +97,20 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Notificaciones locales disparadas desde la app al cambiar estado del pedido
+// Notificaciones locales disparadas desde la app (separadas por superficie: storefront vs admin)
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || data.type !== 'SHOW_LOCAL_NOTIFICATION') return;
   const resolvedIcon = data.icon || '/api/favicon.php';
+  const scope = data.scope === 'admin' ? 'admin' : 'storefront';
+  const defaultUrl = scope === 'admin' ? '/admin' : '/?view=orders';
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Gastro Restaurante', {
+    self.registration.showNotification(data.title || 'Khalessi Pizza', {
       body: data.body || '',
       icon: resolvedIcon,
       badge: resolvedIcon,
-      tag: data.tag || 'gastro-order-status',
-      data: { url: data.url || '/' },
+      tag: data.tag || (scope === 'admin' ? 'kh-erp-notice' : 'kh-store-order-status'),
+      data: { url: data.url || defaultUrl, scope },
       renotify: true,
     })
   );
@@ -116,16 +118,29 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const targetScope = event.notification.data?.scope || 'storefront';
+  const targetUrl = event.notification.data?.url || (targetScope === 'admin' ? '/admin' : '/');
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          if (targetUrl && targetUrl !== '/' && 'navigate' in client) {
-            return client.navigate(targetUrl).then((navigated) => (navigated ? navigated.focus() : client.focus()));
-          }
-          return client.focus();
+      const matchesScope = (clientUrl) => {
+        try {
+          const u = new URL(clientUrl);
+          const isAdminWin =
+            u.pathname.startsWith('/admin') ||
+            u.pathname.startsWith('/inbox') ||
+            u.pathname.startsWith('/kiosk');
+          return targetScope === 'admin' ? isAdminWin : !isAdminWin;
+        } catch {
+          return false;
         }
+      };
+
+      const matchedClient = clientList.find((c) => 'focus' in c && matchesScope(c.url));
+      if (matchedClient) {
+        if (targetUrl && targetUrl !== '/' && 'navigate' in matchedClient && !matchedClient.url.includes(targetUrl)) {
+          return matchedClient.navigate(targetUrl).then((navigated) => (navigated ? navigated.focus() : matchedClient.focus()));
+        }
+        return matchedClient.focus();
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);

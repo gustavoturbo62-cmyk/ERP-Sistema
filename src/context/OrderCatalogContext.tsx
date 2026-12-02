@@ -15,6 +15,7 @@ import { soundSynth } from '../utils/audio';
 import { getAuthHeaders, syncPendingOfflineQueue } from '../utils/diskPersistence';
 import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
 import { notifyOrderStatusViaWhatsApp } from '../utils/whatsappService';
+import { getCurrentNotificationSurface } from '../utils/pwaManager';
 import {
   OfflineSyncStatus,
   subscribeOfflineStatus,
@@ -1461,7 +1462,8 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       dispatchToast(
         'Modo Offline Activo',
         `Pedido ${newOrder.orderNumber} guardado en IndexedDB. Se sincronizará al volver la red.`,
-        'warning'
+        'warning',
+        { scope: 'admin' }
       );
     }
 
@@ -1504,7 +1506,13 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       `Orden ${newOrder.orderNumber} enviada en tiempo real a Cocina KDS${
         newOrder.channel === 'online' || newOrder.channel === 'pos-delivery' ? ' y Delivery' : ''
       }.`,
-      'success'
+      'success',
+      {
+        scope: 'admin',
+        browserNotify: typeof document !== 'undefined' && document.hidden,
+        browserTag: `order-${newOrder.orderNumber}`,
+        browserUrl: '/admin',
+      }
     );
 
     const branchForWa = tenants.find((t) => t.id === newOrder.tenantId)?.name || activeTenant.name;
@@ -1526,6 +1534,8 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   useEffect(() => {
     const handleWaOrder = (ev: Event) => {
+      // Solo procesar inyección operativa de pedidos WhatsApp en el panel ERP/Admin (nunca en la tienda del cliente)
+      if (getCurrentNotificationSurface() !== 'admin') return;
       const incoming = (ev as CustomEvent)?.detail;
       if (!incoming || !incoming.orderNumber || !Array.isArray(incoming.items)) return;
       const alreadyExists = ordersRef.current.some(
@@ -1647,7 +1657,12 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         entregado: 'Entregado / Completado 🎉',
         cancelado: 'Cancelado ❌',
       };
-      dispatchToast(`Pedido ${targetOrder.orderNumber}`, `Estado en tiempo real: ${statusLabels[status]}`, 'info');
+      dispatchToast(
+        `Pedido ${targetOrder.orderNumber}`,
+        `Estado en tiempo real: ${statusLabels[status]}`,
+        'info',
+        { scope: 'admin' }
+      );
 
       if (prevStatus !== status) {
         const branchForWa = tenants.find((t) => t.id === targetOrder.tenantId)?.name || activeTenant.name;

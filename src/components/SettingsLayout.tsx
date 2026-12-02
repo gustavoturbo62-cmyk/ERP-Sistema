@@ -326,7 +326,7 @@ export const SettingsLayout: React.FC = () => {
       </div>
 
       {/* Global Elements */}
-      <ToastContainer />
+      <ToastContainer scope="admin" />
       <UnsavedChangesModal />
     </div>
   );
