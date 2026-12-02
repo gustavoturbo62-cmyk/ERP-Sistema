@@ -192,7 +192,11 @@ const DEFAULT_COMPANY_INFO: CompanyInfo = {
     livePublicKey: '',
     liveSecretKey: '',
     multipayEnabled: false,
-    webhookUrl: 'https://gastroerp.com/api/culqi/webhook',
+    webhookUrl:
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin.replace(/\/+$/, '')}/api/culqi-pay.php?webhook=1`
+        : '/api/culqi-pay.php?webhook=1',
+    webhookSecret: '',
     yapeEnabled: true,
     billeteraEnabled: true,
     allowCashFallback: true,
@@ -776,9 +780,19 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
             DEFAULT_COMPANY_INFO.culqiConfig!.testSecretKey,
           livePublicKey: parsed.companyInfo?.culqiConfig?.livePublicKey || '',
           liveSecretKey: parsed.companyInfo?.culqiConfig?.liveSecretKey || '',
-          webhookUrl:
-            parsed.companyInfo?.culqiConfig?.webhookUrl ||
-            'https://gastroerp.com/api/culqi/webhook',
+          webhookSecret: parsed.companyInfo?.culqiConfig?.webhookSecret || '',
+          webhookUrl: (() => {
+            const rawUrl = (parsed.companyInfo?.culqiConfig?.webhookUrl || '').trim();
+            const origin =
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin.replace(/\/+$/, '')
+                : '';
+            const defaultUrl = `${origin}/api/culqi-pay.php?webhook=1`;
+            if (!rawUrl || /gastroerp\.com/i.test(rawUrl) || /\/api\/culqi\/webhook\/?$/i.test(rawUrl)) {
+              return defaultUrl;
+            }
+            return rawUrl;
+          })(),
         },
         checkoutPaymentMethods: {
           culqiEnabled:

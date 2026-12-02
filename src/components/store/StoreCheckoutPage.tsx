@@ -463,6 +463,9 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
           amountSoles: payableTotal,
           accentColor,
           logoUrl: customization.storeHeaderLogo || customization.logoDark,
+          customerEmail: currentCustomer?.email || undefined,
+          customerName,
+          customerPhone,
         });
 
         if (!res.ok) {

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261130034616",
-  "builtAt": "2026-11-30T03:46:16.005Z",
-  "commitSha": "0ab1ab9",
-  "message": "feat(inventory,ui): CRUD completo en todas las pestanas, UX rapida y Enter en modales — release 20261130003935",
+  "buildId": "20261202011321",
+  "builtAt": "2026-12-02T01:13:21.030Z",
+  "commitSha": "8501c05",
+  "message": "chore: migrar repositorio y actualizador a gustavoturbo62-cmyk/ERP-Sistema",
   "totalFiles": 134,
-  "manifestSha256": "c5d48e738398e97e00025a8f4b171bc366d220729842713c37d50359da0b5df7"
+  "manifestSha256": "1c6cda8e3d9be9d45e9b10fba67b76b12d5d2da50657a6e44c9e16cbda900f91"
 }

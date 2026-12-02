@@ -202,6 +202,7 @@ export interface CulqiGatewayConfig {
   liveSecretKey?: string;
   multipayEnabled?: boolean;
   webhookUrl?: string;
+  webhookSecret?: string;
   yapeEnabled: boolean;
   billeteraEnabled: boolean;
   allowCashFallback: boolean;

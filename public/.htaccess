@@ -6,11 +6,12 @@
   RewriteCond %{HTTPS} off
   RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-  # Fallback directo a PHP para almacenamiento y SSE en cPanel (evita MIME text/html si Passenger /realtime no está montado)
+  # Fallback directo a PHP para almacenamiento, SSE y webhooks en cPanel (evita MIME text/html si Passenger /realtime no está montado)
   RewriteRule ^realtime/stream/?$ api/storage/stream.php [L,QSA]
   RewriteRule ^api/storage/stream/?$ api/storage/stream.php [L,QSA]
   RewriteRule ^api/storage/?$ api/storage.php [L,QSA]
   RewriteRule ^api/storage/([^/]+)$ api/storage.php?key=$1 [L,QSA]
+  RewriteRule ^api/culqi/webhook/?$ api/culqi-pay.php?webhook=1 [L,QSA]
 
   # Servir archivos o directorios estáticos existentes directamente
   RewriteCond %{REQUEST_FILENAME} -f [OR]

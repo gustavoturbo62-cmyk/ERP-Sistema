@@ -224,11 +224,45 @@ export const CompanyTab: React.FC = () => {
     dispatchToast('Hoja Registrada', `Se creó el registro ${created.ticketCode} exitosamente.`, 'success');
   };
 
+  const resolvedCulqiWebhookUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    const rawUrl = (companyInfo.culqiConfig?.webhookUrl || '').trim();
+    const baseUrl =
+      !rawUrl || /gastroerp\.com/i.test(rawUrl) || /\/api\/culqi\/webhook\/?$/i.test(rawUrl)
+        ? `${origin}/api/culqi-pay.php?webhook=1`
+        : rawUrl;
+    const secret = (companyInfo.culqiConfig?.webhookSecret || '').trim();
+    if (!secret || /[?&]secret=/i.test(baseUrl)) return baseUrl;
+    return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}secret=${encodeURIComponent(secret)}`;
+  }, [companyInfo.culqiConfig?.webhookUrl, companyInfo.culqiConfig?.webhookSecret]);
+
+  const handleGenerateWebhookSecret = () => {
+    const bytes = new Uint8Array(24);
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const token = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    updateCompanyInfo({
+      culqiConfig: {
+        ...(companyInfo.culqiConfig!),
+        webhookUrl: `${origin}/api/culqi-pay.php?webhook=1`,
+        webhookSecret: token,
+      },
+    });
+    dispatchToast('Token Generado', 'Se generó un nuevo secreto para el webhook de Culqi. Recuerda guardar los cambios.', 'success');
+  };
+
   const handleCopyWebhookUrl = () => {
-    const webhookUrl =
-      companyInfo.culqiConfig?.webhookUrl ||
-      `${typeof window !== 'undefined' ? window.location.origin : 'https://gastroerp.com'}/api/culqi/webhook`;
-    navigator.clipboard?.writeText(webhookUrl);
+    navigator.clipboard?.writeText(resolvedCulqiWebhookUrl);
     setCopiedWebhook(true);
     dispatchToast('URL Copiada', 'Endpoint del Webhook copiado al portapapeles.', 'info');
     setTimeout(() => setCopiedWebhook(false), 2500);
@@ -1489,21 +1523,18 @@ export const CompanyTab: React.FC = () => {
             </div>
 
             {/* Row 5: Endpoint de Webhook para Culqi */}
-            <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-2">
+            <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-3">
               <h4 className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
                 <span>📡 Endpoint de Webhook para Culqi</span>
               </h4>
               <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                Si utilizas pagos asíncronos (Multipagos / PagoEfectivo), registra esta URL en tu <strong>CulqiPanel &gt; Eventos &gt; Webhooks</strong> con el evento <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[10px]">order.status.changed</code> y <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[10px]">charge.creation.succeeded</code>:
+                Si utilizas pagos asíncronos (Multipagos / PagoEfectivo), registra esta URL en tu <strong>CulqiPanel &gt; Eventos &gt; Webhooks</strong> con los eventos <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[10px]">order.status.changed</code> y <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[10px]">charge.creation.succeeded</code>:
               </p>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   readOnly
-                  value={
-                    companyInfo.culqiConfig?.webhookUrl ||
-                    `${typeof window !== 'undefined' ? window.location.origin : 'https://gastroerp.com'}/api/culqi/webhook`
-                  }
+                  value={resolvedCulqiWebhookUrl}
                   className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 select-all"
                 />
                 <button
@@ -1514,6 +1545,37 @@ export const CompanyTab: React.FC = () => {
                   {copiedWebhook ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                   {copiedWebhook ? 'Copiado' : 'Copiar'}
                 </button>
+              </div>
+              <div className="pt-1 space-y-1.5">
+                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                  Secreto de Seguridad del Webhook (requerido por el servidor PHP)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={companyInfo.culqiConfig?.webhookSecret || ''}
+                    onChange={e =>
+                      updateCompanyInfo({
+                        culqiConfig: {
+                          ...(companyInfo.culqiConfig!),
+                          webhookSecret: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Genera o pega un secreto (se incluirá en ?secret=...)"
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateWebhookSecret}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 transition-all whitespace-nowrap"
+                  >
+                    Generar secreto
+                  </button>
+                </div>
+                <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                  Al definir un secreto y guardar cambios, la URL de arriba incluirá <code className="bg-zinc-200 dark:bg-zinc-800 px-1 rounded">&amp;secret=...</code> para autenticar las notificaciones de Culqi contra <code className="bg-zinc-200 dark:bg-zinc-800 px-1 rounded">/api/culqi-pay.php?webhook=1</code>.
+                </p>
               </div>
             </div>
 

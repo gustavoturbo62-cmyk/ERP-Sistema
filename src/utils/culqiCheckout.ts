@@ -97,6 +97,9 @@ export async function openOfficialCulqiCheckout(params: {
   accentColor: string;
   logoUrl?: string;
   skipBackendCharge?: boolean;
+  customerEmail?: string;
+  customerName?: string;
+  customerPhone?: string;
 }): Promise<CulqiCheckoutResult> {
   const loaded = await ensureCulqiScriptLoaded();
   if (!loaded || !window.Culqi) {
@@ -136,35 +139,57 @@ export async function openOfficialCulqiCheckout(params: {
       }
 
       if (culqi.token) {
+        // Detener el watcher ANTES de cerrar el iframe y llamar al backend PHP para que no aborte la promesa mientras se procesa el cargo
+        if (closeWatcher !== null) {
+          window.clearInterval(closeWatcher);
+          closeWatcher = null;
+        }
         const tokenId = culqi.token.id;
+        const tokenEmail = culqi.token.email || params.customerEmail || 'cliente@pizzakhalessi.com';
         culqi.close();
 
-        // Optional backend charge endpoint if configured by merchant (skipped when caller charges via /api/culqi-pay.php)
-        let alreadyCharged = false;
-        if (!params.skipBackendCharge && params.config.backendChargeEndpoint?.trim()) {
+        // Ejecutar el cargo real en el servidor PHP (/api/culqi-pay.php) salvo cuando el caller lo hace manualmente (p. ej. /pagar/:orderId)
+        if (!params.skipBackendCharge) {
+          const chargeEndpoint = params.config.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
           try {
-            const resp = await fetch(params.config.backendChargeEndpoint.trim(), {
+            const resp = await fetch(chargeEndpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
+                mode: 'direct',
+                tokenId,
                 token: tokenId,
+                amountCents,
                 amount: amountCents,
                 currency_code: 'PEN',
-                email: culqi.token.email,
+                email: tokenEmail,
+                description: params.storeTitle,
+                customerName: params.customerName || '',
+                customerPhone: params.customerPhone || '',
               }),
             });
-            if (!resp.ok) {
+            const ct = resp.headers.get('content-type') || '';
+            const data = ct.includes('application/json') ? await resp.json() : null;
+            if (!resp.ok || !data?.ok) {
               finish({
                 ok: false,
-                errorMessage: 'El servidor de cargos rechazó el pago en Culqi.',
+                errorMessage:
+                  data?.error ||
+                  'El servidor no pudo confirmar el cargo en Culqi. Verifica tus llaves secretas y vuelve a intentarlo.',
               });
               return;
             }
-            alreadyCharged = true;
+            finish({
+              ok: true,
+              referenceId: data.chargeId || data.reference || tokenId,
+              methodUsed: 'tarjeta',
+              alreadyCharged: true,
+            });
+            return;
           } catch {
             finish({
               ok: false,
-              errorMessage: 'Error de red al confirmar el cargo con el servidor.',
+              errorMessage: 'Error de red al confirmar el cargo con el servidor de pagos.',
             });
             return;
           }
@@ -174,12 +199,16 @@ export async function openOfficialCulqiCheckout(params: {
           ok: true,
           referenceId: tokenId,
           methodUsed: 'tarjeta',
-          alreadyCharged,
+          alreadyCharged: false,
         });
         return;
       }
 
       if (culqi.order) {
+        if (closeWatcher !== null) {
+          window.clearInterval(closeWatcher);
+          closeWatcher = null;
+        }
         const orderId = culqi.order.id;
         culqi.close();
         finish({

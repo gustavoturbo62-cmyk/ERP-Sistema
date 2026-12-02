@@ -1444,6 +1444,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           amountSoles: resolvedPayableTotal,
           accentColor: buttonColor,
           logoUrl: customization.storeHeaderLogo || customization.logoDark,
+          customerEmail: currentCustomer?.email || undefined,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
         });
         if (!res.ok) {
           dispatchToast(

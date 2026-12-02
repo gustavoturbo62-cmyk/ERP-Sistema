@@ -18,7 +18,7 @@ import {
   resolveSizePrice,
   resolveSubOptionPriceDelta,
 } from '../../utils/productPricing';
-import { isRealCulqiPublicKey, openOfficialCulqiCheckout } from '../../utils/culqiCheckout';
+import { isRealCulqiPublicKey, openOfficialCulqiCheckout, resolveCulqiPublicKey } from '../../utils/culqiCheckout';
 import { StoreCulqiSandboxDialog } from '../store/StoreCulqiSandboxDialog';
 import { getStoreCategories } from '../store/StorefrontWidgets';
 import { ToastContainer } from '../common/ToastContainer';
@@ -630,7 +630,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     }
 
     const culqiCfg = companyInfo.culqiConfig;
-    const hasRealKey = culqiCfg && isRealCulqiPublicKey(culqiCfg.publicKey);
+    const hasRealKey = culqiCfg && isRealCulqiPublicKey(resolveCulqiPublicKey(culqiCfg));
 
     if (hasRealKey && culqiCfg) {
       setIsProcessingCulqi(true);

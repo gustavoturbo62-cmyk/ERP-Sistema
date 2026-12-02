@@ -288,6 +288,132 @@ if (isset($_GET['webhook']) && $_GET['webhook'] === '1') {
 }
 
 // =========================================================================
+// HELPER: EJECUTAR CARGO REAL EN CULQI CHARGES API v2
+// =========================================================================
+function executeCulqiCharge(
+    string $secretKey,
+    int $amountCents,
+    string $email,
+    string $tokenId,
+    string $description,
+    array $metadata = []
+): array {
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'httpCode' => 500, 'error' => 'Extensión cURL no habilitada en el servidor PHP'];
+    }
+
+    $chargeBody = [
+        'amount'        => max(100, $amountCents),
+        'currency_code' => 'PEN',
+        'email'         => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : 'cliente@pizzakhalessi.com',
+        'source_id'     => $tokenId,
+        'capture'       => true,
+        'description'   => mb_substr(trim($description) !== '' ? trim($description) : 'Pedido Pizza Khalessi', 0, 80),
+    ];
+    if (!empty($metadata)) {
+        $chargeBody['metadata'] = $metadata;
+    }
+
+    $ch = curl_init('https://api.culqi.com/v2/charges');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 25,
+        CURLOPT_HTTPHEADER     => [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $secretKey,
+        ],
+        CURLOPT_POSTFIELDS     => json_encode($chargeBody, JSON_UNESCAPED_UNICODE),
+    ]);
+    $respBody = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($respBody === false) {
+        return ['ok' => false, 'httpCode' => 502, 'error' => 'Error de conexión con Culqi: ' . $curlErr];
+    }
+
+    $respJson = json_decode((string)$respBody, true);
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($respJson) || empty($respJson['id'])) {
+        $errMsg = is_array($respJson)
+            ? (string)($respJson['user_message'] ?? $respJson['merchant_message'] ?? 'Culqi rechazó el cargo')
+            : 'Culqi rechazó el cargo';
+        return ['ok' => false, 'httpCode' => 402, 'error' => $errMsg, 'culqi' => $respJson];
+    }
+
+    return [
+        'ok'       => true,
+        'chargeId' => (string)$respJson['id'],
+        'raw'      => $respJson,
+    ];
+}
+
+// =========================================================================
+// MODO 1B: COBRO DIRECTO DESDE CHECKOUT TIENDA / KIOSCO (mode === 'direct')
+// =========================================================================
+if (($payload['mode'] ?? '') === 'direct') {
+    $tokenId = trim((string)($payload['tokenId'] ?? $payload['token'] ?? ''));
+    $amountCents = (int)($payload['amountCents'] ?? $payload['amount'] ?? 0);
+    $email = trim((string)($payload['email'] ?? 'cliente@pizzakhalessi.com'));
+    $description = trim((string)($payload['description'] ?? 'Pedido Tienda Online'));
+    $customerName = trim((string)($payload['customerName'] ?? ''));
+    $customerPhone = trim((string)($payload['customerPhone'] ?? ''));
+
+    if ($tokenId === '' || strpos($tokenId, 'tkn_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Token de pago Culqi inválido o ausente.'], 400);
+    }
+    if ($amountCents < 100) {
+        sendResponse(['ok' => false, 'error' => 'El monto mínimo para cobrar con Culqi es S/ 1.00.'], 400);
+    }
+
+    $settingsRaw = kvGet($pdo, KH_SETTINGS_KEY);
+    $settings = $settingsRaw ? json_decode($settingsRaw, true) : [];
+    $culqiCfg = $settings['companyInfo']['culqiConfig'] ?? [];
+    $env = (string)($culqiCfg['environment'] ?? 'test');
+
+    // Elegir la Secret Key acorde al entorno configurado (nunca expuesta al cliente)
+    $secretKey = $env === 'live'
+        ? trim((string)($culqiCfg['liveSecretKey'] ?? $culqiCfg['secretKey'] ?? ''))
+        : trim((string)($culqiCfg['testSecretKey'] ?? $culqiCfg['secretKey'] ?? ''));
+
+    // Validar coherencia entre prefijo del token (tkn_live_ / tkn_test_) y llave secreta
+    $isLiveToken = strpos($tokenId, 'tkn_live_') === 0;
+    if ($isLiveToken && strpos($secretKey, 'sk_live_') !== 0) {
+        // Fallback seguro: si hay liveSecretKey guardada pero env aún no se cambió, rechazar con mensaje claro
+        sendResponse([
+            'ok'    => false,
+            'error' => 'El token es de Producción (tkn_live_), pero falta configurar o activar la Llave Secreta de Producción (sk_live_) en Configuración → Culqi.',
+        ], 500);
+    }
+    if (!$isLiveToken && strpos($secretKey, 'sk_test_') !== 0 && strpos($secretKey, 'sk_live_') !== 0) {
+        sendResponse([
+            'ok'    => false,
+            'error' => 'Falta configurar una Llave Secreta válida de Culqi (sk_test_ o sk_live_) en el servidor.',
+        ], 500);
+    }
+
+    $meta = ['source' => 'store_checkout'];
+    if ($customerName !== '') $meta['customer_name'] = mb_substr($customerName, 0, 100);
+    if ($customerPhone !== '') $meta['customer_phone'] = mb_substr($customerPhone, 0, 40);
+
+    $charge = executeCulqiCharge($secretKey, $amountCents, $email, $tokenId, $description, $meta);
+    if (empty($charge['ok'])) {
+        sendResponse([
+            'ok'    => false,
+            'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo'),
+        ], (int)($charge['httpCode'] ?? 402));
+    }
+
+    sendResponse([
+        'ok'          => true,
+        'chargeId'    => $charge['chargeId'],
+        'reference'   => $charge['chargeId'],
+        'environment' => $env,
+    ]);
+}
+
+// =========================================================================
 // MODO 2: COBRO DIRECTO DESDE ENLACE DE PAGO (/pagar/:orderId)
 // =========================================================================
 $orderId = trim((string)($payload['orderId'] ?? ''));
@@ -349,52 +475,26 @@ if ($env === 'live' || $hasRealSecret) {
     }
     // Cobro real contra Culqi Charges API v2 usando el monto autoritativo del pedido
     $amountCents = max(100, (int)round(((float)($targetOrder['total'] ?? 0)) * 100));
-    $chargePayload = json_encode([
-        'amount'        => $amountCents,
-        'currency_code' => 'PEN',
-        'email'         => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : 'cliente@pizzakhalessi.com',
-        'source_id'     => $tokenId,
-        'description'   => 'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
-        'metadata'      => [
+    $charge = executeCulqiCharge(
+        $secretKey,
+        $amountCents,
+        $email,
+        $tokenId,
+        'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
+        [
             'order_id'     => $orderId,
             'order_number' => (string)($targetOrder['orderNumber'] ?? ''),
             'tenant_id'    => (string)($targetOrder['tenantId'] ?? ''),
-        ],
-    ], JSON_UNESCAPED_UNICODE);
-
-    if (!function_exists('curl_init')) {
-        sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
+        ]
+    );
+    if (empty($charge['ok'])) {
+        sendResponse([
+            'ok'    => false,
+            'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo'),
+        ], (int)($charge['httpCode'] ?? 402));
     }
 
-    $ch = curl_init('https://api.culqi.com/v2/charges');
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT        => 20,
-        CURLOPT_HTTPHEADER     => [
-            'Content-Type: application/json',
-            'Authorization: Bearer ' . $secretKey,
-        ],
-        CURLOPT_POSTFIELDS     => $chargePayload,
-    ]);
-    $respBody = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-
-    if ($respBody === false) {
-        sendResponse(['ok' => false, 'error' => 'Error de conexión con Culqi: ' . $curlErr], 502);
-    }
-
-    $respJson = json_decode((string)$respBody, true);
-    if ($httpCode < 200 || $httpCode >= 300 || !is_array($respJson) || empty($respJson['id'])) {
-        $errMsg = is_array($respJson)
-            ? (string)($respJson['user_message'] ?? $respJson['merchant_message'] ?? 'Culqi rechazó el cargo')
-            : 'Culqi rechazó el cargo';
-        sendResponse(['ok' => false, 'error' => $errMsg], 402);
-    }
-
-    $chargeReference = (string)$respJson['id'];
+    $chargeReference = (string)$charge['chargeId'];
 } else {
     // Modo Sandbox puro (solo permitido cuando env !== 'live' y no hay Secret Key real configurada)
     $chargeReference = $tokenId !== '' ? $tokenId : ('CULQI-LINK-' . strtoupper(substr(md5($orderId . microtime()), 0, 8)));
