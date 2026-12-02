@@ -82,6 +82,138 @@ export function isRealCulqiPublicKey(publicKey?: string): boolean {
   );
 }
 
+const CULQI_OVERLAY_ID = 'kh-culqi-processing-overlay';
+const CULQI_OVERLAY_STYLE_ID = 'kh-culqi-processing-style';
+
+function showCulqiProcessingOverlay(opts: {
+  title: string;
+  subtitle: string;
+  accentColor?: string;
+}): void {
+  if (typeof document === 'undefined') return;
+
+  if (!document.getElementById(CULQI_OVERLAY_STYLE_ID)) {
+    const style = document.createElement('style');
+    style.id = CULQI_OVERLAY_STYLE_ID;
+    style.textContent = `
+      @keyframes khCulqiSpin { to { transform: rotate(360deg); } }
+      @keyframes khCulqiPop { from { opacity: 0; transform: scale(0.95) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    `;
+    document.head.appendChild(style);
+  }
+
+  let overlay = document.getElementById(CULQI_OVERLAY_ID);
+  const isDark = document.documentElement.classList.contains('dark');
+  const accent = opts.accentColor || '#e11d48';
+
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = CULQI_OVERLAY_ID;
+    overlay.setAttribute('role', 'alertdialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-live', 'assertive');
+    Object.assign(overlay.style, {
+      position: 'fixed',
+      inset: '0',
+      zIndex: '2147483647',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '20px',
+      background: 'rgba(9, 9, 11, 0.72)',
+      backdropFilter: 'blur(6px)',
+      WebkitBackdropFilter: 'blur(6px)',
+      fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    });
+    document.body.appendChild(overlay);
+  }
+
+  overlay.innerHTML = '';
+  const card = document.createElement('div');
+  Object.assign(card.style, {
+    width: '100%',
+    maxWidth: '360px',
+    borderRadius: '22px',
+    padding: '28px 24px',
+    textAlign: 'center',
+    background: isDark ? '#18181b' : '#ffffff',
+    color: isDark ? '#f4f4f5' : '#18181b',
+    border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(24,24,27,0.08)',
+    boxShadow: '0 24px 60px -12px rgba(0,0,0,0.45)',
+    animation: 'khCulqiPop 180ms ease-out forwards',
+  });
+
+  const spinnerWrap = document.createElement('div');
+  Object.assign(spinnerWrap.style, {
+    width: '56px',
+    height: '56px',
+    margin: '0 auto 18px',
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  });
+
+  const ring = document.createElement('div');
+  Object.assign(ring.style, {
+    position: 'absolute',
+    inset: '0',
+    borderRadius: '9999px',
+    border: `3.5px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.1)'}`,
+    borderTopColor: accent,
+    animation: 'khCulqiSpin 750ms linear infinite',
+  });
+
+  const lock = document.createElement('span');
+  lock.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+  spinnerWrap.appendChild(ring);
+  spinnerWrap.appendChild(lock);
+
+  const titleEl = document.createElement('div');
+  titleEl.textContent = opts.title;
+  Object.assign(titleEl.style, {
+    fontSize: '16px',
+    fontWeight: '800',
+    letterSpacing: '-0.01em',
+    marginBottom: '6px',
+  });
+
+  const subtitleEl = document.createElement('div');
+  subtitleEl.textContent = opts.subtitle;
+  Object.assign(subtitleEl.style, {
+    fontSize: '13px',
+    lineHeight: '1.45',
+    color: isDark ? '#a1a1aa' : '#52525b',
+  });
+
+  const badge = document.createElement('div');
+  badge.textContent = 'No cierres ni recargues esta ventana';
+  Object.assign(badge.style, {
+    marginTop: '16px',
+    display: 'inline-block',
+    padding: '5px 12px',
+    borderRadius: '9999px',
+    fontSize: '11px',
+    fontWeight: '700',
+    background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.05)',
+    color: isDark ? '#d4d4d8' : '#3f3f46',
+  });
+
+  card.appendChild(spinnerWrap);
+  card.appendChild(titleEl);
+  card.appendChild(subtitleEl);
+  card.appendChild(badge);
+  overlay.appendChild(card);
+}
+
+function hideCulqiProcessingOverlay(): void {
+  if (typeof document === 'undefined') return;
+  const overlay = document.getElementById(CULQI_OVERLAY_ID);
+  if (overlay && overlay.parentNode) {
+    overlay.parentNode.removeChild(overlay);
+  }
+}
+
 export interface CulqiCheckoutResult {
   ok: boolean;
   referenceId?: string;
@@ -119,6 +251,11 @@ export async function openOfficialCulqiCheckout(params: {
     Boolean(params.config.multipayEnabled);
 
   if (wantsOrderMethods) {
+    showCulqiProcessingOverlay({
+      title: 'Abriendo pasarela segura...',
+      subtitle: 'Habilitando Tarjeta y Yape en Culqi Checkout.',
+      accentColor: params.accentColor,
+    });
     try {
       const orderEndpoint = params.config.backendOrderEndpoint?.trim() || '/api/culqi-pay.php';
       const orderRes = await fetch(orderEndpoint, {
@@ -144,6 +281,8 @@ export async function openOfficialCulqiCheckout(params: {
       }
     } catch {
       // Fallback limpio: si la cuenta no tiene Orders API habilitado, continuar con pago de tarjeta / Yape estándar
+    } finally {
+      hideCulqiProcessingOverlay();
     }
   }
 
@@ -188,6 +327,11 @@ export async function openOfficialCulqiCheckout(params: {
 
         // Ejecutar el cargo real en el servidor PHP (/api/culqi-pay.php) salvo cuando el caller lo hace manualmente (p. ej. /pagar/:orderId)
         if (!params.skipBackendCharge) {
+          showCulqiProcessingOverlay({
+            title: detectedMethod === 'yape' ? 'Confirmando pago con Yape...' : 'Procesando tu pago...',
+            subtitle: 'Estamos validando tu operación de forma segura con Culqi.',
+            accentColor: params.accentColor,
+          });
           const chargeEndpoint = params.config.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
           try {
             const resp = await fetch(chargeEndpoint, {
@@ -230,6 +374,8 @@ export async function openOfficialCulqiCheckout(params: {
               errorMessage: 'Error de red al confirmar el cargo con el servidor de pagos.',
             });
             return;
+          } finally {
+            hideCulqiProcessingOverlay();
           }
         }
 
@@ -567,6 +713,10 @@ export async function chargeSavedCulqiCard(params: {
           'Esta tarjeta fue guardada en modo prueba. Elimínala en tu perfil y vuelve a registrarla para pagar en 1 clic.',
       };
     }
+    showCulqiProcessingOverlay({
+      title: 'Procesando pago en 1 clic...',
+      subtitle: 'Estamos confirmando el cargo en tu tarjeta guardada con Culqi.',
+    });
     try {
       const chargeEndpoint = params.config?.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
       const resp = await fetch(chargeEndpoint, {
@@ -597,6 +747,8 @@ export async function chargeSavedCulqiCard(params: {
         ok: false,
         errorMessage: 'Error de conexión al procesar el pago con tarjeta guardada.',
       };
+    } finally {
+      hideCulqiProcessingOverlay();
     }
   }
 

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202014403",
-  "builtAt": "2026-12-02T01:44:03.787Z",
-  "commitSha": "f98dfcc",
-  "message": "feat(culqi): habilitar Yape/Multipagos via Orders API y enviar correo de confirmacion de pago — release 20261202014020",
+  "buildId": "20261202014918",
+  "builtAt": "2026-12-02T01:49:18.396Z",
+  "commitSha": "c893de0",
+  "message": "feat(culqi): guardar tarjetas reales en Culqi Cards API y pago en 1 clic en checkout — release 20261202014403",
   "totalFiles": 134,
-  "manifestSha256": "b160e0ec619702ab959f37b64d32a4a91a700e2932aca2ca214255fc5b9f0da5"
+  "manifestSha256": "207579e38e5d632ed04b0aefa7382ead38604bcd515fe2fa756e5485137f5202"
 }
