@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202170312",
-  "builtAt": "2026-12-02T17:03:12.174Z",
-  "commitSha": "84e740b",
-  "message": "feat(store,pos): toggles para ocultar textos/boton en slider con imagen clickeable y blindar plano de mesas al actualizar — release 20261202151515",
+  "buildId": "20261202171726",
+  "builtAt": "2026-12-02T17:17:26.740Z",
+  "commitSha": "8014533",
+  "message": "feat(orders,login,hr): modernizar modulo de pedidos con filtro por fecha y eliminacion 2FA, redisenar login con asistencia automatica por foto y GPS — release 20261202170312",
   "totalFiles": 134,
-  "manifestSha256": "4dda9b2c526d2daae1e8229823668bd0cbe483cd1510465eb5db3aabd7c2e80c"
+  "manifestSha256": "a79df857cec6fd0b87c6a3044d94f378b4df2e833e4280e99904b8109e7b4cb2"
 }

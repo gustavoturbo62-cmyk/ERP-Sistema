@@ -251,7 +251,8 @@ dialog:modal {
   gap: 0.375rem;
   overflow-x: auto;
   scroll-snap-type: x proximity;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;

@@ -1,4 +1,4 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { TabId } from '../../types/settings';
@@ -110,11 +110,22 @@ export const SettingsView: React.FC = () => {
   const { activeTab, tryChangeTab, customization } = useSettings();
   const { hasPermission } = useRBAC();
   const [searchTerm, setSearchTerm] = useState('');
+  const mobileTabsRef = useRef<HTMLDivElement>(null);
 
   const filteredTabs = SETTINGS_TABS.filter(t =>
     t.label.toLowerCase().includes(searchTerm.toLowerCase()) ||
     t.category.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  // Auto-center active pill on mobile when tab changes
+  useEffect(() => {
+    const container = mobileTabsRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector<HTMLButtonElement>(`[data-tab-id="${activeTab}"]`);
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeTab]);
 
   const renderActiveTabContent = () => {
     switch (activeTab) {
@@ -138,15 +149,69 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="w-full flex flex-col lg:flex-row gap-8 lg:gap-10 items-start animate-in fade-in duration-200">
+    <div className="w-full flex flex-col lg:flex-row gap-4 lg:gap-10 items-start animate-in fade-in duration-200">
       {/* Modern SaaS Settings Rail (Clean, Grouped, No Heavy Boxes) */}
-      <aside className="w-full lg:w-56 xl:w-60 shrink-0 lg:sticky lg:top-0 space-y-5">
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
+      <aside className="w-full lg:w-56 xl:w-60 shrink-0 lg:sticky lg:top-0 space-y-3 lg:space-y-5 min-w-0">
+        <h1 className="hidden lg:block text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
           Configuración
         </h1>
 
-        {/* Clean Filter Input */}
-        <div className="relative">
+        {/* Mobile Direct Categorized Selector (1-tap jump to any of the 15 tabs) */}
+        <div className="lg:hidden space-y-2.5">
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Seleccionar sección de configuración"
+              value={activeTab}
+              onChange={(e) => tryChangeTab(e.target.value as TabId)}
+              className="flex-1 h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
+            >
+              {CATEGORIES.map((category) => (
+                <optgroup key={category} label={category}>
+                  {SETTINGS_TABS.filter((t) => t.category === category).map((tab) => (
+                    <option key={tab.id} value={tab.id}>
+                      {tab.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+
+          {/* Mobile Horizontal Pill Scroller (touch swipe + mouse wheel horizontal scroll) */}
+          <div
+            ref={mobileTabsRef}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+            className="erp-pill-tabs pb-1 -mx-1 px-1"
+          >
+            {filteredTabs.map(tab => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  data-tab-id={tab.id}
+                  type="button"
+                  onClick={() => tryChangeTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors active:scale-[0.97] ${
+                    isActive
+                      ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-semibold shadow-xs'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Desktop Filter Input */}
+        <div className="hidden lg:block relative">
           <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400 pointer-events-none" />
           <input
             type="text"
@@ -155,29 +220,6 @@ export const SettingsView: React.FC = () => {
             onChange={e => setSearchTerm(e.target.value)}
             className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg saas-input"
           />
-        </div>
-
-        {/* Mobile Horizontal Pill Scroller */}
-        <div className="erp-pill-tabs lg:hidden pb-1 -mx-1 px-1">
-          {filteredTabs.map(tab => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => tryChangeTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all active:scale-95 ${
-                  isActive
-                    ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-semibold shadow-xs'
-                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
         </div>
 
         {/* Desktop Categorized SaaS Nav */}
