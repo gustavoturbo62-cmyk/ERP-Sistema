@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202171726",
-  "builtAt": "2026-12-02T17:17:26.740Z",
-  "commitSha": "8014533",
-  "message": "feat(orders,login,hr): modernizar modulo de pedidos con filtro por fecha y eliminacion 2FA, redisenar login con asistencia automatica por foto y GPS — release 20261202170312",
+  "buildId": "20261202173447",
+  "builtAt": "2026-12-02T17:34:47.756Z",
+  "commitSha": "8431288",
+  "message": "fix(settings): habilitar scroll tactil horizontal y selector directo de pestanas en responsive — release 20261202171726",
   "totalFiles": 134,
-  "manifestSha256": "a79df857cec6fd0b87c6a3044d94f378b4df2e833e4280e99904b8109e7b4cb2"
+  "manifestSha256": "f496891211bbad1694ecf8bd37f871b554c34561525ad54b64e778e5ae622888"
 }

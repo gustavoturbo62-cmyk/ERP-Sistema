@@ -22,6 +22,7 @@ import {
 } from '../../utils/totp';
 import { PublicEmployeePortal } from './PublicEmployeePortal';
 import { ApplicantsTabView } from './ApplicantsTabView';
+import { EmployeeAttendanceHistoryModal } from './EmployeeAttendanceHistoryModal';
 import {
   Users,
   Fingerprint,
@@ -59,12 +60,10 @@ const HR_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'legajos', label: 'Legajos & Sanidad', icon: Users },
-  { id: 'asistencia', label: 'Reloj Biométrico & Asistencia', icon: Fingerprint },
   { id: 'horarios', label: 'Horarios & Rotación Sedes', icon: CalendarDays },
   { id: 'preplanilla', label: 'Adelantos & Pre-Planilla', icon: Wallet },
   { id: 'postulantes', label: 'Postulantes', icon: Briefcase },
-  { id: 'seguridad_totp', label: 'Acceso & Google Authenticator', icon: KeyRound },
-  { id: 'portal_publico', label: 'Mi Boleta & Autoservicio', icon: Receipt },
+  { id: 'seguridad_totp', label: 'Conexión', icon: KeyRound },
 ];
 
 const WEEK_DAYS = [
@@ -150,37 +149,29 @@ export const HRModuleView: React.FC = () => {
   const canManageHR = hasPermission('hr:schedules') || hasPermission('hr:payroll') || isSuperAdmin;
   const canViewAttendance = hasPermission('hr:attendance') || hasPermission('hr:view') || isSuperAdmin;
 
-  // Strict RBAC filtering: operational roles (Hornero, Maestro Pizzero, Cajero) only see their own voucher / autoservicio!
   const availableTabs = useMemo(() => {
     return HR_TABS.filter(tab => {
-      if (!canManageHR && !canViewAttendance) {
-        return tab.id === 'portal_publico';
-      }
-      if (tab.id === 'portal_publico') return true;
       if (tab.id === 'seguridad_totp') return hasPermission('hr:totp_security') || isSuperAdmin;
       if (tab.id === 'preplanilla') return hasPermission('hr:payroll') || isSuperAdmin;
       if (tab.id === 'postulantes') return canManageHR;
       if (tab.id === 'horarios') return hasPermission('hr:schedules') || isSuperAdmin;
-      if (tab.id === 'asistencia') return canViewAttendance;
-      if (tab.id === 'legajos') return canManageHR;
+      if (tab.id === 'legajos') return canManageHR || canViewAttendance;
       return true;
     });
   }, [canManageHR, canViewAttendance, hasPermission, isSuperAdmin]);
 
-  const [activeSubTab, setActiveSubTab] = useState<HRSubTabId>(() => {
-    if (!canManageHR && !canViewAttendance) return 'portal_publico';
-    return 'legajos';
-  });
+  const [activeSubTab, setActiveSubTab] = useState<HRSubTabId>('legajos');
 
   useEffect(() => {
-    if (!availableTabs.some(t => t.id === activeSubTab)) {
-      setActiveSubTab(availableTabs[0]?.id || 'portal_publico');
+    if (availableTabs.length > 0 && !availableTabs.some(t => t.id === activeSubTab)) {
+      setActiveSubTab(availableTabs[0].id);
     }
   }, [availableTabs, activeSubTab]);
   const {
     getEmployeeProfile,
     updateEmployeeProfile,
     regenerateEmployeeTotpSecret,
+    attendanceRecords,
     todayRecords,
     hasActiveAttendanceToday,
     getTodayRecordForUser,
@@ -199,6 +190,19 @@ export const HRModuleView: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showMobileSummary, setShowMobileSummary] = useState(false);
+  const [historyUser, setHistoryUser] = useState<User | null>(null);
+  const [boletaUser, setBoletaUser] = useState<User | null>(null);
+  const boletaDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = boletaDialogRef.current;
+    if (!dialog) return;
+    if (boletaUser) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [boletaUser]);
 
   // Tab refs for accessible scrollIntoView & hidden="until-found" beforematch sync
   const tabButtonRefs = useRef<Record<HRSubTabId, HTMLButtonElement | null>>({
@@ -913,14 +917,32 @@ export const HRModuleView: React.FC = () => {
                       </td>
 
                       <td data-label="Acción" className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openLegajoModal(user)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Legajo
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setHistoryUser(user)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
+                          >
+                            <Clock className="h-3.5 w-3.5" />
+                            Historial
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBoletaUser(user)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            Boleta
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openLegajoModal(user)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Legajo
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1137,13 +1159,20 @@ export const HRModuleView: React.FC = () => {
 
                         <td data-label="Método" className="px-4 py-3">
                           {rec ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg saas-subcard text-[11px] font-semibold">
-                              {rec.method === 'biometric'
-                                ? 'Huella Biométrica'
-                                : rec.method === 'totp_override'
-                                ? 'Google Authenticator'
-                                : 'Terminal DNI'}
-                            </span>
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg saas-subcard text-[11px] font-semibold">
+                                {rec.method === 'photo_gps'
+                                  ? 'Foto + GPS'
+                                  : rec.method === 'biometric'
+                                  ? 'Huella Biométrica'
+                                  : rec.method === 'totp_override'
+                                  ? 'Google Authenticator'
+                                  : 'Terminal DNI'}
+                              </span>
+                              <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                                {rec.branchName}
+                              </span>
+                            </div>
                           ) : (
                             <span className="text-xs text-zinc-400">—</span>
                           )}
@@ -1172,26 +1201,36 @@ export const HRModuleView: React.FC = () => {
                         </td>
 
                         <td data-label="Control" className="px-4 py-3 text-right">
-                          {!rec ? (
+                          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
                             <button
                               type="button"
-                              onClick={() => simulateBiometricPunchForUser(u.id, activeTenant.id)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
+                              onClick={() => setHistoryUser(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
                             >
-                              <Fingerprint className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
-                              Simular Huella
+                              <Clock className="h-3.5 w-3.5" />
+                              Historial
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => clearTodayAttendanceForUser(u.id)}
-                              title="Borrar asistencia de hoy para probar bloqueo de Login"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap shrink-0"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Reiniciar Hoy
-                            </button>
-                          )}
+                            {!rec ? (
+                              <button
+                                type="button"
+                                onClick={() => simulateBiometricPunchForUser(u.id, activeTenant.id)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold saas-btn-secondary whitespace-nowrap shrink-0"
+                              >
+                                <Fingerprint className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
+                                Simular Huella
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => clearTodayAttendanceForUser(u.id)}
+                                title="Borrar asistencia de hoy para probar bloqueo de Login"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Reiniciar Hoy
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2403,6 +2442,56 @@ export const HRModuleView: React.FC = () => {
               </button>
             </div>
           </form>
+        )}
+      </dialog>
+
+      {/* MODAL: HISTORIAL DE ASISTENCIA POR COLABORADOR (FECHA, HORA, LUGAR, GPS Y FOTO) */}
+      <EmployeeAttendanceHistoryModal
+        user={historyUser}
+        profile={historyUser ? getEmployeeProfile(historyUser) : null}
+        records={attendanceRecords}
+        onClose={() => setHistoryUser(null)}
+      />
+
+      {/* MODAL: BOLETA DE PAGO DEL COLABORADOR */}
+      <dialog
+        ref={boletaDialogRef}
+        aria-label="Boleta de pago del colaborador"
+        onClose={(e) => {
+          e.currentTarget.returnValue = '';
+          setBoletaUser(null);
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setBoletaUser(null);
+        }}
+        className="modal-wide backdrop:bg-zinc-950/65 backdrop:backdrop-blur-xs bg-transparent p-2.5 sm:p-4 m-auto"
+      >
+        {boletaUser && (
+          <div className="rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col max-w-[1040px] mx-auto w-full">
+            <div className="px-5 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Receipt className="w-4 h-4 text-zinc-500 shrink-0" />
+                <h3 className="text-sm sm:text-base font-semibold text-zinc-950 dark:text-white truncate">
+                  Boleta de pago · {boletaUser.name.replace(' (Tú)', '')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBoletaUser(null)}
+                className="h-8 px-3 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 transition-colors"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              <PublicEmployeePortal
+                key={boletaUser.id}
+                initialDni={boletaUser.id}
+                onClose={() => setBoletaUser(null)}
+                embeddedModal
+              />
+            </div>
+          </div>
         )}
       </dialog>
     </div>

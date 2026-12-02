@@ -25,12 +25,14 @@ interface PublicEmployeePortalProps {
   initialDni?: string;
   onClose?: () => void;
   lockToCurrentUser?: boolean;
+  embeddedModal?: boolean;
 }
 
 export const PublicEmployeePortal: React.FC<PublicEmployeePortalProps> = ({
   initialDni = '',
   onClose,
   lockToCurrentUser,
+  embeddedModal = false,
 }) => {
   const { customization, companyInfo, tenants, users, isDarkResolved } = useSettings();
   const { currentUser } = useRBAC();
@@ -110,10 +112,13 @@ export const PublicEmployeePortal: React.FC<PublicEmployeePortalProps> = ({
 
   return (
     <div
-      className="min-h-dvh w-full erp-shell-surface text-zinc-900 dark:text-zinc-100 flex flex-col antialiased selection:bg-brand-500 selection:text-white"
+      className={`${
+        embeddedModal ? 'w-full bg-transparent' : 'min-h-dvh w-full erp-shell-surface'
+      } text-zinc-900 dark:text-zinc-100 flex flex-col antialiased selection:bg-brand-500 selection:text-white`}
       style={{ fontFamily: customization.fontFamily }}
     >
-      {/* 1. TOP PUBLIC BRAND BAR (NON-PRINTABLE) */}
+      {/* 1. TOP PUBLIC BRAND BAR (NON-PRINTABLE) — Hidden when embedded inside HR Boleta modal */}
+      {!embeddedModal && (
       <header className="print:hidden border-b border-zinc-200 dark:border-zinc-800 erp-canvas-surface px-4 py-3 sticky top-0 z-30 shadow-sm">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -199,9 +204,14 @@ export const PublicEmployeePortal: React.FC<PublicEmployeePortalProps> = ({
           )}
         </div>
       </header>
+      )}
 
       {/* 2. MAIN PORTAL BODY */}
-      <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <main
+        className={`flex-1 w-full mx-auto space-y-5 ${
+          embeddedModal ? 'p-4 sm:p-6' : 'max-w-6xl p-4 sm:p-6 lg:p-8 space-y-6'
+        }`}
+      >
         {selectedUser && profile ? (
           <>
             {/* COLLABORATOR HERO BADGE (NON-PRINTABLE) */}
@@ -250,7 +260,7 @@ export const PublicEmployeePortal: React.FC<PublicEmployeePortalProps> = ({
             </div>
 
             {/* NAVIGATION TABS (NON-PRINTABLE) */}
-            <div className="print:hidden border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2 overflow-x-auto pb-1">
+            <div className="print:hidden border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-2">
               {[
                 { id: 'voucher' as const, label: 'Voucher Oficial de Pago', icon: Receipt },
                 { id: 'movements' as const, label: `Registro de Pagos & Adelantos (${userMovements.length})`, icon: Wallet },

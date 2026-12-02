@@ -2000,6 +2000,9 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
   };
 
   const updateCustomization = (partial: Partial<TenantCustomization>) => {
+    const keys = Object.keys(partial) as Array<keyof TenantCustomization>;
+    const isThemeOnlyToggle = keys.length === 1 && keys[0] === 'themePreference';
+
     setCustomization(prev => {
       const next = { ...prev, ...partial };
       // If user edits primaryColor directly, sync current mode's contrast color too
@@ -2012,7 +2015,10 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       }
       return next;
     });
-    setIsDirty(true);
+
+    if (!isThemeOnlyToggle) {
+      setIsDirty(true);
+    }
   };
 
   const resetCustomizationToDefaults = () => {
