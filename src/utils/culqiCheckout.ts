@@ -235,11 +235,21 @@ export interface CulqiCheckoutParams {
 }
 
 /**
- * Abre la pasarela de pago con diseño propio de la marca (Tarjeta + Yape),
- * tokenizando directamente contra secure.culqi.com/v2/tokens y cobrando en /api/culqi-pay.php.
- * Incluye enlace opcional al modal clásico de Culqi Checkout v4 para PagoEfectivo / Agentes.
+ * Abre la pasarela oficial de Culqi Checkout v4 estilizada con el logo y paleta de la marca.
+ * Funciona con 100% de los comercios Culqi (Tarjeta, Yape, Billeteras, Banca Móvil y Agentes)
+ * sin requerir habilitación adicional de Culqi Custom.
  */
 export async function openOfficialCulqiCheckout(
+  params: CulqiCheckoutParams
+): Promise<CulqiCheckoutResult> {
+  return openClassicCulqiCheckout(params);
+}
+
+/**
+ * Modal propio de marca (Tarjeta + Yape) vía Culqi Custom Tokens API.
+ * Disponible para activar cuando Culqi Soporte habilite `POST /v2/tokens` y `/v2/tokens/yape` en el comercio.
+ */
+export async function openCustomCulqiCheckout(
   params: CulqiCheckoutParams
 ): Promise<CulqiCheckoutResult> {
   if (typeof document === 'undefined') {
@@ -503,6 +513,26 @@ export async function openClassicCulqiCheckout(
       amount: amountCents,
       ...(culqiOrderId ? { order: culqiOrderId } : {}),
     });
+    const resolvePublicLogoUrl = (raw?: string): string | undefined => {
+      const origin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin.replace(/\/+$/, '')
+          : '';
+      const trimmed = (raw || '').trim();
+      if (/^https:\/\//i.test(trimmed)) return trimmed;
+      if (trimmed.startsWith('/') && origin.startsWith('https://')) {
+        return `${origin}${trimmed}`;
+      }
+      // Culqi Checkout v4 no renderiza data:image base64; usar favicon público HTTPS de la marca como respaldo
+      if (origin.startsWith('https://')) {
+        return `${origin}/api/favicon.php`;
+      }
+      return undefined;
+    };
+
+    const publicLogoUrl = resolvePublicLogoUrl(params.logoUrl);
+    const brandAccent = params.accentColor || '#dc2626';
+
     window.Culqi!.options({
       lang: 'es',
       installments: false,
@@ -515,12 +545,14 @@ export async function openClassicCulqiCheckout(
         cuotealo: Boolean(culqiOrderId && params.config.multipayEnabled),
       },
       style: {
-        logo: params.logoUrl || undefined,
-        bannerColor: params.accentColor,
-        buttonBackground: params.accentColor,
-        menuColor: params.accentColor,
-        linksColor: params.accentColor,
-        priceColor: params.accentColor,
+        logo: publicLogoUrl,
+        bannerColor: '#18181b',
+        buttonBackground: brandAccent,
+        buttonText: `Pagar S/ ${params.amountSoles.toFixed(2)}`,
+        buttonTextColor: '#ffffff',
+        menuColor: brandAccent,
+        linksColor: brandAccent,
+        priceColor: brandAccent,
       },
     });
     window.Culqi!.open();

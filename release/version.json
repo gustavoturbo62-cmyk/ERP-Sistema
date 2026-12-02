@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202022158",
-  "builtAt": "2026-12-02T02:21:58.413Z",
-  "commitSha": "2b2a322",
-  "message": "feat(culqi,ui): redisenar pasarela con modal propio de marca para Tarjeta y Yape — release 20261202021622",
-  "totalFiles": 135,
-  "manifestSha256": "6aa01aa80d9cc8856f39b6782d413f1362e437ba2fd934ce06e201d937e4950c"
+  "buildId": "20261202023118",
+  "builtAt": "2026-12-02T02:31:18.869Z",
+  "commitSha": "bd446bd",
+  "message": "fix(culqi): procesar tokenizacion y cobro Yape desde backend PHP para evitar bloqueo CORS — release 20261202022158",
+  "totalFiles": 134,
+  "manifestSha256": "79e4b03b2fcb012101a1e367e29d4f937863719dae8ec5610f242bc1c61cfe7e"
 }
