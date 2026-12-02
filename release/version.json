@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202031054",
-  "builtAt": "2026-12-02T03:10:54.045Z",
-  "commitSha": "d178e39",
-  "message": "feat(inbox,meta): conectar webhook y envio real para Facebook Messenger e Instagram DM — release 20261202024823",
+  "buildId": "20261202144504",
+  "builtAt": "2026-12-02T14:45:04.082Z",
+  "commitSha": "da3371a",
+  "message": "feat(login,notifications): redisenar login segun DESIGN.md y separar alertas/PWA entre tienda y backend — release 20261202031054",
   "totalFiles": 134,
-  "manifestSha256": "a79aecc96c74d1ffef7d1adeff35cbe7ae7a7d474963433b51156b45f2c87ac0"
+  "manifestSha256": "0f94912937261c08321c0ab39eabdd9e8bb21360dd4e65dfaf9d75e3d3957e09"
 }

@@ -539,10 +539,10 @@ export async function openClassicCulqiCheckout(
       paymentMethods: {
         tarjeta: true,
         yape: Boolean(params.config.yapeEnabled),
-        billetera: Boolean(culqiOrderId && params.config.billeteraEnabled),
-        bancaMovil: Boolean(culqiOrderId && params.config.multipayEnabled),
-        agente: Boolean(culqiOrderId && params.config.multipayEnabled),
-        cuotealo: Boolean(culqiOrderId && params.config.multipayEnabled),
+        billetera: false,
+        bancaMovil: false,
+        agente: false,
+        cuotealo: false,
       },
       style: {
         logo: publicLogoUrl,

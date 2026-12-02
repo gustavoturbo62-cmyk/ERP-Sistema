@@ -203,7 +203,7 @@ const DEFAULT_COMPANY_INFO: CompanyInfo = {
         : '/api/culqi-pay.php?webhook=1',
     webhookSecret: '',
     yapeEnabled: true,
-    billeteraEnabled: true,
+    billeteraEnabled: false,
     allowCashFallback: true,
     backendOrderEndpoint: '',
     backendChargeEndpoint: '',
