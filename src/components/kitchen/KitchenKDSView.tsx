@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Order } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
 import {
   Flame,
   ChefHat,
@@ -14,13 +15,15 @@ import {
   MapPin,
   Smartphone,
   QrCode,
+  Tag,
 } from 'lucide-react';
 
 type MobileKdsStage = 'recibido' | 'horno' | 'listo';
 
 export const KitchenKDSView: React.FC = () => {
   const { orders, updateOrderStatus, lastRealtimeSyncAt } = useOrderCatalog();
-  const { activeTenant, branchScope, setBranchScope, tenants } = useSettings();
+  const { activeTenant, branchScope, setBranchScope, tenants, customization } = useSettings();
+  const workflow = resolveOperationsWorkflow(customization);
   const [, setTick] = useState(0);
   const [mobileStage, setMobileStage] = useState<MobileKdsStage>('recibido');
 
@@ -97,8 +100,8 @@ export const KitchenKDSView: React.FC = () => {
 
   const renderOrderCard = (order: Order) => {
     const elapsed = getElapsedMinutes(order.createdAt);
-    const isLate = elapsed > 20;
-    const isWarning = elapsed > 12;
+    const isLate = elapsed > workflow.lateMinutes;
+    const isWarning = elapsed > workflow.warningMinutes;
     const isDelivery = isDeliveryChannel(order);
 
     return (
@@ -223,10 +226,42 @@ export const KitchenKDSView: React.FC = () => {
 
                 {item.size && (
                   <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap shrink-0">
-                    {item.size.name} ({item.size.slices}c)
+                    {item.size.name}{item.size.slices > 0 ? ` (${item.size.slices}c)` : ''}
                   </span>
                 )}
               </div>
+
+              {/* Apparel / Retail variant details (talla, color, modelo, SKU) */}
+              {item.apparelSelection && (
+                <div className="pl-8 pt-0.5 flex flex-wrap gap-1.5">
+                  {item.apparelSelection.sizeName && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                      <Tag className="w-2.5 h-2.5" /> Talla: {item.apparelSelection.sizeName}
+                    </span>
+                  )}
+                  {item.apparelSelection.colorName && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
+                      {item.apparelSelection.colorHex && (
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20"
+                          style={{ backgroundColor: item.apparelSelection.colorHex }}
+                        />
+                      )}
+                      {item.apparelSelection.colorName}
+                    </span>
+                  )}
+                  {item.apparelSelection.modelName && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                      {item.apparelSelection.modelName}
+                    </span>
+                  )}
+                  {item.apparelSelection.variantSku && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                      SKU: {item.apparelSelection.variantSku}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Half & Half Split Flavors */}
               {item.halfAndHalf && (
@@ -278,38 +313,60 @@ export const KitchenKDSView: React.FC = () => {
                 className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
               >
                 <ChefHat className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Preparar Masa</span>
+                <span>{workflow.stage1.actionLabel}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => updateOrderStatus(order.id, 'en_horno')}
-                className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
-              >
-                <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
-                <span>Al Horno 🔥</span>
-              </button>
+              {workflow.stage2.enabled ? (
+                <button
+                  type="button"
+                  onClick={() => updateOrderStatus(order.id, 'en_horno')}
+                  className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
+                  <span>{workflow.stage2.actionLabel}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => updateOrderStatus(order.id, 'listo')}
+                  className="min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{workflow.readyShortLabel}</span>
+                </button>
+              )}
             </>
           )}
 
           {order.status === 'en_cocina' && (
-            <>
-              <button
-                type="button"
-                onClick={() => updateOrderStatus(order.id, 'en_horno')}
-                className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
-              >
-                <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
-                <span>Meter al Horno 🔥</span>
-              </button>
+            workflow.stage2.enabled ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => updateOrderStatus(order.id, 'en_horno')}
+                  className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
+                  <span>{workflow.stage2.fromStage1ActionLabel || workflow.stage2.actionLabel}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateOrderStatus(order.id, 'listo')}
+                  className="min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{workflow.readyShortLabel}</span>
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 onClick={() => updateOrderStatus(order.id, 'listo')}
-                className="min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Lista ✅</span>
+                <span>{workflow.readyActionLabel}</span>
               </button>
-            </>
+            )
           )}
 
           {order.status === 'en_horno' && (
@@ -319,7 +376,7 @@ export const KitchenKDSView: React.FC = () => {
               className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>¡Pizza Lista! Avisar Despacho ✅</span>
+              <span>{workflow.readyActionLabel}</span>
             </button>
           )}
 
@@ -331,7 +388,7 @@ export const KitchenKDSView: React.FC = () => {
                 className="saas-btn-primary w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 font-black text-xs sm:text-sm flex items-center justify-center gap-2"
               >
                 <Bike className="w-4 h-4 shrink-0" />
-                <span>Enviar a Motorizado / En Ruta 🛵</span>
+                <span>{workflow.deliveryDispatchLabel}</span>
               </button>
             ) : (
               <button
@@ -339,7 +396,7 @@ export const KitchenKDSView: React.FC = () => {
                 onClick={() => updateOrderStatus(order.id, 'entregado')}
                 className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 border border-zinc-700 transition-all active:scale-[0.98]"
               >
-                <span>Entregar en Salón / Mostrador 🎉</span>
+                <span>{workflow.pickupDispatchLabel}</span>
               </button>
             ))}
         </div>
@@ -369,7 +426,7 @@ export const KitchenKDSView: React.FC = () => {
               : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
-          <span>Cola</span>
+          <span>{workflow.mobileTabQueue}</span>
           <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px]">
             {receivedOrders.length}
           </span>
@@ -384,7 +441,7 @@ export const KitchenKDSView: React.FC = () => {
               : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
-          <span>Horno 🔥</span>
+          <span>{workflow.mobileTabProgress}</span>
           <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
             {cookingOrders.length}
           </span>
@@ -399,7 +456,7 @@ export const KitchenKDSView: React.FC = () => {
               : 'text-zinc-600 dark:text-zinc-400'
           }`}
         >
-          <span>Listos ✅</span>
+          <span>{workflow.mobileTabReady}</span>
           <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
             {readyOrders.length}
           </span>
@@ -412,7 +469,7 @@ export const KitchenKDSView: React.FC = () => {
         <div className={`space-y-3 ${mobileStage !== 'recibido' ? 'hidden md:block' : ''}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
             <span className="font-bold text-xs uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-500" /> 1. Por Preparar
+              <Clock className="w-4 h-4 text-amber-500" /> {workflow.column1Title}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-black">
               {receivedOrders.length}
@@ -422,7 +479,7 @@ export const KitchenKDSView: React.FC = () => {
           <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
             {receivedOrders.length === 0 ? (
               <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                No hay comandas pendientes en cola
+                {workflow.emptyColumn1Text}
               </div>
             ) : (
               receivedOrders.map(renderOrderCard)
@@ -430,11 +487,11 @@ export const KitchenKDSView: React.FC = () => {
           </div>
         </div>
 
-        {/* Column 2: En Horno / Preparación */}
+        {/* Column 2: En Proceso / Preparación */}
         <div className={`space-y-3 ${mobileStage !== 'horno' ? 'hidden md:block' : ''}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/30">
             <span className="font-bold text-xs uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-2">
-              <Flame className="w-4 h-4 text-amber-500 animate-bounce" /> 2. En Horno a la Leña
+              <Flame className="w-4 h-4 text-amber-500 animate-bounce" /> {workflow.column2Title}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-xs font-black">
               {cookingOrders.length}
@@ -444,7 +501,7 @@ export const KitchenKDSView: React.FC = () => {
           <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
             {cookingOrders.length === 0 ? (
               <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                El horno está libre para nuevas pizzas
+                {workflow.emptyColumn2Text}
               </div>
             ) : (
               cookingOrders.map(renderOrderCard)
@@ -456,7 +513,7 @@ export const KitchenKDSView: React.FC = () => {
         <div className={`space-y-3 ${mobileStage !== 'listo' ? 'hidden md:block' : ''}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-500/30">
             <span className="font-bold text-xs uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-500" /> 3. Listos para Despacho
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" /> {workflow.column3Title}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-zinc-950 text-xs font-black">
               {readyOrders.length}
@@ -466,7 +523,7 @@ export const KitchenKDSView: React.FC = () => {
           <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
             {readyOrders.length === 0 ? (
               <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                No hay pizzas esperando recojo o motorizado
+                {workflow.emptyColumn3Text}
               </div>
             ) : (
               readyOrders.map(renderOrderCard)

@@ -507,7 +507,21 @@ if ($action === 'save-branding') {
             ? $body['themePreference']
             : 'dark';
 
-        $cust['appName'] = trim((string)($body['appName'] ?? 'Khalessi Pizza')) ?: 'Khalessi Pizza';
+        $allowedVerticals = ['pizzeria', 'burgers', 'restaurant', 'cafe', 'retail', 'pharmacy', 'custom'];
+        $businessVertical = in_array(($body['businessVertical'] ?? 'pizzeria'), $allowedVerticals, true)
+            ? (string)$body['businessVertical']
+            : 'pizzeria';
+
+        $cust['businessVertical'] = $businessVertical;
+        if (!empty($body['collapsedLogo'])) {
+            $cust['collapsedLogo'] = mb_substr(trim((string)$body['collapsedLogo']), 0, 8, 'UTF-8');
+        }
+        if (isset($body['operationsWorkflow']) && is_array($body['operationsWorkflow'])) {
+            $cust['operationsWorkflow'] = $body['operationsWorkflow'];
+            $cust['operationsWorkflow']['vertical'] = $businessVertical;
+        }
+
+        $cust['appName'] = trim((string)($body['appName'] ?? 'Mi Negocio ERP')) ?: 'Mi Negocio ERP';
         $cust['slogan'] = trim((string)($body['slogan'] ?? 'El sabor artesanal respaldado por tecnología ágil'));
         if (!empty($body['logoLight'])) {
             $cust['logoLight'] = trim((string)$body['logoLight']);

@@ -37,10 +37,13 @@ import {
   getAccessibleForeground,
   RADIUS_SCALE_MAP,
 } from '../utils/themeTokens';
+import { getWorkflowPreset } from '../utils/businessVerticals';
 
 export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
   appName: 'GastroERP',
   slogan: 'El sabor artesanal respaldado por tecnología ágil',
+  businessVertical: 'pizzeria',
+  operationsWorkflow: getWorkflowPreset('pizzeria'),
   logoLight: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=400&q=80',
   logoDark: 'https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&w=400&q=80',
   storeHeaderLogo: '',

@@ -107,9 +107,52 @@ export interface StoreSeoConfig {
   twitterHandle?: string;
 }
 
+export type BusinessVerticalId =
+  | 'pizzeria'
+  | 'burgers'
+  | 'restaurant'
+  | 'cafe'
+  | 'retail'
+  | 'pharmacy'
+  | 'custom';
+
+export interface WorkflowStageConfig {
+  enabled: boolean;
+  statusLabel: string;
+  shortLabel: string;
+  actionLabel: string;
+  fromStage1ActionLabel?: string;
+  emoji: string;
+}
+
+export interface OperationsWorkflowConfig {
+  vertical: BusinessVerticalId;
+  moduleLabel: string;
+  stationLabel: string;
+  mobileTabQueue: string;
+  mobileTabProgress: string;
+  mobileTabReady: string;
+  column1Title: string;
+  column2Title: string;
+  column3Title: string;
+  emptyColumn1Text: string;
+  emptyColumn2Text: string;
+  emptyColumn3Text: string;
+  stage1: WorkflowStageConfig;
+  stage2: WorkflowStageConfig;
+  readyActionLabel: string;
+  readyShortLabel: string;
+  deliveryDispatchLabel: string;
+  pickupDispatchLabel: string;
+  warningMinutes: number;
+  lateMinutes: number;
+}
+
 export interface TenantCustomization {
   appName: string;
   slogan?: string;
+  businessVertical?: BusinessVerticalId;
+  operationsWorkflow?: OperationsWorkflowConfig;
   logoLight?: string;
   logoDark?: string;
   storeHeaderLogo?: string;

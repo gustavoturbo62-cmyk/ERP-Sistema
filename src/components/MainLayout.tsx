@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { useSettings } from '../context/SettingsContext';
+import { resolveOperationsWorkflow } from '../utils/businessVerticals';
 import { useRBAC, erpModuleToMainModuleId } from '../context/RBACContext';
 import { useHR } from '../context/HRContext';
 import { useOrderCatalog } from '../context/OrderCatalogContext';
@@ -241,6 +242,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
     dispatchToast,
     unreadNotificationsCount,
   } = useSettings();
+  const operationsWorkflow = resolveOperationsWorkflow(customization);
 
   const [isProfileMediaPickerOpen, setIsProfileMediaPickerOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -1749,7 +1751,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
-              title="Cocina KDS"
+              title={operationsWorkflow.moduleLabel}
             >
               <Flame
                 className="h-4 w-4 shrink-0 transition-colors"
@@ -1757,7 +1759,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               />
               {(!sidebarCollapsed || mobileMenuOpen) && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Cocina KDS</span>
+                  <span className="truncate">{operationsWorkflow.moduleLabel}</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold">
                     {(() => {
                       const activeKitchenCount = orders.filter(
@@ -1766,7 +1768,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                           o.status === 'en_cocina' ||
                           o.status === 'en_horno'
                       ).length;
-                      return activeKitchenCount > 0 ? `${activeKitchenCount} en cola 🔥` : 'Horno 🔥';
+                      return activeKitchenCount > 0
+                        ? `${activeKitchenCount} en cola`
+                        : operationsWorkflow.mobileTabProgress;
                     })()}
                   </span>
                 </div>
@@ -1774,7 +1778,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </button>
             )}
 
-            {/* Estación de Cocina Button */}
+            {/* Estación de Cocina / Operativa Button */}
             {canAccessModule('kitchen_station') && (
             <button
               type="button"
@@ -1789,7 +1793,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
-              title="Estación de Cocina (Preparación, Recetario, Mermas y Turno)"
+              title={`${operationsWorkflow.stationLabel} (Preparación, Recetario, Mermas y Turno)`}
             >
               <ChefHat
                 className="h-4 w-4 shrink-0 transition-colors"
@@ -1797,7 +1801,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               />
               {(!sidebarCollapsed || mobileMenuOpen) && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Estación de Cocina</span>
+                  <span className="truncate">{operationsWorkflow.stationLabel}</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-700 dark:text-purple-300 font-bold">
                     Chef
                   </span>

@@ -1,7 +1,14 @@
 import React, { useId, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { PermissionGate } from '../common/PermissionGate';
-import { Sparkles, RotateCcw, Upload, Image as ImageIcon, Save, Store, Trash2 } from 'lucide-react';
+import { Sparkles, RotateCcw, Upload, Image as ImageIcon, Save, Store, Trash2, Workflow, SlidersHorizontal } from 'lucide-react';
+import { BusinessVerticalId, OperationsWorkflowConfig } from '../../types/settings';
+import {
+  ALL_VERTICAL_LIST,
+  BUSINESS_VERTICAL_PRESETS,
+  getWorkflowPreset,
+  resolveOperationsWorkflow,
+} from '../../utils/businessVerticals';
 
 type LogoField = 'logoLight' | 'logoDark' | 'storeHeaderLogo' | 'favicon';
 
@@ -150,6 +157,33 @@ export const IdentityTab: React.FC = () => {
   const lightLogoInputId = `${baseId}-light-logo`;
   const darkLogoInputId = `${baseId}-dark-logo`;
   const faviconInputId = `${baseId}-favicon-logo`;
+
+  const activeWorkflow = resolveOperationsWorkflow(customization);
+  const activeVertical: BusinessVerticalId = activeWorkflow.vertical;
+
+  const handleSelectVertical = (verticalId: BusinessVerticalId) => {
+    const preset = BUSINESS_VERTICAL_PRESETS[verticalId];
+    const nextWorkflow = getWorkflowPreset(verticalId);
+    updateCustomization({
+      businessVertical: verticalId,
+      operationsWorkflow: nextWorkflow,
+      collapsedLogo: preset.emoji,
+    });
+    dispatchToast(
+      `Rubro aplicado: ${preset.name}`,
+      `El flujo operativo (${nextWorkflow.moduleLabel}) cargó sus etapas y botones predeterminados.`,
+      'success'
+    );
+  };
+
+  const updateWorkflow = (patch: Partial<OperationsWorkflowConfig>) => {
+    updateCustomization({
+      operationsWorkflow: {
+        ...activeWorkflow,
+        ...patch,
+      },
+    });
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -620,6 +654,218 @@ export const IdentityTab: React.FC = () => {
                     onChange={e => handleFileUpload(e, 'favicon')}
                   />
                 </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Rubro del Negocio y Flujo Operativo (KDS / Despacho) */}
+        <div className="saas-card p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 flex items-center gap-2">
+                <Workflow className="h-4 w-4" style={{ color: customization.primaryColor }} />
+                Rubro del Negocio y Flujo Operativo (KDS / Despacho)
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                Adapta los botones, columnas y etiquetas del monitor de pedidos a tu giro de negocio (pizzería, hamburguesas, restaurante, cafetería, tienda de ropa, farmacia o personalizado).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectVertical(activeVertical)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl saas-btn-secondary whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Restaurar Preset
+            </button>
+          </div>
+
+          {/* Selector de Rubro */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {ALL_VERTICAL_LIST.map((preset) => {
+              const selected = activeVertical === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectVertical(preset.id)}
+                  className={`text-left rounded-xl p-3.5 border transition-all ${
+                    selected
+                      ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 hover:border-zinc-300 dark:hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xl">{preset.emoji}</span>
+                    {selected && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
+                        Activo
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 font-semibold text-xs text-zinc-900 dark:text-white">
+                    {preset.name}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2">
+                    {preset.description}
+                  </p>
+                  <div className="mt-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800 text-[10px] font-medium text-zinc-600 dark:text-zinc-300 truncate">
+                    {preset.workflow.stage1.actionLabel}
+                    {preset.workflow.stage2.enabled ? ` → ${preset.workflow.stage2.shortLabel}` : ''}
+                    {' → Listo'}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Personalización fina de etiquetas y etapas */}
+          <div className="saas-subcard p-4 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-white">
+                <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
+                Personalizar Botones, Columnas y Tiempos de Alerta
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={activeWorkflow.stage2.enabled}
+                  onChange={(e) =>
+                    updateWorkflow({
+                      stage2: { ...activeWorkflow.stage2, enabled: e.target.checked },
+                    })
+                  }
+                  className="rounded border-zinc-400 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Usar Etapa Intermedia 2 (ej. Horno / Empaque)</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Nombre del Módulo (Menú)
+                </label>
+                <input
+                  type="text"
+                  value={activeWorkflow.moduleLabel}
+                  onChange={(e) => updateWorkflow({ moduleLabel: e.target.value })}
+                  placeholder="Ej. Cocina KDS / Monitor de Despacho"
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Botón Etapa 1 (Inicio)
+                </label>
+                <input
+                  type="text"
+                  value={activeWorkflow.stage1.actionLabel}
+                  onChange={(e) =>
+                    updateWorkflow({
+                      stage1: { ...activeWorkflow.stage1, actionLabel: e.target.value },
+                    })
+                  }
+                  placeholder="Ej. Preparar Masa / Iniciar Picking"
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Botón Final (Listo)
+                </label>
+                <input
+                  type="text"
+                  value={activeWorkflow.readyActionLabel}
+                  onChange={(e) => updateWorkflow({ readyActionLabel: e.target.value })}
+                  placeholder="Ej. ¡Pedido Listo! Avisar Despacho ✅"
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+
+              {activeWorkflow.stage2.enabled && (
+                <>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                      Botón Rápido Etapa 2
+                    </label>
+                    <input
+                      type="text"
+                      value={activeWorkflow.stage2.actionLabel}
+                      onChange={(e) =>
+                        updateWorkflow({
+                          stage2: { ...activeWorkflow.stage2, actionLabel: e.target.value },
+                        })
+                      }
+                      placeholder="Ej. Al Horno 🔥 / Empaquetar 📦"
+                      className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                      Etiqueta Estado Etapa 2 (Tracking)
+                    </label>
+                    <input
+                      type="text"
+                      value={activeWorkflow.stage2.statusLabel}
+                      onChange={(e) =>
+                        updateWorkflow({
+                          stage2: { ...activeWorkflow.stage2, statusLabel: e.target.value },
+                        })
+                      }
+                      placeholder="Ej. En Horno a la Leña / Empaquetado"
+                      className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Título Columna 2 (En Proceso)
+                </label>
+                <input
+                  type="text"
+                  value={activeWorkflow.column2Title}
+                  onChange={(e) => updateWorkflow({ column2Title: e.target.value })}
+                  placeholder="Ej. 2. En Proceso / 2. Picking y Empaque"
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Alerta Amarilla (Minutos)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={240}
+                  value={activeWorkflow.warningMinutes}
+                  onChange={(e) =>
+                    updateWorkflow({ warningMinutes: Math.max(1, Number(e.target.value) || 12) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
+                  Alerta Roja / Retraso (Minutos)
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  max={480}
+                  value={activeWorkflow.lateMinutes}
+                  onChange={(e) =>
+                    updateWorkflow({ lateMinutes: Math.max(2, Number(e.target.value) || 20) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
               </div>
             </div>
           </div>

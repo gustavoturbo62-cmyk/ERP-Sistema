@@ -96,9 +96,11 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
   const totpErrorId = useId();
 
   const slides = customization.loginConfig.slides;
-  const activeLogo = isDarkResolved
-    ? customization.logoDark || customization.logoLight
-    : customization.logoLight || customization.logoDark;
+  const loginBrandIcon =
+    customization.favicon ||
+    (isDarkResolved
+      ? customization.logoDark || customization.logoLight
+      : customization.logoLight || customization.logoDark);
   const actionColor = customization.loginConfig.buttonColor || customization.primaryColor;
   const actionForeground = getAccessibleForeground(actionColor);
   const appInitial = (customization.appName || 'K').trim().slice(0, 1).toUpperCase();
@@ -405,11 +407,11 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
         {/* Minimal Top Header — Brand Only */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            {activeLogo ? (
+            {loginBrandIcon ? (
               <img
-                src={activeLogo}
+                src={loginBrandIcon}
                 alt={customization.appName}
-                className="h-8 w-8 rounded-lg object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
+                className="h-8 w-8 rounded-lg object-contain p-0.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0"
               />
             ) : (
               <div

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261203161924",
-  "builtAt": "2026-12-03T16:19:24.613Z",
-  "commitSha": "c8b8bf8",
-  "message": "feat(hr,settings): historial de asistencia por usuario con foto y GPS, boton boleta en legajos, limpiar pestanas RRHH y corregir modal de guardar al cambiar tema — release 20261202173447",
+  "buildId": "20261203195735",
+  "builtAt": "2026-12-03T19:57:35.416Z",
+  "commitSha": "9035d9a",
+  "message": "feat(store,dialogs): pulido movil completo, animaciones UI, toasts no intrusivos de tienda (8 estilos y 6 posiciones) — release 20261203161924",
   "totalFiles": 138,
-  "manifestSha256": "be5f407c3b524d6797e0e200cef4705cfad9a83d7011c71b8646ac8da7376b9e"
+  "manifestSha256": "05e365023ae4aa55c04a140b82bc1355da11676eb96012d979786778b5c2a306"
 }

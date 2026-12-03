@@ -3,6 +3,7 @@ import { Order, OrderStatus } from '../../types/catalog';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
 import {
   X,
   Receipt,
@@ -40,23 +41,6 @@ interface StoreCustomerOrdersDrawerProps {
 
 type OrdersFilter = 'activos' | 'historial' | 'todos';
 
-const DELIVERY_STEPS: { key: OrderStatus; label: string; short: string; Icon: React.ElementType }[] = [
-  { key: 'recibido', label: 'Pedido Recibido', short: 'Recibido', Icon: Receipt },
-  { key: 'en_cocina', label: 'Preparando Masa', short: 'Cocina', Icon: ChefHat },
-  { key: 'en_horno', label: 'Horno a la Leña', short: 'Horno', Icon: Flame },
-  { key: 'listo', label: 'Listo para Despacho', short: 'Listo', Icon: PackageCheck },
-  { key: 'en_ruta', label: 'Motorizado en Ruta', short: 'En Ruta', Icon: Bike },
-  { key: 'entregado', label: 'Pedido Entregado', short: 'Entregado', Icon: CheckCircle2 },
-];
-
-const PICKUP_STEPS: { key: OrderStatus; label: string; short: string; Icon: React.ElementType }[] = [
-  { key: 'recibido', label: 'Pedido Recibido', short: 'Recibido', Icon: Receipt },
-  { key: 'en_cocina', label: 'Preparando Masa', short: 'Cocina', Icon: ChefHat },
-  { key: 'en_horno', label: 'Horno a la Leña', short: 'Horno', Icon: Flame },
-  { key: 'listo', label: 'Listo para Recojo en Tienda', short: 'Listo', Icon: PackageCheck },
-  { key: 'entregado', label: 'Entregado en Tienda', short: 'Entregado', Icon: CheckCircle2 },
-];
-
 function isPickupOrder(order: Order): boolean {
   const addr = (order.deliveryAddress || '').toLowerCase();
   return (
@@ -88,7 +72,59 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
 }) => {
   const { currentCustomer, customerOrders } = useStoreCustomer();
   const { addToCart, lastRealtimeSyncAt } = useOrderCatalog();
-  const { tenants, dispatchToast } = useSettings();
+  const { tenants, dispatchToast, customization } = useSettings();
+  const workflow = resolveOperationsWorkflow(customization);
+
+  const deliverySteps = useMemo(() => {
+    const base: { key: OrderStatus; label: string; short: string; Icon: React.ElementType }[] = [
+      { key: 'recibido', label: 'Pedido Recibido', short: 'Recibido', Icon: Receipt },
+      {
+        key: 'en_cocina',
+        label: workflow.stage1.statusLabel,
+        short: workflow.stage1.shortLabel,
+        Icon: ChefHat,
+      },
+    ];
+    if (workflow.stage2.enabled) {
+      base.push({
+        key: 'en_horno',
+        label: workflow.stage2.statusLabel,
+        short: workflow.stage2.shortLabel,
+        Icon: Flame,
+      });
+    }
+    base.push(
+      { key: 'listo', label: 'Listo para Despacho', short: 'Listo', Icon: PackageCheck },
+      { key: 'en_ruta', label: 'En Ruta / Delivery', short: 'En Ruta', Icon: Bike },
+      { key: 'entregado', label: 'Pedido Entregado', short: 'Entregado', Icon: CheckCircle2 }
+    );
+    return base;
+  }, [workflow]);
+
+  const pickupSteps = useMemo(() => {
+    const base: { key: OrderStatus; label: string; short: string; Icon: React.ElementType }[] = [
+      { key: 'recibido', label: 'Pedido Recibido', short: 'Recibido', Icon: Receipt },
+      {
+        key: 'en_cocina',
+        label: workflow.stage1.statusLabel,
+        short: workflow.stage1.shortLabel,
+        Icon: ChefHat,
+      },
+    ];
+    if (workflow.stage2.enabled) {
+      base.push({
+        key: 'en_horno',
+        label: workflow.stage2.statusLabel,
+        short: workflow.stage2.shortLabel,
+        Icon: Flame,
+      });
+    }
+    base.push(
+      { key: 'listo', label: 'Listo para Recojo en Tienda', short: 'Listo', Icon: PackageCheck },
+      { key: 'entregado', label: 'Entregado en Tienda', short: 'Entregado', Icon: CheckCircle2 }
+    );
+    return base;
+  }, [workflow]);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -219,7 +255,7 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
       );
     }
 
-    const steps = isPickupOrder(order) ? PICKUP_STEPS : DELIVERY_STEPS;
+    const steps = isPickupOrder(order) ? pickupSteps : deliverySteps;
     const currentStep = steps.find(s => s.key === order.status) || steps[0];
 
     return (
@@ -244,7 +280,7 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
     }
 
     const pickup = isPickupOrder(order);
-    const steps = pickup ? PICKUP_STEPS : DELIVERY_STEPS;
+    const steps = pickup ? pickupSteps : deliverySteps;
     const activeIndex = Math.max(
       0,
       steps.findIndex(s => s.key === order.status)

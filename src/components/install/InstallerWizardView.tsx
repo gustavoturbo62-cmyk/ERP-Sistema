@@ -18,6 +18,12 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { FACTORY_TEMPLATES } from '../../context/StoreBuilderContext';
+import { BusinessVerticalId } from '../../types/settings';
+import {
+  BUSINESS_VERTICAL_PRESETS,
+  INSTALLER_VERTICAL_LIST,
+  getWorkflowPreset,
+} from '../../utils/businessVerticals';
 
 interface InstallerWizardViewProps {
   onNavigateToStore: () => void;
@@ -99,8 +105,9 @@ export const InstallerWizardView: React.FC<InstallerWizardViewProps> = ({
   const [adminPin, setAdminPin] = useState('230895');
   const [dbInstalled, setDbInstalled] = useState(false);
 
-  // Paso 2: Identidad y Logos
-  const [appName, setAppName] = useState('Khalessi Pizza');
+  // Paso 2: Rubro del Negocio, Identidad y Logos
+  const [businessVertical, setBusinessVertical] = useState<BusinessVerticalId>('pizzeria');
+  const [appName, setAppName] = useState('Mi Pizzería ERP');
   const [slogan, setSlogan] = useState('El sabor artesanal respaldado por tecnología ágil');
   const [primaryColor, setPrimaryColor] = useState('#f97316');
   const [themePreference, setThemePreference] = useState<'dark' | 'light' | 'system'>('dark');
@@ -109,6 +116,22 @@ export const InstallerWizardView: React.FC<InstallerWizardViewProps> = ({
   const [storeHeaderLogo, setStoreHeaderLogo] = useState('');
   const [favicon, setFavicon] = useState('');
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+
+  const handleSelectInstallerVertical = (verticalId: BusinessVerticalId) => {
+    const prevPreset = BUSINESS_VERTICAL_PRESETS[businessVertical];
+    const nextPreset = BUSINESS_VERTICAL_PRESETS[verticalId];
+    setBusinessVertical(verticalId);
+    // Si el usuario aún conserva los valores sugeridos del rubro anterior, actualizarlos automáticamente
+    if (!appName.trim() || appName === prevPreset.suggestedAppName || appName === 'Khalessi Pizza') {
+      setAppName(nextPreset.suggestedAppName);
+    }
+    if (!slogan.trim() || slogan === prevPreset.suggestedSlogan) {
+      setSlogan(nextPreset.suggestedSlogan);
+    }
+    if (primaryColor.toLowerCase() === prevPreset.suggestedColor.toLowerCase()) {
+      setPrimaryColor(nextPreset.suggestedColor);
+    }
+  };
 
   // Paso 3: Theme de la Tienda
   const [storeTemplateId, setStoreTemplateId] = useState(FACTORY_TEMPLATES[0]?.id || 'tpl-artesanal-dark');
@@ -271,12 +294,17 @@ export const InstallerWizardView: React.FC<InstallerWizardViewProps> = ({
   const handleSaveBrandingAndTheme = async () => {
     setBusy(true);
     setFeedback(null);
+    const activePreset = BUSINESS_VERTICAL_PRESETS[businessVertical];
+    const operationsWorkflow = getWorkflowPreset(businessVertical);
     try {
       const res = await fetch('/api/install.php?action=save-branding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          appName: appName.trim() || 'Khalessi Pizza',
+          businessVertical,
+          collapsedLogo: activePreset.emoji,
+          operationsWorkflow,
+          appName: appName.trim() || activePreset.suggestedAppName,
           slogan: slogan.trim(),
           logoLight: logoLight.trim(),
           logoDark: logoDark.trim(),
@@ -644,14 +672,64 @@ export const InstallerWizardView: React.FC<InstallerWizardViewProps> = ({
             </div>
           )}
 
-          {/* PASO 2: MARCA, LOGOS, FAVICON Y COLOR */}
+          {/* PASO 2: RUBRO DEL NEGOCIO, MARCA, LOGOS, FAVICON Y COLOR */}
           {step === 2 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-lg font-bold text-white">2. Identidad Visual, Logos, Favicon y Color</h2>
+                <h2 className="text-lg font-bold text-white">2. Rubro del Negocio, Identidad Visual y Logos</h2>
                 <p className="text-sm text-zinc-400">
-                  Las imágenes subidas se guardan físicamente en <code className="text-zinc-200">public/uploads/branding/</code>.
+                  Elige el rubro para precargar el flujo operativo (KDS / Despacho), etiquetas y botones. Las imágenes subidas se guardan en <code className="text-zinc-200">public/uploads/branding/</code>.
                 </p>
+              </div>
+
+              {/* Selector de Rubro del Negocio */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                    Rubro / Giro del Negocio
+                  </label>
+                  <span className="text-[11px] text-orange-400 font-medium">
+                    Flujo: {BUSINESS_VERTICAL_PRESETS[businessVertical].workflow.stage1.actionLabel}
+                    {BUSINESS_VERTICAL_PRESETS[businessVertical].workflow.stage2.enabled
+                      ? ` → ${BUSINESS_VERTICAL_PRESETS[businessVertical].workflow.stage2.shortLabel}`
+                      : ''}
+                    {' → Listo'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {INSTALLER_VERTICAL_LIST.map((preset) => {
+                    const selected = businessVertical === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectInstallerVertical(preset.id)}
+                        className={`text-left rounded-xl border p-3.5 transition-all ${
+                          selected
+                            ? 'border-orange-500 bg-orange-500/15 ring-1 ring-orange-500/40'
+                            : 'border-zinc-800 bg-zinc-950/70 hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xl">{preset.emoji}</span>
+                          {selected && (
+                            <span className="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                              Seleccionado
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-2 text-xs font-bold text-white">{preset.name}</div>
+                        <p className="mt-0.5 text-[11px] text-zinc-400 line-clamp-2">
+                          {preset.description}
+                        </p>
+                        <div className="mt-2 pt-2 border-t border-zinc-800/80 text-[10px] text-zinc-300 truncate">
+                          {preset.workflow.moduleLabel}: {preset.workflow.stage1.shortLabel}
+                          {preset.workflow.stage2.enabled ? ` → ${preset.workflow.stage2.shortLabel}` : ''} → Listo
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

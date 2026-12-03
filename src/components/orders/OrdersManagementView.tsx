@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useId, useMemo } from 'react';
 import { Order, OrderChannel, OrderStatus } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
 import { useRBAC } from '../../context/RBACContext';
 import { ThermalTicketBuilderModal } from '../pos/ThermalTicketBuilderModal';
 import { printThermalTicket } from '../../utils/thermalPrinter';
@@ -119,6 +120,27 @@ export const OrdersManagementView: React.FC = () => {
     dispatchToast,
     logAuditEvent,
   } = useSettings();
+  const operationsWorkflow = resolveOperationsWorkflow(customization);
+  const statusOptions = useMemo(() => {
+    const list: { value: OrderStatus; label: string; dotClass: string }[] = [
+      { value: 'recibido', label: 'Recibido', dotClass: 'bg-sky-500' },
+      { value: 'en_cocina', label: operationsWorkflow.stage1.shortLabel, dotClass: 'bg-amber-500' },
+    ];
+    if (operationsWorkflow.stage2.enabled) {
+      list.push({
+        value: 'en_horno',
+        label: operationsWorkflow.stage2.shortLabel,
+        dotClass: 'bg-orange-500',
+      });
+    }
+    list.push(
+      { value: 'listo', label: 'Listo', dotClass: 'bg-teal-500' },
+      { value: 'en_ruta', label: 'En ruta', dotClass: 'bg-indigo-500' },
+      { value: 'entregado', label: 'Entregado', dotClass: 'bg-emerald-500' },
+      { value: 'cancelado', label: 'Cancelado', dotClass: 'bg-zinc-400' }
+    );
+    return list;
+  }, [operationsWorkflow]);
   const { currentUser } = useRBAC();
 
   const [selectedBranch, setSelectedBranch] = useState<string>(
@@ -960,7 +982,7 @@ export const OrdersManagementView: React.FC = () => {
                     onChange={(e) => updateOrderStatus(liveOrder.id, e.target.value as OrderStatus)}
                     className="h-9 px-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500 transition-colors"
                   >
-                    {STATUS_OPTIONS.map((st) => (
+                    {statusOptions.map((st) => (
                       <option key={st.value} value={st.value}>
                         {st.label}
                       </option>
@@ -1125,7 +1147,7 @@ export const OrdersManagementView: React.FC = () => {
                     className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white"
                   >
                     <option value="all">Todos los estados</option>
-                    {STATUS_OPTIONS.map((st) => (
+                    {statusOptions.map((st) => (
                       <option key={st.value} value={st.value}>
                         {st.label}
                       </option>
@@ -1273,7 +1295,7 @@ export const OrdersManagementView: React.FC = () => {
                   }
                   className="h-8 px-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400 transition-colors"
                 >
-                  {STATUS_OPTIONS.map((st) => (
+                  {statusOptions.map((st) => (
                     <option key={st.value} value={st.value}>
                       {st.label}
                     </option>
