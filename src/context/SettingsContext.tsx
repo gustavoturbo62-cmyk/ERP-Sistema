@@ -63,6 +63,8 @@ export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
   toastVariant: 'island',
   toastStacking: true,
   toastPosition: 'top-center',
+  storeToastVariant: 'micro-pill',
+  storeToastPosition: 'top-center',
   toastAudioTheme: 'chime',
   modalStyle: 'halo',
   enforceNoNativeDialogs: true,
@@ -550,6 +552,7 @@ export interface ToastItem {
   scope: NotificationSurfaceScope;
   pinned?: boolean;
   createdAt: number;
+  durationMs?: number;
 }
 
 export interface ToastDispatchOptions {
@@ -1874,6 +1877,13 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       return;
     }
 
+    const durationMs =
+      targetScope === 'storefront'
+        ? type === 'warning' || type === 'error'
+          ? 4200
+          : 2800
+        : 5200;
+
     setToasts(prev => {
       const next: ToastItem = {
         id,
@@ -1883,6 +1893,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
         scope: targetScope,
         pinned: isPinned,
         createdAt,
+        durationMs,
       };
       // Newest toast sits at the front (index 0) for 3D Dynamic Island stacking
       return [next, ...prev].slice(0, 8);
@@ -1914,7 +1925,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     if (!isPinned) {
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
-      }, 5200);
+      }, durationMs);
     }
   }, [
     customization.toastAudioTheme,

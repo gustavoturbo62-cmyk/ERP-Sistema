@@ -38,7 +38,9 @@ import {
   showOrderStatusNotification,
   applyStoreSeoAndOpenGraph,
 } from '../../utils/pwaManager';
-import { ToastContainer } from '../common/ToastContainer';
+import { useBottomSheetSwipe } from '../../utils/useBottomSheetSwipe';
+import { triggerHaptic } from '../../utils/haptics';
+import { StoreToastContainer } from './StoreToastContainer';
 import { SystemNoticeModal } from '../common/SystemNoticeModal';
 import { StorefrontSkeleton } from '../common/AppSurfaceSkeleton';
 import { StoreBlockRenderer, getStoreCategories } from './StorefrontWidgets';
@@ -121,6 +123,7 @@ import {
   Edit3,
   Store,
   ChevronDown,
+  ChevronRight,
   Bike,
   LocateFixed,
   Receipt,
@@ -1078,27 +1081,28 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     return () => observer.disconnect();
   }, [activeCategory, isBuilderOpen, latestActiveCustomerOrder?.id]);
 
-  // Swipe-to-close gesture state for mobile Cart bottom sheet
-  const cartTouchStartYRef = useRef<number | null>(null);
-  const [cartSwipeOffset, setCartSwipeOffset] = useState(0);
-  const handleCartTouchStart = (e: React.TouchEvent) => {
-    if (window.innerWidth >= 768) return;
-    cartTouchStartYRef.current = e.touches[0]?.clientY ?? null;
-  };
-  const handleCartTouchMove = (e: React.TouchEvent) => {
-    if (cartTouchStartYRef.current === null) return;
-    const delta = (e.touches[0]?.clientY ?? 0) - cartTouchStartYRef.current;
-    if (delta > 0) {
-      setCartSwipeOffset(Math.min(delta, 240));
-    }
-  };
-  const handleCartTouchEnd = () => {
-    if (cartSwipeOffset > 80) {
-      setIsCartOpen(false);
-    }
-    cartTouchStartYRef.current = null;
-    setCartSwipeOffset(0);
-  };
+  // Unified swipe-to-close gestures for mobile Cart & Quick Checkout bottom sheets
+  const { sheetStyle: cartSheetStyle, handleProps: cartSwipeProps } = useBottomSheetSwipe({
+    onClose: () => setIsCartOpen(false),
+  });
+  const { sheetStyle: checkoutSheetStyle, handleProps: checkoutSwipeProps } = useBottomSheetSwipe({
+    onClose: () => setIsCheckoutModalOpen(false),
+  });
+
+  // Compact mobile header state on scroll to maximize vertical catalog space on 6" screens
+  const [isMobileHeaderCompact, setIsMobileHeaderCompact] = useState(false);
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      setIsMobileHeaderCompact(prev => {
+        if (!prev && y > 56) return true;
+        if (prev && y < 20) return false;
+        return prev;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Active branch real-time distance & dynamic delivery fee by km bracket
   const activeBranchDistanceKm = useMemo(
@@ -1198,6 +1202,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       totalPrice: unitPrice,
     };
     addToCart(quickItem);
+    triggerHaptic('add');
     dispatchSeasonalBurst();
     setRecentUpsellIds(prev => ({ ...prev, [prod.id]: true }));
     window.setTimeout(() => {
@@ -1205,6 +1210,63 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     }, 900);
     dispatchToast('¡Sumado al pedido!', `Se agregó ${prod.name} a tu bolsa.`, 'success');
   };
+
+  const handleAdjustSimpleCartQty = useCallback(
+    (prod: Product, delta: 1 | -1) => {
+      const existingItem = cartItems.find(
+        item =>
+          item.productId === prod.id &&
+          item.subOptions.length === 0 &&
+          item.extras.length === 0 &&
+          !item.notes
+      );
+
+      if (delta === -1) {
+        if (!existingItem) return;
+        if (existingItem.quantity <= 1) {
+          removeFromCart(existingItem.itemId);
+        } else {
+          updateCartItemQty(existingItem.itemId, existingItem.quantity - 1);
+        }
+        return;
+      }
+
+      if (existingItem) {
+        updateCartItemQty(existingItem.itemId, existingItem.quantity + 1);
+        return;
+      }
+
+      const defaultSize =
+        prod.productType !== 'apparel' && prod.hasSizes
+          ? prod.sizes.find(s => s.isDefault && s.enabled) || prod.sizes.find(s => s.enabled)
+          : undefined;
+      const unitPrice = defaultSize
+        ? resolveSizePrice(prod, defaultSize, activeTenant.id)
+        : resolveProductBasePrice(prod, activeTenant.id);
+
+      addToCart({
+        itemId: `quick-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        productId: prod.id,
+        productName: prod.name,
+        productImage: prod.imageUrl,
+        size: defaultSize
+          ? {
+              id: defaultSize.id,
+              name: defaultSize.name,
+              slices: defaultSize.slices,
+              price: unitPrice,
+            }
+          : undefined,
+        subOptions: [],
+        extras: [],
+        unitPrice,
+        quantity: 1,
+        totalPrice: unitPrice,
+      });
+      dispatchSeasonalBurst();
+    },
+    [cartItems, activeTenant.id, addToCart, removeFromCart, updateCartItemQty]
+  );
 
   const handleApplyCouponCode = () => {
     setCouponError(null);
@@ -1730,10 +1792,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             ...(activeTemplate.headerConfig?.bgColor ? { backgroundColor: activeTemplate.headerConfig.bgColor } : {}),
             ...(activeTemplate.headerConfig?.textColor ? { color: activeTemplate.headerConfig.textColor } : {}),
           }}
-          className={`sticky top-0 z-30 border-b px-3.5 sm:px-6 lg:px-8 py-2 sm:py-2.5 transition-colors ${
+          className={`sticky top-0 z-30 border-b erp-mobile-safe-top px-3.5 sm:px-6 lg:px-8 transition-[padding,box-shadow,background-color] duration-200 ${
+            isMobileHeaderCompact ? 'py-1.5 sm:py-2.5' : 'py-2 sm:py-2.5'
+          } ${
             isLightTheme
-              ? 'bg-white border-zinc-200 text-zinc-900 shadow-[0_1px_10px_rgba(0,0,0,0.03)]'
-              : 'bg-neutral-950 border-neutral-800 text-neutral-100'
+              ? 'bg-white/95 backdrop-blur-md border-zinc-200 text-zinc-900 shadow-[0_1px_10px_rgba(0,0,0,0.03)]'
+              : 'bg-neutral-950/95 backdrop-blur-md border-neutral-800 text-neutral-100'
           }`}
         >
           {/* Screen-reader & ViewTransition focus anchor (no visible title clutter) */}
@@ -1807,7 +1871,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                       {qrTableContext.tableName}
                     </span>
                   </span>
-                  <span className="mt-1 flex items-center gap-1 min-w-0">
+                  <span
+                    className={`${
+                      isMobileHeaderCompact ? 'mt-0 md:mt-1' : 'mt-1'
+                    } flex items-center gap-1 min-w-0`}
+                  >
                     <MapPin
                       aria-hidden="true"
                       className="w-3.5 h-3.5 shrink-0"
@@ -1834,7 +1902,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                   }`}
                 >
                   <span
-                    className={`text-[10px] font-bold leading-none flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`text-[10px] font-bold leading-none items-center gap-1.5 whitespace-nowrap ${
+                      isMobileHeaderCompact ? 'hidden md:flex' : 'flex'
+                    } ${
                       isLightTheme ? 'text-zinc-500' : 'text-neutral-400'
                     }`}
                   >
@@ -1861,7 +1931,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                     </span>
                   </span>
 
-                  <span className="mt-1 flex items-center gap-1 min-w-0">
+                  <span
+                    className={`${
+                      isMobileHeaderCompact ? 'mt-0 md:mt-1' : 'mt-1'
+                    } flex items-center gap-1 min-w-0`}
+                  >
                     <MapPin
                       aria-hidden="true"
                       className="w-3.5 h-3.5 shrink-0"
@@ -1923,19 +1997,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
 
             {/* ZONE C (Right): Adaptive Actions per Form Factor */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* Mobile (< 768px): Single Clean Search Circle (zero crowding) */}
+              {/* Mobile (< 768px): Single Clean Search Circle (>=44px touch target) */}
               <button
                 type="button"
                 aria-label="Buscar productos en la carta"
-                onClick={() => setIsSearchOpen(true)}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setIsSearchOpen(true);
+                }}
                 style={{ touchAction: 'manipulation' }}
-                className={`md:hidden h-10 w-10 min-w-[40px] rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                className={`md:hidden kh-tactile h-11 w-11 min-w-[44px] rounded-full border flex items-center justify-center transition-colors shrink-0 ${
                   isLightTheme
                     ? 'bg-zinc-100 border-zinc-200 text-zinc-700 active:bg-zinc-200'
                     : 'bg-neutral-900 border-neutral-800 text-neutral-200 active:bg-neutral-800'
                 }`}
               >
-                <Search aria-hidden="true" className="w-4 h-4" />
+                <Search aria-hidden="true" className="w-[18px] h-[18px]" />
               </button>
 
               {/* Tablet (768px - 1023px): Spacious Search Pill (bottom capsule handles nav) */}
@@ -2124,6 +2201,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               onSelectProduct={(prod, imgEl) => navigateToProductSlug(prod, imgEl ?? null)}
               onQuickViewProduct={prod => setQuickViewProduct(prod)}
               onOpenLocationModal={() => setIsLocationModalOpen(true)}
+              onAdjustSimpleCartQty={handleAdjustSimpleCartQty}
             />
           ) : (
             activeTemplate.blocks.map((block, idx) => {
@@ -2304,7 +2382,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       }`}
     >
       <SeasonalOverlay surface="storefront" />
-      <ToastContainer scope="storefront" />
+      <StoreToastContainer
+        isLightTheme={isLightTheme}
+        accentColor={accentColor}
+        hasFloatingCartPill={totalCartUnits > 0 && !isCartOpen}
+      />
       <SystemNoticeModal />
 
       {/* =====================================================================
@@ -2496,12 +2578,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       >
         {isCartOpen && (
           <div
-            style={
-              cartSwipeOffset > 0
-                ? { transform: `translateY(${cartSwipeOffset}px)`, transition: 'none' }
-                : undefined
-            }
-            className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[88svh] md:h-full md:max-h-none overflow-hidden transition-[colors,transform] duration-200 ${
+            style={cartSheetStyle}
+            className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[90dvh] md:h-full md:max-h-none overflow-hidden transition-[colors,transform] duration-200 ${
               isLightTheme
                 ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
                 : 'bg-neutral-900 border-neutral-800 text-neutral-100'
@@ -2509,10 +2587,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           >
             {/* App Drag Handle (Mobile Only — supports swipe-down to close) */}
             <div
-              onTouchStart={handleCartTouchStart}
-              onTouchMove={handleCartTouchMove}
-              onTouchEnd={handleCartTouchEnd}
-              className="pt-3 pb-1 flex justify-center md:hidden touch-none cursor-grab active:cursor-grabbing"
+              {...cartSwipeProps}
+              className="pt-3 pb-1 flex justify-center md:hidden touch-pan-x cursor-grab active:cursor-grabbing"
             >
               <div
                 className={`w-11 h-1.5 rounded-full ${
@@ -2522,9 +2598,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             </div>
 
             <div
-              onTouchStart={handleCartTouchStart}
-              onTouchMove={handleCartTouchMove}
-              onTouchEnd={handleCartTouchEnd}
+              {...cartSwipeProps}
               className={`px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
                 isLightTheme ? 'bg-white border-zinc-200' : 'bg-neutral-900 border-neutral-800'
               }`}
@@ -3347,13 +3421,17 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       >
         {isCheckoutModalOpen && (
           <div
-            className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl overflow-hidden flex flex-col max-h-[90svh] md:h-full md:max-h-none transition-colors ${
+            style={checkoutSheetStyle}
+            className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] md:h-full md:max-h-none transition-[colors,transform] duration-200 ${
               isLightTheme
                 ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
                 : 'bg-neutral-900 border-neutral-800 text-neutral-100'
             }`}
           >
-            <div className="pt-3 pb-1 flex justify-center md:hidden">
+            <div
+              {...checkoutSwipeProps}
+              className="pt-3 pb-1 flex justify-center md:hidden touch-pan-x cursor-grab active:cursor-grabbing"
+            >
               <div
                 className={`w-11 h-1.5 rounded-full ${
                   isLightTheme ? 'bg-zinc-300' : 'bg-neutral-700'
@@ -3362,6 +3440,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             </div>
 
             <div
+              {...checkoutSwipeProps}
               className={`px-5 py-3.5 border-b flex items-center justify-between shrink-0 ${
                 isLightTheme ? 'bg-white border-zinc-200' : 'bg-neutral-900 border-neutral-800'
               }`}
@@ -4388,7 +4467,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       {orderConfirmed && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs">
           <div
-            className={`relative overflow-hidden w-full max-w-lg border rounded-t-3xl sm:rounded-3xl p-6 text-center space-y-4 shadow-2xl safe-bottom-bar ${
+            className={`kh-order-success-card relative overflow-hidden w-full max-w-lg border rounded-t-3xl sm:rounded-3xl p-6 text-center space-y-4 shadow-2xl safe-bottom-bar ${
               isLightTheme
                 ? 'bg-white border-zinc-200 text-zinc-900'
                 : 'bg-neutral-900 border-neutral-800 text-neutral-100'
@@ -4396,10 +4475,32 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           >
             <SeasonalCelebration />
             <div className="relative z-10 w-16 h-16 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/35 mx-auto flex items-center justify-center">
-              <CheckCircle2 aria-hidden="true" className="w-8 h-8" />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="w-8 h-8"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9.5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeOpacity="0.35"
+                />
+                <path
+                  d="M7.5 12.5l3 3 6-6.5"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="kh-check-draw-path"
+                />
+              </svg>
             </div>
 
-            <div>
+            <div className="kh-order-success-step-1">
               <span
                 className="text-xs font-bold uppercase tracking-wider"
                 style={{ color: accentColor }}
@@ -4417,7 +4518,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               {/* Live Status Chip inside Confirmation Modal */}
               {liveConfirmedOrder && (
                 <div
-                  className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-black ${
+                  className={`kh-order-success-step-2 mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-black ${
                     liveConfirmedOrder.paymentStatus === 'pendiente' &&
                     (liveConfirmedOrder.tableNumber || qrTableContext)
                       ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
@@ -4558,10 +4659,45 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
 
       {/* =====================================================================
           6. MODERN FLOATING APP CAPSULE NAVBAR (Mobile & Touch Tablet < 1024px)
-             Solid opaque pill with concentric Cart button & live status badges
+             + Live Cart Subtotal Pill when items > 0
           ===================================================================== */}
       {!isBuilderOpen && !activeSlugProduct && !isCheckoutPageOpen && !isCheckoutModalOpen && !qrTableContext && (
-        <div className="fixed inset-x-0 bottom-0 z-30 lg:hidden px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-1 pointer-events-none flex justify-center">
+        <div className="fixed inset-x-0 bottom-0 z-30 lg:hidden px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-1 pointer-events-none flex flex-col items-center gap-2">
+          {/* Compact Floating Cart Summary Pill (shows live subtotal without opening cart) */}
+          {totalCartUnits > 0 && !isCartOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setIsCartOpen(true);
+              }}
+              data-no-doodle="true"
+              data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+              style={{ touchAction: 'manipulation' }}
+              className={`store-btn-solid kh-tactile kh-cart-pill-enter pointer-events-auto w-full max-w-[400px] sm:max-w-[430px] min-h-[44px] px-4 py-2 rounded-full shadow-[0_10px_28px_rgba(0,0,0,0.28)] flex items-center justify-between gap-2 text-xs font-black ${
+                isCartPopping ? 'kh-cart-pop' : ''
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-black/20 flex items-center justify-center text-[11px] font-black tabular-nums shrink-0">
+                  {totalCartUnits}
+                </span>
+                <span className="truncate">Ver tu pedido</span>
+                {deliveryType === 'delivery' &&
+                  !dynamicDelivery.isOutOfRange &&
+                  resolvedDeliveryFee === 0 && (
+                    <span className="hidden xs:inline-flex px-1.5 py-0.5 rounded-full bg-black/15 text-[10px] font-extrabold shrink-0">
+                      Envío gratis
+                    </span>
+                  )}
+              </span>
+              <span className="inline-flex items-center gap-1 shrink-0 tabular-nums font-black text-[13px]">
+                <span>S/ {cartSubtotal.toFixed(2)}</span>
+                <ChevronRight aria-hidden="true" className="w-4 h-4 opacity-85" />
+              </span>
+            </button>
+          )}
+
           <nav
             aria-label="Navegación principal móvil y tablet"
             className={`pointer-events-auto w-full max-w-[400px] sm:max-w-[430px] rounded-full p-1.5 border grid grid-cols-5 items-center gap-0.5 transition-colors ${
@@ -4570,7 +4706,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                 : 'bg-neutral-900 border-neutral-700 text-neutral-300 shadow-[0_16px_38px_rgba(0,0,0,0.82)]'
             }`}
           >
-            {/* Slot 1: Carta */}
+            {/* Slot 1: Carta (scroll-to-top when already viewing Carta) */}
             <button
               type="button"
               aria-current={
@@ -4579,7 +4715,15 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                   : undefined
               }
               onClick={() => {
-                navigateToCategory('todos');
+                triggerHaptic('tap');
+                const alreadyOnCarta =
+                  !isOrdersOpen && !isProfileOpen && !isBenefitsOpen && !isCartOpen;
+                if (alreadyOnCarta && activeCategory === 'todos') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  navigateToCategory('todos');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
               }}
               style={{
                 color:
@@ -4605,6 +4749,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               type="button"
               aria-current={isOrdersOpen ? 'page' : undefined}
               onClick={() => {
+                triggerHaptic('tap');
                 setFocusedOrderId(null);
                 setIsOrdersOpen(true);
               }}
@@ -4641,7 +4786,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                 <button
                   type="button"
                   aria-label={`Abrir carrito (${totalCartUnits} productos)`}
-                  onClick={() => setIsCartOpen(true)}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setIsCartOpen(true);
+                  }}
                   data-no-doodle="true"
                   data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
                   style={{ touchAction: 'manipulation' }}
@@ -4666,7 +4814,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             <button
               type="button"
               aria-current={isBenefitsOpen ? 'page' : undefined}
-              onClick={() => setIsBenefitsOpen(true)}
+              onClick={() => {
+                triggerHaptic('tap');
+                setIsBenefitsOpen(true);
+              }}
               style={{
                 color: isBenefitsOpen ? accentColor : undefined,
                 touchAction: 'manipulation',
@@ -4687,7 +4838,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             <button
               type="button"
               aria-current={isProfileOpen ? 'page' : undefined}
-              onClick={() => setIsProfileOpen(true)}
+              onClick={() => {
+                triggerHaptic('tap');
+                setIsProfileOpen(true);
+              }}
               style={{
                 color: isProfileOpen || currentCustomer ? accentColor : undefined,
                 touchAction: 'manipulation',
@@ -4723,12 +4877,18 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
         </div>
       )}
 
-      {/* Active Order Push Notifications Prompt */}
+      {/* Active Order Push Notifications Prompt (coordinated vertical stack on mobile) */}
       {!pwaBannerDismissed &&
         !isBuilderOpen &&
         activeCustomerOrdersCount > 0 &&
         notifPermission === 'default' && (
-          <div className="fixed bottom-20 lg:bottom-5 left-4 z-40 max-w-xs rounded-2xl border border-zinc-200 dark:border-neutral-800 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md shadow-xl p-3 flex items-center gap-2.5">
+          <div
+            className={`fixed ${
+              totalCartUnits > 0
+                ? 'bottom-[196px] lg:bottom-5'
+                : 'bottom-[144px] lg:bottom-5'
+            } left-3 right-3 sm:right-auto sm:left-4 z-40 sm:max-w-xs rounded-2xl border border-zinc-200 dark:border-neutral-800 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md shadow-xl p-3 flex items-center gap-2.5 transition-all`}
+          >
             <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
               <Bell className="w-4 h-4" />
             </div>
@@ -4778,7 +4938,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               cartItems={cartItems}
               cartSubtotal={cartSubtotal}
               deliveryFee={resolvedDeliveryFee}
-              bottomOffsetClass="bottom-[88px] lg:bottom-6"
+              bottomOffsetClass={
+                totalCartUnits > 0 ? 'bottom-[140px] lg:bottom-6' : 'bottom-[88px] lg:bottom-6'
+              }
               isOpen={isOrderBotOpen}
               onOpenChange={setIsOrderBotOpen}
               mode="store"

@@ -1,0 +1,1 @@
+var e={tap:6,add:10,success:[10,30,14],warning:[16,40,16]};function t(t=`tap`){try{if(typeof window>`u`||typeof navigator>`u`||typeof navigator.vibrate!=`function`||window.matchMedia&&window.matchMedia(`(prefers-reduced-motion: reduce)`).matches)return;navigator.vibrate(e[t])}catch{}}export{t};

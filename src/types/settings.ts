@@ -4,6 +4,22 @@ export type SystemScaleSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 export type ContrastLevel = 'standard' | 'high' | 'ultra';
 export type ToastVariant = 'island' | 'card' | 'pill' | 'bordered' | 'minimal';
 export type ToastPosition = 'top-center' | 'top-right' | 'bottom-right' | 'bottom-center';
+export type StoreToastVariant =
+  | 'micro-pill'
+  | 'frosted-glass'
+  | 'notch-island'
+  | 'soft-tint'
+  | 'accent-bar'
+  | 'outline-mono'
+  | 'brand-chip'
+  | 'progress-slim';
+export type StoreToastPosition =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right';
 export type ToastAudioTheme = 'modern' | 'chime' | 'soft' | 'silent';
 export type BorderRadiusSize = 'sm' | 'md' | 'lg' | 'full';
 export type ModalStyle = 'halo' | 'frost' | 'executive' | 'minimalist';
@@ -119,6 +135,8 @@ export interface TenantCustomization {
   toastVariant: ToastVariant;
   toastStacking: boolean;
   toastPosition: ToastPosition;
+  storeToastVariant?: StoreToastVariant;
+  storeToastPosition?: StoreToastPosition;
   toastAudioTheme: ToastAudioTheme;
   modalStyle: ModalStyle;
   enforceNoNativeDialogs: boolean;

@@ -14,6 +14,7 @@ import { StoreInteractiveGames } from './StoreInteractiveGames';
 import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { AddToGoogleWalletButton } from '../benefits/AddToGoogleWalletButton';
 import { WebPushOptInBanner } from '../marketing/WebPushOptInBanner';
+import { useBottomSheetSwipe } from '../../utils/useBottomSheetSwipe';
 
 interface StoreBenefitsDrawerProps {
   isOpen: boolean;
@@ -78,6 +79,7 @@ export const StoreBenefitsDrawer: React.FC<StoreBenefitsDrawerProps> = ({
   }, [isOpen]);
 
   const activeCoupons = coupons.filter(c => c.isActive);
+  const { sheetStyle, handleProps } = useBottomSheetSwipe({ onClose });
 
   return (
     <dialog
@@ -94,14 +96,18 @@ export const StoreBenefitsDrawer: React.FC<StoreBenefitsDrawerProps> = ({
     >
       {isOpen && (
         <div
-          className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[92svh] md:h-full md:max-h-none overflow-hidden transition-colors ${
+          style={sheetStyle}
+          className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[92dvh] md:h-full md:max-h-none overflow-hidden transition-[colors,transform] duration-200 ${
             isLightTheme
               ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
               : 'bg-neutral-900 border-neutral-800 text-neutral-100'
           }`}
         >
-          {/* Mobile Drag Handle */}
-          <div className="pt-3 pb-1 flex justify-center md:hidden">
+          {/* Mobile Drag Handle (swipe-down to close) */}
+          <div
+            {...handleProps}
+            className="pt-3 pb-1 flex justify-center md:hidden touch-pan-x cursor-grab active:cursor-grabbing"
+          >
             <div
               className={`w-11 h-1.5 rounded-full ${
                 isLightTheme ? 'bg-zinc-300' : 'bg-neutral-700'
@@ -111,6 +117,7 @@ export const StoreBenefitsDrawer: React.FC<StoreBenefitsDrawerProps> = ({
 
           {/* Sticky Drawer Header */}
           <div
+            {...handleProps}
             className={`px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
               isLightTheme ? 'bg-white border-zinc-200' : 'bg-neutral-900 border-neutral-800'
             }`}

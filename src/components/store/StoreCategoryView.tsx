@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   List,
   MapPin,
+  Minus,
   Plus,
   Search,
   ShoppingBag,
@@ -16,6 +17,7 @@ import {
 import { OrderItem, Product } from '../../types/catalog';
 import { getStoreCategories, ProgressiveStoreImage } from './StorefrontWidgets';
 import { CategoryIconBadge } from '../common/CategoryIconBadge';
+import { triggerHaptic } from '../../utils/haptics';
 
 type CategorySortKey = 'featured' | 'price_asc' | 'price_desc';
 type CategoryViewMode = 'grid' | 'list';
@@ -33,6 +35,15 @@ export interface StoreCategoryViewProps {
   onSelectProduct: (product: Product, imgEl?: HTMLImageElement | null) => void;
   onQuickViewProduct: (product: Product) => void;
   onOpenLocationModal?: () => void;
+  onAdjustSimpleCartQty?: (product: Product, delta: 1 | -1) => void;
+}
+
+function isSimpleQuickAddProduct(product: Product): boolean {
+  if (product.productType === 'apparel') return false;
+  if (product.hasSizes && product.sizes.filter(s => s.enabled).length > 1) return false;
+  if (product.subOptions && product.subOptions.length > 0) return false;
+  if (product.allowedExtras && product.allowedExtras.length > 0) return false;
+  return true;
 }
 
 const STAGGER_DELAYS_MS = [0, 35, 65, 90, 115, 135, 155, 175];
@@ -60,6 +71,7 @@ export const StoreCategoryView: React.FC<StoreCategoryViewProps> = ({
   onSelectProduct,
   onQuickViewProduct,
   onOpenLocationModal,
+  onAdjustSimpleCartQty,
 }) => {
   const [localSearch, setLocalSearch] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -1016,45 +1028,98 @@ export const StoreCategoryView: React.FC<StoreCategoryViewProps> = ({
                           )}
                         </div>
 
-                        {/* Top-right Quick View Button (revealed on hover/focus on PC, always visible on touch) */}
+                        {/* Top-right Quick View Button (revealed on hover/focus on PC, >=44px touch target on mobile) */}
                         {!isUnavailable && (
                           <button
                             type="button"
                             aria-label={`Vista rápida de ${product.name}`}
                             onClick={e => {
                               e.stopPropagation();
+                              triggerHaptic('tap');
                               onQuickViewProduct(product);
                             }}
-                            className="kh-cat-card-quick kh-tactile absolute top-2 right-2 h-8 w-8 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                            className="kh-cat-card-quick kh-tactile absolute top-2 right-2 h-11 w-11 sm:h-9 sm:w-9 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/15 focus-visible:outline-2 focus-visible:outline-white"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                           </button>
                         )}
 
-                        {/* Live In-Cart Pill on image bottom-left */}
+                        {/* Live In-Cart Pill on image bottom-left (hidden on mobile when inline stepper is active) */}
                         {inCartQty > 0 && (
-                          <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-sm">
+                          <span
+                            className={`${
+                              onAdjustSimpleCartQty && isSimpleQuickAddProduct(product)
+                                ? 'hidden sm:inline-flex'
+                                : 'inline-flex'
+                            } absolute bottom-2 left-2 items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-sm`}
+                          >
                             <ShoppingBag className="w-2.5 h-2.5" />
                             <span>{inCartQty}</span>
                           </span>
                         )}
 
-                        {/* Mobile Floating Quick-Add Circle Button */}
-                        {!isUnavailable && (
-                          <button
-                            type="button"
-                            aria-label={`Agregar ${product.name}`}
-                            onClick={e => {
-                              e.stopPropagation();
-                              handleCardSelect(product, e);
-                            }}
-                            data-no-doodle="true"
-                            data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-                            className="sm:hidden store-btn-solid kh-tactile absolute bottom-2 right-2 h-9 w-9 rounded-full flex items-center justify-center shadow-md focus-visible:outline-2 focus-visible:outline-offset-2"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        )}
+                        {/* Mobile Floating Quick-Add (>=44px) or Inline Stepper for Simple Products */}
+                        {!isUnavailable &&
+                          (onAdjustSimpleCartQty && isSimpleQuickAddProduct(product) && inCartQty > 0 ? (
+                            <div
+                              onClick={e => e.stopPropagation()}
+                              className={`sm:hidden kh-stepper-expand absolute bottom-2 right-2 h-11 rounded-full flex items-center shadow-lg border overflow-hidden ${
+                                isLightTheme
+                                  ? 'bg-white/95 border-zinc-200 text-zinc-900'
+                                  : 'bg-neutral-900/95 border-neutral-700 text-white'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                aria-label={`Quitar una unidad de ${product.name}`}
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  triggerHaptic('tap');
+                                  onAdjustSimpleCartQty(product, -1);
+                                }}
+                                className="kh-tactile w-10 h-11 flex items-center justify-center active:bg-black/10 dark:active:bg-white/10"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <span className="min-w-[22px] text-center text-xs font-black tabular-nums">
+                                {inCartQty}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Sumar una unidad de ${product.name}`}
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  triggerHaptic('add');
+                                  onAdjustSimpleCartQty(product, 1);
+                                }}
+                                data-no-doodle="true"
+                                data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                                className="store-btn-solid kh-tactile w-10 h-11 flex items-center justify-center"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Agregar ${product.name}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                if (onAdjustSimpleCartQty && isSimpleQuickAddProduct(product)) {
+                                  triggerHaptic('add');
+                                  onAdjustSimpleCartQty(product, 1);
+                                } else {
+                                  triggerHaptic('tap');
+                                  handleCardSelect(product, e);
+                                }
+                              }}
+                              data-no-doodle="true"
+                              data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                              className="sm:hidden store-btn-solid kh-tactile absolute bottom-2 right-2 h-11 w-11 rounded-full flex items-center justify-center shadow-md focus-visible:outline-2 focus-visible:outline-offset-2"
+                            >
+                              <Plus className="w-5 h-5" />
+                            </button>
+                          ))}
                       </div>
 
                       {/* Card Body */}

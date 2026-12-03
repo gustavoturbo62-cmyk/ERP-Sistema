@@ -118,6 +118,7 @@ import {
   saveWhatsAppConfig,
   saveWhatsAppConversations,
   sendAgentWhatsAppReply,
+  sendOctuviaMessageReaction,
   sendMetaTemplateReply,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
@@ -658,6 +659,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
 
   const handleToggleReaction = (msgId: string, emoji: string) => {
     if (!activeConversation) return;
+    const targetMsg = activeConversation.messages.find((m) => m.id === msgId);
+    const wasExisting = Boolean(targetMsg?.reactions?.includes(emoji));
+
     updateConversations((prev) =>
       prev.map((c) => {
         if (c.id !== activeConversation.id) return c;
@@ -675,6 +679,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         };
       })
     );
+
+    if (activeConversation.channel === 'whatsapp' && msgId.startsWith('msg_')) {
+      void sendOctuviaMessageReaction({
+        config,
+        branchId: activeConversation.branchId || activeTenant.id,
+        messageId: msgId,
+        emoji,
+        remove: wasExisting,
+      });
+    }
   };
 
   const handleDeleteMessage = (msgId: string) => {
@@ -1282,6 +1296,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           mediaType: msg.mediaType,
           mediaUrl: msg.mediaUrl,
           mediaFilename: msg.mediaFilename,
+          replyToMessageId: replyRef?.id,
         });
       }
       return;

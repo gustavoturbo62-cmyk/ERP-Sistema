@@ -25,6 +25,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
+import { useBottomSheetSwipe } from '../../utils/useBottomSheetSwipe';
 
 interface StoreCustomerOrdersDrawerProps {
   isOpen: boolean;
@@ -279,9 +280,9 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
             }`}
           >
             <div
-              className="h-full rounded-full transition-all duration-500"
+              className="kh-order-progress-bar h-full w-full rounded-full"
               style={{
-                width: `${progressPct}%`,
+                transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
                 backgroundColor: accentColor,
               }}
             />
@@ -431,6 +432,8 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
     );
   };
 
+  const { sheetStyle, handleProps } = useBottomSheetSwipe({ onClose });
+
   return (
     <dialog
       ref={dialogRef}
@@ -446,14 +449,18 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
     >
       {isOpen && (
         <div
-          className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[92svh] md:h-full md:max-h-none overflow-hidden transition-colors ${
+          style={sheetStyle}
+          className={`rounded-t-3xl md:rounded-none border-t md:border-t-0 md:border-l shadow-2xl flex flex-col max-h-[92dvh] md:h-full md:max-h-none overflow-hidden transition-[colors,transform] duration-200 ${
             isLightTheme
               ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
               : 'bg-neutral-900 border-neutral-800 text-neutral-100'
           }`}
         >
-          {/* Mobile Drag Handle */}
-          <div className="pt-3 pb-1 flex justify-center md:hidden">
+          {/* Mobile Drag Handle (swipe-down to close) */}
+          <div
+            {...handleProps}
+            className="pt-3 pb-1 flex justify-center md:hidden touch-pan-x cursor-grab active:cursor-grabbing"
+          >
             <div
               className={`w-11 h-1.5 rounded-full ${
                 isLightTheme ? 'bg-zinc-300' : 'bg-neutral-700'
@@ -463,6 +470,7 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
 
           {/* Sticky Header */}
           <div
+            {...handleProps}
             className={`px-5 py-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
               isLightTheme
                 ? 'bg-white border-zinc-200 text-zinc-900'
@@ -529,7 +537,7 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
               /* ==============================================================
                  FULL ORDER DETAILS VIEW
                  ============================================================== */
-              <div className="space-y-4">
+              <div key={selectedOrder.id} className="kh-order-detail-enter space-y-4">
                 {/* Status + Live Stepper Card */}
                 <div
                   className={`p-4 rounded-2xl border space-y-3 ${

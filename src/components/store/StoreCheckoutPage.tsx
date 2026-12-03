@@ -648,7 +648,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
   };
 
   return (
-    <div className={`min-h-screen w-full max-w-full overflow-x-clip ${isLightTheme ? 'bg-zinc-50 text-zinc-900' : 'bg-neutral-950 text-white'} pb-16`}>
+    <div className={`min-h-[100dvh] store-checkout-scroll-safe w-full max-w-full overflow-x-clip ${isLightTheme ? 'bg-zinc-50 text-zinc-900' : 'bg-neutral-950 text-white'} pb-28 lg:pb-16`}>
       {/* Top Header Bar */}
       <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${isLightTheme ? 'bg-white/90 border-zinc-200' : 'bg-neutral-900/90 border-neutral-800'}`}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -752,7 +752,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                 <div className="relative">
                   <Search className="w-4 h-4 absolute left-3.5 top-3 text-zinc-400" />
                   <input
-                    type="text"
+                    type="search"
+                    enterKeyHint="search"
                     value={pointsLookupQuery}
                     onChange={(e) => setPointsLookupQuery(e.target.value)}
                     placeholder="Ingresa tu Nombre, DNI o Celular (ej. 987654321)"
@@ -902,6 +903,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                     </label>
                     <input
                       type="text"
+                      enterKeyHint="next"
                       placeholder="Ej: Dpto 302, Timbre B, dejar en portería"
                       value={deliveryReference}
                       onChange={e => setDeliveryReference(e.target.value)}
@@ -987,6 +989,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                             name="name"
                             type="text"
                             autoComplete="name"
+                            enterKeyHint="next"
                             required
                             placeholder="Tu nombre completo"
                             value={customerName}
@@ -1010,6 +1013,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                             type="tel"
                             inputMode="tel"
                             autoComplete="tel"
+                            enterKeyHint="next"
                             required
                             placeholder="987 654 321"
                             value={customerPhone}
@@ -1031,7 +1035,11 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                             id="checkout-customer-email"
                             name="email"
                             type="email"
+                            inputMode="email"
                             autoComplete="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            enterKeyHint="next"
                             placeholder="tu-correo@ejemplo.com"
                             value={customerEmail}
                             onChange={e => setCustomerEmail(e.target.value)}
@@ -1386,6 +1394,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      enterKeyHint="done"
                       placeholder="Ej: 849201"
                       value={yapeOperationCode}
                       onChange={e => setYapeOperationCode(e.target.value)}
@@ -1736,6 +1746,10 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    enterKeyHint="done"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Código de cupón o descuento"
                     value={couponCodeInput}
                     onChange={e => setCouponCodeInput(e.target.value)}
@@ -1902,6 +1916,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       <User className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
                       <input
                         type="text"
+                        autoComplete="name"
+                        enterKeyHint="next"
                         required
                         value={authName}
                         onChange={e => setAuthName(e.target.value)}
@@ -1920,6 +1936,9 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                         <Phone className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
                         <input
                           type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          enterKeyHint="next"
                           required
                           value={authPhone}
                           onChange={e => setAuthPhone(e.target.value)}
@@ -1935,6 +1954,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       </label>
                       <input
                         type="text"
+                        inputMode="numeric"
+                        enterKeyHint="next"
                         maxLength={8}
                         value={authDni}
                         onChange={e => setAuthDni(e.target.value)}
@@ -1954,6 +1975,11 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                   <Mail className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
                   <input
                     type={authModalTab === 'signup' ? 'email' : 'text'}
+                    inputMode={authModalTab === 'signup' ? 'email' : undefined}
+                    autoComplete={authModalTab === 'signup' ? 'email' : 'username'}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    enterKeyHint="next"
                     required
                     value={authEmail}
                     onChange={e => setAuthEmail(e.target.value)}
@@ -1971,6 +1997,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                   <Lock className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
                   <input
                     type={showAuthPwd ? 'text' : 'password'}
+                    autoComplete={authModalTab === 'signup' ? 'new-password' : 'current-password'}
+                    enterKeyHint="done"
                     required
                     value={authPassword}
                     onChange={e => setAuthPassword(e.target.value)}

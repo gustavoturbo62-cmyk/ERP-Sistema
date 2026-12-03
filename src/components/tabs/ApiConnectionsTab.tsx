@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Link2,
   PhoneCall,
   Plug,
   RefreshCw,
@@ -16,6 +17,8 @@ import {
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import {
+  OctuviaAccountSummary,
+  OctuviaTemplateItem,
   WhatsAppDeliveryLog,
   WhatsAppMetaCredentials,
   WhatsAppModuleConfig,
@@ -23,10 +26,14 @@ import {
 import {
   createDefaultWhatsAppConfig,
   createEmptyMetaCredentials,
+  createOctuviaConnectLink,
+  createOctuviaTemplate,
+  fetchOctuviaTemplates,
   getScheduleStatus,
   loadWhatsAppConfig,
   loadWhatsAppLogs,
   register360DialogWebhook,
+  registerOctuviaWebhook,
   saveWhatsAppConfig,
   syncWhatsAppConfigToServer,
   testMetaConnection,
@@ -52,6 +59,16 @@ export const ApiConnectionsTab: React.FC = () => {
   const [isTestingFacebook, setIsTestingFacebook] = useState(false);
   const [isTestingInstagram, setIsTestingInstagram] = useState(false);
   const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
+  const [isCreatingConnectLink, setIsCreatingConnectLink] = useState(false);
+  const [octuviaAccounts, setOctuviaAccounts] = useState<OctuviaAccountSummary[]>([]);
+  const [octuviaOnboardingMode, setOctuviaOnboardingMode] = useState<'cloud_api' | 'business_app'>('cloud_api');
+  const [octuviaTemplates, setOctuviaTemplates] = useState<OctuviaTemplateItem[]>([]);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplCategory, setNewTplCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
+  const [newTplLanguage, setNewTplLanguage] = useState('es');
+  const [newTplBody, setNewTplBody] = useState('Hola {{1}}, tu pedido #{{2}} está listo.');
   const [isSyncingServer, setIsSyncingServer] = useState(false);
 
   useEffect(() => {
@@ -92,28 +109,61 @@ export const ApiConnectionsTab: React.FC = () => {
   };
 
   const is360Provider = currentCreds.provider === '360dialog';
+  const isOctuviaProvider = currentCreds.provider === 'octuvia';
   const scheduleStatus = getScheduleStatus(config);
+
+  const handleSelectProvider = (nextProvider: 'meta_cloud' | '360dialog' | 'octuvia') => {
+    const patch: Partial<WhatsAppMetaCredentials> = { provider: nextProvider };
+    const url = String(currentCreds.webhookUrl || '');
+    if (nextProvider === 'octuvia' && url.endsWith('/api/whatsapp/webhook')) {
+      patch.webhookUrl = url.replace(/\/api\/whatsapp\/webhook$/, '/api/whatsapp/octuvia-webhook');
+    } else if (nextProvider !== 'octuvia' && url.endsWith('/api/whatsapp/octuvia-webhook')) {
+      patch.webhookUrl = url.replace(/\/api\/whatsapp\/octuvia-webhook$/, '/api/whatsapp/webhook');
+    }
+    updateCurrentCreds(patch);
+  };
 
   const handleTestMeta = async () => {
     setIsTestingMeta(true);
     const res = await testMetaConnection(currentCreds, config.realtimeServerUrl);
     setIsTestingMeta(false);
     if (res.ok) {
+      if (isOctuviaProvider && Array.isArray(res.accounts)) {
+        setOctuviaAccounts(res.accounts);
+        if (!currentCreds.octuviaAccountId && res.accounts.length > 0) {
+          updateCurrentCreds({
+            octuviaAccountId: res.accounts[0].id,
+            displayPhoneNumber: res.accounts[0].phoneNumber || currentCreds.displayPhoneNumber,
+          });
+        }
+      }
       dispatchToast(
-        is360Provider ? 'Conexión exitosa con 360dialog' : 'Conexión exitosa con Meta Cloud API',
-        is360Provider
-          ? `Canal validado${res.webhookUrl ? ` · Webhook actual: ${res.webhookUrl}` : ' · Listo para registrar webhook.'}`
-          : `Cuenta verificada: ${res.verifiedName || 'WhatsApp Business'} (${res.displayPhoneNumber || currentCreds.phoneNumberId})`,
+        isOctuviaProvider
+          ? 'Conexión exitosa con Octuvia API'
+          : is360Provider
+            ? 'Conexión exitosa con 360dialog'
+            : 'Conexión exitosa con Meta Cloud API',
+        isOctuviaProvider
+          ? `${res.verifiedName || 'Workspace validado'} · ${res.accounts?.length ?? 0} número(s) WhatsApp encontrados.`
+          : is360Provider
+            ? `Canal validado${res.webhookUrl ? ` · Webhook actual: ${res.webhookUrl}` : ' · Listo para registrar webhook.'}`
+            : `Cuenta verificada: ${res.verifiedName || 'WhatsApp Business'} (${res.displayPhoneNumber || currentCreds.phoneNumberId})`,
         'success'
       );
     } else {
       openNoticeModal({
-        title: is360Provider ? 'No se pudo validar con 360dialog' : 'No se pudo validar con Meta Graph API',
+        title: isOctuviaProvider
+          ? 'No se pudo validar con Octuvia API'
+          : is360Provider
+            ? 'No se pudo validar con 360dialog'
+            : 'No se pudo validar con Meta Graph API',
         message:
           res.error ||
-          (is360Provider
-            ? 'Verifica tu D360-API-KEY y que tu servidor Node.js esté activo.'
-            : 'Verifica tu Phone Number ID, Access Token y que tu servidor Node.js esté activo.'),
+          (isOctuviaProvider
+            ? 'Verifica tu API Key (octuvia_live_…) y que tu servidor Node.js esté activo.'
+            : is360Provider
+              ? 'Verifica tu D360-API-KEY y que tu servidor Node.js esté activo.'
+              : 'Verifica tu Phone Number ID, Access Token y que tu servidor Node.js esté activo.'),
         tone: 'danger',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -217,6 +267,163 @@ export const ApiConnectionsTab: React.FC = () => {
     }
   };
 
+  const handleRegisterOctuviaWebhook = async () => {
+    setIsRegisteringWebhook(true);
+    const res = await registerOctuviaWebhook(currentCreds, config.realtimeServerUrl);
+    setIsRegisteringWebhook(false);
+    if (res.ok) {
+      updateCurrentCreds({
+        ...(res.endpointId ? { octuviaWebhookEndpointId: res.endpointId } : {}),
+        ...(res.signingSecret ? { octuviaWebhookSecret: res.signingSecret } : {}),
+      });
+      dispatchToast(
+        res.updated ? 'Webhook actualizado en Octuvia' : 'Webhook registrado en Octuvia',
+        res.signingSecret
+          ? `Signing Secret guardado automáticamente (${res.signingSecret.slice(0, 12)}…). Recuerda pulsar "Guardar y Sincronizar con Servidor".`
+          : `Octuvia enviará eventos a: ${res.webhookUrl}`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudo registrar el Webhook en Octuvia',
+        message: res.error || 'Verifica tu API Key de Octuvia y que la URL del Webhook sea HTTPS pública.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleCreateOctuviaConnectLink = async () => {
+    if (!currentCreds.octuviaApiKey?.trim()) {
+      openNoticeModal({
+        title: 'API Key de Octuvia requerida',
+        message: 'Ingresa primero tu API Key (octuvia_live_…) antes de generar un Connect Link.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsCreatingConnectLink(true);
+    const returnUrl = typeof window !== 'undefined' ? window.location.href : 'https://tu-dominio.com/';
+    const res = await createOctuviaConnectLink({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      returnUrl,
+      onboarding: octuviaOnboardingMode,
+      reference: config.numberMode === 'per_branch' ? credsBranchId : 'central',
+      brandName: customization.appName,
+      primaryColor: customization.primaryColor,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsCreatingConnectLink(false);
+    if (res.ok && res.url) {
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+      dispatchToast(
+        'Connect Link de Octuvia creado',
+        'Se abrió el asistente de conexión en una nueva pestaña. Al terminar, pulsa "Probar Conexión Octuvia" para cargar el número.',
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudo crear el Connect Link',
+        message:
+          res.error ||
+          'Asegúrate de registrar el dominio de tu ERP en Octuvia → Configuración → Dominios de return_url.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleLoadOctuviaTemplates = async () => {
+    if (!currentCreds.octuviaApiKey?.trim() || !currentCreds.octuviaAccountId?.trim()) {
+      openNoticeModal({
+        title: 'Datos de Octuvia incompletos',
+        message: 'Ingresa tu API Key y selecciona un Account ID (acc_…) antes de sincronizar plantillas.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsLoadingTemplates(true);
+    const res = await fetchOctuviaTemplates({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      accountId: currentCreds.octuviaAccountId.trim(),
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsLoadingTemplates(false);
+    if (res.ok) {
+      setOctuviaTemplates(res.templates);
+      dispatchToast(
+        'Plantillas sincronizadas',
+        `Se cargaron ${res.templates.length} plantilla(s) WABA desde Octuvia.`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudieron cargar las plantillas',
+        message: res.error || 'Verifica tu API Key y Account ID de Octuvia.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleCreateOctuviaTemplate = async () => {
+    if (!currentCreds.octuviaApiKey?.trim() || !currentCreds.octuviaAccountId?.trim()) {
+      openNoticeModal({
+        title: 'Datos de Octuvia incompletos',
+        message: 'Ingresa tu API Key y selecciona un Account ID (acc_…) antes de crear una plantilla.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    if (!newTplName.trim() || !newTplBody.trim()) {
+      openNoticeModal({
+        title: 'Completa la plantilla',
+        message: 'El nombre (snake_case) y el texto del cuerpo son obligatorios.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsCreatingTemplate(true);
+    const res = await createOctuviaTemplate({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      accountId: currentCreds.octuviaAccountId.trim(),
+      name: newTplName.trim(),
+      category: newTplCategory,
+      language: newTplLanguage,
+      bodyText: newTplBody.trim(),
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsCreatingTemplate(false);
+    if (res.ok && res.template) {
+      setOctuviaTemplates((prev) => [res.template!, ...prev]);
+      setNewTplName('');
+      dispatchToast(
+        'Plantilla enviada a revisión',
+        `"${res.template.name}" quedó en estado ${res.template.status}. Meta la aprobará en breve.`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudo crear la plantilla',
+        message: res.error || 'Revisa que el nombre sea único en ese idioma y formato snake_case.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
   const handleSyncServer = async () => {
     setIsSyncingServer(true);
     const res = await syncWhatsAppConfigToServer({
@@ -291,7 +498,11 @@ export const ApiConnectionsTab: React.FC = () => {
               Conexiones API
             </h2>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-              {is360Provider ? '360dialog Oficial' : 'Meta Cloud API'}
+              {isOctuviaProvider
+                ? 'Octuvia API'
+                : is360Provider
+                  ? '360dialog Oficial'
+                  : 'Meta Cloud API'}
             </span>
             <span
               className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
@@ -306,7 +517,7 @@ export const ApiConnectionsTab: React.FC = () => {
             </span>
           </div>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Configura Meta WhatsApp Cloud API, 360dialog, Facebook Messenger, Instagram DM, horarios del bot y registro de envíos.
+            Configura Meta WhatsApp Cloud API, 360dialog, Octuvia API, Facebook Messenger, Instagram DM, horarios del bot y registro de envíos.
           </p>
         </div>
 
@@ -472,9 +683,11 @@ export const ApiConnectionsTab: React.FC = () => {
             <PhoneCall className="w-5 h-5 text-emerald-600" />
             <div>
               <h3 className="font-bold text-zinc-900 dark:text-white">
-                {is360Provider
-                  ? 'Credenciales 360dialog Cloud API (waba-v2.360dialog.io)'
-                  : 'Credenciales WhatsApp Cloud API (Meta for Developers)'}
+                {isOctuviaProvider
+                  ? 'Credenciales Octuvia API (api.octuvia.com/v1)'
+                  : is360Provider
+                    ? 'Credenciales 360dialog Cloud API (waba-v2.360dialog.io)'
+                    : 'Credenciales WhatsApp Cloud API (Meta for Developers)'}
               </h3>
               <p className="text-xs text-zinc-500">
                 {config.numberMode === 'centralized'
@@ -512,12 +725,12 @@ export const ApiConnectionsTab: React.FC = () => {
         </div>
 
         {/* Selector de proveedor oficial */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
-            onClick={() => updateCurrentCreds({ provider: 'meta_cloud' })}
+            onClick={() => handleSelectProvider('meta_cloud')}
             className={`p-3 rounded-xl border-2 text-left transition-all ${
-              !is360Provider
+              !is360Provider && !isOctuviaProvider
                 ? 'border-emerald-500 bg-emerald-500/10'
                 : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
             }`}
@@ -532,7 +745,7 @@ export const ApiConnectionsTab: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => updateCurrentCreds({ provider: '360dialog' })}
+            onClick={() => handleSelectProvider('360dialog')}
             className={`p-3 rounded-xl border-2 text-left transition-all ${
               is360Provider
                 ? 'border-emerald-500 bg-emerald-500/10'
@@ -546,10 +759,127 @@ export const ApiConnectionsTab: React.FC = () => {
               Solo requiere tu D360-API-KEY; soporta registro automático de webhook.
             </p>
           </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectProvider('octuvia')}
+            className={`p-3 rounded-xl border-2 text-left transition-all ${
+              isOctuviaProvider
+                ? 'border-violet-500 bg-violet-500/10'
+                : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
+            }`}
+          >
+            <div className="text-xs font-bold text-zinc-900 dark:text-white">
+              Octuvia API (Omnicanal + Coexistencia)
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Una API key para todas tus sedes, Connect Link y coexistencia con app móvil.
+            </p>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {is360Provider ? (
+          {isOctuviaProvider ? (
+            <>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Octuvia API Key (Bearer octuvia_live_…)
+                </label>
+                <input
+                  type="password"
+                  value={currentCreds.octuviaApiKey || ''}
+                  onChange={(e) => updateCurrentCreds({ octuviaApiKey: e.target.value.trim() })}
+                  placeholder="octuvia_live_..."
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Account ID del número WhatsApp (acc_…)
+                </label>
+                {octuviaAccounts.length > 0 ? (
+                  <select
+                    value={currentCreds.octuviaAccountId || ''}
+                    onChange={(e) => {
+                      const acc = octuviaAccounts.find((a) => a.id === e.target.value);
+                      updateCurrentCreds({
+                        octuviaAccountId: e.target.value,
+                        displayPhoneNumber: acc?.phoneNumber || currentCreds.displayPhoneNumber,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                  >
+                    <option value="">Selecciona un número conectado...</option>
+                    {octuviaAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({acc.phoneNumber || acc.id}) — {acc.status}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={currentCreds.octuviaAccountId || ''}
+                    onChange={(e) => updateCurrentCreds({ octuviaAccountId: e.target.value.trim() })}
+                    placeholder="Ej. acc_01J8Z3K4M5N6P7Q8R9S0T1U2V3"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Número visible (referencia interna)
+                </label>
+                <input
+                  type="text"
+                  value={currentCreds.displayPhoneNumber}
+                  onChange={(e) => updateCurrentCreds({ displayPhoneNumber: e.target.value.trim() })}
+                  placeholder="Ej. +51 999 888 777"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Webhook Signing Secret (whsec_… — valida X-Octuvia-Signature)
+                </label>
+                <input
+                  type="password"
+                  value={currentCreds.octuviaWebhookSecret || ''}
+                  onChange={(e) => updateCurrentCreds({ octuviaWebhookSecret: e.target.value.trim() })}
+                  placeholder="Se completa automáticamente al registrar webhook"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Modo de conexión para nuevos números (Connect Link)
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={octuviaOnboardingMode}
+                    onChange={(e) => setOctuviaOnboardingMode(e.target.value as 'cloud_api' | 'business_app')}
+                    className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
+                  >
+                    <option value="cloud_api">Solo Cloud API (Recomendado)</option>
+                    <option value="business_app">Coexistencia con WhatsApp Business App (QR)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleCreateOctuviaConnectLink}
+                    disabled={isCreatingConnectLink}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    {isCreatingConnectLink ? 'Creando...' : 'Conectar número'}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : is360Provider ? (
             <>
               <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
@@ -670,9 +1000,11 @@ export const ApiConnectionsTab: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
-              {is360Provider
-                ? 'URL del Webhook HTTPS (se registra en 360dialog)'
-                : 'URL del Webhook (configurar en Meta → WhatsApp → Configuration)'}
+              {isOctuviaProvider
+                ? 'URL del Webhook HTTPS (se registra en Octuvia → /api/whatsapp/octuvia-webhook)'
+                : is360Provider
+                  ? 'URL del Webhook HTTPS (se registra en 360dialog)'
+                  : 'URL del Webhook (configurar en Meta → WhatsApp → Configuration)'}
             </label>
             <div className="flex gap-2">
               <input
@@ -712,17 +1044,34 @@ export const ApiConnectionsTab: React.FC = () => {
             onClick={handleTestMeta}
             disabled={isTestingMeta}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
-            style={{ backgroundColor: '#25D366' }}
+            style={{ backgroundColor: isOctuviaProvider ? '#6D28D9' : '#25D366' }}
           >
             <CheckCircle2 className="w-4 h-4" />
             {isTestingMeta
-              ? is360Provider
-                ? 'Probando 360dialog...'
-                : 'Probando con Meta...'
-              : is360Provider
-                ? 'Probar Conexión 360dialog'
-                : 'Probar Conexión con Meta'}
+              ? isOctuviaProvider
+                ? 'Probando Octuvia...'
+                : is360Provider
+                  ? 'Probando 360dialog...'
+                  : 'Probando con Meta...'
+              : isOctuviaProvider
+                ? 'Probar Conexión y Cargar Números'
+                : is360Provider
+                  ? 'Probar Conexión 360dialog'
+                  : 'Probar Conexión con Meta'}
           </button>
+
+          {isOctuviaProvider && (
+            <button
+              type="button"
+              onClick={handleRegisterOctuviaWebhook}
+              disabled={isRegisteringWebhook}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <ExternalLink className="w-4 h-4" />
+              {isRegisteringWebhook ? 'Registrando...' : 'Registrar Webhook en Octuvia'}
+            </button>
+          )}
 
           {is360Provider && (
             <button
@@ -756,6 +1105,115 @@ export const ApiConnectionsTab: React.FC = () => {
             Restablecer valores
           </button>
         </div>
+
+        {/* Gestor de Plantillas WABA de Octuvia */}
+        {isOctuviaProvider && (
+          <div className="pt-4 mt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-zinc-900 dark:text-white">
+                  Plantillas WhatsApp (WABA vía Octuvia)
+                </h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Sincroniza plantillas aprobadas o envía nuevas plantillas a revisión de Meta directamente desde el ERP.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleLoadOctuviaTemplates}
+                disabled={isLoadingTemplates}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTemplates ? 'animate-spin' : ''}`} />
+                {isLoadingTemplates ? 'Sincronizando...' : 'Sincronizar Plantillas'}
+              </button>
+            </div>
+
+            {octuviaTemplates.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+                {octuviaTemplates.map((tpl) => (
+                  <div
+                    key={tpl.id || `${tpl.name}_${tpl.language}`}
+                    className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold font-mono text-zinc-900 dark:text-white truncate">
+                        {tpl.name}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
+                          tpl.status === 'APPROVED'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : tpl.status === 'REJECTED'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {tpl.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {tpl.category} · {tpl.language}
+                    </div>
+                    {tpl.bodyText && (
+                      <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2">{tpl.bodyText}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40 space-y-3">
+              <div className="text-xs font-bold text-zinc-800 dark:text-zinc-200">
+                Crear nueva plantilla (envía a revisión de Meta)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={newTplName}
+                  onChange={(e) => setNewTplName(e.target.value)}
+                  placeholder="nombre_en_snake_case"
+                  className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                />
+                <select
+                  value={newTplCategory}
+                  onChange={(e) => setNewTplCategory(e.target.value as 'UTILITY' | 'MARKETING' | 'AUTHENTICATION')}
+                  className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
+                >
+                  <option value="UTILITY">UTILITY (Pedidos / Avisos)</option>
+                  <option value="MARKETING">MARKETING (Promos)</option>
+                  <option value="AUTHENTICATION">AUTHENTICATION (OTP)</option>
+                </select>
+                <select
+                  value={newTplLanguage}
+                  onChange={(e) => setNewTplLanguage(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
+                >
+                  <option value="es">Español (es)</option>
+                  <option value="es_PE">Español Perú (es_PE)</option>
+                  <option value="en_US">Inglés (en_US)</option>
+                </select>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newTplBody}
+                  onChange={(e) => setNewTplBody(e.target.value)}
+                  placeholder="Ej. Hola {{1}}, tu pedido #{{2}} ya salió con el repartidor."
+                  className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateOctuviaTemplate}
+                  disabled={isCreatingTemplate}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {isCreatingTemplate ? 'Enviando...' : 'Enviar plantilla a revisión'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Canales Sociales Meta (Facebook Messenger & Instagram DM) */}

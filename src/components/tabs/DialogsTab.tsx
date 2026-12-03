@@ -1,7 +1,12 @@
-import React from 'react';
-import { useSettings } from '../../context/SettingsContext';
+import React, { useState } from 'react';
+import { useSettings, ToastItem } from '../../context/SettingsContext';
 import { PermissionGate } from '../common/PermissionGate';
 import { soundSynth } from '../../utils/audio';
+import {
+  StoreToastContainer,
+  STORE_TOAST_STYLES,
+  STORE_TOAST_POSITIONS,
+} from '../store/StoreToastContainer';
 import {
   Bell,
   Volume2,
@@ -14,8 +19,16 @@ import {
   Flame,
   Hand,
   MessageSquare,
+  Store,
 } from 'lucide-react';
-import { ToastPosition, ToastVariant, ToastAudioTheme, ModalStyle } from '../../types/settings';
+import {
+  ToastPosition,
+  ToastVariant,
+  StoreToastVariant,
+  StoreToastPosition,
+  ToastAudioTheme,
+  ModalStyle,
+} from '../../types/settings';
 
 export const DialogsTab: React.FC = () => {
   const {
@@ -30,6 +43,50 @@ export const DialogsTab: React.FC = () => {
   } = useSettings();
 
   const branchShort = activeTenant.name.replace('Gastro - ', '');
+
+  // Live preview state for Storefront micro-toasts (so admin can test without leaving ERP)
+  const [storePreviewToasts, setStorePreviewToasts] = useState<ToastItem[]>([]);
+  const activeStoreToastVariant: StoreToastVariant =
+    customization.storeToastVariant ?? 'micro-pill';
+  const activeStoreToastPosition: StoreToastPosition =
+    customization.storeToastPosition ?? 'top-center';
+
+  const triggerStoreToastPreview = (
+    type: ToastItem['type'] = 'success',
+    overrideVariant?: StoreToastVariant
+  ) => {
+    const id = `store-preview-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const sample =
+      type === 'warning'
+        ? { title: 'Pedido mínimo S/ 25.00', message: 'Te faltan S/ 6.00 para delivery.' }
+        : type === 'error'
+        ? { title: 'Cupón expirado', message: 'Prueba con otro código promocional.' }
+        : { title: '¡Agregado al pedido!', message: 'Pizza Pepperoni Grande (1x)' };
+    const durationMs = type === 'warning' || type === 'error' ? 4200 : 2800;
+
+    if (overrideVariant) {
+      updateCustomization({ storeToastVariant: overrideVariant });
+    }
+
+    setStorePreviewToasts(prev =>
+      [
+        {
+          id,
+          title: sample.title,
+          message: sample.message,
+          type,
+          scope: 'storefront' as const,
+          createdAt: Date.now(),
+          durationMs,
+        },
+        ...prev,
+      ].slice(0, 2)
+    );
+
+    window.setTimeout(() => {
+      setStorePreviewToasts(prev => prev.filter(t => t.id !== id));
+    }, durationMs);
+  };
 
   const handleTestIsland = () => {
     dispatchToast(
@@ -551,7 +608,176 @@ export const DialogsTab: React.FC = () => {
             })}
           </div>
         </div>
+
+        {/* 3. TOASTS DE LA TIENDA PÚBLICA (8 Estilos No Intrusivos + 6 Posiciones) */}
+        <div className="saas-card p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-100 flex items-center gap-2">
+                <Store className="h-4 w-4" style={{ color: customization.primaryColor }} />
+                3. Notificaciones Toast de la Tienda Pública (No Intrusivos)
+              </h3>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Independientes del ERP Admin. Compactos, descartables con swipe y coordinados con la cápsula móvil y el carrito.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => triggerStoreToastPreview('success')}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold saas-btn-primary whitespace-nowrap"
+              >
+                Probar Éxito
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerStoreToastPreview('warning')}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold saas-btn-secondary whitespace-nowrap"
+              >
+                Probar Aviso
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerStoreToastPreview('error')}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 transition-colors whitespace-nowrap"
+              >
+                Probar Error
+              </button>
+            </div>
+          </div>
+
+          {/* 8 Storefront Toast Styles */}
+          <div className="space-y-3">
+            <label className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 block">
+              Estilo Visual en Tienda (8 opciones)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              {STORE_TOAST_STYLES.map(style => {
+                const isSelected = activeStoreToastVariant === style.id;
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    onClick={() => triggerStoreToastPreview('success', style.id)}
+                    className={`p-3.5 rounded-2xl text-left flex flex-col justify-between gap-2 transition-all ${
+                      isSelected ? 'saas-option-active' : 'saas-option'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full">
+                      <span className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                        {style.name}
+                      </span>
+                      {style.badge ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 shrink-0">
+                          {style.badge}
+                        </span>
+                      ) : isSelected ? (
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: customization.primaryColor }}
+                        />
+                      ) : null}
+                    </div>
+                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">
+                      {style.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 6 Positions Visual Grid */}
+          <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
+                Posición en Pantalla (6 ubicaciones)
+              </label>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                En móvil (&lt;640px) izquierda/derecha se centran automáticamente para no pegarse al borde.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 max-w-2xl">
+              {STORE_TOAST_POSITIONS.map(pos => {
+                const isSelected = activeStoreToastPosition === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => {
+                      updateCustomization({ storeToastPosition: pos.id });
+                      triggerStoreToastPreview('success');
+                    }}
+                    className={`p-3 rounded-xl text-left flex flex-col gap-2 ${
+                      isSelected ? 'saas-option-active' : 'saas-option'
+                    }`}
+                  >
+                    {/* Mini screen indicator */}
+                    <div className="w-full h-10 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-100/70 dark:bg-zinc-950/60 p-1.5 flex flex-col justify-between">
+                      <div
+                        className={`flex ${
+                          pos.row === 'top' ? 'opacity-100' : 'opacity-0'
+                        } ${
+                          pos.col === 'left'
+                            ? 'justify-start'
+                            : pos.col === 'right'
+                            ? 'justify-end'
+                            : 'justify-center'
+                        }`}
+                      >
+                        <span
+                          className="h-1.5 w-8 rounded-full"
+                          style={{ backgroundColor: customization.primaryColor }}
+                        />
+                      </div>
+                      <div
+                        className={`flex ${
+                          pos.row === 'bottom' ? 'opacity-100' : 'opacity-0'
+                        } ${
+                          pos.col === 'left'
+                            ? 'justify-start'
+                            : pos.col === 'right'
+                            ? 'justify-end'
+                            : 'justify-center'
+                        }`}
+                      >
+                        <span
+                          className="h-1.5 w-8 rounded-full"
+                          style={{ backgroundColor: customization.primaryColor }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-bold text-zinc-900 dark:text-white truncate">
+                        {pos.label}
+                      </span>
+                      {isSelected && (
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: customization.primaryColor }}
+                        />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </PermissionGate>
+
+      {/* Live Preview Portal for Storefront Toasts */}
+      <StoreToastContainer
+        isLightTheme={customization.themePreference === 'light'}
+        accentColor={customization.primaryColor}
+        previewVariant={activeStoreToastVariant}
+        previewPosition={activeStoreToastPosition}
+        previewItems={storePreviewToasts}
+        onDismissPreview={id => setStorePreviewToasts(prev => prev.filter(t => t.id !== id))}
+      />
     </div>
   );
 };

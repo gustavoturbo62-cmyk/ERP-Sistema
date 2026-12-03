@@ -21,6 +21,7 @@ import {
 } from '../../utils/productPricing';
 import { toProductSlug } from '../../types/storeBuilder';
 import { shareStoreContent, updateDocumentShareMeta } from '../../utils/pwaManager';
+import { triggerHaptic } from '../../utils/haptics';
 import {
   ArrowLeft,
   ChevronDown,
@@ -1204,7 +1205,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
                 <details
                   open
                   onToggle={syncExpandAllState}
-                  className={`group rounded-3xl border overflow-hidden transition-all shadow-xs ${
+                  className={`kh-details-smooth group rounded-3xl border overflow-hidden transition-all shadow-xs ${
                     isLightTheme
                       ? 'bg-white border-zinc-200/90'
                       : 'bg-neutral-900 border-neutral-800'
@@ -1395,7 +1396,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
                       key={side.key}
                       open
                       onToggle={syncExpandAllState}
-                      className={`group rounded-3xl border overflow-hidden transition-all shadow-xs ${
+                      className={`kh-details-smooth group rounded-3xl border overflow-hidden transition-all shadow-xs ${
                         isLightTheme
                           ? 'bg-white border-zinc-200/90'
                           : 'bg-neutral-900 border-neutral-800'
@@ -1548,7 +1549,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
                       key={group.id}
                       open={group.openByDefault !== false}
                       onToggle={syncExpandAllState}
-                      className={`group rounded-3xl border overflow-hidden transition-all shadow-xs ${
+                      className={`kh-details-smooth group rounded-3xl border overflow-hidden transition-all shadow-xs ${
                         isLightTheme
                           ? 'bg-white border-zinc-200/90'
                           : 'bg-neutral-900 border-neutral-800'
@@ -2227,7 +2228,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               {enabledExtras.length > 0 && (
                 <details
                   onToggle={syncExpandAllState}
-                  className={`group rounded-3xl border overflow-hidden transition-all shadow-xs ${
+                  className={`kh-details-smooth group rounded-3xl border overflow-hidden transition-all shadow-xs ${
                     isLightTheme
                       ? 'bg-white border-zinc-200/90'
                       : 'bg-neutral-900 border-neutral-800'
@@ -2382,7 +2383,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               {/* 4. Kitchen Instructions Accordion */}
               <details
                 onToggle={syncExpandAllState}
-                className={`group rounded-3xl border overflow-hidden transition-all shadow-xs ${
+                className={`kh-details-smooth group rounded-3xl border overflow-hidden transition-all shadow-xs ${
                   isLightTheme
                     ? 'bg-white border-zinc-200/90'
                     : 'bg-neutral-900 border-neutral-800'
@@ -2488,18 +2489,21 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               type="button"
               aria-label="Disminuir cantidad"
               disabled={quantity <= 1}
-              onClick={() => setQuantity(q => Math.max(1, q - 1))}
+              onClick={() => {
+                triggerHaptic('tap');
+                setQuantity(q => Math.max(1, q - 1));
+              }}
               style={{ touchAction: 'manipulation' }}
               className={`${
-                forceMobileLayout ? 'w-8 h-8' : 'w-8 h-8 sm:w-10 sm:h-10'
-              } rounded-xl flex items-center justify-center disabled:opacity-30 active:scale-90 transition-transform`}
+                forceMobileLayout ? 'w-11 h-11' : 'w-11 h-11 sm:w-10 sm:h-10'
+              } kh-tactile rounded-xl flex items-center justify-center disabled:opacity-30 active:scale-90 transition-transform`}
             >
-              <Minus className={forceMobileLayout ? 'w-3.5 h-3.5' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+              <Minus className="w-4 h-4" />
             </button>
             <span
               className={`${
-                forceMobileLayout ? 'w-6 text-sm' : 'w-6 sm:w-8 text-sm sm:text-base'
-              } text-center font-black ${
+                forceMobileLayout ? 'w-7 text-sm' : 'w-7 sm:w-8 text-sm sm:text-base'
+              } text-center font-black tabular-nums ${
                 isLightTheme ? 'text-zinc-950' : 'text-white'
               }`}
             >
@@ -2508,13 +2512,16 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             <button
               type="button"
               aria-label="Aumentar cantidad"
-              onClick={() => setQuantity(q => q + 1)}
+              onClick={() => {
+                triggerHaptic('tap');
+                setQuantity(q => q + 1);
+              }}
               style={{ touchAction: 'manipulation' }}
               className={`${
-                forceMobileLayout ? 'w-8 h-8' : 'w-8 h-8 sm:w-10 sm:h-10'
-              } rounded-xl flex items-center justify-center active:scale-90 transition-transform`}
+                forceMobileLayout ? 'w-11 h-11' : 'w-11 h-11 sm:w-10 sm:h-10'
+              } kh-tactile rounded-xl flex items-center justify-center active:scale-90 transition-transform`}
             >
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Plus className="w-4 h-4" />
             </button>
           </div>
 
@@ -2523,9 +2530,12 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             type="button"
             disabled={!selectionValidation.valid}
             title={!selectionValidation.valid ? selectionValidation.reason : undefined}
-            onClick={handleAdd}
+            onClick={() => {
+              triggerHaptic('add');
+              handleAdd();
+            }}
             data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-            className="store-btn-solid flex-1 min-w-0 py-3 sm:py-3.5 px-3.5 sm:px-5 rounded-2xl font-black text-xs sm:text-base shadow-md active:scale-[0.98] transition-all flex items-center justify-between gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
+            className="store-btn-solid kh-tactile flex-1 min-w-0 min-h-[46px] py-3 sm:py-3.5 px-3.5 sm:px-5 rounded-2xl font-black text-xs sm:text-base shadow-md active:scale-[0.98] transition-all flex items-center justify-between gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
           >
             <span className="truncate">
               {selectionValidation.valid ? 'Agregar al Pedido' : selectionValidation.reason}

@@ -39,6 +39,7 @@ import {
   loadBotPreferences,
   saveBotPreferences,
 } from '../../utils/orderBotEngine';
+import { useBottomSheetSwipe } from '../../utils/useBottomSheetSwipe';
 
 export interface BotCheckoutSubmission {
   orderMode: 'delivery' | 'pickup' | 'salon' | 'takeaway';
@@ -817,6 +818,10 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
     : 'bg-zinc-950 border-zinc-800';
   const mutedText = isLightTheme ? 'text-zinc-500' : 'text-zinc-400';
 
+  const { sheetStyle: botSheetStyle, handleProps: botSwipeProps } = useBottomSheetSwipe({
+    onClose: () => setIsOpen(false),
+  });
+
   return (
     <>
       {/* Floating Trigger Button */}
@@ -825,8 +830,8 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Abrir asistente de pedidos"
-          className={`${hideFloatingOnMobile ? 'hidden lg:inline-flex' : 'inline-flex'} fixed right-4 ${bottomOffsetClass} z-40 items-center gap-2 px-3.5 py-2.5 rounded-full text-white text-xs font-semibold shadow-lg hover:opacity-95 transition-opacity whitespace-nowrap`}
-          style={{ backgroundColor: accentColor }}
+          className={`${hideFloatingOnMobile ? 'hidden lg:inline-flex' : 'inline-flex'} fixed right-4 ${bottomOffsetClass} z-40 items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-full text-white text-xs font-semibold shadow-lg hover:opacity-95 active:scale-95 transition-all whitespace-nowrap`}
+          style={{ backgroundColor: accentColor, touchAction: 'manipulation' }}
         >
           <MessageSquare className="w-4 h-4 shrink-0" />
           <span className="sm:hidden">Asistente</span>
@@ -843,11 +848,27 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
           onClick={() => setIsOpen(false)}
         >
           <div
+            style={botSheetStyle}
             onClick={e => e.stopPropagation()}
-            className={`w-full sm:max-w-md h-[86dvh] sm:h-[620px] rounded-t-3xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${surfaceBg}`}
+            className={`w-full sm:max-w-md h-[86dvh] sm:h-[620px] rounded-t-3xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden transition-transform duration-200 ${surfaceBg}`}
           >
+            {/* Mobile Drag Handle (swipe-down to close) */}
+            <div
+              {...botSwipeProps}
+              className={`pt-2.5 pb-1 flex justify-center sm:hidden touch-pan-x cursor-grab active:cursor-grabbing ${subSurfaceBg}`}
+            >
+              <div
+                className={`w-11 h-1.5 rounded-full ${
+                  isLightTheme ? 'bg-zinc-300' : 'bg-zinc-700'
+                }`}
+              />
+            </div>
+
             {/* Header */}
-            <div className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${subSurfaceBg}`}>
+            <div
+              {...botSwipeProps}
+              className={`px-4 py-3 border-b flex items-center justify-between gap-2 ${subSurfaceBg}`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
                   className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0"

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261202173447",
-  "builtAt": "2026-12-02T17:34:47.756Z",
-  "commitSha": "8431288",
-  "message": "fix(settings): habilitar scroll tactil horizontal y selector directo de pestanas en responsive — release 20261202171726",
-  "totalFiles": 134,
-  "manifestSha256": "f496891211bbad1694ecf8bd37f871b554c34561525ad54b64e778e5ae622888"
+  "buildId": "20261203161924",
+  "builtAt": "2026-12-03T16:19:24.613Z",
+  "commitSha": "c8b8bf8",
+  "message": "feat(hr,settings): historial de asistencia por usuario con foto y GPS, boton boleta en legajos, limpiar pestanas RRHH y corregir modal de guardar al cambiar tema — release 20261202173447",
+  "totalFiles": 138,
+  "manifestSha256": "be5f407c3b524d6797e0e200cef4705cfad9a83d7011c71b8646ac8da7376b9e"
 }

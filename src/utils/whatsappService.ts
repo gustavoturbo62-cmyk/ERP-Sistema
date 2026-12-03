@@ -5,6 +5,8 @@ import {
   InboxNoteItem,
   InboxQuickReply,
   InboxTagItem,
+  OctuviaAccountSummary,
+  OctuviaTemplateItem,
   OmnichannelType,
   WhatsAppAiAgentConfig,
   WhatsAppAiToolTrace,
@@ -71,6 +73,10 @@ export function createEmptyMetaCredentials(webhookBase?: string): WhatsAppMetaCr
     enabled: false,
     provider: 'meta_cloud',
     d360ApiKey: '',
+    octuviaApiKey: '',
+    octuviaAccountId: '',
+    octuviaWebhookSecret: '',
+    octuviaWebhookEndpointId: '',
     phoneNumberId: '',
     wabaId: '',
     accessToken: '',
@@ -86,6 +92,14 @@ export function hasActiveWhatsAppCredentials(creds: WhatsAppMetaCredentials | nu
   if (!creds || !creds.enabled) return false;
   if (creds.provider === '360dialog') {
     return Boolean(creds.d360ApiKey && creds.d360ApiKey.trim());
+  }
+  if (creds.provider === 'octuvia') {
+    return Boolean(
+      creds.octuviaApiKey &&
+        creds.octuviaApiKey.trim() &&
+        creds.octuviaAccountId &&
+        creds.octuviaAccountId.trim()
+    );
   }
   return Boolean(creds.phoneNumberId && creds.accessToken);
 }
@@ -773,7 +787,15 @@ export async function fetchWhatsAppServerState(
 export async function testMetaConnection(
   creds: WhatsAppMetaCredentials,
   serverBaseUrl?: string
-): Promise<{ ok: boolean; verifiedName?: string; displayPhoneNumber?: string; qualityRating?: string; webhookUrl?: string; error?: string }> {
+): Promise<{
+  ok: boolean;
+  verifiedName?: string;
+  displayPhoneNumber?: string;
+  qualityRating?: string;
+  webhookUrl?: string;
+  accounts?: OctuviaAccountSummary[];
+  error?: string;
+}> {
   const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/test-connection');
   try {
     const resp = await fetch(endpoint, {
@@ -783,6 +805,8 @@ export async function testMetaConnection(
       body: JSON.stringify({
         provider: creds.provider || 'meta_cloud',
         d360ApiKey: creds.d360ApiKey || '',
+        octuviaApiKey: creds.octuviaApiKey || '',
+        octuviaAccountId: creds.octuviaAccountId || '',
         phoneNumberId: creds.phoneNumberId,
         accessToken: creds.accessToken,
         apiVersion: creds.apiVersion || 'v25.0',
@@ -798,6 +822,7 @@ export async function testMetaConnection(
       displayPhoneNumber: data.displayPhoneNumber,
       qualityRating: data.qualityRating,
       webhookUrl: data.webhookUrl,
+      accounts: Array.isArray(data.accounts) ? data.accounts : undefined,
     };
   } catch (err) {
     return {
@@ -876,6 +901,197 @@ export async function register360DialogWebhook(
   }
 }
 
+export async function registerOctuviaWebhook(
+  creds: WhatsAppMetaCredentials,
+  serverBaseUrl?: string
+): Promise<{
+  ok: boolean;
+  endpointId?: string;
+  webhookUrl?: string;
+  signingSecret?: string;
+  updated?: boolean;
+  error?: string;
+}> {
+  const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/octuvia/register-webhook');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: creds.octuviaApiKey || '',
+        webhookUrl: creds.webhookUrl,
+        endpointId: creds.octuviaWebhookEndpointId || '',
+        description: 'Khalessi Pizza ERP — WhatsApp Omnicanal',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      endpointId: data.endpointId,
+      webhookUrl: data.webhookUrl || creds.webhookUrl,
+      signingSecret: data.signingSecret,
+      updated: Boolean(data.updated),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al registrar webhook en Octuvia',
+    };
+  }
+}
+
+export async function createOctuviaConnectLink(params: {
+  octuviaApiKey: string;
+  returnUrl: string;
+  onboarding?: 'cloud_api' | 'business_app';
+  reference?: string;
+  accountId?: string;
+  brandName?: string;
+  primaryColor?: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; id?: string; url?: string; expiresAt?: string; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/connect-link');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        returnUrl: params.returnUrl,
+        onboarding: params.onboarding || 'cloud_api',
+        reference: params.reference || '',
+        accountId: params.accountId || '',
+        brandName: params.brandName || '',
+        primaryColor: params.primaryColor || '',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      id: data.id,
+      url: data.url,
+      expiresAt: data.expiresAt,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al crear Connect Link en Octuvia',
+    };
+  }
+}
+
+export async function fetchOctuviaTemplates(params: {
+  octuviaApiKey: string;
+  accountId: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; templates: OctuviaTemplateItem[]; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/templates/list');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, templates: [], error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true, templates: Array.isArray(data.templates) ? data.templates : [] };
+  } catch (err) {
+    return {
+      ok: false,
+      templates: [],
+      error: err instanceof Error ? err.message : 'Error de red al listar plantillas en Octuvia',
+    };
+  }
+}
+
+export async function createOctuviaTemplate(params: {
+  octuviaApiKey: string;
+  accountId: string;
+  name: string;
+  language?: string;
+  category?: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+  bodyText: string;
+  exampleValues?: string[];
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; template?: OctuviaTemplateItem; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/templates/create');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId,
+        name: params.name,
+        language: params.language || 'es',
+        category: params.category || 'UTILITY',
+        bodyText: params.bodyText,
+        exampleValues: params.exampleValues || [],
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true, template: data.template };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al crear plantilla en Octuvia',
+    };
+  }
+}
+
+export async function sendOctuviaMessageReaction(params: {
+  config: WhatsAppModuleConfig;
+  branchId: string;
+  messageId: string;
+  emoji?: string;
+  remove?: boolean;
+}): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
+  const creds = resolveActiveCredentials(params.config, params.branchId);
+  if (!hasActiveWhatsAppCredentials(creds) || creds.provider !== 'octuvia') {
+    return { ok: false, simulated: true };
+  }
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/octuvia/reaction');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        branchId: params.branchId,
+        messageId: params.messageId,
+        emoji: params.emoji || '',
+        remove: Boolean(params.remove),
+        credentialsOverride: creds,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), simulated: Boolean(data?.simulated), error: data?.error };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al enviar reacción en Octuvia',
+    };
+  }
+}
+
 export async function sendMetaTemplateReply(params: {
   config: WhatsAppModuleConfig;
   branchId: string;
@@ -945,6 +1161,7 @@ export async function sendAgentWhatsAppReply(params: {
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   mediaFilename?: string;
+  replyToMessageId?: string;
 }): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
   const channel: OmnichannelType = params.channel || 'whatsapp';
   const isSocial = channel === 'facebook' || channel === 'instagram';
@@ -987,6 +1204,7 @@ export async function sendAgentWhatsAppReply(params: {
         mediaType: params.mediaType,
         mediaUrl: params.mediaUrl,
         mediaFilename: params.mediaFilename,
+        ...(params.replyToMessageId ? { replyToMessageId: params.replyToMessageId } : {}),
         ...(isSocial ? { socialCredentialsOverride: social } : { credentialsOverride: creds }),
       }),
     });

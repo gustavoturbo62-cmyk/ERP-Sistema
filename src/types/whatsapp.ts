@@ -75,12 +75,39 @@ export interface WhatsAppAiToolTrace {
   resultSummary: string;
 }
 
-export type WhatsAppApiProvider = 'meta_cloud' | '360dialog';
+export type WhatsAppApiProvider = 'meta_cloud' | '360dialog' | 'octuvia';
+
+export interface OctuviaAccountSummary {
+  id: string;
+  name: string;
+  platform: string;
+  status: string;
+  phoneNumber?: string;
+  wabaId?: string;
+  phoneNumberId?: string;
+  qualityRating?: string;
+}
+
+export interface OctuviaTemplateItem {
+  id: string;
+  name: string;
+  language: string;
+  category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION' | string;
+  status: 'APPROVED' | 'PENDING' | 'REJECTED' | string;
+  qualityScore?: string;
+  rejectionReason?: string;
+  bodyText?: string;
+  updatedAt?: string;
+}
 
 export interface WhatsAppMetaCredentials {
   enabled: boolean;
   provider?: WhatsAppApiProvider;
   d360ApiKey?: string;
+  octuviaApiKey?: string;
+  octuviaAccountId?: string;
+  octuviaWebhookSecret?: string;
+  octuviaWebhookEndpointId?: string;
   phoneNumberId: string;
   wabaId: string;
   accessToken: string;
