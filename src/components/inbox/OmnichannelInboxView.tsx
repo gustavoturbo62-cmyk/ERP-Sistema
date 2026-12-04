@@ -60,7 +60,13 @@ import {
   CheckSquare,
   MoreVertical,
   MailOpen,
+  MapPin,
+  ExternalLink,
+  RefreshCw,
+  Megaphone,
+  Phone,
 } from 'lucide-react';
+import { WhatsAppLocationCard } from './WhatsAppLocationCard';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
 import {
   TelegramDocumentCard,
@@ -115,6 +121,7 @@ import {
   evaluateAutoReplyTurn,
   deleteServerWhatsAppConversation,
   fetchWhatsAppServerState,
+  syncOctuviaConversations,
   getScheduleStatus,
   interpolateTemplateText,
   loadInboxNotes,
@@ -357,6 +364,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const [lightboxMedia, setLightboxMedia] = useState<{ url: string; filename?: string } | null>(null);
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
   const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
+  const [isImportingOctuvia, setIsImportingOctuvia] = useState(false);
+  const [isSendingLocation, setIsSendingLocation] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -905,6 +914,132 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         return { ...c, tags: next };
       })
     );
+  };
+
+  const handleImportFromOctuvia = async () => {
+    const creds =
+      config.numberMode === 'per_branch'
+        ? config.branchCredentials[activeTenant.id] || config.centralizedCredentials
+        : config.centralizedCredentials;
+    if (!creds?.octuviaApiKey?.trim()) {
+      dispatchToast('Octuvia no configurado', 'Configura tu API Key de Octuvia en Conexiones API.', 'warning');
+      return;
+    }
+    setIsImportingOctuvia(true);
+    const res = await syncOctuviaConversations({
+      octuviaApiKey: creds.octuviaApiKey.trim(),
+      accountId: creds.octuviaAccountId?.trim() || '',
+      limit: 25,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsImportingOctuvia(false);
+    if (!res.ok) {
+      dispatchToast('No se pudo importar desde Octuvia', res.error || 'Error de conexión.', 'error');
+      return;
+    }
+    if (Array.isArray(res.conversations) && res.conversations.length > 0) {
+      updateConversations((prev) => {
+        const next = [...prev];
+        for (const srv of res.conversations || []) {
+          const idx = next.findIndex(
+            (c) =>
+              c.id === srv.id ||
+              (c.channel === 'whatsapp' &&
+                normalizeWhatsAppPhone(c.customerPhone) === normalizeWhatsAppPhone(srv.customerPhone))
+          );
+          if (idx === -1) {
+            next.unshift({
+              ...srv,
+              channel: srv.channel || 'whatsapp',
+              branchId: srv.branchId || activeTenant.id,
+              tags: Array.isArray(srv.tags) ? srv.tags : [],
+              cart: Array.isArray(srv.cart) ? srv.cart : [],
+            });
+          } else {
+            const existing = next[idx];
+            const existingIds = new Set(existing.messages.map((m) => m.id));
+            const incoming = (srv.messages || []).filter((m) => !existingIds.has(m.id));
+            if (incoming.length > 0) {
+              next[idx] = {
+                ...existing,
+                customerName: srv.customerName || existing.customerName,
+                windowExpiresAt: srv.windowExpiresAt || existing.windowExpiresAt,
+                attribution: srv.attribution || existing.attribution,
+                lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+                messages: [...existing.messages, ...incoming].sort(
+                  (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+                ),
+              };
+            }
+          }
+        }
+        return next.sort((a, b) => Date.parse(b.lastMessageAt || '') - Date.parse(a.lastMessageAt || ''));
+      });
+    }
+    dispatchToast(
+      'Historial sincronizado',
+      `Se importaron ${res.imported || 0} conversación(es) recientes desde Octuvia.`,
+      'success'
+    );
+  };
+
+  const handleSendBranchLocation = async () => {
+    if (!activeConversation || isSendingLocation) return;
+    const lat = activeTenant.operations?.latitude;
+    const lng = activeTenant.operations?.longitude;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      dispatchToast(
+        'Sin coordenadas GPS',
+        `Configura la latitud y longitud de "${activeTenant.name}" en Sucursales y Locales.`,
+        'warning'
+      );
+      return;
+    }
+    const locPayload = {
+      lat: Number(lat),
+      lng: Number(lng),
+      name: `${customization.appName} — ${activeTenant.name}`,
+      address: activeTenant.operations?.address || '',
+    };
+    const msgId = `loc_${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    setIsSendingLocation(true);
+    updateConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== activeConversation.id) return c;
+        return {
+          ...c,
+          controlMode: 'human',
+          lastMessageAt: nowIso,
+          messages: [
+            ...c.messages,
+            {
+              id: msgId,
+              sender: 'agent',
+              senderName: currentUser?.name || 'Asesor',
+              text: `📍 ${locPayload.name}${locPayload.address ? ` — ${locPayload.address}` : ''}`,
+              timestamp: nowIso,
+              status: 'sent',
+              location: locPayload,
+            },
+          ],
+        };
+      })
+    );
+    const sendRes = await sendAgentWhatsAppReply({
+      config,
+      channel: activeConversation.channel,
+      branchId: activeConversation.branchId || activeTenant.id,
+      toPhone: activeConversation.customerPhone,
+      text: `📍 ${locPayload.name}`,
+      location: locPayload,
+    });
+    setIsSendingLocation(false);
+    if (!sendRes.ok && !sendRes.simulated) {
+      dispatchToast('Error enviando ubicación', sendRes.error || 'No se pudo enviar el pin GPS.', 'error');
+    } else {
+      dispatchToast('Ubicación enviada', `Se envió el pin GPS de ${activeTenant.name} al cliente.`, 'success');
+    }
   };
 
   const handleDeleteConversation = (conv: WhatsAppConversation) => {
@@ -2161,6 +2296,17 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => void handleImportFromOctuvia()}
+                disabled={isImportingOctuvia}
+                className="inline-flex items-center justify-center h-9 w-9 rounded-xl bg-zinc-100 dark:bg-zinc-900 text-violet-600 dark:text-violet-400 hover:bg-violet-500/15 border border-zinc-200/70 dark:border-zinc-800 active:scale-[0.96] transition-colors shrink-0 disabled:opacity-50"
+                title="Importar conversaciones recientes desde Octuvia"
+                aria-label="Importar conversaciones desde Octuvia"
+              >
+                <RefreshCw className={`w-4 h-4 ${isImportingOctuvia ? 'animate-spin' : ''}`} />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setNewMessageOpen(true)}
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold text-white active:scale-[0.96] transition-transform duration-100 ease-out whitespace-nowrap shrink-0 shadow-sm"
                 style={{ backgroundColor: customization.primaryColor }}
@@ -2564,24 +2710,50 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                         </span>
                       )}
                       {activeConversation.channel === 'whatsapp' && (() => {
+                        const expiresMs = activeConversation.windowExpiresAt
+                          ? Date.parse(activeConversation.windowExpiresAt)
+                          : NaN;
                         const lastCustIso =
                           activeConversation.lastCustomerMessageAt ||
                           [...activeConversation.messages].reverse().find((m) => m.sender === 'customer')?.timestamp;
-                        const win = getMeta24hWindowStatus(lastCustIso);
+                        const win = Number.isFinite(expiresMs)
+                          ? (() => {
+                              const diffMs = expiresMs - Date.now();
+                              if (diffMs <= 0) return { isOpen: false, label: 'Ventana 24h cerrada · Usar plantilla' };
+                              const hrs = Math.floor(diffMs / 3600000);
+                              const mins = Math.floor((diffMs % 3600000) / 60000);
+                              return { isOpen: true, label: `Ventana ${hrs}h ${mins}m` };
+                            })()
+                          : getMeta24hWindowStatus(lastCustIso);
                         return (
                           <span
                             className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
                               win.isOpen
                                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                             }`}
-                            title="Ventana oficial de 24 horas de Meta Cloud API"
+                            title="Ventana oficial de 24 horas de WhatsApp (Octuvia / Meta)"
                           >
                             <Clock className="w-2.5 h-2.5" />
                             {win.label}
                           </span>
                         );
                       })()}
+                      {(activeConversation.attribution || activeConversation.tags?.includes('Anuncio Meta')) && (
+                        <span
+                          className="hidden lg:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-500/15 text-blue-700 dark:text-blue-300 shrink-0"
+                          title={
+                            activeConversation.attribution?.headline
+                              ? `Anuncio Meta: ${activeConversation.attribution.headline}`
+                              : 'Cliente proveniente de anuncio Click-to-WhatsApp'
+                          }
+                        >
+                          <Megaphone className="w-2.5 h-2.5" />
+                          {activeConversation.attribution?.headline
+                            ? String(activeConversation.attribution.headline).slice(0, 22)
+                            : 'Anuncio Meta'}
+                        </span>
+                      )}
                       {isNightShiftActive(opsConfig) && (
                         <span className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-500/15 text-indigo-600 shrink-0">
                           <Moon className="w-2.5 h-2.5" />
@@ -3076,13 +3248,105 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
 
-                            {hasRealCaption && (
+                            {/* Card interactivo de Ubicación GPS (entrante o saliente) */}
+                            {msg.location && !msg.isDeleted && (
+                              <WhatsAppLocationCard
+                                location={msg.location}
+                                isOutgoing={!isCustomer}
+                                branchLat={activeTenant.operations?.latitude}
+                                branchLng={activeTenant.operations?.longitude}
+                                branchName={activeTenant.name}
+                                deliveryRadiusKm={activeTenant.operations?.deliveryRadiusKm}
+                                baseDeliveryFee={activeTenant.operations?.deliveryTariff?.baseFallbackFeeSoles}
+                                onUseForDelivery={(loc, km) => {
+                                  const summary = `${loc.name || loc.address || 'Ubicación GPS'} (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`;
+                                  void navigator.clipboard?.writeText(summary);
+                                  updateConversations((prev) =>
+                                    prev.map((c) => {
+                                      if (c.id !== activeConversation.id) return c;
+                                      const existingAddrs = c.savedAddresses || [];
+                                      const alreadySaved = existingAddrs.some((a) => a.address === summary);
+                                      return {
+                                        ...c,
+                                        savedAddresses: alreadySaved
+                                          ? existingAddrs
+                                          : [
+                                              {
+                                                label: km !== undefined ? `GPS (${km} km)` : 'Ubicación GPS',
+                                                address: summary,
+                                                reference: `https://maps.google.com/?q=${loc.lat},${loc.lng}`,
+                                              },
+                                              ...existingAddrs,
+                                            ],
+                                      };
+                                    })
+                                  );
+                                  dispatchToast(
+                                    'Ubicación guardada para Delivery',
+                                    'Coordenadas copiadas al portapapeles y guardadas en la ficha del cliente.',
+                                    'success'
+                                  );
+                                }}
+                              />
+                            )}
+
+                            {/* Card de Contacto compartido (contacts) */}
+                            {msg.contactCard && !msg.isDeleted && (
+                              <div
+                                className={`mb-1.5 p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                                  !isCustomer
+                                    ? 'border-white/20 bg-black/15 text-white'
+                                    : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                                    <Phone className="w-4 h-4" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold truncate">{msg.contactCard.name}</div>
+                                    {msg.contactCard.phone && (
+                                      <div className="text-[11px] font-mono opacity-80 truncate">
+                                        {msg.contactCard.phone}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                {msg.contactCard.phone && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard?.writeText(msg.contactCard!.phone || '');
+                                      dispatchToast('Teléfono copiado', msg.contactCard!.phone || '', 'success');
+                                    }}
+                                    className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shrink-0"
+                                  >
+                                    Copiar
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {hasRealCaption && !msg.location && !msg.contactCard && (
                               <div className="break-words [overflow-wrap:anywhere]">
                                 <FormattedWhatsAppText
                                   text={msg.text}
                                   isLightBubble={isCustomer || Boolean(msg.isDeleted)}
                                 />
                               </div>
+                            )}
+
+                            {/* Botón CTA URL nativo */}
+                            {msg.ctaUrl && !msg.isDeleted && (
+                              <a
+                                href={msg.ctaUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-2 inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl text-xs font-bold bg-white/95 text-emerald-700 hover:bg-white shadow-sm transition-all"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>{msg.ctaLabel || 'Abrir enlace'}</span>
+                              </a>
                             )}
 
                             {/* Botones interactivos del chatbot */}
@@ -3749,6 +4013,15 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     title="Enviar producto del catálogo"
                   >
                     <Pizza className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendBranchLocation()}
+                    disabled={isSendingLocation}
+                    className="hidden sm:inline-flex p-2 rounded-full border border-zinc-200 dark:border-zinc-700 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 active:scale-[0.95] transition-all shrink-0 disabled:opacity-50"
+                    title="Enviar ubicación GPS del local al cliente"
+                  >
+                    <MapPin className="w-4 h-4" />
                   </button>
                   <button
                     type="button"

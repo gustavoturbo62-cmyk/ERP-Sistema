@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204213907",
-  "builtAt": "2026-12-04T21:39:07.139Z",
-  "commitSha": "12d96b6",
-  "message": "fix(octuvia): resolver HTTP 405 al registrar webhook detectando endpoint existente o creando con POST — release 20261204205547",
+  "buildId": "20261204222731",
+  "builtAt": "2026-12-04T22:27:31.763Z",
+  "commitSha": "c76545f",
+  "message": "feat(octuvia,realtime): adaptar todos los eventos webhook de Octuvia y emision SSE en vivo hacia la bandeja — release 20261204213907",
   "totalFiles": 140,
-  "manifestSha256": "500a0ffa5163e67ec0bd0d3d79b2f62ecf05262463a2b07b9abe7cef1f4e1c78"
+  "manifestSha256": "4ff34de3fa7e1c23ffc117a896730979dda24eb828ee28719ce1d174e9ca315b"
 }

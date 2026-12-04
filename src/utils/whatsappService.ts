@@ -7,6 +7,8 @@ import {
   InboxTagItem,
   OctuviaAccountSummary,
   OctuviaTemplateItem,
+  OctuviaWhatsAppProfile,
+  WhatsAppMessageLocation,
   OmnichannelType,
   WhatsAppAiAgentConfig,
   WhatsAppAiToolTrace,
@@ -1203,6 +1205,104 @@ export async function getOctuviaConnectLinkStatus(params: {
   }
 }
 
+export async function fetchOctuviaWhatsAppProfile(params: {
+  octuviaApiKey: string;
+  accountId: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; profile?: OctuviaWhatsAppProfile; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/profile/get');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true, profile: data.profile as OctuviaWhatsAppProfile };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error consultando perfil de WhatsApp en Octuvia',
+    };
+  }
+}
+
+export async function updateOctuviaWhatsAppProfile(params: {
+  octuviaApiKey: string;
+  accountId: string;
+  profile: OctuviaWhatsAppProfile;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/profile/update');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId,
+        ...params.profile,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error actualizando perfil de WhatsApp en Octuvia',
+    };
+  }
+}
+
+export async function syncOctuviaConversations(params: {
+  octuviaApiKey: string;
+  accountId?: string;
+  limit?: number;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; imported?: number; conversations?: WhatsAppConversation[]; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(
+    params.serverBaseUrl,
+    '/api/whatsapp/octuvia/conversations/sync'
+  );
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId || '',
+        limit: params.limit || 20,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      imported: Number(data.imported || 0),
+      conversations: Array.isArray(data.conversations) ? data.conversations : [],
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error importando conversaciones desde Octuvia',
+    };
+  }
+}
+
 export async function fetchOctuviaTemplates(params: {
   octuviaApiKey: string;
   accountId: string;
@@ -1381,6 +1481,9 @@ export async function sendAgentWhatsAppReply(params: {
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   mediaFilename?: string;
+  location?: WhatsAppMessageLocation;
+  ctaLabel?: string;
+  ctaUrl?: string;
   replyToMessageId?: string;
 }): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; error?: string }> {
   const channel: OmnichannelType = params.channel || 'whatsapp';
@@ -1424,6 +1527,9 @@ export async function sendAgentWhatsAppReply(params: {
         mediaType: params.mediaType,
         mediaUrl: params.mediaUrl,
         mediaFilename: params.mediaFilename,
+        ...(params.location ? { location: params.location } : {}),
+        ...(params.ctaLabel ? { ctaLabel: params.ctaLabel } : {}),
+        ...(params.ctaUrl ? { ctaUrl: params.ctaUrl } : {}),
         ...(params.replyToMessageId ? { replyToMessageId: params.replyToMessageId } : {}),
         ...(isSocial ? { socialCredentialsOverride: social } : { credentialsOverride: creds }),
       }),

@@ -33,6 +33,10 @@ export type WhatsAppFlowNodeType =
   | 'faq'
   | 'handoff'
   | 'ai_agent'
+  | 'send_location'
+  | 'request_location'
+  | 'send_media'
+  | 'cta_url'
   | 'custom';
 
 export type WhatsAppKnowledgeCategory =
@@ -165,6 +169,40 @@ export interface WhatsAppFlowOption {
   nextNodeId: string;
 }
 
+export interface OctuviaWhatsAppProfile {
+  about?: string;
+  address?: string;
+  description?: string;
+  email?: string;
+  profilePictureUrl?: string;
+  vertical?: string;
+  websites?: string[];
+  timezone?: string;
+}
+
+export interface WhatsAppMessageLocation {
+  lat: number;
+  lng: number;
+  name?: string;
+  address?: string;
+}
+
+export interface WhatsAppContactCard {
+  name: string;
+  phone?: string;
+  organization?: string;
+}
+
+export interface OctuviaAttributionMeta {
+  sourceType?: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  headline?: string;
+  body?: string;
+  ctwaClid?: string;
+  [key: string]: unknown;
+}
+
 export interface WhatsAppFlowNode {
   id: string;
   title: string;
@@ -175,6 +213,18 @@ export interface WhatsAppFlowNode {
   interactionType: WhatsAppInteractionType;
   options: WhatsAppFlowOption[];
   position?: { x: number; y: number };
+  /** Campos enriquecidos para Flujos 2.0 (Octuvia / WhatsApp nativo) */
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'document' | 'audio';
+  mediaFilename?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  locationLat?: number;
+  locationLng?: number;
+  locationName?: string;
+  locationAddress?: string;
+  autoTag?: string;
+  pauseBotMinutes?: number;
 }
 
 export interface WhatsAppModuleConfig {
@@ -221,6 +271,11 @@ export interface WhatsAppChatMessage {
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   mediaFilename?: string;
+  isSticker?: boolean;
+  location?: WhatsAppMessageLocation;
+  contactCard?: WhatsAppContactCard;
+  ctaLabel?: string;
+  ctaUrl?: string;
   isEdited?: boolean;
   isDeleted?: boolean;
   isForwarded?: boolean;
@@ -275,6 +330,9 @@ export interface WhatsAppConversation {
   resolvedAt?: string;
   lastCustomerMessageAt?: string;
   lastOffHoursReplyAt?: string;
+  octuviaConversationId?: string;
+  windowExpiresAt?: string;
+  attribution?: OctuviaAttributionMeta | null;
   savedAddresses?: Array<{ label: string; address: string; reference?: string }>;
   linkedHandles?: { whatsapp?: string; facebook?: string; instagram?: string };
   reminders?: WhatsAppConversationReminder[];

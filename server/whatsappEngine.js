@@ -2154,6 +2154,23 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       userText = `[${msgType}]`;
     }
 
+    let isSticker = false;
+    let contactCard = null;
+    if (msgType === 'sticker') {
+      isSticker = true;
+    } else if (msgType === 'contacts' || msgType === 'contact') {
+      const c0 = Array.isArray(content.contacts) ? content.contacts[0] : content.contact || content;
+      const cName = c0?.name?.formatted_name || c0?.name?.first_name || c0?.name || 'Contacto compartido';
+      const cPhone = Array.isArray(c0?.phones) ? c0.phones[0]?.phone || c0.phones[0]?.wa_id : c0?.phone || '';
+      const cOrg = c0?.org?.company || '';
+      contactCard = {
+        name: String(cName),
+        ...(cPhone ? { phone: String(cPhone) } : {}),
+        ...(cOrg ? { organization: String(cOrg) } : {}),
+      };
+      userText = `Contacto compartido: ${contactCard.name}${contactCard.phone ? ` (${contactCard.phone})` : ''}`;
+    }
+
     const cachedLocalMediaUrl =
       mediaUrl && mediaType
         ? await cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, obj.id)
@@ -2161,11 +2178,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     const finalMediaUrl = cachedLocalMediaUrl || mediaUrl;
 
     const nowIso = obj.created_at || new Date().toISOString();
+    const nextWindowExpiresIso = new Date(Date.parse(nowIso) + 24 * 60 * 60 * 1000).toISOString();
     const convKey = `${branchId}:${fromPhone}`;
     let conv = state.conversations[convKey];
     if (!conv) {
       conv = {
         id: convKey,
+        channel: 'whatsapp',
         customerPhone: fromPhone,
         customerName: profileName,
         branchId,
@@ -2173,9 +2192,12 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         currentNodeId: 'welcome',
         pendingStep: null,
         cart: [],
+        tags: [],
         unreadCount: 0,
         lastMessageAt: nowIso,
         lastCustomerMessageAt: nowIso,
+        windowExpiresAt: nextWindowExpiresIso,
+        ...(obj.conversation_id ? { octuviaConversationId: String(obj.conversation_id) } : {}),
         messages: [],
       };
       state.conversations[convKey] = conv;
@@ -2184,6 +2206,8 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     conv.customerName = profileName;
     conv.lastMessageAt = nowIso;
     conv.lastCustomerMessageAt = nowIso;
+    conv.windowExpiresAt = nextWindowExpiresIso;
+    if (obj.conversation_id) conv.octuviaConversationId = String(obj.conversation_id);
     conv.unreadCount = (conv.unreadCount || 0) + 1;
     conv.messages.push({
       id: obj.id || `oct_in_${Date.now()}`,
@@ -2193,6 +2217,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       ...(mediaType ? { mediaType } : {}),
       ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
       ...(mediaFilename ? { mediaFilename } : {}),
+      ...(isSticker ? { isSticker: true } : {}),
+      ...(incomingLocation ? { location: incomingLocation } : {}),
+      ...(contactCard ? { contactCard } : {}),
     });
     if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
       conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
@@ -2785,6 +2812,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         mediaType,
         mediaUrl,
         mediaFilename,
+        location,
+        ctaLabel,
+        ctaUrl,
         replyToMessageId,
         credentialsOverride,
         socialCredentialsOverride,
@@ -2807,16 +2837,54 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       } else {
         const resolved = resolveCredentials(branchId, null);
         const creds = credentialsOverride || (resolved ? resolved.creds : null);
-        result =
-          mediaUrl && mediaType
-            ? await sendMediaMessage(creds, cleanTo, {
-                mediaType,
-                mediaUrl,
-                mediaFilename,
-                caption: cleanCaption,
-                replyToMessageId,
-              })
-            : await sendInteractiveOrText(creds, cleanTo, text || '', 'text', [], replyToMessageId);
+        if (
+          location &&
+          typeof location === 'object' &&
+          Number.isFinite(Number(location.lat ?? location.latitude)) &&
+          Number.isFinite(Number(location.lng ?? location.longitude))
+        ) {
+          const latNum = Number(location.lat ?? location.latitude);
+          const lngNum = Number(location.lng ?? location.longitude);
+          result = await sendMetaGraphPayload(creds, {
+            to: cleanTo,
+            type: 'location',
+            location: {
+              latitude: latNum,
+              longitude: lngNum,
+              name: String(location.name || state.brandName || 'Nuestra Ubicación').slice(0, 120),
+              address: String(location.address || '').slice(0, 240),
+            },
+            ...(replyToMessageId ? { context: { message_id: replyToMessageId } } : {}),
+          });
+        } else if (ctaUrl && /^https?:\/\//i.test(String(ctaUrl).trim())) {
+          result = await sendMetaGraphPayload(creds, {
+            to: cleanTo,
+            type: 'interactive',
+            interactive: {
+              type: 'cta_url',
+              body: { text: String(text || 'Abre el enlace para continuar:').slice(0, 1024) },
+              action: {
+                name: 'cta_url',
+                parameters: {
+                  display_text: String(ctaLabel || 'Abrir enlace').slice(0, 20),
+                  url: String(ctaUrl).trim(),
+                },
+              },
+            },
+            ...(replyToMessageId ? { context: { message_id: replyToMessageId } } : {}),
+          });
+        } else {
+          result =
+            mediaUrl && mediaType
+              ? await sendMediaMessage(creds, cleanTo, {
+                  mediaType,
+                  mediaUrl,
+                  mediaFilename,
+                  caption: cleanCaption,
+                  replyToMessageId,
+                })
+              : await sendInteractiveOrText(creds, cleanTo, text || '', 'text', [], replyToMessageId);
+        }
       }
 
       // Sincronizar respuesta del asesor en state.conversations y pausar bot (controlMode = 'human')
@@ -3875,6 +3943,282 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           name: data.name || '',
           username: data.username || '',
           category: data.category || '',
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 7C. Consultar perfil y configuración de WhatsApp Business en Octuvia (GET /accounts/{id}/whatsapp/settings)
+  if (pathname === '/api/whatsapp/octuvia/profile/get' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { octuviaApiKey = '', accountId = '' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanKey = String(octuviaApiKey).trim();
+      const cleanAcc = String(accountId).trim();
+      if (!cleanKey || !cleanAcc) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia y Account ID son obligatorios' }));
+        return true;
+      }
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAcc)}/whatsapp/settings`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${cleanKey}` },
+        },
+        15000
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+      const prof = data?.profile || data?.data || data || {};
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          profile: {
+            about: prof.about || '',
+            address: prof.address || '',
+            description: prof.description || '',
+            email: prof.email || '',
+            profilePictureUrl: prof.profile_picture_url || prof.profilePictureUrl || '',
+            vertical: prof.vertical || '',
+            websites: Array.isArray(prof.websites) ? prof.websites : [],
+            timezone: data?.timezone || prof.timezone || 'America/Lima',
+          },
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 7D. Actualizar perfil y/o zona horaria de WhatsApp Business en Octuvia
+  if (pathname === '/api/whatsapp/octuvia/profile/update' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const {
+        octuviaApiKey = '',
+        accountId = '',
+        about,
+        address,
+        description,
+        email,
+        vertical,
+        websites,
+        timezone,
+      } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanKey = String(octuviaApiKey).trim();
+      const cleanAcc = String(accountId).trim();
+      if (!cleanKey || !cleanAcc) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia y Account ID son obligatorios' }));
+        return true;
+      }
+
+      const profileBody = {
+        ...(about !== undefined ? { about: String(about).slice(0, 139) } : {}),
+        ...(address !== undefined ? { address: String(address).slice(0, 256) } : {}),
+        ...(description !== undefined ? { description: String(description).slice(0, 512) } : {}),
+        ...(email !== undefined && String(email).trim() ? { email: String(email).trim() } : {}),
+        ...(vertical !== undefined && String(vertical).trim() ? { vertical: String(vertical).trim() } : {}),
+        ...(Array.isArray(websites)
+          ? { websites: websites.map((w) => String(w || '').trim()).filter((w) => /^https?:\/\//i.test(w)).slice(0, 2) }
+          : {}),
+      };
+
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAcc)}/whatsapp/profile`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cleanKey}`,
+          },
+          body: JSON.stringify(profileBody),
+        },
+        15000
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+
+      if (timezone && String(timezone).trim()) {
+        await fetchOctuvia(
+          `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAcc)}/whatsapp/timezone`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cleanKey}`,
+            },
+            body: JSON.stringify({ timezone: String(timezone).trim() }),
+          },
+          10000
+        ).catch(() => {});
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: data }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 7E. Importar conversaciones y mensajes recientes desde Octuvia (GET /conversations + /messages)
+  if (pathname === '/api/whatsapp/octuvia/conversations/sync' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { octuviaApiKey = '', accountId = '', limit = 20 } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanKey = String(octuviaApiKey).trim();
+      const cleanAcc = String(accountId).trim();
+      if (!cleanKey) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia es obligatoria' }));
+        return true;
+      }
+      const query = new URLSearchParams({
+        limit: String(Math.min(50, Math.max(1, Number(limit) || 20))),
+        ...(cleanAcc ? { account_id: cleanAcc } : {}),
+      });
+      const listResp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/conversations?${query.toString()}`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${cleanKey}` },
+        },
+        15000
+      );
+      const listData = await listResp.json().catch(() => ({}));
+      if (!listResp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: listData?.error?.message || listData?.message || `Octuvia HTTP ${listResp.status}`,
+          })
+        );
+        return true;
+      }
+      const rawConvs = Array.isArray(listData?.data) ? listData.data : [];
+      const defaultBranch = (state.branches[0] && state.branches[0].id) || 'tenant-1';
+      let importedCount = 0;
+
+      for (const rc of rawConvs) {
+        const phone = normalizePhone(rc?.contact?.whatsapp?.wa_id || rc?.contact?.id || '');
+        if (!phone) continue;
+        const convKey = `${defaultBranch}:${phone}`;
+        const existing = state.conversations[convKey];
+        const conv = existing || {
+          id: convKey,
+          channel: 'whatsapp',
+          customerPhone: phone,
+          customerName: String(rc?.contact?.name || `+${phone}`).trim(),
+          branchId: defaultBranch,
+          controlMode: 'human',
+          currentNodeId: 'welcome',
+          pendingStep: null,
+          cart: [],
+          tags: [],
+          unreadCount: Number(rc?.unread_count || 0),
+          lastMessageAt: rc?.last_message_at || rc?.created_at || new Date().toISOString(),
+          lastCustomerMessageAt: rc?.last_inbound_at || rc?.last_message_at || new Date().toISOString(),
+          messages: [],
+        };
+        if (rc?.id) conv.octuviaConversationId = String(rc.id);
+        if (rc?.window_expires_at) conv.windowExpiresAt = String(rc.window_expires_at);
+        if (rc?.last_attribution || rc?.first_attribution) {
+          conv.attribution = rc.last_attribution || rc.first_attribution;
+          if (!conv.tags.includes('Anuncio Meta')) conv.tags.push('Anuncio Meta');
+        }
+
+        // Traer los últimos 25 mensajes del hilo
+        if (rc?.id) {
+          const msgResp = await fetchOctuvia(
+            `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(rc.id))}/messages?limit=25`,
+            {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${cleanKey}` },
+            },
+            12000
+          ).catch(() => null);
+          if (msgResp && msgResp.ok) {
+            const msgData = await msgResp.json().catch(() => ({}));
+            const rawMsgs = Array.isArray(msgData?.data) ? msgData.data : [];
+            const seenIds = new Set(conv.messages.map((m) => m.id));
+            for (const rm of rawMsgs) {
+              const mid = String(rm?.id || '').trim();
+              if (!mid || seenIds.has(mid)) continue;
+              seenIds.add(mid);
+              const content = rm?.content || {};
+              const mType = String(rm?.type || 'text').toLowerCase();
+              const isIn = String(rm?.direction || '').toLowerCase() === 'inbound';
+              let txt = content?.text?.body || content?.caption || '';
+              let loc = null;
+              if (mType === 'location' && content.location) {
+                loc = {
+                  lat: Number(content.location.latitude),
+                  lng: Number(content.location.longitude),
+                  name: content.location.name || '',
+                  address: content.location.address || '',
+                };
+                txt = `Ubicación compartida: ${loc.name || loc.address || `${loc.lat}, ${loc.lng}`}`;
+              }
+              if (!txt) txt = `[${mType}]`;
+              conv.messages.push({
+                id: mid,
+                sender: isIn ? 'customer' : 'agent',
+                senderName: isIn ? conv.customerName : 'Octuvia',
+                text: String(txt),
+                timestamp: rm?.created_at || new Date().toISOString(),
+                status: rm?.status || (isIn ? undefined : 'sent'),
+                ...(loc ? { location: loc } : {}),
+              });
+            }
+            conv.messages.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+            if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
+              conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
+            }
+          }
+        }
+
+        state.conversations[convKey] = conv;
+        importedCount += 1;
+      }
+
+      if (importedCount > 0) {
+        persistState();
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          imported: importedCount,
+          conversations: Object.values(state.conversations),
         })
       );
     } catch (err) {

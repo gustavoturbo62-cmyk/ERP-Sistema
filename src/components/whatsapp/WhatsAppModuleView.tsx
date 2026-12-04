@@ -46,7 +46,7 @@ interface WhatsAppModuleViewProps {
 }
 
 export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenInbox }) => {
-  const { tenants, customization, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
+  const { activeTenant, tenants, customization, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
   const { products, orders } = useOrderCatalog();
 
   const [section, setSection] = useState<WorkspaceSection>('canvas');
@@ -97,6 +97,52 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
         messageBody:
           'Atiende al cliente de forma natural usando el catálogo real del ERP, responde preguntas de la Base de Conocimiento y toma pedidos confirmados.',
         interactionType: 'text',
+        options: [],
+      },
+      send_location: {
+        title: 'Ubicación del Local',
+        type: 'send_location',
+        enabled: true,
+        triggerKeywords: ['ubicacion', 'ubicación', 'direccion', 'dirección', 'donde estan', 'mapa'],
+        messageBody: '📍 Aquí tienes nuestra ubicación exacta en Google Maps. ¡Te esperamos!',
+        interactionType: 'buttons',
+        locationName: customization.appName,
+        locationAddress: activeTenant.operations?.address || '',
+        locationLat: activeTenant.operations?.latitude,
+        locationLng: activeTenant.operations?.longitude,
+        options: [{ id: `opt_loc_${Date.now()}`, label: 'Menú principal', nextNodeId: 'welcome' }],
+      },
+      request_location: {
+        title: 'Validar Cobertura Delivery',
+        type: 'request_location',
+        enabled: true,
+        triggerKeywords: ['delivery', 'envio', 'envío', 'cobertura', 'llegar'],
+        messageBody:
+          '🛵 Por favor compártenos tu *ubicación GPS* (clip 📎 → Ubicación) para validar cobertura y calcular el costo exacto de envío.',
+        interactionType: 'text',
+        autoTag: 'Delivery',
+        options: [],
+      },
+      send_media: {
+        title: 'Enviar Carta / Promo Visual',
+        type: 'send_media',
+        enabled: true,
+        triggerKeywords: ['carta', 'catalogo', 'catálogo', 'pdf', 'flyer'],
+        messageBody: '📄 Aquí tienes nuestra carta actualizada con precios y promociones vigentes.',
+        interactionType: 'buttons',
+        mediaType: 'image',
+        mediaUrl: '',
+        options: [{ id: `opt_med_${Date.now()}`, label: 'Hacer un pedido', nextNodeId: 'order_catalog' }],
+      },
+      cta_url: {
+        title: 'Botón Tienda / Pago Directo',
+        type: 'cta_url',
+        enabled: true,
+        triggerKeywords: ['pagar', 'tienda', 'web', 'link'],
+        messageBody: '🛒 Haz tu pedido online en segundos con pago seguro y seguimiento en vivo:',
+        interactionType: 'text',
+        ctaLabel: 'Abrir Tienda',
+        ctaUrl: config.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://'),
         options: [],
       },
       custom: {
