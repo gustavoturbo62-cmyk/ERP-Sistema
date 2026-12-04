@@ -784,6 +784,35 @@ export async function fetchWhatsAppServerState(
   }
 }
 
+export async function deleteServerWhatsAppConversation(params: {
+  conversationId: string;
+  customerPhone?: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; removed?: number; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/delete-conversation');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        conversationId: params.conversationId,
+        customerPhone: params.customerPhone || '',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `HTTP ${resp.status}` };
+    }
+    return { ok: true, removed: Number(data.removed || 0) };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error eliminando conversación en servidor',
+    };
+  }
+}
+
 export async function testMetaConnection(
   creds: WhatsAppMetaCredentials,
   serverBaseUrl?: string

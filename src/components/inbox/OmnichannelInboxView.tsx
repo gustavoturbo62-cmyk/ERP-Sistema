@@ -112,6 +112,7 @@ import {
   INBOX_TAGS_KEY,
   WHATSAPP_CONVERSATIONS_KEY,
   evaluateAutoReplyTurn,
+  deleteServerWhatsAppConversation,
   fetchWhatsAppServerState,
   getScheduleStatus,
   interpolateTemplateText,
@@ -198,7 +199,21 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   };
   const [conversations, setConversations] = useState<WhatsAppConversation[]>(() => {
     const saved = loadWhatsAppConversations();
-    if (saved.length > 0) return saved;
+    if (saved.length > 0) {
+      try {
+        localStorage.setItem('kh_whatsapp_inbox_seeded_v1', '1');
+      } catch {
+        /* ignore */
+      }
+      return saved;
+    }
+    try {
+      if (localStorage.getItem('kh_whatsapp_inbox_seeded_v1') === '1') {
+        return [];
+      }
+    } catch {
+      /* ignore */
+    }
     const now = new Date().toISOString();
     const seeded: WhatsAppConversation[] = [
       {
@@ -279,6 +294,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       },
     ];
     saveWhatsAppConversations(seeded);
+    try {
+      localStorage.setItem('kh_whatsapp_inbox_seeded_v1', '1');
+    } catch {
+      /* ignore */
+    }
     return seeded;
   });
 
@@ -499,10 +519,29 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         let changed = false;
         const next = [...prev];
 
+        let deletedMap: Record<string, number> = {};
+        try {
+          const rawDel = localStorage.getItem('kh_whatsapp_deleted_convs_v1');
+          deletedMap = rawDel ? (JSON.parse(rawDel) as Record<string, number>) : {};
+        } catch {
+          deletedMap = {};
+        }
+
         for (const srv of res.conversations) {
           const srvChannel = srv.channel || 'whatsapp';
           const isSocialSrv = srvChannel === 'facebook' || srvChannel === 'instagram';
           const srvPhone = isSocialSrv ? String(srv.customerPhone || '').trim() : normalizeWhatsAppPhone(srv.customerPhone);
+
+          // Si el usuario eliminó este chat y no hay ningún mensaje NUEVO posterior a la eliminación, no resucitarlo
+          const deletedAt = Math.max(
+            deletedMap[srv.id] || 0,
+            srvPhone ? deletedMap[`${srvChannel}:${srvPhone}`] || 0 : 0
+          );
+          const srvLastMs = Date.parse(srv.lastMessageAt || '') || 0;
+          if (deletedAt > 0 && srvLastMs <= deletedAt) {
+            continue;
+          }
+
           const idx = next.findIndex(
             (c) =>
               c.id === srv.id ||
@@ -565,12 +604,18 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   // Filtrado por sucursal + canal + etiqueta + búsqueda
   const branchConversations = useMemo(() => {
     const blocked = new Set(opsConfig.blockedPhones);
+    const isCentralizedWa = config.numberMode !== 'per_branch';
     const base =
       branchScope === 'consolidated'
         ? conversations
-        : conversations.filter((c) => !c.branchId || c.branchId === activeTenant.id);
+        : conversations.filter(
+            (c) =>
+              !c.branchId ||
+              c.branchId === activeTenant.id ||
+              (isCentralizedWa && (c.channel || 'whatsapp') === 'whatsapp')
+          );
     return base.filter((c) => !c.isBlocked && !blocked.has(c.customerPhone));
-  }, [conversations, branchScope, activeTenant.id, opsConfig.blockedPhones]);
+  }, [conversations, branchScope, activeTenant.id, opsConfig.blockedPhones, config.numberMode]);
 
   const unassignedHumanCount = useMemo(
     () => branchConversations.filter((c) => c.controlMode === 'human' && !c.assignedUserId && !c.isArchived).length,
@@ -742,11 +787,35 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       confirmLabel: 'Eliminar chat',
       cancelLabel: 'Cancelar',
       onConfirm: () => {
+        const deletedAtMs = Date.now();
+        try {
+          const rawDel = localStorage.getItem('kh_whatsapp_deleted_convs_v1');
+          const deletedMap: Record<string, number> = rawDel ? JSON.parse(rawDel) : {};
+          const ch = conv.channel || 'whatsapp';
+          const normPhone =
+            ch === 'facebook' || ch === 'instagram'
+              ? String(conv.customerPhone || '').trim()
+              : normalizeWhatsAppPhone(conv.customerPhone);
+          deletedMap[conv.id] = deletedAtMs;
+          if (normPhone) {
+            deletedMap[`${ch}:${normPhone}`] = deletedAtMs;
+          }
+          localStorage.setItem('kh_whatsapp_deleted_convs_v1', JSON.stringify(deletedMap));
+          localStorage.setItem('kh_whatsapp_inbox_seeded_v1', '1');
+        } catch {
+          /* ignore */
+        }
+
         updateConversations((prev) => prev.filter((c) => c.id !== conv.id));
         if (selectedConvId === conv.id) {
           handleCloseChat();
         }
-        dispatchToast('Conversación eliminada', `Se eliminó el chat de ${conv.customerName}.`, 'info');
+        void deleteServerWhatsAppConversation({
+          conversationId: conv.id,
+          customerPhone: conv.customerPhone,
+          serverBaseUrl: config.realtimeServerUrl,
+        });
+        dispatchToast('Conversación eliminada', `Se eliminó permanentemente el chat de ${conv.customerName}.`, 'info');
       },
     });
   };

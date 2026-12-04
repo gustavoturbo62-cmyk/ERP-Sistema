@@ -170,7 +170,7 @@ function resolveCredentials(branchId, incomingPhoneNumberId, incomingOctuviaAcco
 
   return {
     creds: cfg.centralizedCredentials || null,
-    branchId: branchId || (state.branches[0] && state.branches[0].id) || 'branch-1',
+    branchId: branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1',
   };
 }
 
@@ -231,8 +231,9 @@ function verifyOctuviaSignature(rawBodyStr, headers, signingSecret) {
   const ts = String(headers['x-octuvia-timestamp'] || '').trim();
   const sigHeader = String(headers['x-octuvia-signature'] || '').trim();
   if (!ts || !sigHeader) return false;
-  const tsNum = Number(ts);
-  if (!Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > 300) {
+  const rawTsNum = Number(ts);
+  const tsSeconds = rawTsNum > 1e12 ? rawTsNum / 1000 : rawTsNum;
+  if (!Number.isFinite(tsSeconds) || Math.abs(Date.now() / 1000 - tsSeconds) > 300) {
     return false;
   }
   const expected =
@@ -1840,7 +1841,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   const accountId = String(event.account_id || event.data?.object?.account_id || '').trim();
   const resolved = resolveCredentials(null, null, accountId);
   const creds = resolved ? resolved.creds : null;
-  const branchId = resolved?.branchId || (state.branches[0] && state.branches[0].id) || 'branch-1';
+  const branchId = resolved?.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
 
   if (eventType === 'webhook.test') {
     appendLog({
@@ -1909,10 +1910,11 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     return;
   }
 
-  // Mensaje enviado desde la app móvil en modo Coexistencia (native_app)
+  // Mensaje enviado desde la app móvil (coexistencia) o desde el panel web de Octuvia
   if (eventType === 'message.sent') {
     const obj = event.data?.object || {};
-    if (obj.source === 'native_app') {
+    const src = String(obj.source || '').toLowerCase();
+    if (src !== 'api') {
       const toPhone = normalizePhone(obj.to || obj.contact?.whatsapp?.wa_id || obj.contact?.id);
       if (!toPhone) return;
       const nowIso = obj.created_at || new Date().toISOString();
@@ -1921,6 +1923,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (!conv) {
         conv = {
           id: convKey,
+          channel: 'whatsapp',
           customerPhone: toPhone,
           customerName: obj.contact?.name || `+${toPhone}`,
           branchId,
@@ -1935,6 +1938,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         };
         state.conversations[convKey] = conv;
       }
+      const msgId = obj.id || `oct_out_${Date.now()}`;
+      if (conv.messages.some((m) => m.id === msgId)) {
+        return;
+      }
       const bodyText =
         obj.content?.text?.body ||
         obj.content?.caption ||
@@ -1942,9 +1949,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       conv.controlMode = 'human';
       conv.lastMessageAt = nowIso;
       conv.messages.push({
-        id: obj.id || `oct_native_${Date.now()}`,
+        id: msgId,
         sender: 'agent',
-        senderName: 'WhatsApp Móvil',
+        senderName: src === 'native_app' ? 'WhatsApp Móvil' : 'Octuvia Inbox',
         text: String(bodyText),
         timestamp: nowIso,
         status: 'sent',
@@ -3647,6 +3654,39 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 7B. Eliminar conversación persistentemente del servidor (evita que reaparezca en el polling del Inbox)
+  if (pathname === '/api/whatsapp/delete-conversation' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { conversationId = '', customerPhone = '' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanId = String(conversationId || '').trim();
+      const cleanPhone = normalizePhone(customerPhone);
+      let removed = 0;
+
+      for (const [key, conv] of Object.entries(state.conversations)) {
+        if (!conv) continue;
+        const convPhone = normalizePhone(conv.customerPhone);
+        if (
+          (cleanId && (key === cleanId || conv.id === cleanId)) ||
+          (cleanPhone && convPhone && convPhone === cleanPhone)
+        ) {
+          delete state.conversations[key];
+          removed += 1;
+        }
+      }
+
+      if (removed > 0) {
+        persistState();
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, removed }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
     }
     return true;

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204173946",
-  "builtAt": "2026-12-04T17:39:46.883Z",
-  "commitSha": "c683984",
-  "message": "feat(delivery,android): rediseno Apple Design para motorizado, logo de sucursal en mapa, logo/favicon en login APK y fix de espacio superior Android — release 20261204170933",
+  "buildId": "20261204185058",
+  "builtAt": "2026-12-04T18:50:58.395Z",
+  "commitSha": "9ffd281",
+  "message": "feat(whatsapp,octuvia): integracion completa de Octuvia Connect Links (POST/GET status, branding, polling y verificacion de redirect) — release 20261204173946",
   "totalFiles": 140,
-  "manifestSha256": "2d2f407088de2ea9f7e5af078b8b52f9b1b7d1df8a74bbcc3f193100a415e2ff"
+  "manifestSha256": "815ec975b5cfe23be48c9caff3a85545d40ecac86965bb70566be9281306e1f0"
 }

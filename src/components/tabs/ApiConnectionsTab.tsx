@@ -1150,15 +1150,15 @@ export const ApiConnectionsTab: React.FC = () => {
                 />
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Modo de conexión para nuevos números (Connect Link)
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={octuviaOnboardingMode}
                     onChange={(e) => setOctuviaOnboardingMode(e.target.value as 'cloud_api' | 'business_app')}
-                    className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
+                    className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold"
                   >
                     <option value="cloud_api">Solo Cloud API (Recomendado)</option>
                     <option value="business_app">Coexistencia con WhatsApp Business App (QR)</option>
