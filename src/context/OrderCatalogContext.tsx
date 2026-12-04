@@ -1568,8 +1568,11 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       );
       if (alreadyExists) return;
 
+      const resolvedTenantId = tenants.some((t) => t.id === incoming.tenantId)
+        ? String(incoming.tenantId)
+        : activeTenant.id;
       createOrderRef.current({
-        tenantId: incoming.tenantId || activeTenant.id,
+        tenantId: resolvedTenantId,
         channel: incoming.channel === 'pos-takeaway' ? 'pos-takeaway' : 'online',
         customerName: String(incoming.customerName || 'Cliente WhatsApp'),
         customerPhone: String(incoming.customerPhone || ''),

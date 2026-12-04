@@ -667,10 +667,36 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         const mergedTags = Array.from(
           new Set([...(existing.tags || []), ...(Array.isArray(srv.tags) ? srv.tags : [])])
         );
+        const mergedAddrs = Array.isArray(srv.savedAddresses) && srv.savedAddresses.length > 0
+          ? [
+              ...srv.savedAddresses,
+              ...(existing.savedAddresses || []).filter(
+                (oldA) => !srv.savedAddresses!.some((newA) => newA.address === oldA.address)
+              ),
+            ].slice(0, 6)
+          : existing.savedAddresses;
+        const latestLocMsg = [...incomingMsgs].reverse().find((m) => m.sender === 'customer' && m.location);
+        if (latestLocMsg?.location) {
+          const loc = latestLocMsg.location;
+          const locAddr =
+            loc.address || loc.name || `GPS (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`;
+          upsertCustomer({
+            fullName: srv.customerName || existing.customerName || `+${srv.customerPhone}`,
+            dni: '',
+            whatsapp: srv.customerPhone || existing.customerPhone,
+            email: '',
+            address: locAddr,
+            reference: `https://maps.google.com/?q=${loc.lat},${loc.lng}`,
+            tenantId: activeTenant.id,
+          });
+        }
         const updatedConv: WhatsAppConversation = {
           ...existing,
           customerName: srv.customerName || existing.customerName,
           lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+          windowExpiresAt: srv.windowExpiresAt || existing.windowExpiresAt,
+          attribution: srv.attribution || existing.attribution,
+          savedAddresses: mergedAddrs,
           unreadCount: (existing.unreadCount || 0) + newCustomerCount,
           tags: mergedTags,
           isArchived: incomingMsgs.length > 0 ? false : existing.isArchived,
@@ -1943,7 +1969,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       );
       const isPickup = turn.createdOrderPayload.deliveryAddress.toLowerCase().includes('recojo');
       const created = createOrder({
-        tenantId: turn.createdOrderPayload.branchId,
+        tenantId: tenants.some((t) => t.id === turn.createdOrderPayload!.branchId)
+          ? turn.createdOrderPayload.branchId
+          : activeTenant.id,
         channel: isPickup ? 'pos-takeaway' : 'online',
         customerName: turn.createdOrderPayload.customerName,
         customerPhone: turn.createdOrderPayload.customerPhone,
@@ -3259,8 +3287,22 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 deliveryRadiusKm={activeTenant.operations?.deliveryRadiusKm}
                                 baseDeliveryFee={activeTenant.operations?.deliveryTariff?.baseFallbackFeeSoles}
                                 onUseForDelivery={(loc, km) => {
-                                  const summary = `${loc.name || loc.address || 'Ubicación GPS'} (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`;
+                                  const summary = loc.address
+                                    ? `${loc.address} (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`
+                                    : `${loc.name || 'Ubicación GPS'} (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`;
+                                  const mapsRef = `https://maps.google.com/?q=${loc.lat},${loc.lng}`;
                                   void navigator.clipboard?.writeText(summary);
+                                  setOrderBuilderAddress(summary);
+                                  upsertCustomer({
+                                    id: linkedCustomer?.id,
+                                    fullName: linkedCustomer?.fullName || activeConversation.customerName,
+                                    dni: linkedCustomer?.dni || '',
+                                    whatsapp: activeConversation.customerPhone,
+                                    email: linkedCustomer?.email || '',
+                                    address: summary,
+                                    reference: mapsRef,
+                                    tenantId: linkedCustomer?.tenantId || activeTenant.id,
+                                  });
                                   updateConversations((prev) =>
                                     prev.map((c) => {
                                       if (c.id !== activeConversation.id) return c;
@@ -3274,7 +3316,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                               {
                                                 label: km !== undefined ? `GPS (${km} km)` : 'Ubicación GPS',
                                                 address: summary,
-                                                reference: `https://maps.google.com/?q=${loc.lat},${loc.lng}`,
+                                                reference: mapsRef,
                                               },
                                               ...existingAddrs,
                                             ],
@@ -3282,8 +3324,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                     })
                                   );
                                   dispatchToast(
-                                    'Ubicación guardada para Delivery',
-                                    'Coordenadas copiadas al portapapeles y guardadas en la ficha del cliente.',
+                                    'Ubicación guardada en ficha y pedido',
+                                    'Dirección GPS guardada en el cliente CRM y precargada para el pedido.',
                                     'success'
                                   );
                                 }}
@@ -4854,7 +4896,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           savedAddresses={activeConversation.savedAddresses}
           preselectedItems={orderBuilderPreselect}
           products={products}
-          tenantId={activeConversation.branchId || activeTenant.id}
+          tenantId={
+            tenants.some((t) => t.id === activeConversation.branchId)
+              ? activeConversation.branchId
+              : activeTenant.id
+          }
           storefrontUrl={config.storefrontBaseUrl || window.location.origin}
           primaryColor={customization.primaryColor}
           onCreateOrder={createOrder}

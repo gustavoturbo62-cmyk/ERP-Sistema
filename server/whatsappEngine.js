@@ -1688,6 +1688,65 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
   }
 }
 
+async function reverseGeocodeLocation(lat, lng) {
+  try {
+    const resp = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&accept-language=es`,
+      {
+        headers: { 'User-Agent': 'GastroERP-WhatsApp-Bot/1.0' },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (!data) return null;
+    const addr = data.address || {};
+    const road = addr.road || addr.pedestrian || addr.residential || '';
+    const house = addr.house_number ? ` ${addr.house_number}` : '';
+    const district = addr.suburb || addr.neighbourhood || addr.city_district || addr.town || addr.city || '';
+    const shortAddr = [road ? `${road}${house}` : '', district].filter(Boolean).join(', ');
+    return shortAddr || data.display_name || null;
+  } catch {
+    return null;
+  }
+}
+
+function calcHaversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function evaluateGpsAgainstBranches(lat, lng) {
+  const branches = Array.isArray(state.branches) ? state.branches : [];
+  let best = null;
+  for (const b of branches) {
+    const bLat = Number(b?.lat);
+    const bLng = Number(b?.lng);
+    if (!Number.isFinite(bLat) || !Number.isFinite(bLng)) continue;
+    const km = calcHaversineKm(bLat, bLng, lat, lng);
+    if (!best || km < best.km) {
+      const maxKm = Number(b.deliveryRadiusKm) > 0 ? Number(b.deliveryRadiusKm) : 8;
+      const baseFee = Number(b.deliveryFee) > 0 ? Number(b.deliveryFee) : 5;
+      const estimatedFee = km <= 2 ? baseFee : Math.round((baseFee + (km - 2) * 1.5) * 2) / 2;
+      best = {
+        branchId: b.id,
+        branchName: b.name || 'Sucursal',
+        km: Math.round(km * 10) / 10,
+        maxKm,
+        withinCoverage: km <= maxKm,
+        estimatedFee,
+      };
+    }
+  }
+  return best;
+}
+
 async function downloadOctuviaMediaAsBase64(creds, mediaUrl, fallbackMimeType) {
   const cleanUrl = String(mediaUrl || '').trim();
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return null;
@@ -2121,13 +2180,19 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       buttonId = String(content.button?.payload || '');
       userText = String(content.button?.text || buttonId);
     } else if (msgType === 'location' && content.location) {
+      const locLat = Number(content.location.latitude);
+      const locLng = Number(content.location.longitude);
+      let resolvedAddress = content.location.address || '';
+      if (!resolvedAddress && Number.isFinite(locLat) && Number.isFinite(locLng)) {
+        resolvedAddress = (await reverseGeocodeLocation(locLat, locLng)) || '';
+      }
       incomingLocation = {
-        lat: Number(content.location.latitude),
-        lng: Number(content.location.longitude),
-        name: content.location.name || '',
-        address: content.location.address || '',
+        lat: locLat,
+        lng: locLng,
+        name: content.location.name || (resolvedAddress ? 'Ubicación detectada' : 'Ubicación compartida'),
+        address: resolvedAddress,
       };
-      userText = `Ubicación compartida: ${incomingLocation.name || incomingLocation.address || `${incomingLocation.lat}, ${incomingLocation.lng}`}`;
+      userText = `Ubicación compartida: ${incomingLocation.address || incomingLocation.name || `${locLat}, ${locLng}`}`;
     } else if (msgType === 'image') {
       mediaType = 'image';
       mediaUrl = content.image?.url || content.url || null;
@@ -2208,6 +2273,28 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     conv.lastCustomerMessageAt = nowIso;
     conv.windowExpiresAt = nextWindowExpiresIso;
     if (obj.conversation_id) conv.octuviaConversationId = String(obj.conversation_id);
+    if (incomingLocation && Number.isFinite(incomingLocation.lat) && Number.isFinite(incomingLocation.lng)) {
+      const gpsCov = evaluateGpsAgainstBranches(incomingLocation.lat, incomingLocation.lng);
+      const addrStr =
+        incomingLocation.address ||
+        incomingLocation.name ||
+        `${incomingLocation.lat.toFixed(5)}, ${incomingLocation.lng.toFixed(5)}`;
+      const mapsRef = `https://maps.google.com/?q=${incomingLocation.lat},${incomingLocation.lng}`;
+      const prevAddrs = Array.isArray(conv.savedAddresses) ? conv.savedAddresses : [];
+      if (!prevAddrs.some((a) => a.reference === mapsRef || a.address === addrStr)) {
+        conv.savedAddresses = [
+          {
+            label: gpsCov ? `GPS (${gpsCov.km} km)` : 'Ubicación WhatsApp',
+            address: addrStr,
+            reference: mapsRef,
+          },
+          ...prevAddrs,
+        ].slice(0, 6);
+      }
+      if (gpsCov && gpsCov.branchId) {
+        conv.nearestBranchInfo = gpsCov;
+      }
+    }
     conv.unreadCount = (conv.unreadCount || 0) + 1;
     conv.messages.push({
       id: obj.id || `oct_in_${Date.now()}`,
@@ -2250,7 +2337,31 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           (Boolean(incomingLocation) ||
             (mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(mediaUrl)) ||
             (mediaType === 'image' && Boolean(aiCfg.enablePaymentVoucherVision) && Boolean(mediaUrl)));
-        const flowReply = wantsMultimodalAi
+
+        if (incomingLocation && !wantsMultimodalAi) {
+          const gpsCov = evaluateGpsAgainstBranches(incomingLocation.lat, incomingLocation.lng);
+          const readableAddr =
+            incomingLocation.address ||
+            incomingLocation.name ||
+            `${incomingLocation.lat.toFixed(5)}, ${incomingLocation.lng.toFixed(5)}`;
+          const covText = gpsCov
+            ? gpsCov.withinCoverage
+              ? `\n✅ *Cobertura confirmada* desde *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}`
+              : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera de nuestro radio habitual de ${gpsCov.maxKm} km). Un asesor revisará si podemos cubrir tu zona.`
+            : '';
+          reply = {
+            text: `📍 *¡Ubicación recibida y guardada en tu ficha!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Deseas continuar con tu pedido o hablar con un asesor?`,
+            interactiveType: 'buttons',
+            options: [
+              { id: 'node:order_catalog', label: 'Hacer pedido' },
+              { id: 'node:handoff', label: 'Hablar con asesor' },
+            ],
+          };
+        }
+
+        const flowReply = reply
+          ? null
+          : wantsMultimodalAi
           ? { useAiAgent: true, nodeInstruction: '' }
           : buildBotReply(conv, userText, buttonId);
 
@@ -2774,8 +2885,62 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             ...(components ? { components } : {}),
           },
         });
+        // Si la plantilla aún no está aprobada/creada en Meta/Octuvia, hacer fallback a texto libre (funciona en ventana de 24h)
+        if (!result.ok && bodyText && String(bodyText).trim()) {
+          const fallbackRes = await sendInteractiveOrText(creds, cleanTo, String(bodyText), 'text', []);
+          if (fallbackRes.ok) {
+            result = fallbackRes;
+          }
+        }
       } else {
         result = await sendInteractiveOrText(creds, cleanTo, bodyText || '', 'text', []);
+      }
+
+      // Registrar también el mensaje de seguimiento dentro del hilo de conversación y emitir SSE al chat
+      if (result.ok && cleanTo) {
+        const defaultB = branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
+        let targetConv =
+          Object.values(state.conversations).find(
+            (c) => c && normalizePhone(c.customerPhone) === cleanTo
+          ) || null;
+        if (!targetConv) {
+          const key = `${defaultB}:${cleanTo}`;
+          targetConv = {
+            id: key,
+            channel: 'whatsapp',
+            customerPhone: cleanTo,
+            customerName: `+${cleanTo}`,
+            branchId: defaultB,
+            controlMode: 'bot',
+            currentNodeId: 'welcome',
+            pendingStep: null,
+            cart: [],
+            tags: ['Pedido Activo'],
+            unreadCount: 0,
+            lastMessageAt: new Date().toISOString(),
+            messages: [],
+          };
+          state.conversations[key] = targetConv;
+        }
+        const trackNow = new Date().toISOString();
+        targetConv.lastMessageAt = trackNow;
+        if (orderNumber) targetConv.linkedOrderNumber = orderNumber;
+        targetConv.messages.push({
+          id: result.messageId || `trk_${Date.now()}`,
+          sender: 'bot',
+          senderName: 'Seguimiento Automático',
+          text: String(bodyText || `Actualización de pedido ${orderNumber || ''}`),
+          timestamp: trackNow,
+          status: 'sent',
+          ...(useMetaTemplate && templateName ? { templateName } : {}),
+        });
+        if (typeof broadcastSseEvent === 'function') {
+          broadcastSseEvent({
+            action: 'whatsapp_message',
+            branchId: state.config?.numberMode === 'per_branch' ? targetConv.branchId || 'all' : 'all',
+            conversation: targetConv,
+          });
+        }
       }
 
       appendLog({
