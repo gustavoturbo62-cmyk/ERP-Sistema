@@ -1313,6 +1313,30 @@ export async function initDiskPersistence(): Promise<void> {
             );
             return;
           }
+          if (rawParsed?.action === 'whatsapp_message' && rawParsed?.conversation) {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-message', { detail: rawParsed.conversation })
+            );
+            return;
+          }
+          if (rawParsed?.action === 'whatsapp_status' && rawParsed?.messageId) {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-status', { detail: rawParsed })
+            );
+            return;
+          }
+          if (rawParsed?.action === 'whatsapp_account_alert') {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-alert', { detail: rawParsed })
+            );
+            return;
+          }
+          if (rawParsed?.action === 'whatsapp_octuvia_event') {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-octuvia-event', { detail: rawParsed })
+            );
+            return;
+          }
           const msg: StorageSsePayload = rawParsed;
           if (!msg.key || !isSharedKey(msg.key) || msg.senderId === CLIENT_ID) return;
 

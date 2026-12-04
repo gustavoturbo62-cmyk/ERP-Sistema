@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204205547",
-  "builtAt": "2026-12-04T20:55:47.546Z",
-  "commitSha": "628ab6c",
-  "message": "fix(storage,inbox,octuvia): respetar forceWrite al eliminar chats en MySQL, persistir cuentas Octuvia y sincronizar config de inmediato — release 20261204185953",
+  "buildId": "20261204213907",
+  "builtAt": "2026-12-04T21:39:07.139Z",
+  "commitSha": "12d96b6",
+  "message": "fix(octuvia): resolver HTTP 405 al registrar webhook detectando endpoint existente o creando con POST — release 20261204205547",
   "totalFiles": 140,
-  "manifestSha256": "9e50597a12cddcba062f9efb9f39f88ec4fff5d8c5c53ffbe06b50c171084b75"
+  "manifestSha256": "500a0ffa5163e67ec0bd0d3d79b2f62ecf05262463a2b07b9abe7cef1f4e1c78"
 }

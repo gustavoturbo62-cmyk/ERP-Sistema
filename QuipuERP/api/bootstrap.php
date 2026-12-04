@@ -39,6 +39,18 @@ function quipuStartSession(): void {
     ]);
     session_start();
 
+    // Auto-expire admin session after 60 minutes of inactivity
+    $now = time();
+    if (!empty($_SESSION['quipu_admin'])) {
+        $last = (int)($_SESSION['quipu_last_activity'] ?? $now);
+        if (($now - $last) > 3600) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+        } else {
+            $_SESSION['quipu_last_activity'] = $now;
+        }
+    }
+
     if (empty($_SESSION['csrf_token'])) {
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
     }
@@ -222,7 +234,23 @@ function quipuWriteJson(string $path, array $data): bool {
     if ($json === false) {
         return false;
     }
-    return @file_put_contents($path, $json . "\n", LOCK_EX) !== false;
+    $tmp = $path . '.tmp.' . bin2hex(random_bytes(4));
+    if (@file_put_contents($tmp, $json . "\n", LOCK_EX) === false) {
+        @unlink($tmp);
+        return false;
+    }
+    if (!@rename($tmp, $path)) {
+        // Fallback for Windows/restrictive hosts where rename over existing fails
+        $ok = @file_put_contents($path, $json . "\n", LOCK_EX) !== false;
+        @unlink($tmp);
+        return $ok;
+    }
+    return true;
+}
+
+function quipuClientIp(): string {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return preg_replace('/[^0-9a-fA-F:.,]/', '', (string)$ip) ?: '0.0.0.0';
 }
 
 function quipuJsonHeader(): void {

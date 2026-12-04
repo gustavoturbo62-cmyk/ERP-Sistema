@@ -1,51 +1,35 @@
 <!doctype html>
-<html lang="es" data-type="software" data-radius="soft" data-ground="sage" data-buttons="arrow" data-motion>
+<html lang="es-PE">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>QuipuERP: política de privacidad</title>
-<meta name="description" content="Tratamiento de datos enviados desde el formulario de cotización de QuipuERP.">
-<meta name="theme-color" content="#ecebe7">
+<title>Política de Privacidad — QuipuERP</title>
+<meta name="description" content="Política de privacidad y tratamiento de datos comerciales de QuipuERP.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/system.css">
-<link rel="stylesheet" href="assets/layout/layout.css">
-<style>
-:root {
-  --p-bg: #ecebe7; --p-surface: #e1dfd9; --p-ink: #38450f; --p-muted: #5a6537;
-  --p-accent: #38450f; --p-accent-ink: #ecebe7; --p-action: #38450f; --p-action-ink: #ecebe7;
-  --p-inv-bg: #38450f; --p-inv-surface: #435020; --p-inv-ink: #ecebe7; --p-inv-muted: #bbbfaf;
-  --p-inv-accent: #ecebe7; --p-inv-accent-ink: #38450f; --p-inv-action: #ecebe7; --p-inv-action-ink: #38450f;
-  --font-display: "Geist", system-ui, sans-serif;
-  --font-text: "Geist", system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --display-weight: 500;
-  --display-tracking: -0.035em;
-  --display-tracking-xl: -0.045em;
-}
-.legal-page { padding-block: 120px 96px; }
-.legal-page .measure { display: grid; gap: 24px; }
-</style>
+<link rel="stylesheet" href="quipu.css">
+<script>try{if(localStorage.getItem('quipuerp_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch{}</script>
 </head>
 <body>
-<header class="nav nav--centre">
-  <div class="wrap nav__bar">
-    <a class="skip-link" href="#top">Ir al contenido</a>
-    <a class="nav__logo" href="index.html"><span class="mark" data-mark="arc" aria-hidden="true"></span>QuipuERP</a>
-    <div class="nav__actions">
-      <a class="btn btn--secondary" href="index.html">Volver al inicio</a>
-    </div>
+<header class="topbar">
+  <div class="wrap topbar__inner">
+    <a class="brand-link" href="./"><img src="favicon.svg" alt="" width="28" height="28"><span>QuipuERP</span></a>
+    <a class="btn btn--secondary btn--sm" href="./">Volver al inicio</a>
   </div>
 </header>
-<main id="top" class="legal-page">
-  <div class="wrap">
-    <div class="measure">
-      <h1>Política de privacidad</h1>
-      <p>Los datos enviados en el formulario de cotización de QuipuERP (nombre, restaurante, correo, modalidad y cantidad de sedes) se utilizan únicamente para preparar la propuesta comercial y coordinar la demostración del sistema.</p>
-      <p>No compartimos ni vendemos información de contacto a terceros. Puedes solicitar la eliminación de tus datos en cualquier momento respondiendo al correo de contacto comercial.</p>
-      <p><a class="link" href="index.html">Regresar a QuipuERP</a></p>
+<main class="sec">
+  <div class="wrap" style="max-width:760px;">
+    <nav aria-label="Breadcrumb" style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+      <a href="./">Inicio</a> / <span aria-current="page">Política de Privacidad</span>
+    </nav>
+    <div class="card">
+      <h1 style="margin:0;font:700 28px/1.15 var(--font-sans);letter-spacing:-0.03em;">Política de Privacidad</h1>
+      <p>En <strong>QuipuERP</strong> respetamos la privacidad de los restaurantes, pizzerías y clientes que solicitan demostraciones o cotizaciones.</p>
+      <h3>1. Datos recopilados</h3>
+      <p>Solo recopilamos los datos que ingresas voluntariamente en el formulario de cotización (nombre, restaurante, correo, WhatsApp y cantidad de sedes) para preparar tu demostración y propuesta comercial.</p>
+      <h3>2. Uso de la información</h3>
+      <p>No vendemos ni cedemos tus datos a terceros. Se utilizan exclusivamente para coordinar demos, soporte técnico y comunicaciones relacionadas con el servicio contratado.</p>
+      <h3>3. Derechos del titular</h3>
+      <p>Puedes solicitar el acceso, actualización o eliminación de tus datos en cualquier momento escribiendo al correo comercial publicado en la plataforma.</p>
     </div>
   </div>
 </main>

@@ -1,0 +1,18 @@
+{
+  "name": "QuipuERP — Software operativo para restaurantes",
+  "short_name": "QuipuERP",
+  "description": "POS, cocina KDS, facturación SUNAT, delivery propio y marketing para restaurantes.",
+  "start_url": "/?source=pwa",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#c2410c",
+  "lang": "es-PE",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

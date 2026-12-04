@@ -6,9 +6,6 @@ require_once __DIR__ . '/api/bootstrap.php';
 $cfg = quipuLoadConfig();
 $og = $cfg['og'];
 $tx = $cfg['texts'];
-$plans = $cfg['plans'];
-$erpPlans = $plans['erp'];
-$mktPlans = $plans['marketing'];
 
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'http';
@@ -22,39 +19,99 @@ $ogImageAbs = preg_match('#^https?://#i', $ogImageRaw)
     ? $ogImageRaw
     : ($origin . '/' . ltrim($ogImageRaw, '/'));
 
+// Vertical landing support (?rubro=pizzerias|pollerias|restobares|dark-kitchens)
+$verticals = [
+    'pizzerias' => [
+        'title' => 'QuipuERP para Pizzerías — POS, KDS Horno y Delivery 0% comisión',
+        'accent' => 'pizzerías que escalan',
+        'eyebrow' => 'QuipuERP Pizzerías · Mitades, bordes, KDS horno y SUNAT',
+    ],
+    'pollerias' => [
+        'title' => 'QuipuERP para Pollerías — Caja rápida, KDS y Delivery propio',
+        'accent' => 'pollerías de alta rotación',
+        'eyebrow' => 'QuipuERP Pollerías · Combos, tickets 80 mm y SUNAT',
+    ],
+    'restobares' => [
+        'title' => 'QuipuERP para Restobares — Mesas, Barra KDS y División de cuentas',
+        'accent' => 'restobares sin cuellos de botella',
+        'eyebrow' => 'QuipuERP Restobares · Salón, barra, reservas y SUNAT',
+    ],
+    'dark-kitchens' => [
+        'title' => 'QuipuERP para Dark Kitchens — Tienda web 0%, WhatsApp Bot y Delivery',
+        'accent' => 'dark kitchens multimarca',
+        'eyebrow' => 'QuipuERP Dark Kitchens · Varias marcas en una sola cocina KDS',
+    ],
+];
+$rubro = strtolower(trim((string)($_GET['rubro'] ?? '')));
+$activeVertical = $verticals[$rubro] ?? null;
+
+$renderPageTitle = $activeVertical ? $activeVertical['title'] : $og['pageTitle'];
+$renderOgTitle = $activeVertical ? $activeVertical['title'] : $og['ogTitle'];
+$renderOgDesc = $og['ogDescription'];
+$renderHeroAccent = $activeVertical ? $activeVertical['accent'] : $tx['heroAccent'];
+$renderHeroEyebrow = $activeVertical ? $activeVertical['eyebrow'] : $tx['heroEyebrow'];
+
+$waClean = preg_replace('/[^0-9]/', '', (string)($tx['whatsappNumber'] ?? '')) ?? '';
+$waHref = strlen($waClean) >= 8
+    ? ('https://wa.me/' . $waClean . '?text=' . rawurlencode('Hola, quiero conocer QuipuERP y agendar una demo en vivo.'))
+    : '#contacto';
+$emailClean = trim((string)($tx['contactEmail'] ?? ''));
+
 $publicClientConfig = [
     'whatsappNumber' => $tx['whatsappNumber'] ?? '',
-    'contactEmail' => $tx['contactEmail'] ?? '',
-    'plans' => $plans,
+    'contactEmail' => $emailClean,
 ];
-$fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
+
+$jsonLd = [
+    '@context' => 'https://schema.org',
+    '@graph' => [
+        [
+            '@type' => 'Organization',
+            'name' => $og['siteName'],
+            'url' => $canonicalUrl,
+            'logo' => $origin . '/favicon.svg',
+        ],
+        [
+            '@type' => 'SoftwareApplication',
+            'name' => $og['siteName'],
+            'applicationCategory' => 'BusinessApplication',
+            'operatingSystem' => 'Web, Android, iOS',
+            'description' => $og['description'],
+        ],
+    ],
+];
 ?><!doctype html>
-<html lang="es">
+<html lang="es-PE">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title><?= quipuEsc($og['pageTitle']) ?></title>
+<title><?= quipuEsc($renderPageTitle) ?></title>
 <meta name="description" content="<?= quipuEsc($og['description']) ?>">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111114">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="canonical" href="<?= quipuEsc($canonicalUrl) ?>">
+<link rel="alternate" hreflang="es-PE" href="<?= quipuEsc($canonicalUrl) ?>">
+<link rel="alternate" hreflang="es" href="<?= quipuEsc($canonicalUrl) ?>">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="<?= quipuEsc($og['siteName']) ?>">
 <meta property="og:url" content="<?= quipuEsc($canonicalUrl) ?>">
-<meta property="og:title" content="<?= quipuEsc($og['ogTitle']) ?>">
-<meta property="og:description" content="<?= quipuEsc($og['ogDescription']) ?>">
+<meta property="og:title" content="<?= quipuEsc($renderOgTitle) ?>">
+<meta property="og:description" content="<?= quipuEsc($renderOgDesc) ?>">
 <meta property="og:image" content="<?= quipuEsc($ogImageAbs) ?>">
 <meta name="twitter:card" content="<?= quipuEsc($og['twitterCard']) ?>">
-<meta name="twitter:title" content="<?= quipuEsc($og['ogTitle']) ?>">
-<meta name="twitter:description" content="<?= quipuEsc($og['ogDescription']) ?>">
+<meta name="twitter:title" content="<?= quipuEsc($renderOgTitle) ?>">
+<meta name="twitter:description" content="<?= quipuEsc($renderOgDesc) ?>">
 <meta name="twitter:image" content="<?= quipuEsc($ogImageAbs) ?>">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script type="application/ld+json"><?= json_encode($jsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
 <script>
   window.__QUIPU_CONFIG__ = <?= json_encode($publicClientConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
   try {
@@ -62,7 +119,7 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
     if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
   } catch {}
 </script>
-<link rel="stylesheet" href="quipu.css?v=<?= @filemtime(__DIR__ . '/quipu.css') ?: 3 ?>">
+<link rel="stylesheet" href="quipu.css?v=<?= @filemtime(__DIR__ . '/quipu.css') ?: 6 ?>">
 </head>
 <body>
 <a class="skip-link" href="#inicio">Ir al contenido principal</a>
@@ -79,9 +136,9 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
     <nav class="topbar__nav" aria-label="Navegación principal">
       <a class="topbar__link is-active" href="#inicio">Inicio</a>
       <a class="topbar__link" href="#modulos">Flujo</a>
-      <a class="topbar__link" href="#marketing">Redes</a>
-      <a class="topbar__link" href="#planes">Planes</a>
-      <a class="topbar__link" href="#cotizar">Cotizar</a>
+      <a class="topbar__link" href="#ahorro">Ahorro</a>
+      <a class="topbar__link" href="#beneficios">Beneficios</a>
+      <a class="topbar__link" href="#contacto">Demo</a>
     </nav>
 
     <div class="topbar__actions">
@@ -89,7 +146,7 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
         <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       </button>
-      <a class="btn btn--primary" href="#cotizar">Solicitar demo</a>
+      <a class="btn btn--primary" href="<?= quipuEsc($waHref) ?>"<?= strlen($waClean) >= 8 ? ' target="_blank" rel="noopener"' : '' ?>>Agendar demo</a>
     </div>
   </div>
 </header>
@@ -99,26 +156,29 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
   <section class="hero" id="inicio" aria-labelledby="hero-title">
     <div class="wrap hero__stack">
       <div class="hero__intro">
-        <span class="eyebrow"><i></i><?= quipuEsc($tx['heroEyebrow']) ?></span>
-        <h1 id="hero-title"><?= quipuEsc($tx['heroTitle']) ?> <span class="accent"><?= quipuEsc($tx['heroAccent']) ?></span></h1>
-        <p class="hero__lead"><?= quipuEsc($tx['heroLead']) ?></p>
+        <span class="eyebrow"><i></i><?= quipuEsc($renderHeroEyebrow) ?></span>
+        <h1 id="hero-title"><?= quipuEsc($tx['heroTitle']) ?> <span class="accent"><?= quipuEsc($renderHeroAccent) ?></span></h1>
+        <p class="hero__lead">Unifica caja táctil, cocina KDS, inventario por recetas, delivery propio, tienda web sin comisiones y gestión de redes en una sola plataforma.</p>
         <div class="hero__cta">
-          <a class="btn btn--primary btn--lg" href="#cotizar">
-            <?= quipuEsc($tx['ctaPrimary']) ?>
+          <a class="btn btn--primary btn--lg" href="<?= quipuEsc($waHref) ?>"<?= strlen($waClean) >= 8 ? ' target="_blank" rel="noopener"' : '' ?>>
+            Ver demo en vivo
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg>
           </a>
-          <a class="btn btn--secondary btn--lg" href="#planes"><?= quipuEsc($tx['ctaSecondary']) ?></a>
+          <a class="btn btn--secondary btn--lg" href="#beneficios">Explorar beneficios</a>
         </div>
       </div>
 
       <!-- INTERACTIVE GRAPHIC COMMAND CENTER -->
-      <div class="workspace" aria-label="Vista visual interactiva de QuipuERP">
+      <div class="workspace" aria-label="Demo interactiva de QuipuERP">
         <div class="workspace__chrome">
-          <div style="display:flex;align-items:center;gap:12px;">
+          <div class="ws-controls">
             <span class="chrome-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="chrome-crumb"><?= quipuEsc($og['siteName']) ?> / <b>En vivo</b></span>
+            <div class="mini-seg" role="group" aria-label="Simular sedes">
+              <button type="button" class="is-on" data-branch-sim="1">1 sede</button>
+              <button type="button" data-branch-sim="3">3 sedes</button>
+            </div>
           </div>
-          <div class="ws-tabs" role="tablist" aria-label="Vistas del sistema">
+          <div class="ws-tabs" role="tablist" aria-label="Vistas interactivas del sistema">
             <button class="ws-tab" type="button" role="tab" aria-selected="true" aria-controls="pane-pedidos" id="tab-pedidos"><span class="dot" aria-hidden="true"></span>Ventas &amp; POS</button>
             <button class="ws-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-kds" id="tab-kds">Cocina KDS</button>
             <button class="ws-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-delivery" id="tab-delivery">Delivery Mapa</button>
@@ -127,126 +187,133 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         </div>
 
         <div class="workspace__body">
-          <!-- TAB 1: VENTAS VISUAL (GRÁFICA DE BARRAS + KPIs) -->
+          <!-- TAB 1: GRÁFICA INTERACTIVA + MÉTODOS DE PAGO + SIMULADOR POS TÁCTIL -->
           <div class="ws-pane" id="pane-pedidos" role="tabpanel" aria-labelledby="tab-pedidos">
             <div class="hero-visual-grid">
               <div class="chart-card">
                 <div class="chart-head">
                   <div>
-                    <span class="kpi-box__lbl">Ventas de la semana</span>
-                    <div class="kpi-box__val" style="margin-top:4px;">S/ 28,450</div>
+                    <span class="kpi-box__lbl">Ventas de la semana (<span id="sim-branch-label">1 sede</span>)</span>
+                    <div class="kpi-box__val" id="sim-week-sales" style="margin-top:4px;">S/ 11,420</div>
                   </div>
-                  <span class="badge badge--ok"><i></i>+18.4%</span>
+                  <div style="text-align:right;">
+                    <span class="badge badge--ok"><i></i>+18.4%</span>
+                    <div style="font:500 11px/1.4 var(--font-mono);color:var(--muted);margin-top:4px;">Ticket prom. <b id="sim-avg-ticket">S/ 54</b></div>
+                  </div>
                 </div>
-                <div class="chart-bars" aria-hidden="true">
-                  <div class="chart-bar"><i style="--h:46%"></i><span>Lun</span></div>
-                  <div class="chart-bar"><i style="--h:58%"></i><span>Mar</span></div>
-                  <div class="chart-bar"><i style="--h:52%"></i><span>Mié</span></div>
-                  <div class="chart-bar"><i style="--h:70%"></i><span>Jue</span></div>
-                  <div class="chart-bar is-peak"><i style="--h:92%"></i><span>Vie</span></div>
-                  <div class="chart-bar is-peak"><i style="--h:100%"></i><span>Sáb</span></div>
-                  <div class="chart-bar"><i style="--h:80%"></i><span>Dom</span></div>
+                <div class="chart-bars" id="week-chart" aria-label="Gráfica semanal interactiva">
+                  <div class="chart-bar" tabindex="0" data-day="Lun" data-pen="1180"><span class="chart-tip">S/ 1,180</span><i style="--h:46%"></i><span>Lun</span></div>
+                  <div class="chart-bar" tabindex="0" data-day="Mar" data-pen="1420"><span class="chart-tip">S/ 1,420</span><i style="--h:56%"></i><span>Mar</span></div>
+                  <div class="chart-bar" tabindex="0" data-day="Mié" data-pen="1350"><span class="chart-tip">S/ 1,350</span><i style="--h:52%"></i><span>Mié</span></div>
+                  <div class="chart-bar" tabindex="0" data-day="Jue" data-pen="1740"><span class="chart-tip">S/ 1,740</span><i style="--h:70%"></i><span>Jue</span></div>
+                  <div class="chart-bar is-peak" tabindex="0" data-day="Vie" data-pen="2210"><span class="chart-tip">S/ 2,210</span><i style="--h:92%"></i><span>Vie</span></div>
+                  <div class="chart-bar is-peak" tabindex="0" data-day="Sáb" data-pen="2480"><span class="chart-tip">S/ 2,480</span><i style="--h:100%"></i><span>Sáb</span></div>
+                  <div class="chart-bar" tabindex="0" data-day="Dom" data-pen="1890"><span class="chart-tip">S/ 1,890</span><i style="--h:78%"></i><span>Dom</span></div>
+                </div>
+                <div style="display:grid;gap:6px;">
+                  <div class="pay-bar" aria-hidden="true">
+                    <i style="width:42%;background:#c2410c;"></i>
+                    <i style="width:31%;background:#0284c7;"></i>
+                    <i style="width:18%;background:#059669;"></i>
+                    <i style="width:9%;background:#d97706;"></i>
+                  </div>
+                  <div class="pay-legend">
+                    <span><b style="background:#c2410c;"></b>Yape 42%</span>
+                    <span><b style="background:#0284c7;"></b>Tarjeta 31%</span>
+                    <span><b style="background:#059669;"></b>Efectivo 18%</span>
+                    <span><b style="background:#d97706;"></b>Plin 9%</span>
+                  </div>
                 </div>
               </div>
 
-              <div style="display:grid;gap:10px;">
-                <div class="kpi-box" style="display:flex;align-items:center;justify-content:space-between;">
-                  <div>
-                    <span class="kpi-box__lbl">Tienda Online</span>
-                    <div class="kpi-box__val">0%</div>
-                  </div>
-                  <span class="badge badge--brand">Sin comisiones</span>
+              <!-- SIMULADOR TÁCTIL POS + BOLETA SUNAT -->
+              <div class="pos-sim">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong style="font-size:13px;">Prueba el POS táctil</strong>
+                  <span class="badge badge--brand" id="pos-sunat-badge">0% comisión</span>
                 </div>
-                <div class="kpi-box" style="display:flex;align-items:center;justify-content:space-between;">
-                  <div>
-                    <span class="kpi-box__lbl">Boletas SUNAT hoy</span>
-                    <div class="kpi-box__val">82</div>
-                  </div>
-                  <span class="badge badge--ok"><i></i>100% OK</span>
+                <div class="pos-items">
+                  <button class="pos-chip" type="button" data-pos-add="Pizza Margarita" data-pos-pen="36">+ Margarita <strong>S/ 36</strong></button>
+                  <button class="pos-chip" type="button" data-pos-add="Pepperoni" data-pos-pen="42">+ Pepperoni <strong>S/ 42</strong></button>
+                  <button class="pos-chip" type="button" data-pos-add="Limonada" data-pos-pen="12">+ Limonada <strong>S/ 12</strong></button>
                 </div>
-                <div class="kpi-box" style="display:flex;align-items:center;justify-content:space-between;">
-                  <div>
-                    <span class="kpi-box__lbl">Tiempo cocina KDS</span>
-                    <div class="kpi-box__val">09:40</div>
-                  </div>
-                  <span class="badge badge--info">En meta</span>
+                <div class="mini-row" style="min-height:38px;">
+                  <span id="pos-ticket-items">1 ítem: Pizza Margarita</span>
+                  <strong class="mono" id="pos-ticket-total">S/ 36</strong>
+                </div>
+                <div class="pos-footer">
+                  <button class="btn btn--secondary btn--sm" type="button" id="pos-reset-btn">Limpiar</button>
+                  <button class="btn btn--primary btn--sm" type="button" id="pos-emit-btn">Emitir boleta SUNAT</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- TAB 2: COCINA KDS VISUAL -->
+          <!-- TAB 2: COCINA KDS INTERACTIVA -->
           <div class="ws-pane" id="pane-kds" role="tabpanel" aria-labelledby="tab-kds" hidden>
             <div class="kds-grid">
-              <div class="kds-card">
-                <div class="kds-card__head"><span>Mesa 6</span><span class="badge badge--brand mono">04:12</span></div>
-                <div class="gfx-progress"><i style="width:45%"></i></div>
-                <ul class="kds-card__items">
-                  <li><b>1× Pizza Margarita</b></li>
-                  <li><b>1× Pepperoni al horno</b></li>
-                </ul>
+              <div class="kds-card" data-kds-card>
+                <div class="kds-card__head"><span>Mesa 6 · #Q-418</span><span class="badge badge--brand mono" data-kds-badge>04:12</span></div>
+                <div class="gfx-progress"><i data-kds-bar style="width:45%"></i></div>
+                <ul class="kds-card__items"><li><b>1× Pizza Margarita</b></li><li><b>1× Pepperoni al horno</b></li></ul>
+                <button class="btn btn--secondary btn--sm" type="button" data-kds-toggle>Marcar listo</button>
               </div>
-              <div class="kds-card">
-                <div class="kds-card__head"><span>Delivery #421</span><span class="badge badge--warn mono">07:45</span></div>
-                <div class="gfx-progress gfx-progress--warn"><i style="width:78%"></i></div>
-                <ul class="kds-card__items">
-                  <li><b>2× Cuatro Quesos</b></li>
-                  <li><b>1× Pan al ajo</b></li>
-                </ul>
+              <div class="kds-card" data-kds-card>
+                <div class="kds-card__head"><span>Delivery · #Q-421</span><span class="badge badge--warn mono" data-kds-badge>07:45</span></div>
+                <div class="gfx-progress gfx-progress--warn"><i data-kds-bar style="width:78%"></i></div>
+                <ul class="kds-card__items"><li><b>2× Cuatro Quesos</b></li><li><b>1× Pan al ajo</b></li></ul>
+                <button class="btn btn--secondary btn--sm" type="button" data-kds-toggle>Marcar listo</button>
               </div>
-              <div class="kds-card">
-                <div class="kds-card__head"><span>Kiosco 2</span><span class="badge badge--ok mono">Listo</span></div>
-                <div class="gfx-progress"><i style="width:100%"></i></div>
-                <ul class="kds-card__items">
-                  <li><b>1× Combo Almuerzo</b></li>
-                  <li><b>1× Chicha 500 ml</b></li>
-                </ul>
+              <div class="kds-card" data-kds-card>
+                <div class="kds-card__head"><span>Kiosco 2 · #Q-422</span><span class="badge badge--ok mono" data-kds-badge>Listo</span></div>
+                <div class="gfx-progress"><i data-kds-bar style="width:100%"></i></div>
+                <ul class="kds-card__items"><li><b>1× Combo Almuerzo</b></li><li><b>1× Chicha 500 ml</b></li></ul>
+                <button class="btn btn--secondary btn--sm" type="button" data-kds-toggle>Reabrir</button>
               </div>
             </div>
           </div>
 
-          <!-- TAB 3: DELIVERY MAPA VISUAL -->
+          <!-- TAB 3: DELIVERY MAPA ANIMADO -->
           <div class="ws-pane" id="pane-delivery" role="tabpanel" aria-labelledby="tab-delivery" hidden>
             <div class="hero-visual-grid">
-              <svg class="gfx-map" style="height:164px;" viewBox="0 0 360 150" fill="none" aria-label="Mapa de ruta delivery">
+              <svg class="gfx-map" style="height:164px;" viewBox="0 0 360 150" fill="none" aria-label="Mapa animado de ruta delivery">
                 <path d="M0 40H360M0 95H360M90 0V150M220 0V150" stroke="currentColor" stroke-opacity="0.08" stroke-width="1"/>
                 <path d="M58 112 C 125 112, 130 46, 200 46 S 265 84, 304 52" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 5" stroke-linecap="round"/>
-                <circle cx="58" cy="112" r="9" fill="#09090b"/>
-                <circle cx="58" cy="112" r="4" fill="#f97316"/>
-                <circle cx="304" cy="52" r="9" fill="#0284c7"/>
-                <circle cx="304" cy="52" r="4" fill="#ffffff"/>
+                <circle cx="58" cy="112" r="8" fill="#09090b"/>
+                <circle cx="304" cy="52" r="8" fill="#0284c7"/>
+                <circle class="rider-dot" id="rider-dot" r="7" fill="#f97316" stroke="#ffffff" stroke-width="2.5"/>
               </svg>
               <div style="display:grid;gap:10px;align-content:center;">
-                <div class="mini-row"><b>Motorizado</b><span class="badge badge--info"><i></i>11 min ETA</span></div>
-                <div class="mini-row"><b>Geocerca</b><span class="mono">2.4 km · S/ 6</span></div>
-                <div class="mini-row"><b>Respaldo</b><span class="badge badge--ok">Foto + GPS</span></div>
+                <div class="mini-row"><b>Motorizado en ruta</b><span class="badge badge--info"><i></i>11 min ETA</span></div>
+                <div class="mini-row"><b>Geocerca</b><span class="mono">2.4 km · Tarifa fija</span></div>
+                <div class="mini-row"><b>Respaldo entrega</b><span class="badge badge--ok">Foto + GPS</span></div>
+                <button class="btn btn--secondary btn--sm" type="button" id="rider-pause-btn">Pausar ruta</button>
               </div>
             </div>
           </div>
 
-          <!-- TAB 4: WHATSAPP BOT VISUAL -->
+          <!-- TAB 4: WHATSAPP BOT INTERACTIVO -->
           <div class="ws-pane" id="pane-pos" role="tabpanel" aria-labelledby="tab-pos" hidden>
-            <div class="chat-visual">
-              <div class="chat-bubble chat-bubble--in">Hola, quiero 1 Pizza Margarita grande para San Borja</div>
-              <div class="chat-bubble chat-bubble--out">Pedido #425 (S/ 44) registrado. Paga con Yape o tarjeta aquí y entra directo a cocina.</div>
-              <div class="gfx-pills">
-                <span class="gfx-pill"><img src="assets/icons/whatsapp.svg" alt="">Respuesta en 8 seg</span>
-                <span class="gfx-pill">Directo a KDS</span>
-                <span class="gfx-pill">0% comisión</span>
-              </div>
+            <div class="chat-visual" id="wa-sim-chat">
+              <div class="chat-bubble chat-bubble--in">Hola, quiero pedir para delivery</div>
+              <div class="chat-bubble chat-bubble--out">¡Hola! Soy el Bot de <?= quipuEsc($og['siteName']) ?>. Elige una opción rápida:</div>
+            </div>
+            <div class="pos-items" style="margin-top:4px;">
+              <button class="pos-chip" type="button" data-bot-action="pizza">Pedir Pizza Margarita</button>
+              <button class="pos-chip" type="button" data-bot-action="carta">Ver Carta Digital</button>
             </div>
           </div>
         </div>
 
         <div class="workspace__status" aria-hidden="true">
           <span><i></i>Sincronizado en tiempo real</span>
-          <span>POS · KDS · SUNAT · Delivery</span>
+          <span>POS · KDS · SUNAT · Delivery · 0% comisión</span>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- SECCIÓN 2: FLUJO VISUAL EN 4 PASOS -->
+  <!-- SECCIÓN 2: FLUJO VISUAL EN 4 PASOS (CARRUSEL SNAP EN MÓVIL) -->
   <section class="sec" id="modulos" aria-labelledby="modulos-h">
     <div class="wrap">
       <div class="sec__head">
@@ -257,15 +324,12 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
 
       <div class="flow-grid">
         <article class="flow-card">
-          <div class="card__top">
-            <span class="card__step">01 · PEDIDO</span>
-            <span class="badge badge--brand">0% com.</span>
-          </div>
+          <div class="card__top"><span class="card__step">01 · PEDIDO</span><span class="badge badge--brand">0% com.</span></div>
           <div class="gfx-box">
             <div class="gfx-pills">
               <span class="gfx-pill">Salón POS</span>
               <span class="gfx-pill">Web propia</span>
-              <span class="gfx-pill"><img src="assets/icons/whatsapp.svg" alt="">WhatsApp</span>
+              <span class="gfx-pill"><img src="assets/icons/whatsapp.svg" alt="" width="13" height="13" loading="lazy">WhatsApp</span>
               <span class="gfx-pill">Kiosco QR</span>
             </div>
           </div>
@@ -274,10 +338,7 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         </article>
 
         <article class="flow-card">
-          <div class="card__top">
-            <span class="card__step">02 · COCINA</span>
-            <span class="badge badge--warn">KDS</span>
-          </div>
+          <div class="card__top"><span class="card__step">02 · COCINA</span><span class="badge badge--warn">KDS</span></div>
           <div class="gfx-box">
             <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;"><span>Horno · #418</span><span class="mono">04:12</span></div>
             <div class="gfx-progress"><i style="width:52%"></i></div>
@@ -289,10 +350,7 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         </article>
 
         <article class="flow-card">
-          <div class="card__top">
-            <span class="card__step">03 · COBRO</span>
-            <span class="badge badge--ok">SUNAT</span>
-          </div>
+          <div class="card__top"><span class="card__step">03 · COBRO</span><span class="badge badge--ok">SUNAT</span></div>
           <div class="gfx-box" style="padding:8px;">
             <div class="gfx-receipt">
               <div class="gfx-receipt__top"><span>B001-04812</span><span style="color:#10b981;">OK</span></div>
@@ -305,10 +363,7 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         </article>
 
         <article class="flow-card">
-          <div class="card__top">
-            <span class="card__step">04 · ENTREGA</span>
-            <span class="badge badge--info">GPS</span>
-          </div>
+          <div class="card__top"><span class="card__step">04 · ENTREGA</span><span class="badge badge--info">GPS</span></div>
           <div class="gfx-box" style="padding:8px;">
             <svg class="gfx-map" viewBox="0 0 220 92" fill="none" aria-hidden="true">
               <path d="M0 30H220M0 64H220M70 0V92M150 0V92" stroke="currentColor" stroke-opacity="0.09" stroke-width="1"/>
@@ -324,244 +379,238 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
     </div>
   </section>
 
-  <!-- SECCIÓN 3: EMBUDO VISUAL DE MARKETING Y REDES -->
-  <section class="sec sec--canvas" id="marketing" aria-labelledby="marketing-h">
-    <div class="wrap">
-      <div class="sec__head">
-        <span class="sec__kicker"><?= quipuEsc($tx['marketingKicker']) ?></span>
-        <h2 id="marketing-h"><?= quipuEsc($tx['marketingTitle']) ?></h2>
-        <p><?= quipuEsc($tx['marketingSubtitle']) ?></p>
+  <!-- SECCIÓN 3: CALCULADORA DE AHORRO VS APPS + ANTES VS DESPUÉS -->
+  <section class="sec sec--canvas" id="ahorro" aria-labelledby="ahorro-h">
+    <div class="wrap" style="display:grid;gap:28px;">
+      <div class="calc-card">
+        <div style="display:grid;gap:14px;">
+          <span class="sec__kicker">Impacto directo en tu margen</span>
+          <h2 id="ahorro-h" style="margin:0;font:700 clamp(22px,2.6vw,32px)/1.12 var(--font-sans);letter-spacing:-0.03em;">Deja de regalar el 28% en comisiones</h2>
+          <p style="margin:0;font-size:14px;color:var(--muted);">Desliza o elige tu volumen mensual para ver cuánto margen recuperas con tu tienda web y WhatsApp Bot (0% comisión).</p>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <label for="calc-orders">Pedidos delivery al mes</label>
+              <strong class="slider-val-pill" id="calc-orders-val">400 pedidos</strong>
+            </div>
+            <input class="q-range" id="calc-orders" type="range" min="100" max="2500" step="50" value="400" style="--pct:12.5%">
+            <div class="slider-presets" role="group" aria-label="Volumen rápido de pedidos">
+              <button class="preset-chip" type="button" data-preset-orders="200">200</button>
+              <button class="preset-chip is-on" type="button" data-preset-orders="400">400</button>
+              <button class="preset-chip" type="button" data-preset-orders="1000">1,000</button>
+              <button class="preset-chip" type="button" data-preset-orders="2000">2,000</button>
+            </div>
+          </div>
+
+          <div class="slider-block">
+            <div class="slider-head">
+              <label for="calc-ticket">Ticket promedio por pedido</label>
+              <strong class="slider-val-pill" id="calc-ticket-val">S/ 55</strong>
+            </div>
+            <input class="q-range" id="calc-ticket" type="range" min="25" max="150" step="5" value="55" style="--pct:24%">
+            <div class="slider-presets" role="group" aria-label="Ticket promedio rápido">
+              <button class="preset-chip" type="button" data-preset-ticket="35">S/ 35</button>
+              <button class="preset-chip is-on" type="button" data-preset-ticket="55">S/ 55</button>
+              <button class="preset-chip" type="button" data-preset-ticket="80">S/ 80</button>
+              <button class="preset-chip" type="button" data-preset-ticket="120">S/ 120</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="calc-result" aria-live="polite">
+          <span style="font-size:11px;letter-spacing:0.06em;color:var(--inv-muted);font-family:var(--font-mono);">MARGEN RECUPERADO AL MES</span>
+          <strong class="calc-result__big" id="calc-monthly">S/ 6,160</strong>
+
+          <div class="calc-bars">
+            <div class="calc-bar-row">
+              <div><span>Apps de terceros (28% comisión)</span><strong class="mono" style="color:#fb7185;" id="calc-apps-loss">- S/ 6,160</strong></div>
+              <div class="calc-bar-track"><i style="width:100%;background:#f43f5e;"></i></div>
+            </div>
+            <div class="calc-bar-row">
+              <div><span>Con <?= quipuEsc($og['siteName']) ?> (0% comisión)</span><strong class="mono" style="color:#34d399;">S/ 0 comisión</strong></div>
+              <div class="calc-bar-track"><i style="width:6%;background:#10b981;"></i></div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;font-size:13px;">
+            <span style="color:var(--inv-muted);">Ahorro anual proyectado</span>
+            <strong class="mono" id="calc-yearly" style="color:#ffffff;">S/ 73,920</strong>
+          </div>
+          <a class="btn btn--primary" href="#beneficios" style="width:100%;margin-top:2px;">Ver todos los beneficios</a>
+        </div>
+      </div>
+
+      <!-- ANTES VS DESPUÉS -->
+      <div class="compare-grid">
+        <div class="compare-col">
+          <span class="badge badge--warn">Antes · Operación manual</span>
+          <ul class="compare-list">
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#e11d48" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>Comandas en papel perdidas y retrasos en hora punta</li>
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#e11d48" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>25% a 30% de cada pedido delivery se va en comisiones</li>
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#e11d48" stroke-width="2" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>Boletas SUNAT y cuadre de insumos hechos a mano en Excel</li>
+          </ul>
+        </div>
+        <div class="compare-col compare-col--after">
+          <span class="badge badge--ok">Con <?= quipuEsc($og['siteName']) ?> · Todo conectado</span>
+          <ul class="compare-list">
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>Cocina KDS con alertas SLA y tiempos por estación</li>
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>Tienda web y WhatsApp Bot con 0% de comisión</li>
+            <li><svg viewBox="0 0 16 16" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3 3 7-7"/></svg>Boleta SUNAT automática + descuento de stock por receta</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECCIÓN 4: BENEFICIOS DEL SISTEMA (6 TARJETAS GRÁFICAS) -->
+  <section class="sec" id="beneficios" aria-labelledby="beneficios-h">
+    <div class="wrap" style="display:grid;gap:32px;">
+      <div class="sec__head" style="margin-bottom:0;">
+        <span class="sec__kicker">Beneficios reales en tu operación</span>
+        <h2 id="beneficios-h">Todo lo que ganas desde el primer turno</h2>
+        <p>Control total de inventario, personal, sucursales y clientes frecuentes sin depender de hojas de cálculo ni sistemas parchados.</p>
       </div>
 
       <div class="funnel-grid">
+        <!-- Beneficio 1: Insumos y Recetas -->
         <article class="funnel-stage">
-          <span class="card__step">PASO 1 · ATRACCIÓN</span>
-          <div class="funnel-stage__num">12–16 <span style="font-size:14px;color:var(--muted);font-weight:500;">piezas / mes</span></div>
-          <div class="gfx-pills">
-            <span class="gfx-pill"><img src="assets/icons/instagram.svg" alt="">Instagram</span>
-            <span class="gfx-pill"><img src="assets/icons/tiktok.svg" alt="">TikTok</span>
-            <span class="gfx-pill"><img src="assets/icons/meta.svg" alt="">Meta Ads</span>
-            <span class="gfx-pill"><img src="assets/icons/google.svg" alt="">Google</span>
+          <div class="card__top"><span class="card__step">INVENTARIO</span><span class="badge badge--ok">Por receta</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Queso mozzarella</span><strong class="mono">84%</strong></div>
+            <div class="gfx-progress"><i style="width:84%"></i></div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>Masa madre</span><strong class="mono" style="color:var(--warn);">22% · Bajo</strong></div>
+            <div class="gfx-progress gfx-progress--warn"><i style="width:22%"></i></div>
           </div>
-          <p style="margin:0;font-size:13px;color:var(--muted);">Reels, fotos y anuncios en radio de 3 km por sede.</p>
+          <h3 style="margin:0;font-size:16px;">Control de insumos y mermas</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Cada plato vendido descuenta gramos exactos y avisa antes de quedarte sin stock.</p>
         </article>
 
+        <!-- Beneficio 2: Multisucursal -->
         <article class="funnel-stage">
-          <span class="card__step">PASO 2 · CONVERSIÓN</span>
-          <div class="coupon-ticket">
-            <span>CUPÓN REDES15</span>
-            <span>-15% WEB</span>
+          <div class="card__top"><span class="card__step">MULTISUCURSAL</span><span class="badge badge--brand">En vivo</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div class="mini-row"><b>Miraflores</b><span class="badge badge--ok">Abierta</span></div>
+            <div class="mini-row"><b>Surco</b><span class="badge badge--ok">Abierta</span></div>
+            <div class="mini-row"><b>San Borja</b><span class="badge badge--info">Delivery</span></div>
           </div>
-          <div class="gfx-pills">
-            <span class="gfx-pill"><img src="assets/icons/whatsapp.svg" alt="">WhatsApp Bot</span>
-            <span class="gfx-pill">Tienda 0%</span>
-          </div>
-          <p style="margin:0;font-size:13px;color:var(--muted);">El cliente pide directo sin pagar apps de terceros.</p>
+          <h3 style="margin:0;font-size:16px;">Todas tus sedes en un panel</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Precios, cartas, stock y reportes consolidados o separados por local.</p>
         </article>
 
+        <!-- Beneficio 3: Fidelización -->
         <article class="funnel-stage">
-          <span class="card__step">PASO 3 · VENTAS EN ERP</span>
-          <div style="display:flex;align-items:baseline;justify-content:space-between;">
-            <span class="funnel-stage__num">+38%</span>
-            <span class="badge badge--ok"><i></i>Medido en caja</span>
+          <div class="card__top"><span class="card__step">FIDELIZACIÓN</span><span class="badge badge--brand">Base propia</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div class="coupon-ticket"><span>CUPÓN VIP15</span><span>-15% WEB</span></div>
+            <div class="mini-row"><b>Puntos cliente</b><span class="mono">140 pts</span></div>
           </div>
-          <svg viewBox="0 0 240 52" fill="none" style="width:100%;height:52px;" aria-hidden="true">
-            <path d="M4 44 L52 38 L96 40 L144 24 L190 18 L236 6" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="236" cy="6" r="4" fill="#c2410c"/>
-          </svg>
-          <p style="margin:0;font-size:13px;color:var(--muted);">Reporte mensual ligado a pedidos reales.</p>
+          <h3 style="margin:0;font-size:16px;">Clientes que vuelven solos</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Cupones, puntos y notificaciones push con tu propia base de clientes.</p>
         </article>
+
+        <!-- Beneficio 4: Kiosco y QR -->
+        <article class="funnel-stage">
+          <div class="card__top"><span class="card__step">AUTOSERVICIO</span><span class="badge badge--info">Sin colas</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div class="gfx-pills">
+              <span class="gfx-pill">Kiosco táctil</span>
+              <span class="gfx-pill">Carta QR mesa</span>
+              <span class="gfx-pill">Pago Yape / Culqi</span>
+            </div>
+          </div>
+          <h3 style="margin:0;font-size:16px;">Más pedidos en hora punta</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Tus clientes piden y pagan desde el kiosco o su celular sin saturar la caja.</p>
+        </article>
+
+        <!-- Beneficio 5: RRHH y Permisos -->
+        <article class="funnel-stage">
+          <div class="card__top"><span class="card__step">EQUIPO &amp; RBAC</span><span class="badge badge--ok">Seguro</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div class="gfx-pills">
+              <span class="gfx-pill">Cajero</span>
+              <span class="gfx-pill">Cocina KDS</span>
+              <span class="gfx-pill">Motorizado</span>
+              <span class="gfx-pill">Asistencia Foto + GPS</span>
+            </div>
+          </div>
+          <h3 style="margin:0;font-size:16px;">Roles claros y asistencia</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Cada rol ve solo lo que necesita y registra asistencia con foto y ubicación.</p>
+        </article>
+
+        <!-- Beneficio 6: Arqueo y Marketing -->
+        <article class="funnel-stage">
+          <div class="card__top"><span class="card__step">CRECIMIENTO</span><span class="badge badge--ok">+38% web</span></div>
+          <div class="gfx-box" style="min-height:112px;">
+            <div class="gfx-pills">
+              <span class="gfx-pill"><img src="assets/icons/instagram.svg" alt="" width="13" height="13" loading="lazy">Instagram</span>
+              <span class="gfx-pill"><img src="assets/icons/tiktok.svg" alt="" width="13" height="13" loading="lazy">TikTok</span>
+              <span class="gfx-pill"><img src="assets/icons/meta.svg" alt="" width="13" height="13" loading="lazy">Meta Ads</span>
+            </div>
+            <svg viewBox="0 0 220 38" fill="none" style="width:100%;height:38px;" aria-hidden="true">
+              <path d="M4 32 L54 28 L104 26 L154 14 L216 4" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="216" cy="4" r="3.5" fill="#c2410c"/>
+            </svg>
+          </div>
+          <h3 style="margin:0;font-size:16px;">Marketing ligado a ventas</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Suma nuestro equipo de redes y mide cada campaña directo en tus pedidos reales.</p>
+        </article>
+      </div>
+
+      <!-- HARDWARE COMPATIBLE + GARANTÍAS -->
+      <div class="hw-grid" aria-label="Hardware compatible y garantías">
+        <div class="hw-item">
+          <span class="card__step">HARDWARE</span>
+          <strong>Tablet Android / PC</strong>
+          <span>Funciona en navegador o APK nativa.</span>
+        </div>
+        <div class="hw-item">
+          <span class="card__step">IMPRESIÓN</span>
+          <strong>Ticketera 80 mm</strong>
+          <span>Epson, Bixolon, USB, LAN y Bluetooth.</span>
+        </div>
+        <div class="hw-item">
+          <span class="card__step">PAGOS &amp; SUNAT</span>
+          <strong>Culqi, Yape y SUNAT</strong>
+          <span>Boletas y facturas en segundos.</span>
+        </div>
+        <div class="hw-item">
+          <span class="card__step">GARANTÍA</span>
+          <strong>Sin contrato forzoso</strong>
+          <span>Respaldo diario y soporte en español.</span>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- SECCIÓN 4: CONFIGURADOR INTERACTIVO DE PLANES (100% EDITABLE DESDE /ADMIN) -->
-  <section class="sec" id="planes" aria-labelledby="planes-h">
-    <div class="wrap">
-      <div class="sec__head">
-        <span class="sec__kicker"><?= quipuEsc($tx['plansKicker']) ?></span>
-        <h2 id="planes-h"><?= quipuEsc($tx['plansTitle']) ?></h2>
-        <p><?= quipuEsc($tx['plansSubtitle']) ?></p>
+  <!-- SECCIÓN 5: ARRANQUE EN 24H + CONTACTO DIRECTO (SIN FORMULARIOS NI TARIFAS) -->
+  <section class="sec sec--canvas" id="contacto" aria-labelledby="contacto-h">
+    <div class="wrap" style="display:grid;gap:28px;">
+      <div class="sec__head" style="margin-bottom:0;">
+        <span class="sec__kicker">Implementación guiada</span>
+        <h2 id="contacto-h">En marcha en tu restaurante en 24 horas</h2>
+        <p>Nos encargamos de configurar tu carta, recetas, ticketeras y SUNAT sin detener tus ventas.</p>
       </div>
 
-      <div class="cfg-grid">
-        <div style="display:grid;gap:22px;">
-          <fieldset class="cfg-group">
-            <legend>1. Escala del sistema <?= quipuEsc($og['siteName']) ?></legend>
-            <div class="plan-grid">
-              <?php foreach (['local', 'crecimiento', 'cadena'] as $tierKey): $tp = $erpPlans[$tierKey]; ?>
-              <label class="plan-opt">
-                <input type="radio" name="erp-tier" value="<?= quipuEsc($tierKey) ?>"<?= $tierKey === 'crecimiento' ? ' checked' : '' ?>>
-                <span class="plan-opt__top">
-                  <span class="plan-opt__name"><?= quipuEsc($tp['name']) ?></span>
-                  <span class="plan-opt__check" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span>
-                </span>
-                <span class="plan-opt__sub"><?= quipuEsc($tp['sub']) ?></span>
-                <span class="plan-opt__price"><?= quipuEsc($fmtPen((int)$tp['price'])) ?> / mes</span>
-              </label>
-              <?php endforeach; ?>
-            </div>
-          </fieldset>
-
-          <fieldset class="cfg-group">
-            <legend>2. Gestión de redes y marketing (opcional)</legend>
-            <div class="plan-grid">
-              <?php foreach (['solo_erp', 'redes', 'marketing_total'] as $mktKey): $mp = $mktPlans[$mktKey]; $pVal = (int)$mp['price']; ?>
-              <label class="plan-opt">
-                <input type="radio" name="mkt-mode" value="<?= quipuEsc($mktKey) ?>"<?= $mktKey === 'redes' ? ' checked' : '' ?>>
-                <span class="plan-opt__top">
-                  <span class="plan-opt__name"><?= quipuEsc($mp['shortName']) ?></span>
-                  <span class="plan-opt__check" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg></span>
-                </span>
-                <span class="plan-opt__sub"><?= quipuEsc($mp['sub']) ?></span>
-                <span class="plan-opt__price"><?= $pVal === 0 ? 'S/ 0 / mes' : ('+ ' . quipuEsc($fmtPen($pVal)) . ' / mes') ?></span>
-              </label>
-              <?php endforeach; ?>
-            </div>
-          </fieldset>
-        </div>
-
-        <aside class="summary-card" aria-live="polite">
-          <div class="summary-total">
-            <div>
-              <span class="sec__kicker" style="display:block;margin-bottom:4px;">Inversión mensual</span>
-              <span id="cfg-summary-note" style="font-size:13px;color:var(--muted);"></span>
-            </div>
-            <strong class="summary-total__num" id="cfg-total"><?= quipuEsc($fmtPen((int)$erpPlans['crecimiento']['price'] + (int)$mktPlans['redes']['price'])) ?></strong>
-          </div>
-
-          <div class="summary-lines">
-            <div><span id="cfg-erp-name"></span><strong class="mono" id="cfg-erp-price"></strong></div>
-            <div><span id="cfg-mkt-name"></span><strong class="mono" id="cfg-mkt-price"></strong></div>
-          </div>
-
-          <ul class="summary-list" id="cfg-deliverables"></ul>
-
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <a class="btn btn--primary" href="#cotizar" style="flex:1;">Continuar con este plan</a>
-            <button class="btn btn--secondary" type="button" id="open-quote-dialog">Ver resumen</button>
-          </div>
-        </aside>
-      </div>
-    </div>
-  </section>
-
-  <!-- SECCIÓN 5: FORMULARIO SIMPLE + LÍNEA DE TIEMPO VISUAL -->
-  <section class="sec sec--canvas" id="cotizar" aria-labelledby="cotizar-h">
-    <div class="wrap split">
-      <div class="form-studio">
-        <div>
-          <span class="sec__kicker"><?= quipuEsc($tx['quoteKicker']) ?></span>
-          <h2 id="cotizar-h" style="margin:6px 0 6px;font:700 clamp(22px,2.4vw,28px)/1.15 var(--font-sans);letter-spacing:-0.03em;"><?= quipuEsc($tx['quoteTitle']) ?></h2>
-          <p style="margin:0;font-size:14px;color:var(--muted);"><?= quipuEsc($tx['quoteSubtitle']) ?></p>
-        </div>
-
-        <div class="form-banner">
-          <span>Plan elegido</span>
-          <strong id="quote-plan-banner"></strong>
-        </div>
-
-        <form class="q-form" id="quote-form" novalidate>
-          <div class="q-row">
-            <div class="q-field" id="field-name">
-              <label class="q-label" for="f-name">Tu nombre</label>
-              <div class="q-input-wrap">
-                <svg class="q-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
-                <input class="q-input" id="f-name" name="nombre" type="text" autocomplete="name" enterkeyhint="next" placeholder="Camila Rojas" required>
-              </div>
-              <p class="q-err" id="f-name-err" hidden>Ingresa tu nombre.</p>
-            </div>
-
-            <div class="q-field" id="field-brand">
-              <label class="q-label" for="f-brand">Restaurante</label>
-              <div class="q-input-wrap">
-                <svg class="q-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 5 4h14l2 5M4 9v11h16V9M9 20v-6h6v6"/></svg>
-                <input class="q-input" id="f-brand" name="restaurante" type="text" autocomplete="organization" enterkeyhint="next" placeholder="Pizzería La Brasa" required>
-              </div>
-              <p class="q-err" id="f-brand-err" hidden>Indica tu restaurante.</p>
-            </div>
-          </div>
-
-          <div class="q-row">
-            <div class="q-field" id="field-email">
-              <label class="q-label" for="f-email">Correo</label>
-              <div class="q-input-wrap">
-                <svg class="q-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
-                <input class="q-input" id="f-email" name="correo" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="tu@restaurante.pe" required>
-              </div>
-              <p class="q-err" id="f-email-err" hidden>Escribe un correo válido.</p>
-            </div>
-
-            <div class="q-field" id="field-phone">
-              <label class="q-label" for="f-phone">WhatsApp</label>
-              <div class="q-input-wrap">
-                <svg class="q-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6.1 6.1l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg>
-                <input class="q-input" id="f-phone" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="send" placeholder="999 000 000">
-              </div>
-            </div>
-          </div>
-
-          <div class="q-field">
-            <span class="q-label">Sedes</span>
-            <div class="seg-group" role="radiogroup" aria-label="Cantidad de sedes">
-              <label class="seg-opt"><input type="radio" name="f-branches" value="1 sede" checked><span>1</span></label>
-              <label class="seg-opt"><input type="radio" name="f-branches" value="2–3 sedes"><span>2–3</span></label>
-              <label class="seg-opt"><input type="radio" name="f-branches" value="4–10 sedes"><span>4–10</span></label>
-              <label class="seg-opt"><input type="radio" name="f-branches" value="10+ sedes"><span>10+</span></label>
-            </div>
-          </div>
-
-          <div class="q-field">
-            <span class="q-label">Modalidad</span>
-            <div class="seg-group seg-group--3" role="radiogroup" aria-label="Modalidad de interés">
-              <label class="seg-opt"><input type="radio" name="f-modalidad" value="solo_erp"><span>Solo ERP</span></label>
-              <label class="seg-opt"><input type="radio" name="f-modalidad" value="redes" checked><span>ERP + Redes</span></label>
-              <label class="seg-opt"><input type="radio" name="f-modalidad" value="marketing_total"><span>Marketing total</span></label>
-            </div>
-          </div>
-
-          <button class="btn btn--primary btn--lg" type="submit" style="width:100%;">
-            Solicitar cotización ahora
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M8.5 3.5 13 8l-4.5 4.5"/></svg>
-          </button>
-          <p class="form-status" id="form-status" role="status"></p>
-        </form>
+      <div class="timeline-visual">
+        <div class="tl-step"><span class="tl-step__tag">01 · HOY</span><strong>Demo en vivo (25 min)</strong><span>Recorremos POS, KDS, Delivery y tienda web con ejemplos de tu rubro.</span></div>
+        <div class="tl-step"><span class="tl-step__tag">02 · 24 HORAS</span><strong>Carta y SUNAT listos</strong><span>Cargamos tus productos, combos, precios por sede y comprobantes.</span></div>
+        <div class="tl-step"><span class="tl-step__tag">03 · DÍA 2</span><strong>Primer turno acompañado</strong><span>Soporte directo por WhatsApp con tu equipo durante el arranque.</span></div>
       </div>
 
-      <div style="display:grid;gap:18px;align-content:start;">
-        <div class="timeline-visual">
-          <div class="tl-step">
-            <span class="tl-step__tag">HOY</span>
-            <strong>Demo 25 min</strong>
-            <span>Vemos tu operación en vivo.</span>
-          </div>
-          <div class="tl-step">
-            <span class="tl-step__tag">24 HORAS</span>
-            <strong>Carta + SUNAT</strong>
-            <span>Cargamos tus platos y precios.</span>
-          </div>
-          <div class="tl-step">
-            <span class="tl-step__tag">DÍA 2</span>
-            <strong>Turno en vivo</strong>
-            <span>Soporte directo en tu local.</span>
-          </div>
+      <div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;">
+        <div style="display:grid;gap:4px;">
+          <strong style="font-size:18px;letter-spacing:-0.02em;">¿Quieres verlo funcionando con tu propia carta?</strong>
+          <span style="font-size:14px;color:var(--muted);">Escríbenos directo y coordinamos una demostración personalizada de 25 minutos.</span>
         </div>
-
-        <div class="faq-list">
-          <details class="faq-item" open>
-            <summary>
-              ¿Puedo empezar solo con ERP y sumar redes después?
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-            </summary>
-            <p>Sí. Activas o pausas redes y campañas el mes que necesites.</p>
-          </details>
-          <details class="faq-item">
-            <summary>
-              ¿Cobran comisión por pedidos web o WhatsApp?
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-            </summary>
-            <p>0% de comisión. Todo lo que vendes es 100% tuyo.</p>
-          </details>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a class="btn btn--primary btn--lg" href="<?= quipuEsc($waHref) ?>"<?= strlen($waClean) >= 8 ? ' target="_blank" rel="noopener"' : '' ?>>
+            <img src="assets/icons/whatsapp.svg" alt="" width="18" height="18" style="filter:brightness(0) invert(1);">
+            Hablar por WhatsApp
+          </a>
+          <?php if ($emailClean !== ''): ?>
+          <a class="btn btn--secondary btn--lg" href="mailto:<?= quipuEsc($emailClean) ?>">Escribir por correo</a>
+          <?php endif; ?>
+          <button class="btn btn--secondary btn--lg" type="button" id="share-site-btn">Compartir</button>
         </div>
       </div>
     </div>
@@ -576,14 +625,19 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
         <h2><?= quipuEsc($tx['footerTitle']) ?></h2>
         <p><?= quipuEsc($tx['footerSubtitle']) ?></p>
       </div>
-      <a class="btn btn--primary btn--lg" href="#cotizar">Solicitar demo</a>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span class="uptime-pill"><i></i>99.9% uptime · Nube activa</span>
+        <a class="btn btn--primary btn--lg" href="<?= quipuEsc($waHref) ?>"<?= strlen($waClean) >= 8 ? ' target="_blank" rel="noopener"' : '' ?>>Agendar demo</a>
+      </div>
     </div>
     <div class="footer__bottom">
       <span>&copy; 2026 <?= quipuEsc($og['siteName']) ?>. Todos los derechos reservados.</span>
       <div class="footer__links">
+        <a href="pizzerias">Pizzerías</a>
+        <a href="pollerias">Pollerías</a>
+        <a href="restobares">Restobares</a>
         <a href="privacidad.html">Privacidad</a>
         <a href="terminos.html">Términos</a>
-        <a href="propuesta-comercial.html">Propuesta comercial</a>
         <a href="admin/">Admin</a>
       </div>
     </div>
@@ -600,33 +654,20 @@ $fmtPen = static fn(int $n): string => 'S/ ' . number_format($n, 0, '.', ',');
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
     <span>Flujo</span>
   </a>
-  <a class="tab-item" href="#marketing" data-tab="marketing">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2l11 4V7L3 11Z"/><path d="M14 9a3 3 0 0 1 0 6M7 14l1 5"/></svg>
-    <span>Redes</span>
+  <a class="tab-item" href="#ahorro" data-tab="ahorro">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+    <span>Ahorro</span>
   </a>
-  <a class="tab-item" href="#planes" data-tab="planes">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>
-    <span>Planes</span>
+  <a class="tab-item" href="#beneficios" data-tab="beneficios">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9Z"/></svg>
+    <span>Beneficios</span>
   </a>
-  <a class="tab-item" href="#cotizar" data-tab="cotizar">
+  <a class="tab-item" href="#contacto" data-tab="contacto">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-    <span>Cotizar</span>
+    <span>Demo</span>
   </a>
 </nav>
 
-<!-- NATIVE ACCESSIBLE BOTTOM SHEET / MODAL DIALOG -->
-<dialog id="quote-dialog" class="q-sheet" closedby="any" aria-labelledby="quote-dialog-title">
-  <span class="sheet-handle" aria-hidden="true"></span>
-  <h2 id="quote-dialog-title">Resumen de tu plan <?= quipuEsc($og['siteName']) ?></h2>
-  <pre id="dialog-quote-text"></pre>
-  <p id="copy-quote-status" role="status" style="margin:0;font-size:13px;color:var(--ok);min-height:18px;"></p>
-  <form method="dialog" class="q-sheet__actions">
-    <button class="btn btn--secondary" type="submit" value="close">Cerrar</button>
-    <a class="btn btn--secondary" id="wa-quote-btn" href="#" target="_blank" rel="noopener" hidden>WhatsApp</a>
-    <button class="btn btn--primary" type="button" id="copy-quote-btn">Copiar resumen</button>
-  </form>
-</dialog>
-
-<script type="module" src="quipu.js?v=<?= @filemtime(__DIR__ . '/quipu.js') ?: 3 ?>"></script>
+<script type="module" src="quipu.js?v=<?= @filemtime(__DIR__ . '/quipu.js') ?: 6 ?>"></script>
 </body>
 </html>

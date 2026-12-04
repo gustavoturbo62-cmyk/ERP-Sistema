@@ -596,9 +596,136 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       }
     }, 4000);
 
+    // Escucha en tiempo real vía SSE (/realtime/stream) para mostrar mensajes y checks al instante
+    const onSseWhatsAppMessage = (ev: Event) => {
+      const srv = (ev as CustomEvent<WhatsAppConversation>).detail;
+      if (!srv || !srv.id) return;
+      updateConversations((prev) => {
+        const next = [...prev];
+        const srvChannel = srv.channel || 'whatsapp';
+        const isSocialSrv = srvChannel === 'facebook' || srvChannel === 'instagram';
+        const srvPhone = isSocialSrv
+          ? String(srv.customerPhone || '').trim()
+          : normalizeWhatsAppPhone(srv.customerPhone);
+        const idx = next.findIndex(
+          (c) =>
+            c.id === srv.id ||
+            (c.channel === srvChannel &&
+              srvPhone &&
+              (isSocialSrv
+                ? String(c.customerPhone || '').trim() === srvPhone
+                : normalizeWhatsAppPhone(c.customerPhone) === srvPhone))
+        );
+        if (idx === -1) {
+          next.unshift({
+            ...srv,
+            channel: srvChannel,
+            branchId: srv.branchId || activeTenant.id,
+            tags: Array.isArray(srv.tags) ? srv.tags : [],
+            cart: Array.isArray(srv.cart) ? srv.cart : [],
+          });
+          return next;
+        }
+        const existing = next[idx];
+        const srvMsgMap = new Map((srv.messages || []).map((m) => [m.id, m]));
+        let mutatedExisting = false;
+        const updatedExistingMsgs = existing.messages.map((m) => {
+          const remote = srvMsgMap.get(m.id);
+          if (!remote) return m;
+          const reactionsChanged =
+            JSON.stringify(m.reactions || []) !== JSON.stringify(remote.reactions || []);
+          if (
+            m.text !== remote.text ||
+            Boolean(m.isDeleted) !== Boolean(remote.isDeleted) ||
+            reactionsChanged ||
+            (remote.status && m.status !== remote.status)
+          ) {
+            mutatedExisting = true;
+            return { ...m, ...remote };
+          }
+          return m;
+        });
+        const existingIds = new Set(existing.messages.map((m) => m.id));
+        const incomingMsgs = (srv.messages || []).filter((m) => !existingIds.has(m.id));
+        const tagsChanged =
+          Array.isArray(srv.tags) &&
+          srv.tags.some((t) => !(existing.tags || []).includes(t));
+        if (incomingMsgs.length === 0 && !mutatedExisting && !tagsChanged) return prev;
+        const mergedMsgs = [...updatedExistingMsgs, ...incomingMsgs].sort(
+          (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+        );
+        const newCustomerCount = incomingMsgs.filter((m) => m.sender === 'customer').length;
+        const mergedTags = Array.from(
+          new Set([...(existing.tags || []), ...(Array.isArray(srv.tags) ? srv.tags : [])])
+        );
+        const updatedConv: WhatsAppConversation = {
+          ...existing,
+          customerName: srv.customerName || existing.customerName,
+          lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+          unreadCount: (existing.unreadCount || 0) + newCustomerCount,
+          tags: mergedTags,
+          isArchived: incomingMsgs.length > 0 ? false : existing.isArchived,
+          messages: mergedMsgs,
+        };
+        if (incomingMsgs.length > 0) {
+          next.splice(idx, 1);
+          next.unshift(updatedConv);
+        } else {
+          next[idx] = updatedConv;
+        }
+        return next;
+      });
+    };
+
+    const onSseWhatsAppStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        conversationId?: string;
+        messageId?: string;
+        status?: 'sent' | 'delivered' | 'read' | 'failed';
+      }>).detail;
+      if (!detail?.messageId || !detail?.status) return;
+      updateConversations((prev) => {
+        let changed = false;
+        const next = prev.map((c) => {
+          if (detail.conversationId && c.id !== detail.conversationId) return c;
+          const hasMsg = c.messages.some((m) => m.id === detail.messageId);
+          if (!hasMsg) return c;
+          changed = true;
+          return {
+            ...c,
+            messages: c.messages.map((m) =>
+              m.id === detail.messageId ? { ...m, status: detail.status } : m
+            ),
+          };
+        });
+        return changed ? next : prev;
+      });
+    };
+
+    const onSseWhatsAppAlert = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        eventType?: string;
+        accountId?: string;
+        reason?: string;
+      }>).detail;
+      if (!detail?.eventType) return;
+      dispatchToast(
+        'Alerta de cuenta WhatsApp (Octuvia)',
+        `${detail.eventType}${detail.reason ? ` — ${detail.reason}` : ''}`,
+        'warning'
+      );
+    };
+
+    window.addEventListener('kh-sse-whatsapp-message', onSseWhatsAppMessage);
+    window.addEventListener('kh-sse-whatsapp-status', onSseWhatsAppStatus);
+    window.addEventListener('kh-sse-whatsapp-alert', onSseWhatsAppAlert);
+
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener('kh-sse-whatsapp-message', onSseWhatsAppMessage);
+      window.removeEventListener('kh-sse-whatsapp-status', onSseWhatsAppStatus);
+      window.removeEventListener('kh-sse-whatsapp-alert', onSseWhatsAppAlert);
     };
   }, [config.realtimeServerUrl, activeTenant.id]);
 

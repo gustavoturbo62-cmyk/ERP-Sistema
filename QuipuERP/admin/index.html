@@ -116,12 +116,12 @@
             </div>
 
             <div class="q-field">
-              <label class="q-label" for="og-ogTitle">og:title (título al compartir enlace)</label>
+              <label class="q-label" for="og-ogTitle"><span>og:title (título al compartir enlace)</span><span class="char-count" id="cnt-ogTitle">0 / 60</span></label>
               <input class="adm-input" id="og-ogTitle" data-og="ogTitle" type="text">
             </div>
 
             <div class="q-field">
-              <label class="q-label" for="og-ogDescription">og:description (resumen al compartir)</label>
+              <label class="q-label" for="og-ogDescription"><span>og:description (resumen al compartir)</span><span class="char-count" id="cnt-ogDescription">0 / 155</span></label>
               <textarea class="adm-textarea" id="og-ogDescription" data-og="ogDescription"></textarea>
             </div>
 
@@ -283,21 +283,33 @@
         </div>
       </section>
 
-      <!-- TAB 4: SEGURIDAD ADMIN -->
+      <!-- TAB 4: SEGURIDAD ADMIN & SALUD DEL SERVIDOR -->
       <section class="adm-panel" id="panel-security" role="tabpanel" hidden>
-        <div class="adm-card" style="max-width:480px;">
-          <h2>Cambiar contraseña del usuario admin</h2>
-          <form class="q-form" id="pass-form" novalidate>
-            <div class="q-field">
-              <label class="q-label" for="p-current">Contraseña actual</label>
-              <input class="adm-input" id="p-current" type="password" autocomplete="current-password" required>
+        <div class="adm-grid">
+          <div class="adm-card">
+            <h2>Cambiar contraseña del usuario admin</h2>
+            <form class="q-form" id="pass-form" novalidate>
+              <div class="q-field">
+                <label class="q-label" for="p-current">Contraseña actual</label>
+                <input class="adm-input" id="p-current" type="password" autocomplete="current-password" required>
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="p-next">Nueva contraseña (mín. 8 caracteres)</label>
+                <input class="adm-input" id="p-next" type="password" autocomplete="new-password" minlength="8" required>
+              </div>
+              <button class="btn btn--primary" type="submit">Actualizar contraseña</button>
+            </form>
+          </div>
+
+          <div class="adm-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <h2>Salud del servidor cPanel</h2>
+              <button class="btn btn--secondary btn--sm" type="button" id="refresh-health-btn">Verificar</button>
             </div>
-            <div class="q-field">
-              <label class="q-label" for="p-next">Nueva contraseña (mín. 8 caracteres)</label>
-              <input class="adm-input" id="p-next" type="password" autocomplete="new-password" minlength="8" required>
+            <div class="health-grid" id="health-grid">
+              <div class="health-item"><span>Estado</span><strong>Cargando...</strong></div>
             </div>
-            <button class="btn btn--primary" type="submit">Actualizar contraseña</button>
-          </form>
+          </div>
         </div>
       </section>
     </div>

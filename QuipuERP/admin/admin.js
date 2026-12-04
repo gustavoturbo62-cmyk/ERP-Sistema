@@ -49,6 +49,19 @@ function updateOgPreview() {
   if (prevImg) {
     prevImg.src = /^https?:\/\//i.test(imgVal) ? imgVal : `../${imgVal.replace(/^\/+/, '')}`;
   }
+
+  const cTitle = document.getElementById('cnt-ogTitle');
+  const cDesc = document.getElementById('cnt-ogDescription');
+  const rawTitle = document.getElementById('og-ogTitle')?.value || '';
+  const rawDesc = document.getElementById('og-ogDescription')?.value || '';
+  if (cTitle) {
+    cTitle.textContent = `${rawTitle.length} / 60`;
+    cTitle.classList.toggle('is-over', rawTitle.length > 60);
+  }
+  if (cDesc) {
+    cDesc.textContent = `${rawDesc.length} / 155`;
+    cDesc.classList.toggle('is-over', rawDesc.length > 155);
+  }
 }
 
 function renderPlanEditors(plans) {
@@ -195,9 +208,35 @@ function setAuthState(authenticated) {
   if (appView) appView.hidden = !authenticated;
 }
 
+async function loadHealth() {
+  const grid = document.getElementById('health-grid');
+  if (!grid) return;
+  try {
+    const res = await apiFetch('../api/health.php');
+    const h = res.health || {};
+    grid.innerHTML = `
+      <div class="health-item"><span>PHP en cPanel</span><strong>${h.phpVersion || '-'}</strong></div>
+      <div class="health-item"><span>HTTPS activo</span><strong>${h.https ? 'Sí (Seguro)' : 'HTTP local'}</strong></div>
+      <div class="health-item"><span>Permisos data/</span><strong>${h.dataWritable ? 'Escritura OK' : 'Revisar 755'}</strong></div>
+      <div class="health-item"><span>Permisos uploads/</span><strong>${h.uploadsWritable ? 'Escritura OK' : 'Revisar 755'}</strong></div>
+      <div class="health-item"><span>GD 1200×630 auto</span><strong>${h.gdAvailable ? 'Disponible' : 'Sin GD'}</strong></div>
+      <div class="health-item"><span>Peso config JSON</span><strong>${Math.round((h.configSizeBytes || 0) / 1024 * 10) / 10} KB</strong></div>
+    `;
+  } catch (err) {
+    grid.innerHTML = `<div class="health-item"><span>Error</span><strong>${err.message}</strong></div>`;
+  }
+}
+
 async function loadConfig() {
-  const data = await apiFetch('../api/config.php');
-  populateConfig(data.config);
+  const app = document.getElementById('app-view');
+  app?.classList.add('is-loading');
+  try {
+    const data = await apiFetch('../api/config.php');
+    populateConfig(data.config);
+    loadHealth();
+  } finally {
+    app?.classList.remove('is-loading');
+  }
 }
 
 function initTabs() {
@@ -324,6 +363,8 @@ async function boot() {
       e.target.value = '';
     }
   });
+
+  document.getElementById('refresh-health-btn')?.addEventListener('click', loadHealth);
 
   // Change Admin Password
   document.getElementById('pass-form')?.addEventListener('submit', async (e) => {

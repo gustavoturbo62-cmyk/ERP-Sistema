@@ -22,18 +22,36 @@ $body = quipuReadJsonBody();
 $action = (string)($body['action'] ?? 'login');
 
 if ($action === 'login') {
+    $ip = quipuClientIp();
+    $rateFile = QUIPU_DATA_DIR . '/ratelimit.json';
+    $rates = is_file($rateFile) ? (json_decode((string)@file_get_contents($rateFile), true) ?: []) : [];
+    $now = time();
+    $window = 900; // 15 minutes
+    $attempts = array_values(array_filter($rates[$ip] ?? [], static fn($t) => ($now - (int)$t) < $window));
+
+    if (count($attempts) >= 5) {
+        quipuApiError('RATE_LIMITED', 'Demasiados intentos fallidos. Espera 15 minutos e intenta nuevamente.', 429, 'warning');
+    }
+
     $username = strtolower(trim((string)($body['username'] ?? '')));
     $password = (string)($body['password'] ?? '');
     $admin = quipuLoadAdmin();
 
     if ($username !== 'admin' || !password_verify($password, $admin['passwordHash'])) {
+        $attempts[] = $now;
+        $rates[$ip] = $attempts;
+        quipuWriteJson($rateFile, $rates);
         usleep(350000);
         quipuApiError('INVALID_CREDENTIALS', 'Usuario o contraseña incorrectos. Solo el usuario admin puede ingresar.', 401, 'warning');
     }
 
+    unset($rates[$ip]);
+    quipuWriteJson($rateFile, $rates);
+
     session_regenerate_id(true);
     $_SESSION['quipu_admin'] = true;
     $_SESSION['quipu_admin_user'] = 'admin';
+    $_SESSION['quipu_last_activity'] = $now;
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
     quipuApiOk([

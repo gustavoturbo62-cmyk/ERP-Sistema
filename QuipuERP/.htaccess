@@ -1,4 +1,6 @@
+Options -Indexes
 DirectoryIndex index.php index.html
+ErrorDocument 404 /404.html
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
@@ -9,8 +11,11 @@ DirectoryIndex index.php index.html
   RewriteCond %{HTTP_HOST} !^127\.0\.0\.1 [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-  # Block direct access to private data directory even if AllowOverride is partial
+  # Block direct access to private data directory
   RewriteRule ^data/ - [F,L]
+
+  # Vertical landings by restaurant category (/pizzerias, /pollerias, /restobares, /dark-kitchens)
+  RewriteRule ^(pizzerias|pollerias|restobares|dark-kitchens)/?$ index.php?rubro=$1 [L,QSA]
 
   # Clean URLs without .html extension (/privacidad, /terminos, /propuesta-comercial)
   RewriteCond %{REQUEST_FILENAME} !-d
@@ -19,7 +24,7 @@ DirectoryIndex index.php index.html
 </IfModule>
 
 <IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml
+  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml application/manifest+json
 </IfModule>
 
 <IfModule mod_expires.c>
@@ -31,10 +36,13 @@ DirectoryIndex index.php index.html
   ExpiresByType image/jpeg "access plus 30 days"
   ExpiresByType image/png "access plus 30 days"
   ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType application/manifest+json "access plus 1 day"
 </IfModule>
 
 <IfModule mod_headers.c>
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
   Header set X-Frame-Options "SAMEORIGIN"
+  Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self';"
 </IfModule>

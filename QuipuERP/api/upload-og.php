@@ -43,7 +43,45 @@ $ext = $mimeMap[$mime];
 $filename = 'og-image.' . $ext;
 $dest = QUIPU_UPLOADS_DIR . '/' . $filename;
 
-if (!move_uploaded_file($tmp, $dest)) {
+// Auto-resize to standard 1200x630 Open Graph canvas when GD is available
+$resized = false;
+if (function_exists('imagecreatetruecolor') && function_exists('imagecopyresampled')) {
+    $srcImg = null;
+    if ($mime === 'image/jpeg' && function_exists('imagecreatefromjpeg')) $srcImg = @imagecreatefromjpeg($tmp);
+    elseif ($mime === 'image/png' && function_exists('imagecreatefrompng')) $srcImg = @imagecreatefrompng($tmp);
+    elseif ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) $srcImg = @imagecreatefromwebp($tmp);
+
+    if ($srcImg) {
+        $tw = 1200;
+        $th = 630;
+        $sw = imagesx($srcImg);
+        $sh = imagesy($srcImg);
+        $scale = max($tw / max(1, $sw), $th / max(1, $sh));
+        $nw = (int)round($sw * $scale);
+        $nh = (int)round($sh * $scale);
+        $dx = (int)round(($tw - $nw) / 2);
+        $dy = (int)round(($th - $nh) / 2);
+
+        $canvas = imagecreatetruecolor($tw, $th);
+        $bg = imagecolorallocate($canvas, 9, 9, 11);
+        imagefill($canvas, 0, 0, $bg);
+        imagecopyresampled($canvas, $srcImg, $dx, $dy, 0, 0, $nw, $nh, $sw, $sh);
+
+        if (function_exists('imagewebp')) {
+            $filename = 'og-image.webp';
+            $dest = QUIPU_UPLOADS_DIR . '/' . $filename;
+            $resized = @imagewebp($canvas, $dest, 86);
+        } elseif (function_exists('imagejpeg')) {
+            $filename = 'og-image.jpg';
+            $dest = QUIPU_UPLOADS_DIR . '/' . $filename;
+            $resized = @imagejpeg($canvas, $dest, 88);
+        }
+        imagedestroy($canvas);
+        imagedestroy($srcImg);
+    }
+}
+
+if (!$resized && !move_uploaded_file($tmp, $dest)) {
     quipuApiError('MOVE_FAILED', 'No se pudo guardar la imagen en uploads/. Verifica permisos.', 500);
 }
 

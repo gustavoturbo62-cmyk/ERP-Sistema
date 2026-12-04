@@ -1680,7 +1680,7 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
       if (typeof broadcastSseEvent === 'function') {
         broadcastSseEvent({
           action: 'whatsapp_message',
-          branchId: conv.branchId || 'all',
+          branchId: 'all',
           conversation: conv,
         });
       }
@@ -1842,6 +1842,8 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   const resolved = resolveCredentials(null, null, accountId);
   const creds = resolved ? resolved.creds : null;
   const branchId = resolved?.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
+  const sseBranchId =
+    state.config && state.config.numberMode === 'per_branch' ? branchId : 'all';
 
   if (eventType === 'webhook.test') {
     appendLog({
@@ -1853,6 +1855,106 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       status: 'received',
     });
     persistState();
+    if (typeof broadcastSseEvent === 'function') {
+      broadcastSseEvent({
+        action: 'whatsapp_octuvia_event',
+        branchId: sseBranchId,
+        eventType,
+        accountId,
+        summary: 'Webhook de prueba recibido correctamente desde Octuvia',
+      });
+    }
+    return;
+  }
+
+  // Eventos de conversación: conversation.created y conversation.attribution_added
+  if (eventType === 'conversation.created' || eventType === 'conversation.attribution_added') {
+    const obj = event.data?.object || {};
+    const contactPhone = normalizePhone(
+      obj.contact?.whatsapp?.wa_id || obj.contact?.id || obj.from || ''
+    );
+    if (contactPhone) {
+      const nowIso = obj.last_message_at || obj.created_at || new Date().toISOString();
+      const convKey = `${branchId}:${contactPhone}`;
+      let conv = state.conversations[convKey];
+      if (!conv) {
+        conv = {
+          id: convKey,
+          channel: 'whatsapp',
+          customerPhone: contactPhone,
+          customerName: String(obj.contact?.name || `+${contactPhone}`).trim(),
+          branchId,
+          controlMode: 'bot',
+          currentNodeId: 'welcome',
+          pendingStep: null,
+          cart: [],
+          tags: [],
+          unreadCount: Number(obj.unread_count || 0),
+          lastMessageAt: nowIso,
+          lastCustomerMessageAt: obj.last_inbound_at || nowIso,
+          messages: [],
+        };
+        state.conversations[convKey] = conv;
+      }
+      if (obj.id) conv.octuviaConversationId = String(obj.id);
+      if (obj.window_expires_at) conv.windowExpiresAt = String(obj.window_expires_at);
+      if (eventType === 'conversation.attribution_added') {
+        const currentTags = Array.isArray(conv.tags) ? conv.tags : [];
+        if (!currentTags.includes('Anuncio Meta')) {
+          conv.tags = [...currentTags, 'Anuncio Meta'];
+        }
+        conv.attribution = obj.last_attribution || obj.first_attribution || null;
+      }
+      persistState();
+      if (typeof broadcastSseEvent === 'function') {
+        broadcastSseEvent({
+          action: 'whatsapp_message',
+          branchId: sseBranchId,
+          conversation: conv,
+        });
+      }
+    }
+    appendLog({
+      direction: 'inbound',
+      channelType: 'webhook',
+      branchId,
+      toPhone: contactPhone || accountId || 'octuvia',
+      summary:
+        eventType === 'conversation.created'
+          ? `Nueva conversación en Octuvia (${obj.contact?.name || contactPhone || obj.id || ''})`
+          : `Atribución de anuncio agregada a conversación (${contactPhone || obj.id || ''})`,
+      status: 'received',
+    });
+    persistState();
+    return;
+  }
+
+  // Eventos de conversiones Meta CAPI: conversion.sent / conversion.failed
+  if (eventType === 'conversion.sent' || eventType === 'conversion.failed') {
+    const obj = event.data?.object || {};
+    const summary =
+      eventType === 'conversion.sent'
+        ? `Conversión Meta enviada (${obj.event_name || obj.id || 'OK'})`
+        : `Conversión Meta fallida: ${obj.error?.message || obj.id || 'error'}`;
+    appendLog({
+      direction: 'inbound',
+      channelType: 'webhook',
+      branchId,
+      toPhone: accountId || 'octuvia',
+      summary,
+      status: eventType === 'conversion.failed' ? 'failed' : 'received',
+      errorMessage: eventType === 'conversion.failed' ? obj.error?.message || 'conversion.failed' : undefined,
+    });
+    persistState();
+    if (typeof broadcastSseEvent === 'function') {
+      broadcastSseEvent({
+        action: 'whatsapp_octuvia_event',
+        branchId: sseBranchId,
+        eventType,
+        accountId,
+        summary,
+      });
+    }
     return;
   }
 
@@ -1900,7 +2002,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (typeof broadcastSseEvent === 'function') {
         broadcastSseEvent({
           action: 'whatsapp_status',
-          branchId: updatedConv.branchId || 'all',
+          branchId: sseBranchId,
           conversationId: updatedConv.id,
           messageId: targetMsgId,
           status: mappedStatus,
@@ -1963,7 +2065,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (typeof broadcastSseEvent === 'function') {
         broadcastSseEvent({
           action: 'whatsapp_message',
-          branchId: conv.branchId || 'all',
+          branchId: sseBranchId,
           conversation: conv,
         });
       }
@@ -2094,6 +2196,16 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     });
     if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
       conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
+    }
+
+    // Persistir y emitir al socket SSE de inmediato (sin esperar respuesta del bot/IA)
+    persistState();
+    if (typeof broadcastSseEvent === 'function') {
+      broadcastSseEvent({
+        action: 'whatsapp_message',
+        branchId: sseBranchId,
+        conversation: conv,
+      });
     }
 
     if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
@@ -2258,7 +2370,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (typeof broadcastSseEvent === 'function') {
         broadcastSseEvent({
           action: 'whatsapp_message',
-          branchId: updatedConv.branchId || 'all',
+          branchId: sseBranchId,
           conversation: updatedConv,
         });
       }
@@ -2277,28 +2389,50 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           : obj.status
             ? ` (${obj.status})`
             : '';
+    const isCriticalAlert =
+      eventType === 'account.reauthorization_required' ||
+      eventType === 'account.disconnected' ||
+      eventType === 'whatsapp.number.suspended' ||
+      eventType === 'whatsapp.number.declined' ||
+      eventType === 'whatsapp.number.action_required';
+
+    // Si llega account.connected y aún no tenemos accountId guardado en central, auto-vincularlo
+    if (eventType === 'account.connected' && obj.id && state.config?.centralizedCredentials) {
+      if (!state.config.centralizedCredentials.octuviaAccountId) {
+        state.config.centralizedCredentials.octuviaAccountId = String(obj.id);
+      }
+      if (obj.whatsapp?.phone_number && !state.config.centralizedCredentials.displayPhoneNumber) {
+        state.config.centralizedCredentials.displayPhoneNumber = String(obj.whatsapp.phone_number);
+      }
+    }
+
+    const summary = `Evento Octuvia: ${eventType}${detail}`;
     appendLog({
       direction: 'inbound',
       channelType: 'webhook',
       branchId,
       toPhone: accountId || 'octuvia',
-      summary: `Evento Octuvia: ${eventType}${detail}`,
-      status:
-        eventType === 'account.reauthorization_required' || eventType === 'account.disconnected'
-          ? 'failed'
-          : 'received',
+      summary,
+      status: isCriticalAlert ? 'failed' : 'received',
     });
     persistState();
-    if (
-      (eventType === 'account.reauthorization_required' || eventType === 'account.disconnected') &&
-      typeof broadcastSseEvent === 'function'
-    ) {
+    if (typeof broadcastSseEvent === 'function') {
+      if (isCriticalAlert) {
+        broadcastSseEvent({
+          action: 'whatsapp_account_alert',
+          branchId: sseBranchId,
+          accountId,
+          eventType,
+          reason: event.data?.reason || detail || '',
+        });
+      }
       broadcastSseEvent({
-        action: 'whatsapp_account_alert',
-        branchId,
-        accountId,
+        action: 'whatsapp_octuvia_event',
+        branchId: sseBranchId,
         eventType,
-        reason: event.data?.reason || '',
+        accountId,
+        summary,
+        isCritical: isCriticalAlert,
       });
     }
   }
@@ -3000,7 +3134,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
-      const events = ['message.*', 'account.*', 'whatsapp.*'];
+      const events = ['message.*', 'conversation.*', 'conversion.*', 'account.*', 'whatsapp.*'];
       const cleanEndpointId = String(endpointId || '').trim();
       let isPatch = Boolean(cleanEndpointId);
       let targetEndpointId = cleanEndpointId;
