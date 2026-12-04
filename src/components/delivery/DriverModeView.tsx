@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Order, PaymentMethod } from '../../types/catalog';
+import { Order, OrderStatus, PaymentMethod } from '../../types/catalog';
 import { ActiveNavigationRoute, DriverAvailabilityStatus } from '../../types/delivery';
+import { WhatsAppChatMessage, WhatsAppConversation } from '../../types/whatsapp';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
@@ -24,9 +25,16 @@ import {
   setDriverAvailabilityStatus,
 } from '../../utils/driverTracking';
 import {
+  loadWhatsAppConfig,
+  loadWhatsAppConversations,
+  normalizeWhatsAppPhone,
+  saveWhatsAppConversations,
+  sendAgentWhatsAppReply,
+} from '../../utils/whatsappService';
+import {
   Bike,
   Coffee,
-  Power,
+  LogOut,
   Navigation,
   Phone,
   MessageCircle,
@@ -39,10 +47,23 @@ import {
   Smartphone,
   CreditCard,
   ExternalLink,
-  ChevronUp,
   BellRing,
   X,
+  Send,
+  ShoppingBag,
+  ChevronDown,
+  ChevronUp,
+  Store,
+  Check,
 } from 'lucide-react';
+
+type DriverHomeTab = 'activos' | 'listos' | 'cocina' | 'entregados';
+
+const QUICK_DRIVER_MESSAGES = [
+  '¡Hola! Ya recogí tu pedido y voy en camino 🛵',
+  'Estoy llegando en unos 3 minutos 📍',
+  'Ya estoy afuera en la dirección indicada 🔔',
+] as const;
 
 function formatOrderCode(orderNumber: string): string {
   const clean = String(orderNumber || '').replace(/^#+/, '');
@@ -61,43 +82,84 @@ function formatElapsedCompact(createdAt: string, nowMs: number): string {
   return `${days}d`;
 }
 
-type SheetSnap = 'collapsed' | 'half' | 'expanded';
-type DriverSheetTab = 'radar' | 'cocina' | 'entregados';
+function getGreetingByHour(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Buenos días,';
+  if (h < 19) return 'Buenas tardes,';
+  return 'Buenas noches,';
+}
 
-const STATUS_META: Record<
-  DriverAvailabilityStatus,
-  { label: string; dotClass: string; pillClass: string }
-> = {
-  disponible: {
-    label: 'Disponible',
-    dotClass: 'bg-emerald-500',
-    pillClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-  },
-  en_ruta: {
-    label: 'En Ruta',
-    dotClass: 'bg-blue-500',
-    pillClass: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
-  },
-  descanso: {
-    label: 'En Descanso',
-    dotClass: 'bg-amber-500',
-    pillClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-  },
-  offline: {
-    label: 'Desconectado',
-    dotClass: 'bg-zinc-400',
-    pillClass: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300 border-zinc-500/30',
-  },
-};
+function getInitials(name: string): string {
+  return String(name || 'M')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+}
 
-function projectVelocity(velocityPxPerSec: number, decelerationRate = 0.996): number {
-  return ((velocityPxPerSec / 1000) * decelerationRate) / (1 - decelerationRate);
+function isOrderTakeaway(order: Order): boolean {
+  return (
+    order.channel === 'pos-takeaway' ||
+    order.channel === 'kiosco-takeaway' ||
+    (order.channel === 'online' && order.deliveryAddress === 'Recojo en Sucursal')
+  );
+}
+
+function isOrderDelivery(order: Order): boolean {
+  return (
+    order.channel === 'pos-delivery' ||
+    (order.channel === 'online' && order.deliveryAddress !== 'Recojo en Sucursal')
+  );
+}
+
+function getStatusProgressIndex(status: OrderStatus): number {
+  switch (status) {
+    case 'recibido':
+      return 0;
+    case 'en_cocina':
+      return 1;
+    case 'en_horno':
+      return 2;
+    case 'listo':
+    case 'en_ruta':
+    case 'entregado':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+function getStatusLabel(status: OrderStatus): { text: string; pillClass: string } {
+  switch (status) {
+    case 'recibido':
+      return { text: 'Recibido', pillClass: 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300' };
+    case 'en_cocina':
+      return { text: 'En Cocina', pillClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' };
+    case 'en_horno':
+      return { text: 'En Horno', pillClass: 'bg-orange-500/15 text-orange-700 dark:text-orange-300' };
+    case 'listo':
+      return { text: 'Listo para recoger', pillClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' };
+    case 'en_ruta':
+      return { text: 'En Ruta', pillClass: 'bg-blue-500/15 text-blue-700 dark:text-blue-300' };
+    case 'entregado':
+      return { text: 'Entregado', pillClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' };
+    default:
+      return { text: status, pillClass: 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600' };
+  }
 }
 
 export const DriverModeView: React.FC = () => {
   const { orders, updateOrderStatus } = useOrderCatalog();
-  const { activeTenant, branchScope, tenants, customization, isDarkResolved, openNoticeModal, dispatchToast } =
-    useSettings();
+  const {
+    activeTenant,
+    branchScope,
+    tenants,
+    customization,
+    isDarkResolved,
+    openNoticeModal,
+    dispatchToast,
+  } = useSettings();
   const { currentUser } = useRBAC();
 
   const mapDefaults = useMemo(() => getMapboxSettings(), []);
@@ -135,59 +197,91 @@ export const DriverModeView: React.FC = () => {
     return () => window.removeEventListener(DRIVER_FLEET_EVENT, onFleet);
   }, []);
 
-  // Delivery orders for branch scope
-  const deliveryOrders = useMemo(
+  // All dispatchable orders (Delivery + Para Llevar) for branch scope
+  const dispatchOrders = useMemo(
     () =>
       orders.filter((o) => {
-        const isDelivery =
-          (o.channel === 'online' && o.deliveryAddress !== 'Recojo en Sucursal') ||
-          o.channel === 'pos-delivery';
-        if (!isDelivery) return false;
+        if (o.status === 'cancelado') return false;
+        if (!isOrderDelivery(o) && !isOrderTakeaway(o)) return false;
         if (branchScope === 'consolidated') return true;
         return o.tenantId === activeTenant.id;
       }),
     [orders, branchScope, activeTenant.id]
   );
 
-  // Active order explicitly assigned to this driver (unassigned orders stay in ready/available pool)
+  // Active order explicitly picked up by this driver
   const myActiveOrder = useMemo(
     () =>
-      deliveryOrders.find(
+      dispatchOrders.find(
         (o) => o.status === 'en_ruta' && o.assignedDriverId === currentUser.id
       ) || null,
-    [deliveryOrders, currentUser.id]
+    [dispatchOrders, currentUser.id]
   );
 
   const readyOrders = useMemo(
     () =>
-      deliveryOrders.filter(
+      dispatchOrders.filter(
         (o) => o.status === 'listo' || (o.status === 'en_ruta' && !o.assignedDriverId)
       ),
-    [deliveryOrders]
+    [dispatchOrders]
   );
+
   const kitchenOrders = useMemo(
     () =>
-      deliveryOrders.filter(
+      dispatchOrders.filter(
         (o) => o.status === 'recibido' || o.status === 'en_cocina' || o.status === 'en_horno'
       ),
-    [deliveryOrders]
+    [dispatchOrders]
   );
+
+  const activeAllOrders = useMemo(() => [...readyOrders, ...kitchenOrders], [readyOrders, kitchenOrders]);
+
   const myDeliveredToday = useMemo(
     () =>
-      deliveryOrders
+      dispatchOrders
         .filter(
           (o) =>
             o.status === 'entregado' &&
             (!o.assignedDriverId || o.assignedDriverId === currentUser.id)
         )
-        .slice(0, 12),
-    [deliveryOrders, currentUser.id]
+        .slice(0, 15),
+    [dispatchOrders, currentUser.id]
   );
 
-  const [sheetTab, setSheetTab] = useState<DriverSheetTab>('radar');
+  const [homeTab, setHomeTab] = useState<DriverHomeTab>('activos');
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
 
-  // Uber-style incoming offer alert when a new order transitions to 'listo' while driver is Disponible
+  // In-app WhatsApp chat state for active order
+  const [chatExpanded, setChatExpanded] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
+  const [isSendingChat, setIsSendingChat] = useState(false);
+  const [inboxConversations, setInboxConversations] = useState<WhatsAppConversation[]>(() =>
+    loadWhatsAppConversations()
+  );
+
+  // Refresh inbox conversations when active order changes or storage updates
+  useEffect(() => {
+    const syncConvs = () => setInboxConversations(loadWhatsAppConversations());
+    window.addEventListener('storage', syncConvs);
+    syncConvs();
+    return () => window.removeEventListener('storage', syncConvs);
+  }, [myActiveOrder?.id]);
+
+  const activeOrderConversation = useMemo(() => {
+    if (!myActiveOrder?.customerPhone) return null;
+    const cleanPhone = normalizeWhatsAppPhone(myActiveOrder.customerPhone);
+    if (!cleanPhone) return null;
+    const tail = cleanPhone.slice(-9);
+    return (
+      inboxConversations.find(
+        (c) =>
+          c.channel === 'whatsapp' &&
+          normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail
+      ) || null
+    );
+  }, [inboxConversations, myActiveOrder?.customerPhone]);
+
+  // Incoming offer alert when a new order transitions to 'listo' while Disponible
   const [incomingOfferOrder, setIncomingOfferOrder] = useState<Order | null>(null);
   const seenReadyIdsRef = useRef<Set<string> | null>(null);
 
@@ -207,13 +301,12 @@ export const DriverModeView: React.FC = () => {
           navigator.vibrate([140, 70, 140]);
         }
       } catch {
-        // ignore vibrate unsupported
+        // ignore
       }
       soundSynth.play('chime');
     }
   }, [readyOrders, driverStatus, myActiveOrder]);
 
-  // Auto-dismiss incoming offer if order is no longer 'listo'
   useEffect(() => {
     if (incomingOfferOrder && !readyOrders.some((o) => o.id === incomingOfferOrder.id)) {
       setIncomingOfferOrder(null);
@@ -291,9 +384,10 @@ export const DriverModeView: React.FC = () => {
     const handleCoords = (pos: GeolocationPosition) => {
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
-      const heading = typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)
-        ? pos.coords.heading
-        : driverHeading;
+      const heading =
+        typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)
+          ? pos.coords.heading
+          : driverHeading;
       const speedKmh =
         typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed)
           ? Math.round(pos.coords.speed * 3.6)
@@ -328,7 +422,7 @@ export const DriverModeView: React.FC = () => {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [driverStatus, currentUser.id, currentUser.name, activeTenant.id, myActiveOrder?.id]);
 
-  // Compute in-app route whenever active order or origin changes
+  // Compute in-app route whenever active order changes
   useEffect(() => {
     if (!myActiveOrder) {
       setActiveRoute(null);
@@ -351,7 +445,6 @@ export const DriverModeView: React.FC = () => {
     };
   }, [myActiveOrder?.id, defaultBranchCenter]);
 
-  // Distance to destination & arrival geofence (< 70m)
   const distanceToDestMeters = useMemo(() => {
     if (!myActiveOrder || !driverPos) return null;
     const dest = getOrderApproxCoords(myActiveOrder, defaultBranchCenter);
@@ -359,77 +452,13 @@ export const DriverModeView: React.FC = () => {
   }, [myActiveOrder, driverPos, defaultBranchCenter]);
 
   const isNearDestination = distanceToDestMeters !== null && distanceToDestMeters <= 70;
-
-  // Physics-based Bottom Sheet (1:1 pointer tracking + momentum projection)
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [snap, setSnap] = useState<SheetSnap>('half');
-  const [dragTranslateY, setDragTranslateY] = useState<number | null>(null);
-  const dragRef = useRef<{
-    active: boolean;
-    startY: number;
-    baseTranslateY: number;
-    history: Array<{ y: number; t: number }>;
-  }>({ active: false, startY: 0, baseTranslateY: 0, history: [] });
-
-  const getSnapTranslateY = useCallback((targetSnap: SheetSnap): number => {
-    const h = containerRef.current?.clientHeight || 720;
-    if (targetSnap === 'expanded') return Math.round(h * 0.14);
-    if (targetSnap === 'half') return Math.round(h * 0.52);
-    return Math.round(h - 118); // collapsed peek
-  }, []);
-
-  const currentTranslateY = dragTranslateY !== null ? dragTranslateY : getSnapTranslateY(snap);
-
-  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const base = getSnapTranslateY(snap);
-    dragRef.current = {
-      active: true,
-      startY: e.clientY,
-      baseTranslateY: base,
-      history: [{ y: e.clientY, t: performance.now() }],
-    };
-    setDragTranslateY(base);
-  };
-
-  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    const minTop = getSnapTranslateY('expanded');
-    const maxTop = getSnapTranslateY('collapsed');
-    const delta = e.clientY - dragRef.current.startY;
-    const nextY = Math.max(minTop, Math.min(maxTop, dragRef.current.baseTranslateY + delta));
-    dragRef.current.history.push({ y: e.clientY, t: performance.now() });
-    if (dragRef.current.history.length > 6) dragRef.current.history.shift();
-    setDragTranslateY(nextY);
-  };
-
-  const handleSheetPointerUp = () => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    const hist = dragRef.current.history;
-    let velocityY = 0;
-    if (hist.length >= 2) {
-      const first = hist[0];
-      const last = hist[hist.length - 1];
-      const dt = (last.t - first.t) / 1000;
-      if (dt > 0.01) velocityY = (last.y - first.y) / dt;
-    }
-    const projectedY = (dragTranslateY ?? getSnapTranslateY(snap)) + projectVelocity(velocityY);
-    const candidates: Array<{ key: SheetSnap; y: number }> = [
-      { key: 'expanded', y: getSnapTranslateY('expanded') },
-      { key: 'half', y: getSnapTranslateY('half') },
-      { key: 'collapsed', y: getSnapTranslateY('collapsed') },
-    ];
-    candidates.sort((a, b) => Math.abs(a.y - projectedY) - Math.abs(b.y - projectedY));
-    setSnap(candidates[0].key);
-    setDragTranslateY(null);
-  };
+  const etaMinutes = activeRoute ? Math.max(1, Math.round(activeRoute.durationSeconds / 60)) : null;
 
   const handleToggleStatus = (nextStatus: DriverAvailabilityStatus) => {
     if (myActiveOrder && nextStatus !== 'en_ruta') {
       openNoticeModal({
         title: 'Pedido en curso',
-        message: `Tienes el pedido #${myActiveOrder.orderNumber} en ruta. Finaliza o entrega el pedido antes de cambiar tu estado.`,
+        message: `Tienes el pedido ${formatOrderCode(myActiveOrder.orderNumber)} en ruta. Entrega el pedido antes de cambiar tu estado.`,
         tone: 'warning',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -447,19 +476,32 @@ export const DriverModeView: React.FC = () => {
     const labels: Record<DriverAvailabilityStatus, string> = {
       disponible: 'En línea y disponible para pedidos',
       descanso: 'Descanso iniciado · cronómetro activo',
-      offline: 'Desconectado · GPS en segundo plano pausado',
+      offline: 'Salida registrada · GPS en segundo plano pausado',
       en_ruta: 'En ruta',
     };
-    dispatchToast('Estado actualizado', labels[nextStatus], nextStatus === 'descanso' ? 'warning' : 'success');
+    dispatchToast(
+      'Estado actualizado',
+      labels[nextStatus],
+      nextStatus === 'descanso' ? 'warning' : nextStatus === 'offline' ? 'info' : 'success'
+    );
   };
 
   const handleTakeOrder = (order: Order) => {
+    const startPickup = () => {
+      setPhotoModalState({
+        isOpen: true,
+        order,
+        stage: 'pickup',
+        title: `Recoger Pedido · ${formatOrderCode(order.orderNumber)}`,
+      });
+    };
+
     if (driverStatus === 'descanso' || driverStatus === 'offline') {
       openNoticeModal({
-        title: 'Activa tu disponibilidad',
-        message: 'Estás en modo descanso o desconectado. ¿Deseas ponerte Disponible y tomar este pedido ahora?',
+        title: 'Activa tu turno',
+        message: 'Estás en modo descanso o salida. ¿Deseas ponerte Disponible y recoger este pedido ahora?',
         tone: 'info',
-        confirmLabel: 'Sí, Tomar Pedido',
+        confirmLabel: 'Sí, Recoger Pedido',
         cancelLabel: 'Cancelar',
         onConfirm: () => {
           setDriverAvailabilityStatus({
@@ -469,22 +511,12 @@ export const DriverModeView: React.FC = () => {
             status: 'en_ruta',
             activeOrderId: order.id,
           });
-          setPhotoModalState({
-            isOpen: true,
-            order,
-            stage: 'pickup',
-            title: `Foto de Recojo · Pedido #${order.orderNumber}`,
-          });
+          startPickup();
         },
       });
       return;
     }
-    setPhotoModalState({
-      isOpen: true,
-      order,
-      stage: 'pickup',
-      title: `Foto de Recojo · Pedido #${order.orderNumber}`,
-    });
+    startPickup();
   };
 
   const handleOpenExternalNav = (provider: 'waze' | 'google', order: Order) => {
@@ -495,6 +527,120 @@ export const DriverModeView: React.FC = () => {
         : `https://www.google.com/maps/dir/?api=1&destination=${dest[0]},${dest[1]}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
+
+  const handleSendInAppMessage = useCallback(
+    async (rawText: string) => {
+      if (!myActiveOrder) return;
+      const text = rawText.trim();
+      if (!text || isSendingChat) return;
+
+      const cleanPhone = normalizeWhatsAppPhone(myActiveOrder.customerPhone);
+      if (!cleanPhone) {
+        dispatchToast('Sin teléfono válido', 'Este pedido no tiene un número de WhatsApp registrado.', 'warning');
+        return;
+      }
+
+      setIsSendingChat(true);
+      const waConfig = loadWhatsAppConfig();
+      const nowIso = new Date().toISOString();
+      const optimisticId = `drv_${Date.now()}`;
+      const branchId = myActiveOrder.tenantId || activeTenant.id;
+      const tail = cleanPhone.slice(-9);
+
+      const newMsg: WhatsAppChatMessage = {
+        id: optimisticId,
+        sender: 'agent',
+        senderName: `${currentUser.name} (Motorizado)`,
+        text,
+        timestamp: nowIso,
+        status: 'sent',
+      };
+
+      // Persistir inmediatamente en la bandeja omnicanal del sistema
+      const currentList = loadWhatsAppConversations();
+      const existingIdx = currentList.findIndex(
+        (c) => c.channel === 'whatsapp' && normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail
+      );
+      let updatedList: WhatsAppConversation[];
+      if (existingIdx >= 0) {
+        updatedList = currentList.map((c, idx) =>
+          idx === existingIdx
+            ? {
+                ...c,
+                controlMode: 'human',
+                lastMessageAt: nowIso,
+                messages: [...c.messages, newMsg],
+              }
+            : c
+        );
+      } else {
+        const createdConv: WhatsAppConversation = {
+          id: `${branchId}:${cleanPhone}`,
+          channel: 'whatsapp',
+          customerPhone: cleanPhone,
+          customerName: myActiveOrder.customerName || `+${cleanPhone}`,
+          branchId,
+          controlMode: 'human',
+          currentNodeId: 'welcome',
+          cart: [],
+          unreadCount: 0,
+          tags: ['Delivery'],
+          lastMessageAt: nowIso,
+          lastCustomerMessageAt: nowIso,
+          messages: [newMsg],
+        };
+        updatedList = [createdConv, ...currentList];
+      }
+      saveWhatsAppConversations(updatedList);
+      setInboxConversations(updatedList);
+      setChatDraft('');
+
+      const res = await sendAgentWhatsAppReply({
+        config: waConfig,
+        channel: 'whatsapp',
+        branchId,
+        toPhone: cleanPhone,
+        text,
+      });
+
+      setIsSendingChat(false);
+
+      // Actualizar ID real (msg_…) y estado final en la bandeja
+      const latest = loadWhatsAppConversations().map((c) => {
+        if (c.channel !== 'whatsapp' || normalizeWhatsAppPhone(c.customerPhone).slice(-9) !== tail) {
+          return c;
+        }
+        return {
+          ...c,
+          messages: c.messages.map((m) =>
+            m.id === optimisticId
+              ? {
+                  ...m,
+                  ...(res.messageId ? { id: res.messageId } : {}),
+                  status: res.ok ? ('sent' as const) : res.simulated ? ('sent' as const) : ('failed' as const),
+                  ...(res.ok ? {} : res.error ? { errorMessage: res.error } : {}),
+                }
+              : m
+          ),
+        };
+      });
+      saveWhatsAppConversations(latest);
+      setInboxConversations(latest);
+
+      if (res.ok) {
+        dispatchToast(
+          res.simulated ? 'Mensaje guardado en Bandeja' : 'Mensaje enviado al cliente',
+          res.simulated
+            ? 'Registrado en la bandeja del sistema (modo simulación).'
+            : `Enviado vía WhatsApp API a ${myActiveOrder.customerName}.`,
+          'success'
+        );
+      } else {
+        dispatchToast('No se pudo enviar por WhatsApp API', res.error || 'Revisa tu conexión.', 'warning');
+      }
+    },
+    [myActiveOrder, isSendingChat, activeTenant.id, currentUser.name, dispatchToast]
+  );
 
   const formatPaymentBadge = (method: PaymentMethod) => {
     switch (method) {
@@ -514,537 +660,698 @@ export const DriverModeView: React.FC = () => {
       ? Math.max(0, Math.floor((nowMs - new Date(selfDriverState.currentBreakStartedAt).getTime()) / 1000))
       : 0;
 
-  const etaMinutes = activeRoute ? Math.max(1, Math.round(activeRoute.durationSeconds / 60)) : null;
-
-  const sheetVisibleHeight = Math.max(118, (containerRef.current?.clientHeight || 720) - currentTranslateY);
-
-  const isNight = isDarkResolved;
+  const firstName = currentUser.name.trim().split(/\s+/)[0] || 'Motorizado';
+  const branchCleanName = activeTenant.name.replace('Gastro - ', '');
   const branchLogoUrl =
     customization.logoLight || customization.favicon || customization.logoDark || '';
 
-  return (
-    <div
-      ref={containerRef}
-      className={`relative w-full h-full overflow-hidden overscroll-none select-none [-webkit-tap-highlight-color:transparent] ${
-        isNight ? 'bg-zinc-950' : 'bg-zinc-100'
-      }`}
-    >
-      {/* Full-bleed In-App Map */}
-      <InAppDriverMap
-        center={driverPos || defaultBranchCenter}
-        driverLocation={driverPos}
-        driverHeading={driverHeading}
-        storeLocation={defaultBranchCenter}
-        storeLabel={activeTenant.name.replace('Gastro - ', '')}
-        storeLogoUrl={branchLogoUrl}
-        activeOrder={myActiveOrder}
-        availableOrders={readyOrders}
-        route={activeRoute}
-        mapTheme={isNight ? 'night' : 'day'}
-        bottomOffsetPx={Math.min(sheetVisibleHeight, 360)}
-        onSelectOrder={(ord) => {
-          setSnap('half');
-          dispatchToast(
-            `Pedido ${formatOrderCode(ord.orderNumber)}`,
-            `${ord.customerName} · S/ ${ord.total.toFixed(2)}`,
-            'info'
-          );
-        }}
-      />
+  const visibleHomeOrders =
+    homeTab === 'activos'
+      ? activeAllOrders
+      : homeTab === 'listos'
+        ? readyOrders
+        : homeTab === 'cocina'
+          ? kitchenOrders
+          : myDeliveredToday;
 
-      {/* Top Floating HUD: Clean Apple-style Status Pill */}
-      <div className="absolute top-2.5 inset-x-3 z-[500] flex flex-col gap-2 pointer-events-none">
-        <div className="flex items-center justify-between gap-2 pointer-events-auto">
-          <div
-            className={`inline-flex items-center gap-1 p-1 rounded-2xl backdrop-blur-xl border shadow-lg ${
-              isNight
-                ? 'bg-zinc-900/90 border-zinc-700/80 text-white'
-                : 'bg-white/90 border-white/70 text-zinc-950 shadow-black/10'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => handleToggleStatus('disponible')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
-                driverStatus === 'disponible' || driverStatus === 'en_ruta'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : isNight
-                  ? 'text-zinc-300 hover:bg-zinc-800'
-                  : 'text-zinc-700 hover:bg-zinc-100'
-              }`}
-            >
-              <Bike className="w-3.5 h-3.5 shrink-0" />
-              <span>{driverStatus === 'en_ruta' ? 'En Ruta' : 'Disponible'}</span>
-            </button>
+  // ============================================================================
+  // PANTALLA 2: PEDIDO RECOGIDO / EN RUTA (Mapa + Resumen + Chat In-App + Acciones)
+  // ============================================================================
+  if (myActiveOrder) {
+    const orderBranchName =
+      tenants.find((t) => t.id === myActiveOrder.tenantId)?.name.replace('Gastro - ', '') ||
+      branchCleanName;
+    const recentMsgs = (activeOrderConversation?.messages || []).slice(-4);
 
-            <button
-              type="button"
-              onClick={() => handleToggleStatus('descanso')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
-                driverStatus === 'descanso'
-                  ? 'bg-amber-500 text-white shadow-sm'
-                  : isNight
-                  ? 'text-zinc-300 hover:bg-zinc-800'
-                  : 'text-zinc-700 hover:bg-zinc-100'
-              }`}
-            >
-              <Coffee className="w-3.5 h-3.5 shrink-0" />
-              <span>Descanso</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleToggleStatus('offline')}
-              className={`inline-flex items-center justify-center p-2 rounded-xl text-xs font-bold shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
-                driverStatus === 'offline'
-                  ? 'bg-zinc-800 text-white'
-                  : isNight
-                  ? 'text-zinc-400 hover:bg-zinc-800'
-                  : 'text-zinc-600 hover:bg-zinc-100'
-              }`}
-              title="Desconectar turno"
-            >
-              <Power className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Uber-style Floating Offer Alert when a new order becomes 'listo' */}
-        {incomingOfferOrder && !myActiveOrder && (
-          <div className="pointer-events-auto lg:ml-[416px] xl:ml-[446px] lg:max-w-md rounded-3xl bg-zinc-950/95 text-white backdrop-blur-xl border border-emerald-500/50 shadow-2xl p-4 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-zinc-950 flex items-center justify-center shrink-0">
-                  <BellRing className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
-                    Nuevo pedido listo ·{' '}
-                    {incomingOfferOrder.orderNumber.startsWith('#')
-                      ? incomingOfferOrder.orderNumber
-                      : `#${incomingOfferOrder.orderNumber}`}
-                  </p>
-                  <p className="text-sm font-black text-white truncate">
-                    {incomingOfferOrder.customerName}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIncomingOfferOrder(null)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
-                title="Omitir"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/5 border border-white/10">
-              <p className="text-xs text-zinc-200 truncate flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                <span className="truncate">
-                  {incomingOfferOrder.deliveryAddress || 'Dirección de entrega'}
-                </span>
-              </p>
-              <span className="text-sm font-black text-emerald-400 tabular-nums shrink-0">
-                S/ {incomingOfferOrder.total.toFixed(2)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIncomingOfferOrder(null)}
-                className="px-4 min-h-[46px] rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform cursor-pointer"
-              >
-                Omitir
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ord = incomingOfferOrder;
-                  setIncomingOfferOrder(null);
-                  handleTakeOrder(ord);
-                }}
-                className="flex-1 min-h-[46px] px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-black whitespace-nowrap shrink-0 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-[0.97] transition-transform cursor-pointer"
-              >
-                <PackageCheck className="w-4 h-4" />
-                Aceptar Pedido
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Break Live Banner */}
-        {driverStatus === 'descanso' && (
-          <div className="pointer-events-auto mx-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-amber-500 text-white shadow-xl text-xs font-bold">
-            <Coffee className="w-4 h-4" />
-            <span>En descanso ·</span>
-            <span className="font-mono tabular-nums text-sm">
-              {formatDurationCompact(currentBreakElapsedSec)}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleToggleStatus('disponible')}
-              className="ml-1 px-2.5 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-[11px] font-extrabold active:scale-[0.97] cursor-pointer whitespace-nowrap"
-            >
-              Reanudar
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Physics-based Draggable Bottom Sheet (Mobile) / Floating Left Panel (Desktop) */}
-      <div
-        style={{
-          transform: `translate3d(0, ${currentTranslateY}px, 0)`,
-          transition:
-            dragTranslateY === null
-              ? 'transform 340ms cubic-bezier(0.32, 0.72, 0, 1)'
-              : 'none',
-        }}
-        className={`absolute inset-x-0 top-0 bottom-0 lg:inset-x-auto lg:left-4 lg:top-[4.25rem] lg:bottom-4 lg:w-[400px] xl:w-[430px] lg:!transform-none z-[550] flex flex-col rounded-t-3xl lg:rounded-3xl lg:backdrop-blur-xl border-t lg:border shadow-[0_-12px_40px_rgba(0,0,0,0.22)] lg:shadow-2xl overflow-hidden ${
-          isNight
-            ? 'bg-zinc-950/95 border-zinc-800 text-white'
-            : 'bg-white/95 border-zinc-300 text-zinc-950'
-        }`}
-      >
-        {/* Drag Handle (Mobile) / Panel Header (Desktop) */}
-        <div
-          onPointerDown={handleSheetPointerDown}
-          onPointerMove={handleSheetPointerMove}
-          onPointerUp={handleSheetPointerUp}
-          onPointerCancel={handleSheetPointerUp}
-          className={`pt-2.5 lg:pt-3.5 pb-2 px-4 flex flex-col items-center gap-1.5 cursor-grab active:cursor-grabbing lg:cursor-default touch-none shrink-0 lg:border-b ${
-            isNight ? 'lg:border-zinc-800/80' : 'lg:border-zinc-200'
-          }`}
-        >
-          <div
-            className={`w-10 h-1.5 rounded-full lg:hidden ${
-              isNight ? 'bg-zinc-700' : 'bg-zinc-300'
-            }`}
+    return (
+      <div className="relative isolate w-full h-full flex flex-col overflow-hidden bg-zinc-100 dark:bg-zinc-950 select-none [-webkit-tap-highlight-color:transparent]">
+        {/* Mapa superior con ruta hacia el punto de llegada y logo de la sucursal */}
+        <div className="relative flex-1 min-h-[38%] w-full">
+          <InAppDriverMap
+            center={driverPos || defaultBranchCenter}
+            driverLocation={driverPos}
+            driverHeading={driverHeading}
+            storeLocation={defaultBranchCenter}
+            storeLabel={orderBranchName}
+            storeLogoUrl={branchLogoUrl}
+            activeOrder={myActiveOrder}
+            availableOrders={[]}
+            route={activeRoute}
+            mapTheme={isDarkResolved ? 'night' : 'day'}
+            bottomOffsetPx={16}
           />
-          <div className="w-full flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`text-xs font-extrabold uppercase tracking-wide truncate ${
-                  isNight ? 'text-white' : 'text-zinc-950'
-                }`}
-              >
-                {myActiveOrder
-                  ? `Entrega Activa · ${formatOrderCode(myActiveOrder.orderNumber)}`
-                  : `Radar de Pedidos (${readyOrders.length} listos)`}
-              </span>
-              {myActiveOrder && (isNearDestination || etaMinutes) && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                    isNearDestination
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
-                  }`}
-                >
+
+          {/* Píldora discreta flotante superior con estado y ETA */}
+          <div className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-950/90 text-white backdrop-blur-xl border border-white/10 shadow-lg text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="whitespace-nowrap">En Ruta · {formatOrderCode(myActiveOrder.orderNumber)}</span>
+              {(isNearDestination || etaMinutes) && (
+                <span className="text-[11px] font-semibold text-zinc-300 tabular-nums border-l border-white/15 pl-2 whitespace-nowrap">
                   {isNearDestination
                     ? 'En zona'
                     : `${distanceToDestMeters !== null && distanceToDestMeters < 1000 ? `${distanceToDestMeters}m` : `${((distanceToDestMeters ?? activeRoute?.distanceMeters ?? 0) / 1000).toFixed(1)} km`} · ~${etaMinutes}m`}
                 </span>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Panel inferior estilo Imagen 4: Resumen + Chat In-App + Llamar/Waze/Maps + Entregar */}
+        <div className="relative z-20 shrink-0 max-h-[62%] flex flex-col bg-white dark:bg-zinc-900 rounded-t-[28px] -mt-5 shadow-[0_-12px_36px_rgba(0,0,0,0.16)] border-t border-zinc-200/80 dark:border-zinc-800 overflow-hidden">
+          <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+            <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+          </div>
+
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
+            {/* Cabecera del pedido + total + pago */}
+            <div className="flex items-start justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {formatOrderCode(myActiveOrder.orderNumber)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/12 text-blue-700 dark:text-blue-300">
+                    {isOrderTakeaway(myActiveOrder) ? 'Para llevar' : 'Delivery'}
+                  </span>
+                </div>
+                <h2 className="text-base font-black text-zinc-950 dark:text-white tracking-[-0.015em] truncate mt-0.5">
+                  {myActiveOrder.customerName}
+                </h2>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-base font-black text-zinc-950 dark:text-white tabular-nums">
+                  S/ {myActiveOrder.total.toFixed(2)}
+                </p>
+                <span
+                  className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    myActiveOrder.paymentStatus === 'pagado'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {myActiveOrder.paymentStatus === 'pagado' ? 'Pagado' : 'Cobrar al entregar'}
+                </span>
+              </div>
+            </div>
+
+            {/* Origen -> Destino estilo Imagen 4 */}
+            <div className="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/70 border border-zinc-200/70 dark:border-zinc-800">
+              <div className="flex items-start gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center shrink-0 mt-0.5">
+                  <Store className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Origen</p>
+                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                    {orderBranchName}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <MapPin className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Destino</p>
+                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2">
+                    {myActiveOrder.deliveryAddress || 'Dirección de entrega'}
+                  </p>
+                  {myActiveOrder.deliveryReference && (
+                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                      Ref: {myActiveOrder.deliveryReference}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Resumen de productos */}
+            <div className="px-3 py-2 rounded-2xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/60 dark:border-zinc-800/80 space-y-1">
+              {myActiveOrder.items.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between gap-2 text-xs text-zinc-700 dark:text-zinc-300"
+                >
+                  <span className="truncate">
+                    <strong className="font-bold text-zinc-900 dark:text-white">{item.quantity}x</strong>{' '}
+                    {item.productName}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Mensajería In-App (API WhatsApp + Bandeja del sistema, sin salir de la app) */}
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setChatExpanded((p) => !p)}
+                className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-zinc-900 dark:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-900/60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <MessageCircle className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="truncate">Mensaje al cliente (Bandeja / API)</span>
+                </span>
+                {chatExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+                ) : (
+                  <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
+                )}
+              </button>
+
+              {chatExpanded && (
+                <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-zinc-200/60 dark:border-zinc-800/80">
+                  {/* Últimos mensajes del hilo en la bandeja */}
+                  {recentMsgs.length > 0 && (
+                    <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                      {recentMsgs.map((m) => {
+                        const isClient = m.sender === 'customer';
+                        return (
+                          <div
+                            key={m.id}
+                            className={`flex ${isClient ? 'justify-start' : 'justify-end'}`}
+                          >
+                            <div
+                              className={`max-w-[85%] px-2.5 py-1.5 rounded-xl text-[11px] leading-snug ${
+                                isClient
+                                  ? 'bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 border border-zinc-200/70 dark:border-zinc-700'
+                                  : 'bg-emerald-600 text-white'
+                              }`}
+                            >
+                              <p className="break-words">{m.text}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Atajos de 1 toque */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {QUICK_DRIVER_MESSAGES.map((phrase) => (
+                      <button
+                        key={phrase}
+                        type="button"
+                        disabled={isSendingChat}
+                        onClick={() => void handleSendInAppMessage(phrase)}
+                        className="px-2.5 py-1.5 rounded-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-emerald-400 whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform cursor-pointer disabled:opacity-50"
+                      >
+                        {phrase}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Input directo sin salir de la app */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSendInAppMessage(chatDraft);
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={chatDraft}
+                      onChange={(e) => setChatDraft(e.target.value)}
+                      placeholder="Escribe un mensaje al cliente..."
+                      className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSendingChat || !chatDraft.trim()}
+                      className="h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{isSendingChat ? '...' : 'Enviar'}</span>
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+
+            {/* Botones rápidos inferiores: Llamar, Waze, Google Maps */}
+            <div className="grid grid-cols-3 gap-2">
+              <a
+                href={`tel:${myActiveOrder.customerPhone}`}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-zinc-900 dark:bg-zinc-800 text-white text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform"
+              >
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>Llamar</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => handleOpenExternalNav('waze', myActiveOrder)}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                <span>Waze</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenExternalNav('google', myActiveOrder)}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl bg-blue-500/15 text-blue-700 dark:text-blue-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5 shrink-0" />
+                <span>Maps</span>
+              </button>
+            </div>
+
+            {/* CTA Principal: Capturar Evidencia y Entregar */}
             <button
               type="button"
               onClick={() =>
-                setSnap((prev) =>
-                  prev === 'collapsed' ? 'half' : prev === 'half' ? 'expanded' : 'collapsed'
-                )
+                setPhotoModalState({
+                  isOpen: true,
+                  order: myActiveOrder,
+                  stage: 'delivery',
+                  title: `Confirmar Entrega · ${formatOrderCode(myActiveOrder.orderNumber)}`,
+                })
               }
-              className={`p-1 rounded-lg lg:hidden ${
-                isNight ? 'text-zinc-400 hover:bg-zinc-800' : 'text-zinc-600 hover:bg-zinc-100'
-              }`}
+              className="w-full min-h-[52px] py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[15px] font-bold shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap"
             >
-              <ChevronUp
-                className={`w-4 h-4 transition-transform duration-200 ${
-                  snap === 'expanded' ? 'rotate-180' : ''
-                }`}
-              />
+              <Camera className="w-4 h-4 shrink-0" />
+              <span>Capturar Evidencia y Entregar</span>
             </button>
           </div>
         </div>
 
-        {/* Sheet Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1.75rem+env(safe-area-inset-bottom,0px))] space-y-3">
-          {myActiveOrder ? (
-            /* ACTIVE ORDER IN ROUTE */
-            <div className="space-y-3">
-              <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-base font-black text-zinc-900 dark:text-white truncate">
-                      {myActiveOrder.customerName}
-                    </h3>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-300 flex items-start gap-1.5 mt-1">
-                      <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                      <span>{myActiveOrder.deliveryAddress || 'Dirección no especificada'}</span>
-                    </p>
-                    {myActiveOrder.deliveryReference && (
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 pl-5">
-                        Ref: {myActiveOrder.deliveryReference}
-                      </p>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-base font-black text-zinc-900 dark:text-white tabular-nums">
-                      S/ {myActiveOrder.total.toFixed(2)}
-                    </p>
-                    <span
-                      className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        myActiveOrder.paymentStatus === 'pagado'
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {myActiveOrder.paymentStatus === 'pagado' ? 'Pagado' : 'Cobrar al entregar'}
-                    </span>
-                  </div>
-                </div>
+        {/* Modales */}
+        {photoModalState.order && (
+          <ProofPhotoCaptureModal
+            isOpen={photoModalState.isOpen}
+            title={photoModalState.title}
+            orderNumber={photoModalState.order.orderNumber}
+            stage={photoModalState.stage}
+            customerName={photoModalState.order.customerName}
+            deliveryAddress={photoModalState.order.deliveryAddress}
+            onClose={() => setPhotoModalState((s) => ({ ...s, isOpen: false }))}
+            onConfirm={(photoDataUrl, authorizerOrDriver) => {
+              const ord = photoModalState.order!;
+              const driverDisplay = authorizerOrDriver || currentUser.name;
+              updateOrderStatus(ord.id, 'entregado', {
+                deliveryProofPhoto: photoDataUrl,
+                deliveryProofDriverName: driverDisplay,
+              });
+              setDriverAvailabilityStatus({
+                driverId: currentUser.id,
+                driverName: currentUser.name,
+                tenantId: activeTenant.id,
+                status: 'disponible',
+              });
+              dispatchToast('¡Pedido entregado!', `${formatOrderCode(ord.orderNumber)} completado`, 'success');
+              setPhotoModalState((s) => ({ ...s, isOpen: false, order: null }));
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
-                {/* Items summary */}
-                <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800 space-y-1">
-                  {myActiveOrder.items.map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-xs text-zinc-700 dark:text-zinc-300">
-                      <span className="truncate">
-                        <strong className="font-bold">{item.quantity}x</strong> {item.productName}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Acciones rápidas de 1 toque para el motorizado (Llamar, WhatsApp, Maps, Waze) */}
-                <div className="grid grid-cols-2 gap-2 pt-2">
-                  <a
-                    href={`tel:${myActiveOrder.customerPhone}`}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-white text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform"
-                  >
-                    <Phone className="w-3.5 h-3.5 shrink-0" />
-                    Llamar
-                  </a>
-                  <a
-                    href={`https://wa.me/${myActiveOrder.customerPhone.replace(/\D/g, '')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                    WhatsApp
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenExternalNav('google', myActiveOrder)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-500/12 text-blue-700 dark:text-blue-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
-                  >
-                    <Navigation className="w-3.5 h-3.5 shrink-0" />
-                    Google Maps
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenExternalNav('waze', myActiveOrder)}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    Waze
-                  </button>
-                </div>
+  // ============================================================================
+  // PANTALLA 1: INICIO DEL MOTORIZADO (Estilo Imagen 3: Foto + Saludo + Widget Estado + Cards en tiempo real)
+  // ============================================================================
+  return (
+    <div className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-zinc-100 dark:bg-zinc-950 select-none [-webkit-tap-highlight-color:transparent]">
+      {/* Hero oscuro redondeado estilo Imagen 3 */}
+      <div className="shrink-0 bg-zinc-950 text-white rounded-b-[28px] px-4 pt-4 pb-5 shadow-xl space-y-4">
+        {/* Fila superior: Avatar + Saludo + Badge de entregas hoy */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {currentUser.avatarUrl ? (
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.name}
+                className="w-12 h-12 rounded-full object-cover ring-2 ring-white/20 shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-full bg-emerald-600 text-white font-black text-base flex items-center justify-center ring-2 ring-white/20 shrink-0">
+                {getInitials(currentUser.name)}
               </div>
-
-              {/* Primary Delivery Completion CTA */}
-              <button
-                type="button"
-                onClick={() =>
-                  setPhotoModalState({
-                    isOpen: true,
-                    order: myActiveOrder,
-                    stage: 'delivery',
-                    title: `Confirmar Entrega · ${formatOrderCode(myActiveOrder.orderNumber)}`,
-                  })
-                }
-                className="w-full min-h-[52px] py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[15px] font-bold shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap"
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                Capturar Evidencia y Entregar
-              </button>
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-zinc-400 leading-tight">{getGreetingByHour()}</p>
+              <h1 className="text-xl font-black tracking-[-0.02em] text-white truncate leading-tight">
+                {firstName}
+              </h1>
+              <p className="text-[11px] text-zinc-400 truncate mt-0.5">{branchCleanName}</p>
             </div>
-          ) : (
-            /* RADAR DE PEDIDOS (InDriver style) */
-            <>
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900">
-                {(
-                  [
-                    { id: 'radar', label: `Listos (${readyOrders.length})` },
-                    { id: 'cocina', label: `En Horno (${kitchenOrders.length})` },
-                    { id: 'entregados', label: `Hoy (${myDeliveredToday.length})` },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSheetTab(t.id)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                      sheetTab === t.id
-                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm'
-                        : 'text-zinc-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+          </div>
+
+          <div className="px-3 py-1.5 rounded-2xl bg-white/10 border border-white/10 text-right shrink-0">
+            <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Hoy</p>
+            <p className="text-sm font-black text-emerald-400 tabular-nums leading-tight">
+              {myDeliveredToday.length} entregas
+            </p>
+          </div>
+        </div>
+
+        {/* Widget moderno y compacto: Disponible / Descansando / Salida */}
+        <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-white/10 border border-white/10">
+          <button
+            type="button"
+            onClick={() => handleToggleStatus('disponible')}
+            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
+              driverStatus === 'disponible'
+                ? 'bg-emerald-500 text-zinc-950 shadow-md shadow-emerald-500/25'
+                : 'text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            <Bike className="w-3.5 h-3.5 shrink-0" />
+            <span>Disponible</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleStatus('descanso')}
+            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
+              driverStatus === 'descanso'
+                ? 'bg-amber-400 text-zinc-950 shadow-md shadow-amber-400/25'
+                : 'text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            <Coffee className="w-3.5 h-3.5 shrink-0" />
+            <span>Descansando</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleToggleStatus('offline')}
+            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
+              driverStatus === 'offline'
+                ? 'bg-rose-500 text-white shadow-md shadow-rose-500/25'
+                : 'text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span>Salida</span>
+          </button>
+        </div>
+
+        {/* Cronómetro en vivo cuando está descansando */}
+        {driverStatus === 'descanso' && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-200 text-xs font-bold">
+            <span className="inline-flex items-center gap-2">
+              <Coffee className="w-4 h-4 text-amber-300" />
+              Descanso activo ·{' '}
+              <span className="font-mono tabular-nums text-white">
+                {formatDurationCompact(currentBreakElapsedSec)}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => handleToggleStatus('disponible')}
+              className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 text-[11px] font-extrabold whitespace-nowrap active:scale-[0.97] cursor-pointer"
+            >
+              Reanudar
+            </button>
+          </div>
+        )}
+
+        {/* 2 Tarjetas rápidas de resumen estilo Imagen 3 */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setHomeTab('listos')}
+            className="p-3 rounded-2xl bg-white text-zinc-950 flex items-center gap-2.5 text-left shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+          >
+            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
+              <PackageCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-lg font-black tabular-nums leading-none">{readyOrders.length}</p>
+              <p className="text-[11px] font-semibold text-zinc-500 truncate mt-0.5">Listos ahora</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setHomeTab('cocina')}
+            className="p-3 rounded-2xl bg-white text-zinc-950 flex items-center gap-2.5 text-left shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+          >
+            <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-lg font-black tabular-nums leading-none">{kitchenOrders.length}</p>
+              <p className="text-[11px] font-semibold text-zinc-500 truncate mt-0.5">En cocina</p>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Alerta flotante cuando un pedido pasa a 'listo' */}
+      {incomingOfferOrder && (
+        <div className="mx-4 mt-4 rounded-3xl bg-zinc-950 text-white border border-emerald-500/50 shadow-xl p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-zinc-950 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
               </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                  ¡Listo para recoger! · {formatOrderCode(incomingOfferOrder.orderNumber)}
+                </p>
+                <p className="text-sm font-black text-white truncate">{incomingOfferOrder.customerName}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIncomingOfferOrder(null)}
+              className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIncomingOfferOrder(null)}
+              className="px-4 min-h-[44px] rounded-2xl bg-zinc-800 text-zinc-200 text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.97] cursor-pointer"
+            >
+              Omitir
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ord = incomingOfferOrder;
+                setIncomingOfferOrder(null);
+                handleTakeOrder(ord);
+              }}
+              className="flex-1 min-h-[44px] px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-black whitespace-nowrap flex items-center justify-center gap-2 active:scale-[0.97] cursor-pointer"
+            >
+              <PackageCheck className="w-4 h-4" />
+              Recoger Pedido
+            </button>
+          </div>
+        </div>
+      )}
 
-              {sheetTab === 'radar' && (
-                <div className="space-y-2.5">
-                  {readyOrders.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-zinc-500">
-                      No hay pedidos listos para recojo en este momento.
-                    </div>
-                  ) : (
-                    readyOrders.map((order) => {
-                      const pay = formatPaymentBadge(order.paymentMethod);
-                      const PayIcon = pay.icon;
-                      const elapsedLabel = formatElapsedCompact(order.createdAt, nowMs);
-                      const branchName =
-                        tenants.find((t) => t.id === order.tenantId)?.name.replace('Gastro - ', '') ||
-                        order.tenantId;
-                      return (
-                        <div
-                          key={order.id}
-                          className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 space-y-2.5"
+      {/* Cuerpo principal: Filtros + Cards de Delivery / Para Llevar en tiempo real */}
+      <div className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] space-y-3 max-w-2xl w-full mx-auto">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-black tracking-[-0.01em] text-zinc-900 dark:text-white">
+            Pedidos en tiempo real
+          </h2>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            En vivo
+          </span>
+        </div>
+
+        {/* Pestañas compactas */}
+        <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'activos', label: `Todos (${activeAllOrders.length})` },
+              { id: 'listos', label: `Listos (${readyOrders.length})` },
+              { id: 'cocina', label: `Cocina (${kitchenOrders.length})` },
+              { id: 'entregados', label: `Hoy (${myDeliveredToday.length})` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setHomeTab(t.id)}
+              className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                homeTab === t.id
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-sm'
+                  : 'text-zinc-500 dark:text-zinc-400'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Lista de Cards estilo Imagen 3 */}
+        {visibleHomeOrders.length === 0 ? (
+          <div className="py-12 px-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-center space-y-1.5">
+            <ShoppingBag className="w-7 h-7 mx-auto text-zinc-300 dark:text-zinc-700" />
+            <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              {homeTab === 'entregados'
+                ? 'Aún no tienes entregas completadas hoy.'
+                : 'No hay pedidos en esta sección por el momento.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {visibleHomeOrders.map((order) => {
+              const pay = formatPaymentBadge(order.paymentMethod);
+              const PayIcon = pay.icon;
+              const takeaway = isOrderTakeaway(order);
+              const statusMeta = getStatusLabel(order.status);
+              const progressIdx = getStatusProgressIndex(order.status);
+              const isReadyToPick =
+                order.status === 'listo' || (order.status === 'en_ruta' && !order.assignedDriverId);
+              const orderBranch =
+                tenants.find((t) => t.id === order.tenantId)?.name.replace('Gastro - ', '') ||
+                branchCleanName;
+              const elapsedLabel = formatElapsedCompact(order.createdAt, nowMs);
+
+              return (
+                <div
+                  key={order.id}
+                  className="p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm space-y-3"
+                >
+                  {/* Fila superior: ID + Tipo + Estado + Precio */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-black text-zinc-950 dark:text-white tabular-nums">
+                          {formatOrderCode(order.orderNumber)}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            takeaway
+                              ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                              : 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                          }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                  {formatOrderCode(order.orderNumber)}
-                                </span>
-                                <span className="text-[11px] font-semibold text-zinc-400 truncate">
-                                  {branchName}
-                                </span>
-                                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums inline-flex items-center gap-0.5 shrink-0">
-                                  <Clock className="w-3 h-3" /> {elapsedLabel}
-                                </span>
-                              </div>
-                              <p className="text-sm font-bold text-zinc-900 dark:text-white mt-0.5 truncate">
-                                {order.customerName}
-                              </p>
-                              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                                {order.deliveryAddress}
-                              </p>
-                            </div>
-                            <div className="text-right shrink-0">
-                              <p className="text-sm font-black text-zinc-900 dark:text-white tabular-nums">
-                                S/ {order.total.toFixed(2)}
-                              </p>
-                              <span
-                                className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${pay.cls}`}
-                              >
-                                <PayIcon className="w-3 h-3" />
-                                {pay.label}
-                              </span>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleTakeOrder(order)}
-                            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-black flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap"
-                          >
-                            <PackageCheck className="w-4 h-4 shrink-0" />
-                            Tomar Pedido e Iniciar Ruta
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {sheetTab === 'cocina' && (
-                <div className="space-y-2">
-                  {kitchenOrders.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-zinc-500">
-                      Sin pedidos en preparación.
-                    </div>
-                  ) : (
-                    kitchenOrders.map((order) => (
-                      <div
-                        key={order.id}
-                        className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <span className="text-xs font-black text-amber-600 dark:text-amber-400">
-                            {formatOrderCode(order.orderNumber)} · {order.status.replace('_', ' ')}
-                          </span>
-                          <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate">
-                            {order.deliveryAddress}
-                          </p>
-                        </div>
-                        <span className="text-xs font-bold text-zinc-500 tabular-nums shrink-0">
-                          S/ {order.total.toFixed(2)}
+                          {takeaway ? 'Para llevar' : 'Delivery'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusMeta.pillClass}`}>
+                          {statusMeta.text}
                         </span>
                       </div>
-                    ))
-                  )}
-                </div>
-              )}
-
-              {sheetTab === 'entregados' && (
-                <div className="space-y-2">
-                  {myDeliveredToday.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-zinc-500">
-                      Aún no tienes entregas registradas hoy.
+                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white truncate mt-1">
+                        {order.customerName}
+                      </h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
+                        <span className="truncate">
+                          {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
+                        </span>
+                      </p>
                     </div>
-                  ) : (
-                    myDeliveredToday.map((order) => (
-                      <div
-                        key={order.id}
-                        className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2"
+
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-black text-zinc-950 dark:text-white tabular-nums">
+                        S/ {order.total.toFixed(2)}
+                      </p>
+                      <span
+                        className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${pay.cls}`}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                            <span className="text-xs font-bold text-zinc-900 dark:text-white">
-                              {formatOrderCode(order.orderNumber)} · {order.customerName}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-500 truncate mt-0.5">
-                            {order.deliveryAddress}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {order.deliveryProofPhoto && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLightboxState({
-                                  isOpen: true,
-                                  imageUrl: order.deliveryProofPhoto!,
-                                  title: `Entrega #${order.orderNumber}`,
-                                  subtitle: order.customerName,
-                                })
-                              }
-                              className="px-2 py-1 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-[10px] font-bold cursor-pointer"
-                            >
-                              Ver foto
-                            </button>
-                          )}
-                          <span className="text-xs font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-                            S/ {order.total.toFixed(2)}
-                          </span>
-                        </div>
+                        <PayIcon className="w-3 h-3" />
+                        {pay.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Barra visual de progreso en tiempo real (estilo Imagen 3) */}
+                  {order.status !== 'entregado' && (
+                    <div className="pt-1">
+                      <div className="flex items-center justify-between gap-1">
+                        {(['Recibido', 'Cocina', 'Horno', 'Listo'] as const).map((stepLabel, idx) => {
+                          const completed = idx < progressIdx;
+                          const current = idx === progressIdx;
+                          return (
+                            <React.Fragment key={stepLabel}>
+                              <div className="flex flex-col items-center gap-1 shrink-0">
+                                <div
+                                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
+                                    completed
+                                      ? 'bg-emerald-500 text-white'
+                                      : current
+                                        ? isReadyToPick
+                                          ? 'bg-emerald-500 text-white ring-4 ring-emerald-500/20'
+                                          : 'bg-orange-500 text-white ring-4 ring-orange-500/20'
+                                        : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400'
+                                  }`}
+                                >
+                                  {completed || (current && isReadyToPick) ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                                  )}
+                                </div>
+                                <span
+                                  className={`text-[10px] font-semibold ${
+                                    current
+                                      ? 'text-zinc-900 dark:text-white'
+                                      : 'text-zinc-400 dark:text-zinc-500'
+                                  }`}
+                                >
+                                  {stepLabel}
+                                </span>
+                              </div>
+                              {idx < 3 && (
+                                <div
+                                  className={`flex-1 h-[2px] -mt-4 rounded-full ${
+                                    idx < progressIdx
+                                      ? 'bg-emerald-500'
+                                      : 'bg-zinc-200 dark:bg-zinc-800'
+                                  }`}
+                                />
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
                       </div>
-                    ))
+                    </div>
+                  )}
+
+                  {/* Pie de tarjeta: sucursal + tiempo + botón Recoger Pedido si está listo */}
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800/80 text-[11px] text-zinc-500">
+                    <span className="truncate">{orderBranch}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold tabular-nums shrink-0">
+                      <Clock className="w-3 h-3" /> {elapsedLabel}
+                    </span>
+                  </div>
+
+                  {isReadyToPick && (
+                    <button
+                      type="button"
+                      onClick={() => handleTakeOrder(order)}
+                      className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
+                    >
+                      <PackageCheck className="w-4 h-4 shrink-0" />
+                      <span>Recoger Pedido</span>
+                    </button>
+                  )}
+
+                  {order.status === 'entregado' && order.deliveryProofPhoto && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxState({
+                          isOpen: true,
+                          imageUrl: order.deliveryProofPhoto!,
+                          title: `Entrega ${formatOrderCode(order.orderNumber)}`,
+                          subtitle: order.customerName,
+                        })
+                      }
+                      className="w-full py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 active:scale-[0.98] transition-transform cursor-pointer"
+                    >
+                      Ver evidencia fotográfica
+                    </button>
                   )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Proof Photo Capture Modal */}
@@ -1060,34 +1367,20 @@ export const DriverModeView: React.FC = () => {
           onConfirm={(photoDataUrl, authorizerOrDriver) => {
             const ord = photoModalState.order!;
             const driverDisplay = authorizerOrDriver || currentUser.name;
-            if (photoModalState.stage === 'pickup') {
-              updateOrderStatus(ord.id, 'en_ruta', {
-                assignedDriverId: currentUser.id,
-                assignedDriverName: currentUser.name,
-                pickupProofPhoto: photoDataUrl,
-                pickupProofDriverName: driverDisplay,
-              });
-              setDriverAvailabilityStatus({
-                driverId: currentUser.id,
-                driverName: currentUser.name,
-                tenantId: activeTenant.id,
-                status: 'en_ruta',
-                activeOrderId: ord.id,
-              });
-              dispatchToast('Ruta iniciada', `Pedido #${ord.orderNumber} en camino`, 'success');
-            } else {
-              updateOrderStatus(ord.id, 'entregado', {
-                deliveryProofPhoto: photoDataUrl,
-                deliveryProofDriverName: driverDisplay,
-              });
-              setDriverAvailabilityStatus({
-                driverId: currentUser.id,
-                driverName: currentUser.name,
-                tenantId: activeTenant.id,
-                status: 'disponible',
-              });
-              dispatchToast('¡Pedido entregado!', `#${ord.orderNumber} completado`, 'success');
-            }
+            updateOrderStatus(ord.id, 'en_ruta', {
+              assignedDriverId: currentUser.id,
+              assignedDriverName: currentUser.name,
+              pickupProofPhoto: photoDataUrl,
+              pickupProofDriverName: driverDisplay,
+            });
+            setDriverAvailabilityStatus({
+              driverId: currentUser.id,
+              driverName: currentUser.name,
+              tenantId: activeTenant.id,
+              status: 'en_ruta',
+              activeOrderId: ord.id,
+            });
+            dispatchToast('Pedido recogido', `${formatOrderCode(ord.orderNumber)} en ruta hacia el cliente`, 'success');
             setPhotoModalState((s) => ({ ...s, isOpen: false, order: null }));
           }}
         />

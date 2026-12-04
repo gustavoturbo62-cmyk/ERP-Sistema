@@ -77,6 +77,25 @@ export interface WhatsAppAiToolTrace {
 
 export type WhatsAppApiProvider = 'meta_cloud' | '360dialog' | 'octuvia';
 
+export type OctuviaConnectLinkStatus =
+  | 'pending'
+  | 'completed'
+  | 'cancelled'
+  | 'failed'
+  | 'expired';
+
+export interface OctuviaConnectLinkRecord {
+  id: string;
+  url: string;
+  status: OctuviaConnectLinkStatus;
+  onboarding: 'cloud_api' | 'business_app';
+  reference?: string;
+  accountId?: string | null;
+  errorCode?: string | null;
+  expiresAt?: string;
+  completedAt?: string | null;
+}
+
 export interface OctuviaAccountSummary {
   id: string;
   name: string;

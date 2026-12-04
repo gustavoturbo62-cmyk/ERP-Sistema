@@ -18,6 +18,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import {
   OctuviaAccountSummary,
+  OctuviaConnectLinkRecord,
   OctuviaTemplateItem,
   WhatsAppDeliveryLog,
   WhatsAppMetaCredentials,
@@ -29,6 +30,7 @@ import {
   createOctuviaConnectLink,
   createOctuviaTemplate,
   fetchOctuviaTemplates,
+  getOctuviaConnectLinkStatus,
   getScheduleStatus,
   loadWhatsAppConfig,
   loadWhatsAppLogs,
@@ -66,6 +68,15 @@ export const ApiConnectionsTab: React.FC = () => {
   const [isReconnectingOctuvia, setIsReconnectingOctuvia] = useState(false);
   const [isReconcilingOctuvia, setIsReconcilingOctuvia] = useState(false);
   const [isCreatingConnectLink, setIsCreatingConnectLink] = useState(false);
+  const [isCheckingConnectLink, setIsCheckingConnectLink] = useState(false);
+  const [activeConnectLink, setActiveConnectLink] = useState<OctuviaConnectLinkRecord | null>(() => {
+    try {
+      const raw = localStorage.getItem('kh_octuvia_active_connect_link_v1');
+      return raw ? (JSON.parse(raw) as OctuviaConnectLinkRecord) : null;
+    } catch {
+      return null;
+    }
+  });
   const [octuviaAccounts, setOctuviaAccounts] = useState<OctuviaAccountSummary[]>([]);
   const [octuviaOnboardingMode, setOctuviaOnboardingMode] = useState<'cloud_api' | 'business_app'>('cloud_api');
   const [octuviaTemplates, setOctuviaTemplates] = useState<OctuviaTemplateItem[]>([]);
@@ -407,7 +418,157 @@ export const ApiConnectionsTab: React.FC = () => {
     }
   };
 
-  const handleCreateOctuviaConnectLink = async () => {
+  const persistActiveConnectLink = (next: OctuviaConnectLinkRecord | null) => {
+    setActiveConnectLink(next);
+    try {
+      if (next) {
+        localStorage.setItem('kh_octuvia_active_connect_link_v1', JSON.stringify(next));
+      } else {
+        localStorage.removeItem('kh_octuvia_active_connect_link_v1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const resolvePublicHttpsLogoUrl = (): string | undefined => {
+    const rawLogo =
+      customization.storeHeaderLogo ||
+      customization.logoLight ||
+      customization.favicon ||
+      '';
+    const trimmed = rawLogo.trim();
+    if (!trimmed || trimmed.startsWith('data:')) return undefined;
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('/') && typeof window !== 'undefined' && /^https:\/\//i.test(window.location.origin)) {
+      return `${window.location.origin}${trimmed}`;
+    }
+    return undefined;
+  };
+
+  const handleCheckOctuviaConnectLinkStatus = async (
+    targetId?: string,
+    options?: { silent?: boolean }
+  ) => {
+    const linkId = (targetId || activeConnectLink?.id || '').trim();
+    if (!linkId || !currentCreds.octuviaApiKey?.trim()) return;
+    if (!options?.silent) setIsCheckingConnectLink(true);
+    const res = await getOctuviaConnectLinkStatus({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      connectLinkId: linkId,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    if (!options?.silent) setIsCheckingConnectLink(false);
+
+    if (!res.ok) {
+      if (!options?.silent) {
+        dispatchToast(
+          'No se pudo consultar el Connect Link',
+          res.error || 'Verifica tu API Key de Octuvia y conexión con el servidor.',
+          'error'
+        );
+      }
+      return;
+    }
+
+    const updatedRecord: OctuviaConnectLinkRecord = {
+      id: res.id || linkId,
+      url: res.url || activeConnectLink?.url || '',
+      status: res.status || 'pending',
+      onboarding: res.onboarding || activeConnectLink?.onboarding || octuviaOnboardingMode,
+      reference: res.reference || activeConnectLink?.reference,
+      accountId: res.accountId ?? null,
+      errorCode: res.errorCode ?? null,
+      expiresAt: res.expiresAt || activeConnectLink?.expiresAt,
+      completedAt: res.completedAt ?? null,
+    };
+    persistActiveConnectLink(updatedRecord);
+
+    if (updatedRecord.status === 'completed' && updatedRecord.accountId) {
+      const linkedAccountId = updatedRecord.accountId;
+      updateCurrentCreds({ octuviaAccountId: linkedAccountId });
+      // Sincronizar lista de cuentas para obtener el teléfono y estado real
+      const probe = await testMetaConnection(
+        { ...currentCreds, octuviaAccountId: linkedAccountId },
+        config.realtimeServerUrl
+      );
+      if (probe.ok && Array.isArray(probe.accounts)) {
+        setOctuviaAccounts(probe.accounts);
+        const matched = probe.accounts.find((acc) => acc.id === linkedAccountId);
+        if (matched?.phoneNumber) {
+          updateCurrentCreds({
+            octuviaAccountId: linkedAccountId,
+            displayPhoneNumber: matched.phoneNumber,
+          });
+        }
+      }
+      dispatchToast(
+        '¡WhatsApp conectado vía Octuvia!',
+        `Cuenta confirmada (${linkedAccountId}). Ya está vinculada y lista para operar.`,
+        'success'
+      );
+    } else if (updatedRecord.status === 'cancelled' && !options?.silent) {
+      dispatchToast(
+        'Conexión cancelada',
+        'El usuario canceló el asistente de Meta. Puedes generar un nuevo Connect Link.',
+        'warning'
+      );
+    } else if (updatedRecord.status === 'failed') {
+      dispatchToast(
+        'Falló la vinculación en Octuvia',
+        `Código de error: ${updatedRecord.errorCode || 'desconocido'}. Genera un nuevo enlace para reintentar.`,
+        'error'
+      );
+    } else if (updatedRecord.status === 'expired' && !options?.silent) {
+      dispatchToast(
+        'Connect Link expirado',
+        'El enlace venció sin completarse. Crea uno nuevo para conectar el número.',
+        'warning'
+      );
+    }
+  };
+
+  // Detectar retorno desde Octuvia Embedded Signup (?connect_link_id=cl_...) y confirmar contra la API real
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isOctuviaProvider || !currentCreds.octuviaApiKey?.trim()) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const returnedLinkId = params.get('connect_link_id')?.trim();
+    if (!returnedLinkId) return;
+
+    // Limpiar query params de la URL para evitar re-ejecución al recargar
+    params.delete('status');
+    params.delete('connect_link_id');
+    params.delete('account_id');
+    params.delete('reference');
+    params.delete('error_code');
+    const cleanQuery = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    void handleCheckOctuviaConnectLinkStatus(returnedLinkId, { silent: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOctuviaProvider, currentCreds.octuviaApiKey]);
+
+  // Auto-polling cada 5s mientras exista un Connect Link en estado pending
+  useEffect(() => {
+    if (
+      !isOctuviaProvider ||
+      !currentCreds.octuviaApiKey?.trim() ||
+      !activeConnectLink?.id ||
+      activeConnectLink.status !== 'pending'
+    ) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      void handleCheckOctuviaConnectLinkStatus(activeConnectLink.id, { silent: true });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOctuviaProvider, currentCreds.octuviaApiKey, activeConnectLink?.id, activeConnectLink?.status]);
+
+  const handleCreateOctuviaConnectLink = async (reconnectExistingAccount = false) => {
     if (!currentCreds.octuviaApiKey?.trim()) {
       openNoticeModal({
         title: 'API Key de Octuvia requerida',
@@ -419,31 +580,52 @@ export const ApiConnectionsTab: React.FC = () => {
       return;
     }
     setIsCreatingConnectLink(true);
-    const currentHref = typeof window !== 'undefined' ? window.location.href : '';
+    const currentHref =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
     const returnUrl = /^https:\/\//i.test(currentHref) ? currentHref : undefined;
+    const logoUrl = resolvePublicHttpsLogoUrl();
     const res = await createOctuviaConnectLink({
       octuviaApiKey: currentCreds.octuviaApiKey.trim(),
       ...(returnUrl ? { returnUrl } : {}),
       onboarding: octuviaOnboardingMode,
       reference: config.numberMode === 'per_branch' ? credsBranchId : 'central',
+      ...(reconnectExistingAccount && currentCreds.octuviaAccountId?.trim()
+        ? { accountId: currentCreds.octuviaAccountId.trim() }
+        : {}),
+      expiresInSeconds: 86400,
+      locale: 'es',
       brandName: customization.appName,
+      ...(logoUrl ? { logoUrl } : {}),
       primaryColor: customization.primaryColor,
       serverBaseUrl: config.realtimeServerUrl,
     });
     setIsCreatingConnectLink(false);
-    if (res.ok && res.url) {
+    if (res.ok && res.url && res.id) {
+      persistActiveConnectLink({
+        id: res.id,
+        url: res.url,
+        status: res.status || 'pending',
+        onboarding: res.onboarding || octuviaOnboardingMode,
+        reference: res.reference,
+        accountId: res.accountId ?? null,
+        expiresAt: res.expiresAt,
+      });
       window.open(res.url, '_blank', 'noopener,noreferrer');
       dispatchToast(
         'Connect Link de Octuvia creado',
-        'Se abrió el asistente de conexión en una nueva pestaña. Al terminar, pulsa "Probar Conexión Octuvia" para cargar el número.',
+        'Se abrió el asistente de conexión. Confirmaremos el estado automáticamente apenas finalices.',
         'success'
       );
     } else {
       openNoticeModal({
         title: 'No se pudo crear el Connect Link',
         message:
-          res.error ||
-          'Asegúrate de registrar el dominio de tu ERP en Octuvia → Configuración → Dominios de return_url.',
+          res.code === 'RETURN_URL_NOT_ALLOWED'
+            ? 'Tu dominio HTTPS no está autorizado en Octuvia. Agrégalo en Octuvia → Configuración → Dominios de return_url.'
+            : res.error ||
+              'Asegúrate de registrar el dominio de tu ERP en Octuvia → Configuración → Dominios de return_url.',
         tone: 'danger',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -983,14 +1165,115 @@ export const ApiConnectionsTab: React.FC = () => {
                   </select>
                   <button
                     type="button"
-                    onClick={handleCreateOctuviaConnectLink}
+                    onClick={() => void handleCreateOctuviaConnectLink(false)}
                     disabled={isCreatingConnectLink}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     {isCreatingConnectLink ? 'Creando...' : 'Conectar número'}
                   </button>
+                  {currentCreds.octuviaAccountId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateOctuviaConnectLink(true)}
+                      disabled={isCreatingConnectLink}
+                      title="Generar Connect Link para reautorizar la cuenta actual (account_id)"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border border-violet-500/40 text-violet-600 dark:text-violet-300 hover:bg-violet-500/10 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reautorizar
+                    </button>
+                  )}
                 </div>
+
+                {activeConnectLink && (
+                  <div className="mt-2.5 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                            activeConnectLink.status === 'completed'
+                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : activeConnectLink.status === 'pending'
+                                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                                : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {activeConnectLink.status === 'pending'
+                            ? 'Pendiente · Monitoreando'
+                            : activeConnectLink.status === 'completed'
+                              ? 'Conectado'
+                              : activeConnectLink.status === 'cancelled'
+                                ? 'Cancelado'
+                                : activeConnectLink.status === 'expired'
+                                  ? 'Expirado'
+                                  : 'Fallido'}
+                        </span>
+                        <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 truncate">
+                          {activeConnectLink.id}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => persistActiveConnectLink(null)}
+                        className="text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 underline whitespace-nowrap shrink-0"
+                      >
+                        Ocultar
+                      </button>
+                    </div>
+
+                    {activeConnectLink.accountId && (
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-mono">
+                        Account ID confirmado: <strong>{activeConnectLink.accountId}</strong>
+                      </div>
+                    )}
+                    {activeConnectLink.errorCode && (
+                      <div className="text-[11px] text-rose-600 dark:text-rose-400 font-mono">
+                        Error: {activeConnectLink.errorCode}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {activeConnectLink.url && activeConnectLink.status === 'pending' && (
+                        <>
+                          <a
+                            href={activeConnectLink.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-violet-600 text-white hover:bg-violet-700 whitespace-nowrap shrink-0"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Abrir enlace
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(activeConnectLink.url);
+                              dispatchToast(
+                                'Enlace copiado',
+                                'Comparte este Connect Link para completar Embedded Signup de Meta.',
+                                'success'
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Copiar enlace
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isCheckingConnectLink}
+                        onClick={() => void handleCheckOctuviaConnectLinkStatus(activeConnectLink.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isCheckingConnectLink ? 'animate-spin' : ''}`} />
+                        {isCheckingConnectLink ? 'Consultando...' : 'Verificar estado'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           ) : is360Provider ? (

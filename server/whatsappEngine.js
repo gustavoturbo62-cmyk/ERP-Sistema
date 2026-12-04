@@ -3076,34 +3076,44 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         onboarding = 'cloud_api',
         reference = '',
         accountId = '',
+        expiresInSeconds = 86400,
+        locale = 'es',
         brandName = '',
+        logoUrl = '',
         primaryColor = '',
       } = JSON.parse(rawBuf.toString('utf8') || '{}');
 
       const cleanKey = String(octuviaApiKey).trim();
       const cleanReturn = String(returnUrl || '').trim();
+      const cleanLogo = String(logoUrl || '').trim();
+      const cleanBrand = String(brandName || '').trim();
+      const cleanColor = String(primaryColor || '').trim();
+      const safeLocale = ['es', 'en', 'pt'].includes(String(locale)) ? String(locale) : 'es';
+      const parsedTtl = Number(expiresInSeconds);
+      const safeTtl = Number.isFinite(parsedTtl)
+        ? Math.min(604800, Math.max(300, Math.round(parsedTtl)))
+        : 86400;
+
       if (!cleanKey) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia es obligatoria' }));
         return true;
       }
 
+      const branding = {
+        ...(cleanBrand ? { brand_name: cleanBrand.slice(0, 60) } : {}),
+        ...(/^https:\/\//i.test(cleanLogo) ? { logo_url: cleanLogo } : {}),
+        ...(/^#[0-9a-fA-F]{6}$/.test(cleanColor) ? { primary_color: cleanColor } : {}),
+      };
+
       const payload = {
         ...(/^https:\/\//i.test(cleanReturn) ? { return_url: cleanReturn } : {}),
         onboarding: onboarding === 'business_app' ? 'business_app' : 'cloud_api',
-        locale: 'es',
-        ...(reference ? { reference: String(reference).slice(0, 80) } : {}),
+        locale: safeLocale,
+        expires_in_seconds: safeTtl,
+        ...(reference ? { reference: String(reference).slice(0, 200) } : {}),
         ...(accountId ? { account_id: String(accountId).trim() } : {}),
-        ...(brandName
-          ? {
-              branding: {
-                brand_name: String(brandName).slice(0, 60),
-                ...(primaryColor && /^#[0-9a-fA-F]{6}$/.test(primaryColor)
-                  ? { primary_color: primaryColor }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(Object.keys(branding).length > 0 ? { branding } : {}),
       };
 
       const resp = await fetchOctuvia(
@@ -3121,10 +3131,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.writeHead(resp.status >= 400 && resp.status < 500 ? resp.status : 400, {
+          'Content-Type': 'application/json',
+        });
         res.end(
           JSON.stringify({
             ok: false,
+            code: data?.error?.code || data?.code || '',
             error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
           })
         );
@@ -3136,7 +3149,76 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           ok: true,
           id: data?.id || '',
           url: data?.url || '',
+          status: data?.status || 'pending',
+          onboarding: data?.onboarding || payload.onboarding,
+          reference: data?.reference || payload.reference || '',
+          accountId: data?.account_id || null,
           expiresAt: data?.expires_at || '',
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 6B-3b. Consultar estado real del Connect Link en Octuvia (GET /v1/whatsapp/connect-links/{id})
+  if (pathname === '/api/whatsapp/octuvia/connect-link/status' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { octuviaApiKey = '', connectLinkId = '' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanKey = String(octuviaApiKey).trim();
+      const cleanId = String(connectLinkId).trim();
+      if (!cleanKey || !cleanId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'API Key de Octuvia y connectLinkId (cl_…) son obligatorios',
+          })
+        );
+        return true;
+      }
+
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/whatsapp/connect-links/${encodeURIComponent(cleanId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${cleanKey}`,
+          },
+        },
+        15000
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(resp.status >= 400 && resp.status < 500 ? resp.status : 400, {
+          'Content-Type': 'application/json',
+        });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            code: data?.error?.code || data?.code || '',
+            error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          id: data?.id || cleanId,
+          status: data?.status || 'pending',
+          accountId: data?.account_id || null,
+          url: data?.url || '',
+          onboarding: data?.onboarding || 'cloud_api',
+          reference: data?.reference || '',
+          errorCode: data?.error_code || null,
+          expiresAt: data?.expires_at || '',
+          completedAt: data?.completed_at || null,
         })
       );
     } catch (err) {

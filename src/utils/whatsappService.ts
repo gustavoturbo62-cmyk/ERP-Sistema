@@ -1046,10 +1046,24 @@ export async function createOctuviaConnectLink(params: {
   onboarding?: 'cloud_api' | 'business_app';
   reference?: string;
   accountId?: string;
+  expiresInSeconds?: number;
+  locale?: 'es' | 'en' | 'pt';
   brandName?: string;
+  logoUrl?: string;
   primaryColor?: string;
   serverBaseUrl?: string;
-}): Promise<{ ok: boolean; id?: string; url?: string; expiresAt?: string; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  id?: string;
+  url?: string;
+  status?: 'pending' | 'completed' | 'cancelled' | 'failed' | 'expired';
+  onboarding?: 'cloud_api' | 'business_app';
+  reference?: string;
+  accountId?: string | null;
+  expiresAt?: string;
+  code?: string;
+  error?: string;
+}> {
   const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/connect-link');
   try {
     const resp = await fetch(endpoint, {
@@ -1062,24 +1076,100 @@ export async function createOctuviaConnectLink(params: {
         onboarding: params.onboarding || 'cloud_api',
         reference: params.reference || '',
         accountId: params.accountId || '',
+        ...(typeof params.expiresInSeconds === 'number'
+          ? { expiresInSeconds: params.expiresInSeconds }
+          : {}),
+        locale: params.locale || 'es',
         brandName: params.brandName || '',
+        ...(params.logoUrl ? { logoUrl: params.logoUrl } : {}),
         primaryColor: params.primaryColor || '',
       }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data?.ok) {
-      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+      return {
+        ok: false,
+        code: data?.code || '',
+        error: data?.error || `Error HTTP ${resp.status}`,
+      };
     }
     return {
       ok: true,
       id: data.id,
       url: data.url,
+      status: data.status || 'pending',
+      onboarding: data.onboarding || params.onboarding || 'cloud_api',
+      reference: data.reference || params.reference || '',
+      accountId: data.accountId ?? null,
       expiresAt: data.expiresAt,
     };
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Error de red al crear Connect Link en Octuvia',
+    };
+  }
+}
+
+export async function getOctuviaConnectLinkStatus(params: {
+  octuviaApiKey: string;
+  connectLinkId: string;
+  serverBaseUrl?: string;
+}): Promise<{
+  ok: boolean;
+  id?: string;
+  status?: 'pending' | 'completed' | 'cancelled' | 'failed' | 'expired';
+  accountId?: string | null;
+  url?: string;
+  onboarding?: 'cloud_api' | 'business_app';
+  reference?: string;
+  errorCode?: string | null;
+  expiresAt?: string;
+  completedAt?: string | null;
+  code?: string;
+  error?: string;
+}> {
+  const endpoint = buildWhatsAppEndpoint(
+    params.serverBaseUrl,
+    '/api/whatsapp/octuvia/connect-link/status'
+  );
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        connectLinkId: params.connectLinkId,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        code: data?.code || '',
+        error: data?.error || `Error HTTP ${resp.status}`,
+      };
+    }
+    return {
+      ok: true,
+      id: data.id || params.connectLinkId,
+      status: data.status || 'pending',
+      accountId: data.accountId ?? null,
+      url: data.url || '',
+      onboarding: data.onboarding || 'cloud_api',
+      reference: data.reference || '',
+      errorCode: data.errorCode ?? null,
+      expiresAt: data.expiresAt || '',
+      completedAt: data.completedAt ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Error de red al consultar estado del Connect Link en Octuvia',
     };
   }
 }
