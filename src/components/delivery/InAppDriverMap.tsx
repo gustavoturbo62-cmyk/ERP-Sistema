@@ -11,6 +11,7 @@ interface InAppDriverMapProps {
   driverHeading?: number;
   storeLocation?: [number, number] | null;
   storeLabel?: string;
+  storeLogoUrl?: string;
   activeOrder?: Order | null;
   availableOrders?: Order[];
   route?: ActiveNavigationRoute | null;
@@ -54,6 +55,7 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
   driverHeading = 0,
   storeLocation,
   storeLabel = 'Local',
+  storeLogoUrl,
   activeOrder,
   availableOrders = [],
   route,
@@ -117,16 +119,27 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
 
     group.clearLayers();
 
-    // 1. Store origin marker
+    // 1. Store origin marker (con logo de sucursal/marca)
     if (storeLocation) {
+      const safeLabel = String(storeLabel || 'Local').replace(/[<>"'&]/g, '');
+      const cleanLogo = String(storeLogoUrl || '').trim();
+      const safeLogo = cleanLogo.replace(/"/g, '&quot;');
+      const innerVisual = safeLogo
+        ? `<img src="${safeLogo}" alt="${safeLabel}" style="width:100%;height:100%;object-fit:contain;padding:4px;border-radius:12px;" />`
+        : `<span style="font-weight:800;font-size:14px;color:#18181b;">${safeLabel.slice(0, 2).toUpperCase()}</span>`;
       const storeIcon = L.divIcon({
         className: 'kh-map-store-pin',
-        html: `<div style="width:32px;height:32px;border-radius:12px;background:#18181b;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.28);">🍕</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
+        html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
+          <div style="width:42px;height:42px;border-radius:14px;background:#ffffff;display:flex;align-items:center;justify-content:center;border:2.5px solid #18181b;box-shadow:0 6px 18px rgba(0,0,0,0.28);overflow:hidden;">
+            ${innerVisual}
+          </div>
+          <div style="margin-top:3px;padding:1px 7px;border-radius:9999px;background:rgba(24,24,27,0.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2);">${safeLabel}</div>
+        </div>`,
+        iconSize: [110, 62],
+        iconAnchor: [55, 21],
       });
-      L.marker(storeLocation, { icon: storeIcon })
-        .bindTooltip(storeLabel, { direction: 'top', offset: [0, -14] })
+      L.marker(storeLocation, { icon: storeIcon, zIndexOffset: 500 })
+        .bindTooltip(safeLabel, { direction: 'top', offset: [0, -22] })
         .addTo(group);
     }
 
@@ -290,6 +303,7 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
     driverHeading,
     storeLocation,
     storeLabel,
+    storeLogoUrl,
     activeOrder,
     availableOrders,
     route,

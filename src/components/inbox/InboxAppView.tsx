@@ -78,15 +78,31 @@ export const InboxAppView: React.FC = () => {
   const [showServerConfig, setShowServerConfig] = useState<boolean>(
     () => isNativeCapacitor() && !getConfiguredServerUrl()
   );
+  const [serverBrandStage, setServerBrandStage] = useState<0 | 1 | 2>(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const totpInputRef = useRef<HTMLInputElement>(null);
   const codeInputId = useId();
   const totpInputId = useId();
 
+  useEffect(() => {
+    setServerBrandStage(0);
+  }, [serverUrl]);
+
   const activeLogo = isDarkResolved
     ? customization.logoDark || customization.logoLight
     : customization.logoLight || customization.logoDark;
+
+  const normalizedServerBase = serverUrl ? serverUrl.replace(/\/+$/, '') : '';
+  const serverRemoteIcon = normalizedServerBase
+    ? serverBrandStage === 0
+      ? `${normalizedServerBase}/api/favicon.php`
+      : serverBrandStage === 1
+        ? `${normalizedServerBase}/favicon.svg`
+        : ''
+    : '';
+  const loginBrandLogo = activeLogo || customization.favicon || serverRemoteIcon || '';
+  const topBrandIcon = customization.favicon || activeLogo || serverRemoteIcon || inboxAppIcon;
   const actionColor = customization.loginConfig?.buttonColor || customization.primaryColor;
 
   useEffect(() => {
@@ -372,9 +388,14 @@ export const InboxAppView: React.FC = () => {
         <div className="w-full max-w-sm mx-auto flex items-center justify-between pt-1">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src={inboxAppIcon}
-              alt="Khalessi Bandeja"
-              className="w-9 h-9 rounded-xl shadow-sm shrink-0 object-cover"
+              src={topBrandIcon}
+              alt={companyInfo?.commercialName || customization.appName || 'Bandeja'}
+              onError={() => {
+                if (serverRemoteIcon && serverBrandStage < 2) {
+                  setServerBrandStage((prev) => (prev === 0 ? 1 : 2));
+                }
+              }}
+              className="w-9 h-9 rounded-xl shadow-sm shrink-0 object-contain bg-white dark:bg-zinc-900 p-0.5 border border-zinc-200/70 dark:border-zinc-800"
             />
             <div className="min-w-0">
               <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">
@@ -533,12 +554,19 @@ export const InboxAppView: React.FC = () => {
             ) : (
               <>
                 <div className="text-center space-y-2">
-                  {activeLogo ? (
-                    <img
-                      src={activeLogo}
-                      alt={companyInfo?.commercialName || 'Logo'}
-                      className="h-10 mx-auto object-contain"
-                    />
+                  {loginBrandLogo ? (
+                    <div className="flex justify-center">
+                      <img
+                        src={loginBrandLogo}
+                        alt={companyInfo?.commercialName || customization.appName || 'Logo'}
+                        onError={() => {
+                          if (serverRemoteIcon && serverBrandStage < 2) {
+                            setServerBrandStage((prev) => (prev === 0 ? 1 : 2));
+                          }
+                        }}
+                        className="h-12 max-w-[180px] mx-auto object-contain rounded-xl"
+                      />
+                    </div>
                   ) : null}
                   <h1 className="text-lg font-bold text-zinc-900 dark:text-white">
                     Iniciar sesión

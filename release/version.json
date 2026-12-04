@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204170022",
-  "builtAt": "2026-12-04T17:00:22.345Z",
-  "commitSha": "bc0c32b",
-  "message": "feat(inbox): reproductor de audio estilo WhatsApp/Telegram y menus de contexto en bandeja y burbujas — release 20261204164038",
+  "buildId": "20261204170933",
+  "builtAt": "2026-12-04T17:09:33.778Z",
+  "commitSha": "6cc035d",
+  "message": "feat(inbox): tarjetas de imagenes, videos y documentos estilo Telegram y emojis iOS multiplataforma — release 20261204170022",
   "totalFiles": 140,
-  "manifestSha256": "cfc191f45a7797fc9e39c5fbc3c61f958a4f5da0ed1adcd04e1179aab76f3e34"
+  "manifestSha256": "56680f8fd09f4919a124556bd21cf3e8498c4e90cc67cfcc7b869985dd4f18ad"
 }

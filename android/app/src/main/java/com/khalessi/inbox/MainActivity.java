@@ -45,7 +45,13 @@ public class MainActivity extends BridgeActivity {
                                 | WindowInsetsCompat.Type.displayCutout()
                 );
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return windowInsets;
+                // Consumir systemBars/displayCutout para evitar doble padding con CSS env(safe-area-inset-*)
+                return new WindowInsetsCompat.Builder(windowInsets)
+                        .setInsets(
+                                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                                Insets.NONE
+                        )
+                        .build();
             });
             ViewCompat.requestApplyInsets(contentView);
         }

@@ -34,19 +34,32 @@ import {
   CheckCircle2,
   MapPin,
   Clock,
-  AlertTriangle,
   PackageCheck,
   Banknote,
   Smartphone,
   CreditCard,
-  CornerUpRight,
   ExternalLink,
   ChevronUp,
-  Sun,
-  Moon,
   BellRing,
   X,
 } from 'lucide-react';
+
+function formatOrderCode(orderNumber: string): string {
+  const clean = String(orderNumber || '').replace(/^#+/, '');
+  return `#${clean}`;
+}
+
+function formatElapsedCompact(createdAt: string, nowMs: number): string {
+  const mins = Math.max(1, Math.floor((nowMs - new Date(createdAt).getTime()) / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) {
+    const rem = mins % 60;
+    return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  return `${days}d`;
+}
 
 type SheetSnap = 'collapsed' | 'half' | 'expanded';
 type DriverSheetTab = 'radar' | 'cocina' | 'entregados';
@@ -83,7 +96,8 @@ function projectVelocity(velocityPxPerSec: number, decelerationRate = 0.996): nu
 
 export const DriverModeView: React.FC = () => {
   const { orders, updateOrderStatus } = useOrderCatalog();
-  const { activeTenant, branchScope, tenants, openNoticeModal, dispatchToast } = useSettings();
+  const { activeTenant, branchScope, tenants, customization, isDarkResolved, openNoticeModal, dispatchToast } =
+    useSettings();
   const { currentUser } = useRBAC();
 
   const mapDefaults = useMemo(() => getMapboxSettings(), []);
@@ -106,7 +120,6 @@ export const DriverModeView: React.FC = () => {
   const [driverHeading, setDriverHeading] = useState<number>(
     selfDriverState?.lastLocation?.heading || 0
   );
-  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
 
   // Live clock for timers (break timer & elapsed minutes)
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -173,31 +186,6 @@ export const DriverModeView: React.FC = () => {
 
   const [sheetTab, setSheetTab] = useState<DriverSheetTab>('radar');
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
-  const [showEmergencyNav, setShowEmergencyNav] = useState(false);
-
-  // Day (high-contrast under sun) vs Night (anti-glare) toggle
-  const [driverTheme, setDriverTheme] = useState<'day' | 'night'>(() => {
-    try {
-      const saved = localStorage.getItem('kh_driver_theme_v1');
-      if (saved === 'day' || saved === 'night') return saved;
-    } catch {
-      // ignore
-    }
-    const hour = new Date().getHours();
-    return hour >= 19 || hour < 6 ? 'night' : 'day';
-  });
-
-  const toggleDriverTheme = () => {
-    setDriverTheme((prev) => {
-      const next = prev === 'day' ? 'night' : 'day';
-      try {
-        localStorage.setItem('kh_driver_theme_v1', next);
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   // Uber-style incoming offer alert when a new order transitions to 'listo' while driver is Disponible
   const [incomingOfferOrder, setIncomingOfferOrder] = useState<Order | null>(null);
@@ -313,7 +301,6 @@ export const DriverModeView: React.FC = () => {
 
       setDriverPos([lat, lng]);
       setDriverHeading(heading);
-      setGpsAccuracy(Math.round(pos.coords.accuracy || 0));
 
       const ping = {
         driverId: currentUser.id,
@@ -500,24 +487,13 @@ export const DriverModeView: React.FC = () => {
     });
   };
 
-  const handleEmergencyExternalNav = (provider: 'waze' | 'google', order: Order) => {
-    openNoticeModal({
-      title: 'Navegación externa de emergencia',
-      message: `La ruta principal está integrada en Khalessi. ¿Deseas abrir ${
-        provider === 'waze' ? 'Waze' : 'Google Maps'
-      } solo como respaldo de emergencia para #${order.orderNumber}?`,
-      tone: 'warning',
-      confirmLabel: 'Abrir Emergencia',
-      cancelLabel: 'Seguir aquí',
-      onConfirm: () => {
-        const dest = getOrderApproxCoords(order, defaultBranchCenter);
-        const url =
-          provider === 'waze'
-            ? `https://waze.com/ul?ll=${dest[0]},${dest[1]}&navigate=yes`
-            : `https://www.google.com/maps/dir/?api=1&destination=${dest[0]},${dest[1]}`;
-        window.open(url, '_blank');
-      },
-    });
+  const handleOpenExternalNav = (provider: 'waze' | 'google', order: Order) => {
+    const dest = getOrderApproxCoords(order, defaultBranchCenter);
+    const url =
+      provider === 'waze'
+        ? `https://waze.com/ul?ll=${dest[0]},${dest[1]}&navigate=yes`
+        : `https://www.google.com/maps/dir/?api=1&destination=${dest[0]},${dest[1]}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const formatPaymentBadge = (method: PaymentMethod) => {
@@ -538,12 +514,13 @@ export const DriverModeView: React.FC = () => {
       ? Math.max(0, Math.floor((nowMs - new Date(selfDriverState.currentBreakStartedAt).getTime()) / 1000))
       : 0;
 
-  const currentStep = activeRoute?.steps?.[0];
   const etaMinutes = activeRoute ? Math.max(1, Math.round(activeRoute.durationSeconds / 60)) : null;
 
   const sheetVisibleHeight = Math.max(118, (containerRef.current?.clientHeight || 720) - currentTranslateY);
 
-  const isNight = driverTheme === 'night';
+  const isNight = isDarkResolved;
+  const branchLogoUrl =
+    customization.logoLight || customization.favicon || customization.logoDark || '';
 
   return (
     <div
@@ -559,32 +536,36 @@ export const DriverModeView: React.FC = () => {
         driverHeading={driverHeading}
         storeLocation={defaultBranchCenter}
         storeLabel={activeTenant.name.replace('Gastro - ', '')}
+        storeLogoUrl={branchLogoUrl}
         activeOrder={myActiveOrder}
         availableOrders={readyOrders}
         route={activeRoute}
-        mapTheme={driverTheme}
+        mapTheme={isNight ? 'night' : 'day'}
         bottomOffsetPx={Math.min(sheetVisibleHeight, 360)}
         onSelectOrder={(ord) => {
           setSnap('half');
-          const ordCode = ord.orderNumber.startsWith('#') ? ord.orderNumber : `#${ord.orderNumber}`;
-          dispatchToast(`Pedido ${ordCode}`, `${ord.customerName} · S/ ${ord.total.toFixed(2)}`, 'info');
+          dispatchToast(
+            `Pedido ${formatOrderCode(ord.orderNumber)}`,
+            `${ord.customerName} · S/ ${ord.total.toFixed(2)}`,
+            'info'
+          );
         }}
       />
 
-      {/* Top Floating HUD: Status Toggle + Day/Night Switch + GPS Pill */}
-      <div className="absolute top-3 inset-x-3 pt-[env(safe-area-inset-top,0px)] z-[500] flex flex-col gap-2 pointer-events-none">
+      {/* Top Floating HUD: Clean Apple-style Status Pill */}
+      <div className="absolute top-2.5 inset-x-3 z-[500] flex flex-col gap-2 pointer-events-none">
         <div className="flex items-center justify-between gap-2 pointer-events-auto">
           <div
             className={`inline-flex items-center gap-1 p-1 rounded-2xl backdrop-blur-xl border shadow-lg ${
               isNight
-                ? 'bg-zinc-900/95 border-zinc-700/80 text-white'
-                : 'bg-white/95 border-zinc-300 text-zinc-950'
+                ? 'bg-zinc-900/90 border-zinc-700/80 text-white'
+                : 'bg-white/90 border-white/70 text-zinc-950 shadow-black/10'
             }`}
           >
             <button
               type="button"
               onClick={() => handleToggleStatus('disponible')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
                 driverStatus === 'disponible' || driverStatus === 'en_ruta'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : isNight
@@ -592,14 +573,14 @@ export const DriverModeView: React.FC = () => {
                   : 'text-zinc-700 hover:bg-zinc-100'
               }`}
             >
-              <Bike className="w-3.5 h-3.5" />
-              {driverStatus === 'en_ruta' ? 'En Ruta' : 'Disponible'}
+              <Bike className="w-3.5 h-3.5 shrink-0" />
+              <span>{driverStatus === 'en_ruta' ? 'En Ruta' : 'Disponible'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleToggleStatus('descanso')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
                 driverStatus === 'descanso'
                   ? 'bg-amber-500 text-white shadow-sm'
                   : isNight
@@ -607,14 +588,14 @@ export const DriverModeView: React.FC = () => {
                   : 'text-zinc-700 hover:bg-zinc-100'
               }`}
             >
-              <Coffee className="w-3.5 h-3.5" />
-              Descanso
+              <Coffee className="w-3.5 h-3.5 shrink-0" />
+              <span>Descanso</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleToggleStatus('offline')}
-              className={`inline-flex items-center justify-center p-1.5 rounded-xl text-xs font-bold transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
+              className={`inline-flex items-center justify-center p-2 rounded-xl text-xs font-bold shrink-0 transition-transform duration-150 active:scale-[0.97] cursor-pointer ${
                 driverStatus === 'offline'
                   ? 'bg-zinc-800 text-white'
                   : isNight
@@ -625,35 +606,6 @@ export const DriverModeView: React.FC = () => {
             >
               <Power className="w-3.5 h-3.5" />
             </button>
-          </div>
-
-          {/* Right HUD: Day/Night High-Contrast Toggle + Live GPS Pill */}
-          <div className="inline-flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={toggleDriverTheme}
-              title={isNight ? 'Cambiar a modo Día (Alto Contraste)' : 'Cambiar a modo Noche'}
-              className={`h-9 w-9 rounded-2xl backdrop-blur-xl border shadow-lg flex items-center justify-center transition-transform duration-150 active:scale-[0.95] cursor-pointer ${
-                isNight
-                  ? 'bg-zinc-900/95 border-zinc-700/80 text-amber-400'
-                  : 'bg-white/95 border-zinc-300 text-zinc-900'
-              }`}
-            >
-              {isNight ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <div
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl backdrop-blur-xl border shadow-lg text-xs font-semibold ${
-                isNight
-                  ? 'bg-zinc-900/95 border-zinc-700/80 text-zinc-100'
-                  : 'bg-white/95 border-zinc-300 text-zinc-900'
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${STATUS_META[driverStatus].dotClass}`} />
-              <span className="tabular-nums">
-                {gpsAccuracy !== null ? `GPS ±${gpsAccuracy}m` : 'GPS Activo'}
-              </span>
-            </div>
           </div>
         </div>
 
@@ -734,45 +686,10 @@ export const DriverModeView: React.FC = () => {
             <button
               type="button"
               onClick={() => handleToggleStatus('disponible')}
-              className="ml-1 px-2.5 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-[11px] font-extrabold active:scale-[0.97] cursor-pointer"
+              className="ml-1 px-2.5 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-[11px] font-extrabold active:scale-[0.97] cursor-pointer whitespace-nowrap"
             >
               Reanudar
             </button>
-          </div>
-        )}
-
-        {/* Turn-by-Turn In-App Navigation Banner (when in route) */}
-        {myActiveOrder && activeRoute && (
-          <div className="pointer-events-auto lg:ml-[416px] xl:ml-[446px] lg:max-w-xl rounded-2xl bg-zinc-950/95 text-white backdrop-blur-xl border border-white/15 shadow-2xl p-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  isNearDestination ? 'bg-emerald-500' : 'bg-blue-600'
-                }`}
-              >
-                <CornerUpRight className="w-5 h-5 text-white" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-white truncate">
-                  {isNearDestination
-                    ? '¡Llegaste al punto de entrega!'
-                    : currentStep?.instruction || 'Sigue la ruta marcada en azul'}
-                </p>
-                <p className="text-[11px] text-zinc-300 tabular-nums mt-0.5">
-                  {distanceToDestMeters !== null
-                    ? distanceToDestMeters >= 1000
-                      ? `${(distanceToDestMeters / 1000).toFixed(1)} km`
-                      : `${distanceToDestMeters} m`
-                    : `${(activeRoute.distanceMeters / 1000).toFixed(1)} km`}{' '}
-                  · ETA {etaMinutes} min · Ruta interna ({activeRoute.provider.toUpperCase()})
-                </p>
-              </div>
-            </div>
-            {isNearDestination && (
-              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold shrink-0">
-                En zona
-              </span>
-            )}
           </div>
         )}
       </div>
@@ -807,16 +724,31 @@ export const DriverModeView: React.FC = () => {
               isNight ? 'bg-zinc-700' : 'bg-zinc-300'
             }`}
           />
-          <div className="w-full flex items-center justify-between">
-            <span
-              className={`text-xs font-extrabold uppercase tracking-wide ${
-                isNight ? 'text-white' : 'text-zinc-950'
-              }`}
-            >
-              {myActiveOrder
-                ? `Entrega Activa · ${myActiveOrder.orderNumber.startsWith('#') ? myActiveOrder.orderNumber : `#${myActiveOrder.orderNumber}`}`
-                : `Radar de Pedidos (${readyOrders.length} listos)`}
-            </span>
+          <div className="w-full flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`text-xs font-extrabold uppercase tracking-wide truncate ${
+                  isNight ? 'text-white' : 'text-zinc-950'
+                }`}
+              >
+                {myActiveOrder
+                  ? `Entrega Activa · ${formatOrderCode(myActiveOrder.orderNumber)}`
+                  : `Radar de Pedidos (${readyOrders.length} listos)`}
+              </span>
+              {myActiveOrder && (isNearDestination || etaMinutes) && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                    isNearDestination
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                  }`}
+                >
+                  {isNearDestination
+                    ? 'En zona'
+                    : `${distanceToDestMeters !== null && distanceToDestMeters < 1000 ? `${distanceToDestMeters}m` : `${((distanceToDestMeters ?? activeRoute?.distanceMeters ?? 0) / 1000).toFixed(1)} km`} · ~${etaMinutes}m`}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() =>
@@ -885,24 +817,40 @@ export const DriverModeView: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Contact & Proof Actions */}
+                {/* Acciones rápidas de 1 toque para el motorizado (Llamar, WhatsApp, Maps, Waze) */}
                 <div className="grid grid-cols-2 gap-2 pt-2">
                   <a
                     href={`tel:${myActiveOrder.customerPhone}`}
-                    className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-white text-xs font-bold active:scale-[0.97] transition-transform"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-white text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform"
                   >
-                    <Phone className="w-3.5 h-3.5" />
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
                     Llamar
                   </a>
                   <a
                     href={`https://wa.me/${myActiveOrder.customerPhone.replace(/\D/g, '')}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold active:scale-[0.97] transition-transform"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform"
                   >
-                    <MessageCircle className="w-3.5 h-3.5" />
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                     WhatsApp
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenExternalNav('google', myActiveOrder)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-500/12 text-blue-700 dark:text-blue-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5 shrink-0" />
+                    Google Maps
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenExternalNav('waze', myActiveOrder)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 text-xs font-bold whitespace-nowrap active:scale-[0.97] transition-transform cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    Waze
+                  </button>
                 </div>
               </div>
 
@@ -914,46 +862,14 @@ export const DriverModeView: React.FC = () => {
                     isOpen: true,
                     order: myActiveOrder,
                     stage: 'delivery',
-                    title: `Confirmar Entrega · #${myActiveOrder.orderNumber}`,
+                    title: `Confirmar Entrega · ${formatOrderCode(myActiveOrder.orderNumber)}`,
                   })
                 }
-                className="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer"
+                className="w-full min-h-[52px] py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-[15px] font-bold shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-4 h-4 shrink-0" />
                 Capturar Evidencia y Entregar
               </button>
-
-              {/* Emergency External Maps Fallback (strictly secondary) */}
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowEmergencyNav((v) => !v)}
-                  className="w-full py-2 text-[11px] font-semibold text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  ¿Problemas de red? Usar navegación externa de emergencia
-                </button>
-                {showEmergencyNav && (
-                  <div className="grid grid-cols-2 gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => handleEmergencyExternalNav('waze', myActiveOrder)}
-                      className="py-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1.5 active:scale-[0.97] cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Waze (Emergencia)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEmergencyExternalNav('google', myActiveOrder)}
-                      className="py-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1.5 active:scale-[0.97] cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      Maps (Emergencia)
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           ) : (
             /* RADAR DE PEDIDOS (InDriver style) */
@@ -991,10 +907,7 @@ export const DriverModeView: React.FC = () => {
                     readyOrders.map((order) => {
                       const pay = formatPaymentBadge(order.paymentMethod);
                       const PayIcon = pay.icon;
-                      const mins = Math.max(
-                        1,
-                        Math.floor((nowMs - new Date(order.createdAt).getTime()) / 60000)
-                      );
+                      const elapsedLabel = formatElapsedCompact(order.createdAt, nowMs);
                       const branchName =
                         tenants.find((t) => t.id === order.tenantId)?.name.replace('Gastro - ', '') ||
                         order.tenantId;
@@ -1007,13 +920,13 @@ export const DriverModeView: React.FC = () => {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                  #{order.orderNumber}
+                                  {formatOrderCode(order.orderNumber)}
                                 </span>
-                                <span className="text-[11px] font-semibold text-zinc-400">
+                                <span className="text-[11px] font-semibold text-zinc-400 truncate">
                                   {branchName}
                                 </span>
-                                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums inline-flex items-center gap-0.5">
-                                  <Clock className="w-3 h-3" /> {mins}m
+                                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums inline-flex items-center gap-0.5 shrink-0">
+                                  <Clock className="w-3 h-3" /> {elapsedLabel}
                                 </span>
                               </div>
                               <p className="text-sm font-bold text-zinc-900 dark:text-white mt-0.5 truncate">
@@ -1039,9 +952,9 @@ export const DriverModeView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleTakeOrder(order)}
-                            className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-black flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer"
+                            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-black flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap"
                           >
-                            <PackageCheck className="w-4 h-4" />
+                            <PackageCheck className="w-4 h-4 shrink-0" />
                             Tomar Pedido e Iniciar Ruta
                           </button>
                         </div>
@@ -1065,7 +978,7 @@ export const DriverModeView: React.FC = () => {
                       >
                         <div className="min-w-0">
                           <span className="text-xs font-black text-amber-600 dark:text-amber-400">
-                            #{order.orderNumber} · {order.status.replace('_', ' ')}
+                            {formatOrderCode(order.orderNumber)} · {order.status.replace('_', ' ')}
                           </span>
                           <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 truncate">
                             {order.deliveryAddress}
@@ -1096,7 +1009,7 @@ export const DriverModeView: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                             <span className="text-xs font-bold text-zinc-900 dark:text-white">
-                              #{order.orderNumber} · {order.customerName}
+                              {formatOrderCode(order.orderNumber)} · {order.customerName}
                             </span>
                           </div>
                           <p className="text-[11px] text-zinc-500 truncate mt-0.5">
