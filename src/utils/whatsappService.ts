@@ -608,10 +608,51 @@ export async function syncWhatsAppConfigToServer(params: {
           category: p.category,
           hasSizes: Boolean(p.hasSizes),
           sizes: Array.isArray(p.sizes)
-            ? p.sizes.map((s) => ({ id: s.id, name: s.name, price: s.price }))
+            ? p.sizes
+                .filter((s) => s.enabled !== false)
+                .map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  label: s.label || s.name,
+                  slices: Number(s.slices || 0),
+                  price: Number(s.price || 0),
+                  isDefault: Boolean(s.isDefault),
+                }))
+            : [],
+          subOptions: Array.isArray(p.subOptions)
+            ? p.subOptions
+                .filter((g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0)
+                .map((g) => ({
+                  id: g.id,
+                  name: g.name,
+                  required: Boolean(g.required),
+                  maxSelection: Number(g.maxSelection || 1),
+                  conditionOptionId: g.conditionOptionId || '',
+                  choices: g.choices.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    description: c.description || '',
+                    priceDelta: Number(c.priceDelta || 0),
+                    isDefault: Boolean(c.isDefault),
+                    nestedChoices: Array.isArray(c.nestedChoices)
+                      ? c.nestedChoices.map((nc) => ({
+                          id: nc.id,
+                          name: nc.name,
+                          priceDelta: Number(nc.priceDelta || 0),
+                        }))
+                      : [],
+                  })),
+                }))
             : [],
           extras: Array.isArray(p.allowedExtras)
-            ? p.allowedExtras.map((e) => ({ id: e.id, name: e.name, price: e.price }))
+            ? p.allowedExtras
+                .filter((e) => e.enabled !== false)
+                .map((e) => ({
+                  id: e.id,
+                  name: e.name,
+                  price: Number(e.price || 0),
+                  category: e.category || 'toppings',
+                }))
             : [],
         })),
         orders: params.orders.slice(0, 80).map((o) => ({
@@ -699,10 +740,51 @@ export async function simulateWhatsAppAiTurn(params: {
           category: p.category,
           hasSizes: Boolean(p.hasSizes),
           sizes: Array.isArray(p.sizes)
-            ? p.sizes.map((s) => ({ id: s.id, name: s.name, price: s.price }))
+            ? p.sizes
+                .filter((s) => s.enabled !== false)
+                .map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  label: s.label || s.name,
+                  slices: Number(s.slices || 0),
+                  price: Number(s.price || 0),
+                  isDefault: Boolean(s.isDefault),
+                }))
+            : [],
+          subOptions: Array.isArray(p.subOptions)
+            ? p.subOptions
+                .filter((g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0)
+                .map((g) => ({
+                  id: g.id,
+                  name: g.name,
+                  required: Boolean(g.required),
+                  maxSelection: Number(g.maxSelection || 1),
+                  conditionOptionId: g.conditionOptionId || '',
+                  choices: g.choices.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    description: c.description || '',
+                    priceDelta: Number(c.priceDelta || 0),
+                    isDefault: Boolean(c.isDefault),
+                    nestedChoices: Array.isArray(c.nestedChoices)
+                      ? c.nestedChoices.map((nc) => ({
+                          id: nc.id,
+                          name: nc.name,
+                          priceDelta: Number(nc.priceDelta || 0),
+                        }))
+                      : [],
+                  })),
+                }))
             : [],
           extras: Array.isArray(p.allowedExtras)
-            ? p.allowedExtras.map((e) => ({ id: e.id, name: e.name, price: e.price }))
+            ? p.allowedExtras
+                .filter((e) => e.enabled !== false)
+                .map((e) => ({
+                  id: e.id,
+                  name: e.name,
+                  price: Number(e.price || 0),
+                  category: e.category || 'toppings',
+                }))
             : [],
         })),
         orders: params.orders.slice(0, 80).map((o) => ({

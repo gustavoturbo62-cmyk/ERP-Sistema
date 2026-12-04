@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204224036",
-  "builtAt": "2026-12-04T22:40:36.317Z",
-  "commitSha": "79f4a27",
-  "message": "feat(octuvia,inbox,flows): cards de ubicacion GPS con delivery, limpieza UI Octuvia-first, perfil WhatsApp Business, importar chats y Constructor de Flujos 2.0 — release 20261204222731",
+  "buildId": "20261204230914",
+  "builtAt": "2026-12-04T23:09:14.524Z",
+  "commitSha": "980a70f",
+  "message": "fix(orders,whatsapp,gps): normalizar tenantId de pedidos WA para visibilidad en Pedidos, fallback de seguimiento automatico al hilo y lectura GPS con geocodificacion + ficha CRM — release 20261204224036",
   "totalFiles": 140,
-  "manifestSha256": "786b3ee525be0801aebaa4884fdb90db7c83525c47ad71d7083d401a82fd9e68"
+  "manifestSha256": "9c43f8aefd6a390926268400a800f5c9da9284260704f84226214e3557c50f16"
 }

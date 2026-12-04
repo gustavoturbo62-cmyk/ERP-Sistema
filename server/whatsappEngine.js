@@ -931,31 +931,261 @@ function buildBotReply(conv, userInput, buttonId) {
     };
   }
 
-  // 2. Agregar producto al carrito en modo pedido dentro de WhatsApp
+  // Helper: avanzar asistente de personalización de producto (tamaños → sub-opciones con lógica condicional y anidadas → extras)
+  const formatCartItemLine = (i) => {
+    const sz = i.size?.name ? ` (${i.size.name})` : '';
+    const subs =
+      Array.isArray(i.subOptions) && i.subOptions.length > 0
+        ? ` [${i.subOptions.map((s) => s.choiceName).join(', ')}]`
+        : '';
+    const exts =
+      Array.isArray(i.extras) && i.extras.length > 0
+        ? ` + ${i.extras.map((e) => e.name).join(', ')}`
+        : '';
+    return `• ${i.quantity}x ${i.productName}${sz}${subs}${exts} (S/ ${(i.unitPrice * i.quantity).toFixed(2)})`;
+  };
+
+  const advanceProductCustomization = (prod) => {
+    const cust = conv.pendingCustomization;
+    if (!cust || !prod) return null;
+
+    // 1. Tamaños (si el producto tiene >1 tamaño habilitado)
+    const sizes = Array.isArray(prod.sizes) ? prod.sizes : [];
+    if (prod.hasSizes && sizes.length > 1 && !cust.size) {
+      return {
+        text: `🍕 *${prod.name}*\nPaso 1: Elige el *tamaño* que prefieres:`,
+        interactiveType: 'list',
+        options: sizes.slice(0, 9).map((s) => ({
+          id: `pick_size:${s.id}`,
+          label: String(s.name || s.label || 'Tamaño').slice(0, 24),
+          description: `S/ ${Number(s.price || 0).toFixed(2)}${s.slices > 0 ? ` · ${s.slices} porciones` : ''}`,
+        })),
+      };
+    }
+    if (!cust.size && prod.hasSizes && sizes.length === 1) {
+      cust.size = sizes[0];
+    }
+
+    // 2. Sub-opción anidada pendiente (nestedChoices)
+    if (cust.pendingNested && Array.isArray(cust.pendingNested.choices) && cust.pendingNested.choices.length > 0) {
+      return {
+        text: `✨ *${prod.name}* — Detalle de *${cust.pendingNested.parentChoiceName}*:\nElige una opción:`,
+        interactiveType: 'list',
+        options: cust.pendingNested.choices.slice(0, 9).map((nc) => ({
+          id: `pick_nested:${nc.id}`,
+          label: String(nc.name || 'Opción').slice(0, 24),
+          description: Number(nc.priceDelta || 0) > 0 ? `+ S/ ${Number(nc.priceDelta).toFixed(2)}` : 'Incluido',
+        })),
+      };
+    }
+
+    // 3. Grupos de sub-opciones (respetando conditionOptionId y required)
+    const groups = Array.isArray(prod.subOptions) ? prod.subOptions : [];
+    const selectedChoiceIds = new Set(
+      (cust.subOptions || []).map((s) => s.choiceId).filter(Boolean)
+    );
+    while (cust.subGroupIndex < groups.length) {
+      const grp = groups[cust.subGroupIndex];
+      const condId = String(grp?.conditionOptionId || '').trim();
+      if (condId && !selectedChoiceIds.has(condId)) {
+        // Condición no cumplida → saltar este grupo automáticamente
+        cust.subGroupIndex += 1;
+        continue;
+      }
+      const choices = Array.isArray(grp?.choices) ? grp.choices : [];
+      if (choices.length === 0) {
+        cust.subGroupIndex += 1;
+        continue;
+      }
+      const opts = choices.slice(0, grp.required ? 9 : 8).map((ch) => ({
+        id: `pick_sub:${cust.subGroupIndex}:${ch.id}`,
+        label: String(ch.name || 'Opción').slice(0, 24),
+        description:
+          Number(ch.priceDelta || 0) > 0
+            ? `+ S/ ${Number(ch.priceDelta).toFixed(2)}${ch.description ? ` · ${ch.description}` : ''}`.slice(0, 72)
+            : (ch.description || 'Incluido').slice(0, 72),
+      }));
+      if (!grp.required) {
+        opts.push({
+          id: `skip_sub:${cust.subGroupIndex}`,
+          label: 'Omitir / Ninguno',
+          description: 'Continuar sin elegir en este grupo',
+        });
+      }
+      return {
+        text: `🛠️ *${prod.name}*\nElige *${grp.name}*${grp.required ? ' *(Obligatorio)*' : ' *(Opcional)*'}:`,
+        interactiveType: 'list',
+        options: opts,
+      };
+    }
+
+    // 4. Extras / Complementos
+    const extras = Array.isArray(prod.extras) ? prod.extras : [];
+    const chosenExtraIds = new Set((cust.extras || []).map((e) => e.id));
+    const remainingExtras = extras.filter((e) => !chosenExtraIds.has(e.id));
+    if (!cust.extrasAsked && remainingExtras.length > 0) {
+      const chosenNote =
+        cust.extras.length > 0
+          ? `\n*Extras agregados:* ${cust.extras.map((e) => e.name).join(', ')}`
+          : '';
+      return {
+        text: `➕ *${prod.name}*${chosenNote}\n¿Deseas agregar algún *extra o complemento*?`,
+        interactiveType: 'list',
+        options: [
+          {
+            id: 'action:finish_extras',
+            label: cust.extras.length > 0 ? '✅ Listo, agregar al carrito' : '✅ Sin extras, agregar',
+            description: 'Finalizar personalización y sumar al carrito',
+          },
+          ...remainingExtras.slice(0, 8).map((ex) => ({
+            id: `pick_extra:${ex.id}`,
+            label: String(ex.name || 'Extra').slice(0, 24),
+            description: `+ S/ ${Number(ex.price || 0).toFixed(2)}`,
+          })),
+        ],
+      };
+    }
+
+    // 5. Finalizar y agregar al carrito con precio exacto + opciones + extras
+    const basePrice = Number(cust.size?.price ?? prod.basePrice ?? prod.price ?? 0);
+    const subDelta = (cust.subOptions || []).reduce((sum, s) => sum + Number(s.priceDelta || 0), 0);
+    const extraDelta = (cust.extras || []).reduce((sum, e) => sum + Number(e.price || 0), 0);
+    const unitPrice = Math.max(0, Math.round((basePrice + subDelta + extraDelta) * 100) / 100);
+
+    if (!Array.isArray(conv.cart)) conv.cart = [];
+    conv.cart.push({
+      productId: prod.id,
+      productName: prod.name,
+      unitPrice,
+      quantity: 1,
+      ...(cust.size ? { size: cust.size } : {}),
+      subOptions: cust.subOptions || [],
+      extras: cust.extras || [],
+    });
+    conv.pendingCustomization = null;
+
+    const total = conv.cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const summary = conv.cart.map(formatCartItemLine).join('\n');
+    return {
+      text: `✅ Agregado *${prod.name}*.\n\n*Tu carrito actual:*\n${summary}\n\n*Total estimado:* S/ ${total.toFixed(2)}`,
+      interactiveType: 'buttons',
+      options: [
+        { id: 'action:confirm_cart', label: 'Confirmar pedido' },
+        { id: 'node:order_catalog', label: 'Agregar más' },
+        { id: 'action:clear_cart', label: 'Vaciar carrito' },
+      ],
+    };
+  };
+
+  // 2. Agregar producto al carrito (inicia wizard de tamaños, sub-opciones y extras si el producto los tiene)
   if (buttonId && buttonId.startsWith('add_prod:')) {
     const prodId = buttonId.slice('add_prod:'.length);
     const prod = state.catalog.find((p) => p.id === prodId);
     if (prod) {
-      if (!Array.isArray(conv.cart)) conv.cart = [];
-      const existing = conv.cart.find((i) => i.productId === prod.id);
-      if (existing) existing.quantity += 1;
-      else conv.cart.push({ productId: prod.id, productName: prod.name, unitPrice: Number(prod.price || 0), quantity: 1 });
-      const total = conv.cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-      const summary = conv.cart.map((i) => `• ${i.quantity}x ${i.productName} (S/ ${(i.unitPrice * i.quantity).toFixed(2)})`).join('\n');
-      return {
-        text: `Agregado *${prod.name}*.\n\n*Tu carrito actual:*\n${summary}\n\n*Total estimado:* S/ ${total.toFixed(2)}`,
-        interactiveType: 'buttons',
-        options: [
-          { id: 'action:confirm_cart', label: 'Confirmar pedido' },
-          { id: 'node:order_catalog', label: 'Agregar más' },
-          { id: 'action:clear_cart', label: 'Vaciar carrito' },
-        ],
+      conv.pendingCustomization = {
+        productId: prod.id,
+        size: null,
+        subOptions: [],
+        extras: [],
+        subGroupIndex: 0,
+        pendingNested: null,
+        extrasAsked: false,
       };
+      return advanceProductCustomization(prod);
     }
+  }
+
+  if (buttonId && buttonId.startsWith('pick_size:') && conv.pendingCustomization) {
+    const sizeId = buttonId.slice('pick_size:'.length);
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    if (prod) {
+      const sz = (prod.sizes || []).find((s) => s.id === sizeId);
+      if (sz) conv.pendingCustomization.size = sz;
+      return advanceProductCustomization(prod);
+    }
+  }
+
+  if (buttonId && buttonId.startsWith('pick_sub:') && conv.pendingCustomization) {
+    const parts = buttonId.split(':');
+    const grpIdx = Number(parts[1]);
+    const choiceId = parts.slice(2).join(':');
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    if (prod && Array.isArray(prod.subOptions) && prod.subOptions[grpIdx]) {
+      const grp = prod.subOptions[grpIdx];
+      const ch = (grp.choices || []).find((c) => c.id === choiceId);
+      if (ch) {
+        conv.pendingCustomization.subOptions.push({
+          groupId: grp.id,
+          groupName: grp.name,
+          choiceId: ch.id,
+          choiceName: ch.name,
+          priceDelta: Number(ch.priceDelta || 0),
+        });
+        if (Array.isArray(ch.nestedChoices) && ch.nestedChoices.length > 0) {
+          conv.pendingCustomization.pendingNested = {
+            groupId: grp.id,
+            groupName: grp.name,
+            parentChoiceName: ch.name,
+            choices: ch.nestedChoices,
+          };
+        }
+      }
+      conv.pendingCustomization.subGroupIndex = grpIdx + 1;
+      return advanceProductCustomization(prod);
+    }
+  }
+
+  if (buttonId && buttonId.startsWith('pick_nested:') && conv.pendingCustomization?.pendingNested) {
+    const nestedId = buttonId.slice('pick_nested:'.length);
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    const pn = conv.pendingCustomization.pendingNested;
+    const nc = (pn.choices || []).find((c) => c.id === nestedId);
+    if (nc) {
+      conv.pendingCustomization.subOptions.push({
+        groupId: pn.groupId,
+        groupName: `${pn.groupName} (${pn.parentChoiceName})`,
+        choiceId: nc.id,
+        choiceName: nc.name,
+        priceDelta: Number(nc.priceDelta || 0),
+      });
+    }
+    conv.pendingCustomization.pendingNested = null;
+    if (prod) return advanceProductCustomization(prod);
+  }
+
+  if (buttonId && buttonId.startsWith('skip_sub:') && conv.pendingCustomization) {
+    const grpIdx = Number(buttonId.slice('skip_sub:'.length));
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    conv.pendingCustomization.subGroupIndex = grpIdx + 1;
+    if (prod) return advanceProductCustomization(prod);
+  }
+
+  if (buttonId && buttonId.startsWith('pick_extra:') && conv.pendingCustomization) {
+    const extraId = buttonId.slice('pick_extra:'.length);
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    if (prod) {
+      const ex = (prod.extras || []).find((e) => e.id === extraId);
+      if (ex && !conv.pendingCustomization.extras.some((e) => e.id === ex.id)) {
+        conv.pendingCustomization.extras.push({
+          id: ex.id,
+          name: ex.name,
+          price: Number(ex.price || 0),
+          category: ex.category || 'toppings',
+        });
+      }
+      return advanceProductCustomization(prod);
+    }
+  }
+
+  if (buttonId === 'action:finish_extras' && conv.pendingCustomization) {
+    const prod = state.catalog.find((p) => p.id === conv.pendingCustomization.productId);
+    conv.pendingCustomization.extrasAsked = true;
+    if (prod) return advanceProductCustomization(prod);
   }
 
   if (buttonId === 'action:clear_cart') {
     conv.cart = [];
+    conv.pendingCustomization = null;
     conv.pendingStep = null;
     return {
       text: 'Listo, hemos vaciado tu carrito. ¿Deseas volver al menú principal?',
@@ -970,7 +1200,7 @@ function buildBotReply(conv, userInput, buttonId) {
   if (buttonId === 'action:confirm_cart') {
     conv.pendingStep = 'awaiting_address';
     return {
-      text: 'Excelente. Por favor envíame tu *dirección de entrega y referencia* (o escribe *"Recojo en tienda"*).',
+      text: 'Excelente. Por favor envíame tu *dirección de entrega y referencia* o comparte tu *ubicación GPS* (o escribe *"Recojo en tienda"*).',
       interactiveType: 'text',
       options: [],
     };
@@ -978,14 +1208,43 @@ function buildBotReply(conv, userInput, buttonId) {
 
   if (conv.pendingStep === 'awaiting_address' && userInput) {
     conv.pendingStep = null;
-    const total = (conv.cart || []).reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-    const fakeCode = `WA-${String(Date.now()).slice(-4)}`;
-    conv.linkedOrderNumber = fakeCode;
-    const summary = (conv.cart || []).map((i) => `• ${i.quantity}x ${i.productName}`).join('\n');
+    const cartSnapshot = Array.isArray(conv.cart) ? [...conv.cart] : [];
+    const total = cartSnapshot.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const orderCode = `WA-${String(Date.now()).slice(-4)}`;
+    conv.linkedOrderNumber = orderCode;
+    const summary = cartSnapshot.map(formatCartItemLine).join('\n');
+    const isPickup = lower.includes('recojo');
+    const createdOrder = {
+      id: `ord_wa_${Date.now()}`,
+      orderNumber: orderCode,
+      tenantId: conv.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1',
+      channel: isPickup ? 'pos-takeaway' : 'online',
+      customerName: conv.customerName || `+${conv.customerPhone}`,
+      customerPhone: conv.customerPhone || '',
+      deliveryAddress: userInput,
+      deliveryReference: 'Pedido tomado por Bot WhatsApp (Octuvia)',
+      paymentMethod: 'yape_plin',
+      subtotal: total,
+      deliveryFee: 0,
+      total,
+      estimatedMinutes: 30,
+      items: cartSnapshot.map((i, idx) => ({
+        itemId: `wa_item_${Date.now()}_${idx}`,
+        productId: i.productId,
+        productName: i.productName,
+        ...(i.size ? { size: i.size } : {}),
+        subOptions: Array.isArray(i.subOptions) ? i.subOptions : [],
+        extras: Array.isArray(i.extras) ? i.extras : [],
+        unitPrice: Number(i.unitPrice || 0),
+        quantity: Number(i.quantity || 1),
+        totalPrice: Number(i.unitPrice || 0) * Number(i.quantity || 1),
+      })),
+    };
     conv.cart = [];
     return {
-      text: `¡Pedido registrado *#${fakeCode}*!\n\n${summary}\n*Entrega:* ${userInput}\n*Total:* S/ ${total.toFixed(2)}\n\nTe avisaremos por este mismo chat cuando entre al horno y salga en camino.`,
+      text: `¡Pedido registrado *#${orderCode}*!\n\n${summary}\n*Entrega:* ${userInput}\n*Total:* S/ ${total.toFixed(2)}\n\nTe avisaremos por este mismo chat cada cambio de estado de tu pedido.`,
       interactiveType: 'buttons',
+      createdOrder,
       options: [
         { id: 'node:order_status', label: 'Ver estado' },
         { id: 'node:welcome', label: 'Menú principal' },
@@ -2439,6 +2698,16 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           interactiveType: reply.interactiveType,
           buttons: reply.options,
         });
+        if (reply.createdOrder) {
+          state.orders = [reply.createdOrder, ...(Array.isArray(state.orders) ? state.orders : [])].slice(0, 120);
+          if (typeof broadcastSseEvent === 'function') {
+            broadcastSseEvent({
+              action: 'whatsapp_order_created',
+              branchId: sseBranchId,
+              order: reply.createdOrder,
+            });
+          }
+        }
         appendLog({
           direction: 'outbound',
           channelType: 'chatbot_flow',

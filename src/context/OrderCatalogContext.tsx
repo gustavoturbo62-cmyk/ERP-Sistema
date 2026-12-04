@@ -1585,13 +1585,24 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         discount: 0,
         total: Number(incoming.total || 0),
         estimatedMinutes: Number(incoming.estimatedMinutes || 35),
-        items: incoming.items.map((item: { itemId?: string; productId: string; productName: string; unitPrice: number; quantity: number; totalPrice?: number }, idx: number) => ({
+        items: incoming.items.map((item: {
+          itemId?: string;
+          productId: string;
+          productName: string;
+          size?: Order['items'][number]['size'];
+          subOptions?: Order['items'][number]['subOptions'];
+          extras?: Order['items'][number]['extras'];
+          unitPrice: number;
+          quantity: number;
+          totalPrice?: number;
+        }, idx: number) => ({
           itemId: item.itemId || `wa_ai_${Date.now()}_${idx}`,
           productId: item.productId,
           productName: item.productName,
           productImage: productsRef.current.find((p) => p.id === item.productId)?.imageUrl || '',
-          subOptions: [],
-          extras: [],
+          ...(item.size ? { size: item.size } : {}),
+          subOptions: Array.isArray(item.subOptions) ? item.subOptions : [],
+          extras: Array.isArray(item.extras) ? item.extras : [],
           unitPrice: Number(item.unitPrice || 0),
           quantity: Number(item.quantity || 1),
           totalPrice: Number(item.totalPrice ?? Number(item.unitPrice || 0) * Number(item.quantity || 1)),
