@@ -1,8 +1,8 @@
 {
-  "buildId": "20261203195735",
-  "builtAt": "2026-12-03T19:57:35.416Z",
-  "commitSha": "9035d9a",
-  "message": "feat(store,dialogs): pulido movil completo, animaciones UI, toasts no intrusivos de tienda (8 estilos y 6 posiciones) — release 20261203161924",
+  "buildId": "20261204161011",
+  "builtAt": "2026-12-04T16:10:11.583Z",
+  "commitSha": "78dd0cc",
+  "message": "feat(kds,install,login): rubros de negocio configurables en KDS e instalador y favicon en login — release 20261203195735",
   "totalFiles": 138,
-  "manifestSha256": "05e365023ae4aa55c04a140b82bc1355da11676eb96012d979786778b5c2a306"
+  "manifestSha256": "04fe35c71d6f6eec7bc15e3574ed9dbf5116ab14d3c9016264e5fc51eabbb502"
 }

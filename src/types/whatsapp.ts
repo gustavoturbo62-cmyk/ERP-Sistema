@@ -194,6 +194,7 @@ export interface WhatsAppChatMessage {
   text: string;
   timestamp: string;
   status?: 'sent' | 'delivered' | 'read' | 'failed';
+  errorMessage?: string;
   interactiveType?: WhatsAppInteractionType;
   buttons?: WhatsAppInteractiveButton[];
   templateName?: string;

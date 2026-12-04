@@ -32,12 +32,15 @@ import {
   getScheduleStatus,
   loadWhatsAppConfig,
   loadWhatsAppLogs,
+  reconnectOctuviaAccount,
+  reconcileOctuviaEvents,
   register360DialogWebhook,
   registerOctuviaWebhook,
   saveWhatsAppConfig,
   syncWhatsAppConfigToServer,
   testMetaConnection,
   testMetaSocialConnection,
+  testOctuviaWebhook,
 } from '../../utils/whatsappService';
 import { WhatsAppSchedulePanel } from '../whatsapp/WhatsAppSchedulePanel';
 
@@ -59,6 +62,9 @@ export const ApiConnectionsTab: React.FC = () => {
   const [isTestingFacebook, setIsTestingFacebook] = useState(false);
   const [isTestingInstagram, setIsTestingInstagram] = useState(false);
   const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
+  const [isTestingOctuviaWebhook, setIsTestingOctuviaWebhook] = useState(false);
+  const [isReconnectingOctuvia, setIsReconnectingOctuvia] = useState(false);
+  const [isReconcilingOctuvia, setIsReconcilingOctuvia] = useState(false);
   const [isCreatingConnectLink, setIsCreatingConnectLink] = useState(false);
   const [octuviaAccounts, setOctuviaAccounts] = useState<OctuviaAccountSummary[]>([]);
   const [octuviaOnboardingMode, setOctuviaOnboardingMode] = useState<'cloud_api' | 'business_app'>('cloud_api');
@@ -269,7 +275,8 @@ export const ApiConnectionsTab: React.FC = () => {
 
   const handleRegisterOctuviaWebhook = async () => {
     setIsRegisteringWebhook(true);
-    const res = await registerOctuviaWebhook(currentCreds, config.realtimeServerUrl);
+    const branchKey = config.numberMode === 'per_branch' ? credsBranchId : '';
+    const res = await registerOctuviaWebhook(currentCreds, config.realtimeServerUrl, branchKey);
     setIsRegisteringWebhook(false);
     if (res.ok) {
       updateCurrentCreds({
@@ -279,7 +286,7 @@ export const ApiConnectionsTab: React.FC = () => {
       dispatchToast(
         res.updated ? 'Webhook actualizado en Octuvia' : 'Webhook registrado en Octuvia',
         res.signingSecret
-          ? `Signing Secret guardado automáticamente (${res.signingSecret.slice(0, 12)}…). Recuerda pulsar "Guardar y Sincronizar con Servidor".`
+          ? `Signing Secret guardado y sincronizado automáticamente en el servidor (${res.signingSecret.slice(0, 12)}…).`
           : `Octuvia enviará eventos a: ${res.webhookUrl}`,
         'success'
       );
@@ -287,6 +294,112 @@ export const ApiConnectionsTab: React.FC = () => {
       openNoticeModal({
         title: 'No se pudo registrar el Webhook en Octuvia',
         message: res.error || 'Verifica tu API Key de Octuvia y que la URL del Webhook sea HTTPS pública.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleTestOctuviaWebhook = async () => {
+    if (!currentCreds.octuviaApiKey?.trim() || !currentCreds.octuviaWebhookEndpointId?.trim()) {
+      openNoticeModal({
+        title: 'Webhook aún no registrado',
+        message: 'Registra primero tu Webhook en Octuvia para obtener su Endpoint ID (we_…) antes de probarlo.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsTestingOctuviaWebhook(true);
+    const res = await testOctuviaWebhook({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      endpointId: currentCreds.octuviaWebhookEndpointId.trim(),
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsTestingOctuviaWebhook(false);
+    if (res.ok) {
+      dispatchToast(
+        'Evento webhook.test enviado',
+        'Octuvia disparó un webhook firmado de prueba hacia tu servidor. Revisa el registro de actividad.',
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'Falló la prueba del Webhook',
+        message: res.error || 'Verifica que tu servidor HTTPS sea accesible públicamente y el secreto coincida.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleReconnectOctuviaAccount = async () => {
+    if (!currentCreds.octuviaApiKey?.trim() || !currentCreds.octuviaAccountId?.trim()) {
+      openNoticeModal({
+        title: 'Datos de Octuvia incompletos',
+        message: 'Ingresa tu API Key y Account ID (acc_…) para reconectar el número.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsReconnectingOctuvia(true);
+    const res = await reconnectOctuviaAccount({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      accountId: currentCreds.octuviaAccountId.trim(),
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsReconnectingOctuvia(false);
+    if (res.ok) {
+      dispatchToast(
+        'Número reconectado en Octuvia',
+        'Se refrescó el token, registro y suscripción de webhooks del número sin cambiar tu Account ID.',
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudo reconectar el número',
+        message: res.error || 'Si Meta revocó permisos, genera un Connect Link para reautorizar.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+    }
+  };
+
+  const handleReconcileOctuviaEvents = async () => {
+    if (!currentCreds.octuviaApiKey?.trim()) {
+      openNoticeModal({
+        title: 'API Key de Octuvia requerida',
+        message: 'Ingresa tu API Key (octuvia_live_…) para consultar y recuperar eventos pendientes.',
+        tone: 'warning',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+    setIsReconcilingOctuvia(true);
+    const res = await reconcileOctuviaEvents({
+      octuviaApiKey: currentCreds.octuviaApiKey.trim(),
+      accountId: currentCreds.octuviaAccountId?.trim() || '',
+      limit: 50,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsReconcilingOctuvia(false);
+    if (res.ok) {
+      dispatchToast(
+        'Reconciliación completada',
+        `Revisados: ${res.fetched || 0} · Recuperados: ${res.processed || 0} · Ya procesados: ${res.skipped || 0}.`,
+        'success'
+      );
+    } else {
+      openNoticeModal({
+        title: 'No se pudieron recuperar eventos',
+        message: res.error || 'Verifica tu API Key de Octuvia y la conexión del servidor Node.js.',
         tone: 'danger',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -306,10 +419,11 @@ export const ApiConnectionsTab: React.FC = () => {
       return;
     }
     setIsCreatingConnectLink(true);
-    const returnUrl = typeof window !== 'undefined' ? window.location.href : 'https://tu-dominio.com/';
+    const currentHref = typeof window !== 'undefined' ? window.location.href : '';
+    const returnUrl = /^https:\/\//i.test(currentHref) ? currentHref : undefined;
     const res = await createOctuviaConnectLink({
       octuviaApiKey: currentCreds.octuviaApiKey.trim(),
-      returnUrl,
+      ...(returnUrl ? { returnUrl } : {}),
       onboarding: octuviaOnboardingMode,
       reference: config.numberMode === 'per_branch' ? credsBranchId : 'central',
       brandName: customization.appName,
@@ -1061,16 +1175,52 @@ export const ApiConnectionsTab: React.FC = () => {
           </button>
 
           {isOctuviaProvider && (
-            <button
-              type="button"
-              onClick={handleRegisterOctuviaWebhook}
-              disabled={isRegisteringWebhook}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
-              style={{ backgroundColor: customization.primaryColor }}
-            >
-              <ExternalLink className="w-4 h-4" />
-              {isRegisteringWebhook ? 'Registrando...' : 'Registrar Webhook en Octuvia'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleRegisterOctuviaWebhook}
+                disabled={isRegisteringWebhook}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
+                style={{ backgroundColor: customization.primaryColor }}
+              >
+                <ExternalLink className="w-4 h-4" />
+                {isRegisteringWebhook ? 'Registrando...' : 'Registrar Webhook en Octuvia'}
+              </button>
+
+              {Boolean(currentCreds.octuviaWebhookEndpointId?.trim()) && (
+                <button
+                  type="button"
+                  onClick={handleTestOctuviaWebhook}
+                  disabled={isTestingOctuviaWebhook}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Activity className={`w-3.5 h-3.5 ${isTestingOctuviaWebhook ? 'animate-pulse' : ''}`} />
+                  {isTestingOctuviaWebhook ? 'Probando...' : 'Probar Webhook'}
+                </button>
+              )}
+
+              {Boolean(currentCreds.octuviaAccountId?.trim()) && (
+                <button
+                  type="button"
+                  onClick={handleReconnectOctuviaAccount}
+                  disabled={isReconnectingOctuvia}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plug className="w-3.5 h-3.5" />
+                  {isReconnectingOctuvia ? 'Reconectando...' : 'Reconectar Número'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleReconcileOctuviaEvents}
+                disabled={isReconcilingOctuvia}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isReconcilingOctuvia ? 'animate-spin' : ''}`} />
+                {isReconcilingOctuvia ? 'Recuperando...' : 'Recuperar Eventos'}
+              </button>
+            </>
           )}
 
           {is360Provider && (

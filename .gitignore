@@ -36,6 +36,7 @@ release/api/.rate_limit/
 public/api/storage/
 release/api/storage/
 server/config.json
+server/whatsapp_media/
 release/server/config.json
 public/uploads/branding/
 release/uploads/branding/

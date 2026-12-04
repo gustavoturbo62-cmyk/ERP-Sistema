@@ -558,7 +558,9 @@ const server = http.createServer((req, res) => {
   // 2D. WHATSAPP CLOUD API (Meta / 360dialog / Octuvia Webhooks, Chatbot Engine & Tracking)
   if (apiPathname.startsWith('/api/whatsapp/')) {
     const isPublicWebhook =
-      apiPathname === '/api/whatsapp/webhook' || apiPathname === '/api/whatsapp/octuvia-webhook';
+      apiPathname === '/api/whatsapp/webhook' ||
+      apiPathname === '/api/whatsapp/octuvia-webhook' ||
+      (req.method === 'GET' && apiPathname.startsWith('/api/whatsapp/octuvia-media/'));
     if (!isPublicWebhook && !verifyErpStaffToken(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));

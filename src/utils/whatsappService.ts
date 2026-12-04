@@ -903,7 +903,8 @@ export async function register360DialogWebhook(
 
 export async function registerOctuviaWebhook(
   creds: WhatsAppMetaCredentials,
-  serverBaseUrl?: string
+  serverBaseUrl?: string,
+  branchId?: string
 ): Promise<{
   ok: boolean;
   endpointId?: string;
@@ -922,6 +923,7 @@ export async function registerOctuviaWebhook(
         octuviaApiKey: creds.octuviaApiKey || '',
         webhookUrl: creds.webhookUrl,
         endpointId: creds.octuviaWebhookEndpointId || '',
+        branchId: branchId || '',
         description: 'Khalessi Pizza ERP — WhatsApp Omnicanal',
       }),
     });
@@ -944,9 +946,103 @@ export async function registerOctuviaWebhook(
   }
 }
 
+export async function testOctuviaWebhook(params: {
+  octuviaApiKey: string;
+  endpointId: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/test-webhook');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        endpointId: params.endpointId,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al probar webhook en Octuvia',
+    };
+  }
+}
+
+export async function reconnectOctuviaAccount(params: {
+  octuviaApiKey: string;
+  accountId: string;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/reconnect');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al reconectar número en Octuvia',
+    };
+  }
+}
+
+export async function reconcileOctuviaEvents(params: {
+  octuviaApiKey: string;
+  accountId?: string;
+  limit?: number;
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; fetched?: number; processed?: number; skipped?: number; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/reconcile-events');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey,
+        accountId: params.accountId || '',
+        limit: params.limit || 50,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      fetched: Number(data.fetched || 0),
+      processed: Number(data.processed || 0),
+      skipped: Number(data.skipped || 0),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al reconciliar eventos en Octuvia',
+    };
+  }
+}
+
 export async function createOctuviaConnectLink(params: {
   octuviaApiKey: string;
-  returnUrl: string;
+  returnUrl?: string;
   onboarding?: 'cloud_api' | 'business_app';
   reference?: string;
   accountId?: string;
@@ -962,7 +1058,7 @@ export async function createOctuviaConnectLink(params: {
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         octuviaApiKey: params.octuviaApiKey,
-        returnUrl: params.returnUrl,
+        ...(params.returnUrl ? { returnUrl: params.returnUrl } : {}),
         onboarding: params.onboarding || 'cloud_api',
         reference: params.reference || '',
         accountId: params.accountId || '',
@@ -1100,7 +1196,7 @@ export async function sendMetaTemplateReply(params: {
   templateLanguage?: string;
   bodyText: string;
   variables?: string[];
-}): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
+}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; error?: string }> {
   const creds = resolveActiveCredentials(params.config, params.branchId);
   const cleanPhone = normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-template');
@@ -1145,7 +1241,12 @@ export async function sendMetaTemplateReply(params: {
       status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
       errorMessage: data?.ok ? undefined : data?.error,
     });
-    return { ok: Boolean(data?.ok), simulated: Boolean(data?.simulated), error: data?.error };
+    return {
+      ok: Boolean(data?.ok),
+      simulated: Boolean(data?.simulated),
+      messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
+      error: data?.error,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error al enviar plantilla Meta';
     return { ok: false, error: msg };
@@ -1162,7 +1263,7 @@ export async function sendAgentWhatsAppReply(params: {
   mediaUrl?: string;
   mediaFilename?: string;
   replyToMessageId?: string;
-}): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
+}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; error?: string }> {
   const channel: OmnichannelType = params.channel || 'whatsapp';
   const isSocial = channel === 'facebook' || channel === 'instagram';
   const creds = resolveActiveCredentials(params.config, params.branchId);
@@ -1218,7 +1319,12 @@ export async function sendAgentWhatsAppReply(params: {
       status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
       errorMessage: data?.ok ? undefined : data?.error,
     });
-    return { ok: Boolean(data?.ok), simulated: Boolean(data?.simulated), error: data?.error };
+    return {
+      ok: Boolean(data?.ok),
+      simulated: Boolean(data?.simulated),
+      messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
+      error: data?.error,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error al enviar mensaje';
     appendWhatsAppLog({
@@ -1239,7 +1345,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   status: OrderStatus;
   branchName: string;
   brandName?: string;
-}): Promise<{ ok: boolean; skipped?: boolean; simulated?: boolean; error?: string }> {
+}): Promise<{ ok: boolean; skipped?: boolean; simulated?: boolean; messageId?: string; error?: string }> {
   const config = loadWhatsAppConfig();
   const rule = config.orderNotifications.find((r) => r.status === params.status);
   if (!rule || !rule.enabled) {
@@ -1308,7 +1414,12 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
       errorMessage: data?.ok ? undefined : data?.error,
     });
-    return { ok: Boolean(data?.ok), simulated: Boolean(data?.simulated), error: data?.error };
+    return {
+      ok: Boolean(data?.ok),
+      simulated: Boolean(data?.simulated),
+      messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
+      error: data?.error,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error de red enviando WhatsApp';
     appendWhatsAppLog({
