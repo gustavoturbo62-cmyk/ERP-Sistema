@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin — QuipuERP</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  try {
+    if (localStorage.getItem('quipuerp_theme') === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch {}
+</script>
+<link rel="stylesheet" href="../quipu.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<!-- LOGIN VIEW -->
+<section class="adm-login-wrap" id="login-view">
+  <div class="adm-login-card">
+    <div class="adm-login-head">
+      <a class="brand-link" href="../">
+        <img src="../favicon.svg" alt="" width="28" height="28">
+        <span>QuipuERP</span>
+        <span class="brand-tag">Admin</span>
+      </a>
+      <h1>Acceso solo administrador</h1>
+      <p>Inicia sesión con el usuario <code>admin</code> para editar Open Graph y los textos del sitio.</p>
+    </div>
+
+    <form class="q-form" id="login-form" novalidate>
+      <div class="q-field">
+        <label class="q-label" for="l-user">Usuario</label>
+        <input class="adm-input" id="l-user" name="username" type="text" value="admin" autocomplete="username" autocapitalize="none" required>
+      </div>
+      <div class="q-field">
+        <label class="q-label" for="l-pass">Contraseña</label>
+        <input class="adm-input" id="l-pass" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+      <p class="q-err" id="login-err" hidden></p>
+      <button class="btn btn--primary btn--lg" type="submit" id="login-btn">Ingresar al panel</button>
+    </form>
+  </div>
+</section>
+
+<!-- ADMIN APP VIEW -->
+<div class="adm-shell" id="app-view" hidden>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="brand-link" href="../">
+        <img src="../favicon.svg" alt="" width="28" height="28">
+        <span>QuipuERP</span>
+        <span class="brand-tag">Admin</span>
+      </a>
+      <div class="topbar__actions">
+        <a class="btn btn--secondary btn--sm" href="../" target="_blank" rel="noopener">Ver sitio</a>
+        <button class="btn btn--secondary btn--icon theme-btn" type="button" id="theme-toggle" aria-label="Cambiar tema">
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <button class="btn btn--ghost btn--sm" type="button" id="logout-btn">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="adm-main">
+    <div class="wrap">
+      <div class="adm-header">
+        <div>
+          <span class="sec__kicker">Sesión activa · admin</span>
+          <h1>Configuración de QuipuERP</h1>
+        </div>
+        <button class="btn btn--primary" type="button" id="save-all-btn">Guardar y publicar</button>
+      </div>
+
+      <div class="adm-tabs" role="tablist" aria-label="Secciones de administración">
+        <button class="adm-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-og">Open Graph y SEO</button>
+        <button class="adm-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-texts">Textos del sitio</button>
+        <button class="adm-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-plans">Planes y precios</button>
+        <button class="adm-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-security">Seguridad admin</button>
+      </div>
+
+      <!-- TAB 1: OPEN GRAPH & SEO -->
+      <section class="adm-panel" id="panel-og" role="tabpanel">
+        <div class="adm-grid">
+          <div class="adm-card">
+            <h2>Metadatos Open Graph (WhatsApp, Facebook, X)</h2>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="og-siteName">Nombre del sitio</label>
+                <input class="adm-input" id="og-siteName" data-og="siteName" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="og-twitterCard">Formato Twitter / X</label>
+                <select class="adm-select" id="og-twitterCard" data-og="twitterCard">
+                  <option value="summary_large_image">Imagen grande (summary_large_image)</option>
+                  <option value="summary">Tarjeta compacta (summary)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-pageTitle">Título de pestaña (&lt;title&gt;)</label>
+              <input class="adm-input" id="og-pageTitle" data-og="pageTitle" type="text">
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-description">Meta Description (SEO)</label>
+              <textarea class="adm-textarea" id="og-description" data-og="description"></textarea>
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-ogTitle">og:title (título al compartir enlace)</label>
+              <input class="adm-input" id="og-ogTitle" data-og="ogTitle" type="text">
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-ogDescription">og:description (resumen al compartir)</label>
+              <textarea class="adm-textarea" id="og-ogDescription" data-og="ogDescription"></textarea>
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-ogUrl">URL canónica (ej. https://quipuerp.com/)</label>
+              <input class="adm-input" id="og-ogUrl" data-og="ogUrl" type="url" placeholder="https://tudominio.com/">
+            </div>
+
+            <div class="q-field">
+              <label class="q-label" for="og-ogImage">Imagen Open Graph (1200×630 recomendado)</label>
+              <div class="adm-upload-row">
+                <input class="adm-input" id="og-ogImage" data-og="ogImage" type="text" placeholder="share.jpg o https://...">
+                <label class="btn btn--secondary btn--sm" style="cursor:pointer;">
+                  Subir imagen
+                  <input type="file" id="og-file-input" accept="image/jpeg,image/png,image/webp" hidden>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="adm-card">
+            <h2>Vista previa al compartir</h2>
+            <div class="og-preview">
+              <img class="og-preview__img" id="prev-img" src="../share.jpg" alt="Vista previa Open Graph">
+              <div class="og-preview__body">
+                <span class="og-preview__domain" id="prev-domain">QUIPUERP.COM</span>
+                <span class="og-preview__title" id="prev-title">QuipuERP</span>
+                <span class="og-preview__desc" id="prev-desc"></span>
+              </div>
+            </div>
+            <p style="margin:0;font-size:13px;color:var(--muted);">Los cambios se renderizan directamente desde PHP en <code>index.php</code> para que WhatsApp, Facebook y LinkedIn los lean sin JavaScript.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: TEXTOS DEL SITIO -->
+      <section class="adm-panel" id="panel-texts" role="tabpanel" hidden>
+        <div class="adm-grid">
+          <div class="adm-card">
+            <h2>Hero principal</h2>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-brandTag">Etiqueta junto al logo</label>
+                <input class="adm-input" id="tx-brandTag" data-tx="brandTag" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-heroEyebrow">Cintillo superior</label>
+                <input class="adm-input" id="tx-heroEyebrow" data-tx="heroEyebrow" type="text">
+              </div>
+            </div>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-heroTitle">Título Hero (parte 1)</label>
+                <input class="adm-input" id="tx-heroTitle" data-tx="heroTitle" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-heroAccent">Texto destacado en Brasa</label>
+                <input class="adm-input" id="tx-heroAccent" data-tx="heroAccent" type="text">
+              </div>
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-heroLead">Subtítulo Hero</label>
+              <textarea class="adm-textarea" id="tx-heroLead" data-tx="heroLead"></textarea>
+            </div>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-ctaPrimary">Botón primario</label>
+                <input class="adm-input" id="tx-ctaPrimary" data-tx="ctaPrimary" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-ctaSecondary">Botón secundario</label>
+                <input class="adm-input" id="tx-ctaSecondary" data-tx="ctaSecondary" type="text">
+              </div>
+            </div>
+
+            <h2 style="margin-top:8px;">Módulos y Marketing</h2>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-modulesKicker">Kicker Módulos</label>
+                <input class="adm-input" id="tx-modulesKicker" data-tx="modulesKicker" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-modulesTitle">Título Módulos</label>
+                <input class="adm-input" id="tx-modulesTitle" data-tx="modulesTitle" type="text">
+              </div>
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-modulesSubtitle">Descripción Módulos</label>
+              <textarea class="adm-textarea" id="tx-modulesSubtitle" data-tx="modulesSubtitle"></textarea>
+            </div>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-marketingKicker">Kicker Marketing</label>
+                <input class="adm-input" id="tx-marketingKicker" data-tx="marketingKicker" type="text">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-marketingTitle">Título Marketing</label>
+                <input class="adm-input" id="tx-marketingTitle" data-tx="marketingTitle" type="text">
+              </div>
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-marketingSubtitle">Descripción Marketing</label>
+              <textarea class="adm-textarea" id="tx-marketingSubtitle" data-tx="marketingSubtitle"></textarea>
+            </div>
+          </div>
+
+          <div class="adm-card">
+            <h2>Planes, Cotización, Footer y Contacto</h2>
+            <div class="q-field">
+              <label class="q-label" for="tx-plansTitle">Título Planes</label>
+              <input class="adm-input" id="tx-plansTitle" data-tx="plansTitle" type="text">
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-plansSubtitle">Subtítulo Planes</label>
+              <textarea class="adm-textarea" id="tx-plansSubtitle" data-tx="plansSubtitle"></textarea>
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-quoteTitle">Título Formulario</label>
+              <input class="adm-input" id="tx-quoteTitle" data-tx="quoteTitle" type="text">
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-quoteSubtitle">Subtítulo Formulario</label>
+              <input class="adm-input" id="tx-quoteSubtitle" data-tx="quoteSubtitle" type="text">
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-footerTitle">Título Footer</label>
+              <input class="adm-input" id="tx-footerTitle" data-tx="footerTitle" type="text">
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="tx-footerSubtitle">Subtítulo Footer</label>
+              <input class="adm-input" id="tx-footerSubtitle" data-tx="footerSubtitle" type="text">
+            </div>
+            <div class="adm-row-2">
+              <div class="q-field">
+                <label class="q-label" for="tx-whatsappNumber">WhatsApp ventas (con código país)</label>
+                <input class="adm-input" id="tx-whatsappNumber" data-tx="whatsappNumber" type="tel" placeholder="51999000000">
+              </div>
+              <div class="q-field">
+                <label class="q-label" for="tx-contactEmail">Correo de ventas</label>
+                <input class="adm-input" id="tx-contactEmail" data-tx="contactEmail" type="email" placeholder="ventas@quipuerp.com">
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PLANES Y PRECIOS -->
+      <section class="adm-panel" id="panel-plans" role="tabpanel" hidden>
+        <div class="adm-grid">
+          <div class="adm-card">
+            <h2>Planes del sistema QuipuERP (S/ mes)</h2>
+            <div id="erp-plans-editor" style="display:grid;gap:18px;"></div>
+          </div>
+
+          <div class="adm-card">
+            <h2>Modalidades de Marketing y Redes (S/ mes)</h2>
+            <div id="mkt-plans-editor" style="display:grid;gap:18px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SEGURIDAD ADMIN -->
+      <section class="adm-panel" id="panel-security" role="tabpanel" hidden>
+        <div class="adm-card" style="max-width:480px;">
+          <h2>Cambiar contraseña del usuario admin</h2>
+          <form class="q-form" id="pass-form" novalidate>
+            <div class="q-field">
+              <label class="q-label" for="p-current">Contraseña actual</label>
+              <input class="adm-input" id="p-current" type="password" autocomplete="current-password" required>
+            </div>
+            <div class="q-field">
+              <label class="q-label" for="p-next">Nueva contraseña (mín. 8 caracteres)</label>
+              <input class="adm-input" id="p-next" type="password" autocomplete="new-password" minlength="8" required>
+            </div>
+            <button class="btn btn--primary" type="submit">Actualizar contraseña</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="adm-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="admin.js"></script>
+</body>
+</html>

@@ -3002,29 +3002,120 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       const events = ['message.*', 'account.*', 'whatsapp.*'];
       const cleanEndpointId = String(endpointId || '').trim();
-      const isPatch = Boolean(cleanEndpointId);
-      const targetUrl = isPatch
-        ? `${OCTUVIA_API_BASE}/webhook-endpoints/${encodeURIComponent(cleanEndpointId)}`
-        : `${OCTUVIA_API_BASE}/webhook-endpoints`;
+      let isPatch = Boolean(cleanEndpointId);
+      let targetEndpointId = cleanEndpointId;
 
-      const resp = await fetchOctuvia(
-        targetUrl,
-        {
-          method: isPatch ? 'PATCH' : 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cleanKey}`,
-            ...(isPatch ? {} : { 'Idempotency-Key': crypto.randomUUID() }),
+      const callPatch = (id) =>
+        fetchOctuvia(
+          `${OCTUVIA_API_BASE}/webhook-endpoints/${encodeURIComponent(id)}`,
+          {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cleanKey}`,
+            },
+            body: JSON.stringify({
+              url: cleanUrl,
+              description,
+              events,
+              status: 'enabled',
+            }),
           },
-          body: JSON.stringify({
-            url: cleanUrl,
-            description,
-            events,
-            ...(isPatch ? { status: 'enabled' } : {}),
-          }),
-        },
-        15000
-      );
+          15000
+        );
+
+      const callPost = () =>
+        fetchOctuvia(
+          `${OCTUVIA_API_BASE}/webhook-endpoints`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cleanKey}`,
+              'Idempotency-Key': crypto.randomUUID(),
+            },
+            body: JSON.stringify({
+              url: cleanUrl,
+              description,
+              events,
+            }),
+          },
+          15000
+        );
+
+      let resp = isPatch ? await callPatch(targetEndpointId) : null;
+
+      // Si no había endpointId o el PATCH devolvió 404/405, buscar si la URL ya existe en Octuvia antes de crear
+      if (!resp || resp.status === 404 || resp.status === 405) {
+        let matchedExisting = null;
+        try {
+          const listResp = await fetchOctuvia(
+            `${OCTUVIA_API_BASE}/webhook-endpoints`,
+            {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${cleanKey}` },
+            },
+            12000
+          );
+          if (listResp.ok) {
+            const listJson = await listResp.json().catch(() => ({}));
+            const listItems = Array.isArray(listJson?.data)
+              ? listJson.data
+              : Array.isArray(listJson)
+                ? listJson
+                : [];
+            matchedExisting =
+              listItems.find(
+                (item) =>
+                  item &&
+                  typeof item.url === 'string' &&
+                  item.url.trim().replace(/\/+$/, '') === cleanUrl.replace(/\/+$/, '')
+              ) || null;
+          }
+        } catch {
+          // Si listar falla, continuamos con POST
+        }
+
+        if (matchedExisting && matchedExisting.id) {
+          targetEndpointId = String(matchedExisting.id);
+          isPatch = true;
+          resp = await callPatch(targetEndpointId);
+          // Si Octuvia tampoco permite PATCH en ese endpoint, considerarlo ya vinculado correctamente
+          if (!resp.ok && (resp.status === 404 || resp.status === 405)) {
+            const savedEndpointId = targetEndpointId;
+            if (state.config && typeof state.config === 'object') {
+              const targetCreds =
+                state.config.numberMode === 'per_branch' &&
+                branchId &&
+                state.config.branchCredentials &&
+                state.config.branchCredentials[branchId]
+                  ? state.config.branchCredentials[branchId]
+                  : state.config.centralizedCredentials;
+              if (targetCreds && typeof targetCreds === 'object') {
+                targetCreds.octuviaWebhookEndpointId = savedEndpointId;
+                targetCreds.webhookUrl = cleanUrl;
+                persistState();
+              }
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(
+              JSON.stringify({
+                ok: true,
+                endpointId: savedEndpointId,
+                signingSecret: '',
+                url: cleanUrl,
+                events: matchedExisting.events || events,
+                updated: true,
+              })
+            );
+            return true;
+          }
+        } else {
+          isPatch = false;
+          resp = await callPost();
+        }
+      }
+
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -3038,7 +3129,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       // Auto-persistir endpointId y signing_secret en state.config para validar firmas de inmediato
-      const savedEndpointId = data?.id || cleanEndpointId;
+      const savedEndpointId = data?.id || targetEndpointId;
       const savedSecret = data?.signing_secret || '';
       if (state.config && typeof state.config === 'object') {
         const targetCreds =

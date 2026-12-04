@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204185953",
-  "builtAt": "2026-12-04T18:59:53.861Z",
-  "commitSha": "9618472",
-  "message": "fix(inbox,octuvia): borrado persistente de chats sin resucitar ni re-seedear, visibilidad de mensajes Octuvia en bandeja y ajuste UI de botones — release 20261204185058",
+  "buildId": "20261204205547",
+  "builtAt": "2026-12-04T20:55:47.546Z",
+  "commitSha": "628ab6c",
+  "message": "fix(storage,inbox,octuvia): respetar forceWrite al eliminar chats en MySQL, persistir cuentas Octuvia y sincronizar config de inmediato — release 20261204185953",
   "totalFiles": 140,
-  "manifestSha256": "2d8ece8cdf5c50dd2365426e64334c98183d3a4042d6c671a030c8be0ccf2d72"
+  "manifestSha256": "9e50597a12cddcba062f9efb9f39f88ec4fff5d8c5c53ffbe06b50c171084b75"
 }

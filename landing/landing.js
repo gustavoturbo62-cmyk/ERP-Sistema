@@ -1,8 +1,9 @@
 /**
- * GastroERP Landing — Configurador interactivo ERP + Marketing / Redes Sociales
+ * GastroERP Landing — DESIGN.md Theme Toggle, Active Nav & Configurador ERP + Marketing
+ * - Persiste modo claro/oscuro en localStorage (DESIGN.md)
+ * - Marca la sección activa en la barra de navegación al hacer scroll
  * - Sincroniza radios accesibles de escala ERP y modalidad de Marketing
- * - Actualiza precios en S/ (PEN), entregables y resumen para cotización / WhatsApp
- * - Implementa fallback progresivo de light-dismiss para <dialog closedby="any">
+ * - Actualiza precios en S/ (PEN), arquitectura visual activa y resumen en <dialog>
  */
 
 const ERP_TIERS = {
@@ -11,6 +12,7 @@ const ERP_TIERS = {
     name: 'Local único',
     price: 290,
     branches: '1 sede',
+    pills: ['POS + SUNAT', 'Cocina KDS', 'Tienda 0%'],
     items: [
       'POS táctil, mesas, división de cuentas y tickets térmicos',
       'Pantalla de cocina KDS y catálogo con recetas e inventario',
@@ -22,6 +24,7 @@ const ERP_TIERS = {
     name: 'Crecimiento',
     price: 490,
     branches: 'Hasta 3 sedes',
+    pills: ['POS + SUNAT', 'Cocina KDS', 'WhatsApp Bot'],
     items: [
       'Todo lo de Local único con precios e inventario por sucursal',
       'Bot de pedidos por WhatsApp y bandeja omnicanal',
@@ -33,6 +36,7 @@ const ERP_TIERS = {
     name: 'Cadena',
     price: 890,
     branches: 'Sedes ilimitadas',
+    pills: ['Multisucursal', 'KDS + Kiosco', 'App Delivery'],
     items: [
       'Todo lo de Crecimiento con consolidado financiero multisucursal',
       'Kiosco de autoservicio, reservas online y portal de RRHH',
@@ -46,8 +50,10 @@ const MARKETING_MODES = {
     id: 'solo_erp',
     name: 'Solo sistema ERP',
     shortName: 'Sin marketing',
+    badgeShort: 'Solo ERP',
     price: 0,
     selectValue: 'solo_erp',
+    pills: [],
     summary: 'Tu equipo opera el ERP y gestiona sus propias redes sociales.',
     items: [
       'Capacitación inicial y puesta en marcha de tu carta digital',
@@ -58,8 +64,10 @@ const MARKETING_MODES = {
     id: 'redes',
     name: 'Con gestión de redes sociales',
     shortName: 'Con gestión de redes',
+    badgeShort: 'Redes',
     price: 650,
     selectValue: 'redes',
+    pills: ['12 piezas / mes'],
     summary: 'Nuestro equipo produce y publica el contenido mensual de tu restaurante.',
     items: [
       '12 piezas mensuales (Reels, carruseles y fotografía de producto)',
@@ -71,8 +79,10 @@ const MARKETING_MODES = {
     id: 'marketing_total',
     name: 'Con marketing y redes completo',
     shortName: 'Marketing + redes',
+    badgeShort: 'Marketing total',
     price: 1150,
     selectValue: 'marketing_total',
+    pills: ['16 piezas + Ads'],
     summary: 'Gestión completa de redes sociales más campañas pagadas enfocadas en pedidos.',
     items: [
       'Todo lo de gestión de redes sociales (16 piezas mensuales)',
@@ -84,6 +94,76 @@ const MARKETING_MODES = {
 
 const formatPEN = (amount) =>
   `S/ ${new Intl.NumberFormat('es-PE', { maximumFractionDigits: 0 }).format(amount)}`;
+
+function initThemeToggle() {
+  const btn = document.getElementById('theme-toggle');
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (!btn) return;
+
+  const sync = () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    btn.setAttribute('aria-pressed', String(isDark));
+    btn.setAttribute('aria-label', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#09090b' : '#f4f4f5');
+  };
+
+  btn.addEventListener('click', () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (isDark) {
+      document.documentElement.removeAttribute('data-theme');
+      try { localStorage.setItem('gastro_landing_theme', 'light'); } catch {}
+    } else {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      try { localStorage.setItem('gastro_landing_theme', 'dark'); } catch {}
+    }
+    sync();
+  });
+
+  sync();
+}
+
+function initActiveNav() {
+  const links = [...document.querySelectorAll('.nav__links .nav__link[href^="#"]')];
+  if (!links.length) return;
+
+  const sections = links
+    .map((link) => {
+      const id = link.getAttribute('href')?.slice(1);
+      const sec = id ? document.getElementById(id) : null;
+      return sec ? { sec, link } : null;
+    })
+    .filter(Boolean);
+  if (!sections.length) return;
+
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    const pivot = window.innerHeight * 0.35;
+    let active = null;
+    for (const item of sections) {
+      const r = item.sec.getBoundingClientRect();
+      if (r.top <= pivot && r.bottom > pivot * 0.5) {
+        active = item.link;
+      }
+    }
+    for (const link of links) {
+      const isCurrent = link === active;
+      link.classList.toggle('is-current', isCurrent);
+      if (isCurrent) {
+        link.setAttribute('aria-current', 'location');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
+  };
+
+  const onScroll = () => {
+    if (!raf) raf = requestAnimationFrame(update);
+  };
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  update();
+}
 
 function initConfigurator() {
   const tierInputs = [...document.querySelectorAll('input[name="erp-tier"]')];
@@ -97,11 +177,12 @@ function initConfigurator() {
   const mktRowPrice = document.getElementById('cfg-mkt-price');
   const listEl = document.getElementById('cfg-deliverables');
   const badgeEl = document.getElementById('cfg-summary-note');
+  const visualBadge = document.getElementById('cfg-visual-badge');
+  const visualPills = document.getElementById('cfg-visual-pills');
   const formSelect = document.getElementById('f-modalidad');
   const formPlanInput = document.getElementById('f-plan-hidden');
   const formBanner = document.getElementById('quote-plan-banner');
 
-  // Dialog elements
   const dialog = document.getElementById('quote-dialog');
   const openDialogBtn = document.getElementById('open-quote-dialog');
   const dialogMessage = document.getElementById('dialog-quote-text');
@@ -139,6 +220,25 @@ function initConfigurator() {
       mktRowPrice.textContent = state.mkt.price === 0 ? 'S/ 0' : `+ ${formatPEN(state.mkt.price)}`;
     }
     if (badgeEl) badgeEl.textContent = state.mkt.summary;
+    if (visualBadge) {
+      visualBadge.textContent = `${state.tier.branches} · ${state.mkt.badgeShort}`;
+    }
+
+    if (visualPills) {
+      visualPills.innerHTML = '';
+      for (const label of state.tier.pills) {
+        const span = document.createElement('span');
+        span.className = 'cfg-pill';
+        span.innerHTML = `<i></i>${label}`;
+        visualPills.appendChild(span);
+      }
+      for (const label of state.mkt.pills) {
+        const span = document.createElement('span');
+        span.className = 'cfg-pill cfg-pill--mkt';
+        span.innerHTML = `<i></i>${label}`;
+        visualPills.appendChild(span);
+      }
+    }
 
     if (listEl) {
       listEl.innerHTML = '';
@@ -178,7 +278,6 @@ function initConfigurator() {
     });
   }
 
-  // Native <dialog> open + progressive light-dismiss fallback
   if (dialog && openDialogBtn) {
     openDialogBtn.addEventListener('click', () => {
       render();
@@ -219,8 +318,14 @@ function initConfigurator() {
   render();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initConfigurator, { once: true });
-} else {
+function boot() {
+  initThemeToggle();
+  initActiveNav();
   initConfigurator();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot, { once: true });
+} else {
+  boot();
 }

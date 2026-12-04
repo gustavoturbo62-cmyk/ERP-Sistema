@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204185953",
-  "builtAt": "2026-12-04T18:59:53.861Z",
-  "commitSha": "9618472",
-  "message": "fix(inbox,octuvia): borrado persistente de chats sin resucitar ni re-seedear, visibilidad de mensajes Octuvia en bandeja y ajuste UI de botones — release 20261204185058",
+  "buildId": "20261204205547",
+  "builtAt": "2026-12-04T20:55:47.546Z",
+  "commitSha": "628ab6c",
+  "message": "fix(storage,inbox,octuvia): respetar forceWrite al eliminar chats en MySQL, persistir cuentas Octuvia y sincronizar config de inmediato — release 20261204185953",
   "totalFiles": 140,
   "files": [
     {
@@ -697,8 +697,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "975c363b38aa27eca55885672be19981a946f7bf0102cbadffe829cc1fc84ed9",
-      "size": 138913
+      "sha256": "f16e99a7f87165d51e00016f2d395f20e1c230a845244d0dde4226fe9d79fe36",
+      "size": 142078
     },
     {
       "path": "sw.js",
