@@ -205,6 +205,7 @@ export interface WhatsAppChatMessage {
   isEdited?: boolean;
   isDeleted?: boolean;
   isForwarded?: boolean;
+  isPinned?: boolean;
   reactions?: string[];
 }
 

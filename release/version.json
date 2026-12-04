@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204161011",
-  "builtAt": "2026-12-04T16:10:11.583Z",
-  "commitSha": "78dd0cc",
-  "message": "feat(kds,install,login): rubros de negocio configurables en KDS e instalador y favicon en login — release 20261203195735",
+  "buildId": "20261204164038",
+  "builtAt": "2026-12-04T16:40:38.135Z",
+  "commitSha": "0d291ad",
+  "message": "feat(whatsapp,octuvia): compatibilidad completa con Octuvia API, blindaje de produccion y alertas 24h — release 20261204161011",
   "totalFiles": 138,
-  "manifestSha256": "04fe35c71d6f6eec7bc15e3574ed9dbf5116ab14d3c9016264e5fc51eabbb502"
+  "manifestSha256": "5821ac0bf4644c715d876ab629be4e7b13f6a71b4f461205a0934af647cbfd69"
 }

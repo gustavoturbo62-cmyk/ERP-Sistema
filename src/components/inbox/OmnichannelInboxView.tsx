@@ -55,7 +55,13 @@ import {
   CheckCircle2,
   Moon,
   LogOut,
+  Copy,
+  CheckSquare,
+  MoreVertical,
+  MailOpen,
 } from 'lucide-react';
+import { VoiceMessagePlayer } from './VoiceMessagePlayer';
+import { InboxContextMenu, ContextMenuItem } from './InboxContextMenu';
 import {
   detectMediaTypeFromFile,
   formatDateSeparator,
@@ -310,6 +316,18 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const [activeMsgActionsId, setActiveMsgActionsId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<WhatsAppChatMessage | null>(null);
+  const [convContextMenu, setConvContextMenu] = useState<{
+    x: number;
+    y: number;
+    conv: WhatsAppConversation;
+  } | null>(null);
+  const [msgContextMenu, setMsgContextMenu] = useState<{
+    x: number;
+    y: number;
+    msg: WhatsAppChatMessage;
+  } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState<string[]>([]);
   const [lightboxMedia, setLightboxMedia] = useState<{ url: string; filename?: string } | null>(null);
   const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
   const [catalogPickerOpen, setCatalogPickerOpen] = useState(false);
@@ -651,10 +669,194 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   };
 
   const handleToggleArchive = (convId: string) => {
+    const target = conversations.find((c) => c.id === convId);
+    const nextArchived = !target?.isArchived;
     updateConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, isArchived: !c.isArchived } : c))
+      prev.map((c) => (c.id === convId ? { ...c, isArchived: nextArchived } : c))
     );
-    if (selectedConvId === convId) handleCloseChat();
+    if (selectedConvId === convId && nextArchived) handleCloseChat();
+    dispatchToast(
+      nextArchived ? 'Chat archivado' : 'Chat restaurado',
+      target ? `${target.customerName} fue ${nextArchived ? 'archivado' : 'movido a Activos'}.` : '',
+      'info'
+    );
+  };
+
+  const handleAssignConversationToUser = (convId: string, userId: string) => {
+    const targetUser = users.find((u) => u.id === userId) || null;
+    updateConversations((prev) =>
+      prev.map((c) =>
+        c.id === convId
+          ? {
+              ...c,
+              assignedUserId: targetUser ? targetUser.id : undefined,
+              assignedUserName: targetUser ? targetUser.name : undefined,
+              controlMode: targetUser ? 'human' : c.controlMode,
+            }
+          : c
+      )
+    );
+    dispatchToast(
+      targetUser ? 'Conversación asignada' : 'Asignación removida',
+      targetUser ? `Asignada a ${targetUser.name}.` : 'La conversación quedó sin asesor asignado.',
+      'success'
+    );
+  };
+
+  const handleToggleReadStatus = (convId: string) => {
+    const target = conversations.find((c) => c.id === convId);
+    const willMarkRead = (target?.unreadCount || 0) > 0;
+    updateConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, unreadCount: willMarkRead ? 0 : 1 } : c))
+    );
+    dispatchToast(
+      willMarkRead ? 'Marcado como leído' : 'Marcado como no leído',
+      target?.customerName || '',
+      'info'
+    );
+  };
+
+  const handleToggleTagForConv = (convId: string, tagName: string) => {
+    updateConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== convId) return c;
+        const current = c.tags || [];
+        const next = current.includes(tagName)
+          ? current.filter((t) => t !== tagName)
+          : [...current, tagName];
+        return { ...c, tags: next };
+      })
+    );
+  };
+
+  const handleDeleteConversation = (conv: WhatsAppConversation) => {
+    openNoticeModal({
+      title: 'Eliminar conversación',
+      message: `¿Seguro que deseas eliminar permanentemente el historial de "${conv.customerName}" de la bandeja?`,
+      tone: 'danger',
+      confirmLabel: 'Eliminar chat',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        updateConversations((prev) => prev.filter((c) => c.id !== conv.id));
+        if (selectedConvId === conv.id) {
+          handleCloseChat();
+        }
+        dispatchToast('Conversación eliminada', `Se eliminó el chat de ${conv.customerName}.`, 'info');
+      },
+    });
+  };
+
+  const handleCopyMessageText = (msg: WhatsAppChatMessage) => {
+    const content =
+      msg.text && !msg.text.startsWith('Adjunto:')
+        ? msg.text
+        : msg.mediaFilename || msg.mediaUrl || msg.text || '';
+    if (!content) return;
+    void navigator.clipboard?.writeText(content).then(
+      () => dispatchToast('Mensaje copiado', 'Texto copiado al portapapeles.', 'success'),
+      () => dispatchToast('No se pudo copiar', 'Tu navegador bloqueó el acceso al portapapeles.', 'warning')
+    );
+  };
+
+  const handleTogglePinMessage = (msgId: string) => {
+    if (!activeConversation) return;
+    const target = activeConversation.messages.find((m) => m.id === msgId);
+    const nextPinned = !target?.isPinned;
+    updateConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== activeConversation.id) return c;
+        return {
+          ...c,
+          messages: c.messages.map((m) => (m.id === msgId ? { ...m, isPinned: nextPinned } : m)),
+        };
+      })
+    );
+    dispatchToast(
+      nextPinned ? 'Mensaje fijado' : 'Mensaje desfijado',
+      nextPinned ? 'Visible en la barra superior de este chat.' : 'Se quitó de mensajes fijados.',
+      'info'
+    );
+  };
+
+  const handleToggleSelectMsg = (msgId: string) => {
+    setSelectedMsgIds((prev) =>
+      prev.includes(msgId) ? prev.filter((id) => id !== msgId) : [...prev, msgId]
+    );
+  };
+
+  const handleEnterSelectionMode = (initialMsgId?: string) => {
+    setSelectionMode(true);
+    setSelectedMsgIds(initialMsgId ? [initialMsgId] : []);
+  };
+
+  const handleExitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedMsgIds([]);
+  };
+
+  const handleBulkCopySelected = () => {
+    if (!activeConversation || selectedMsgIds.length === 0) return;
+    const selected = activeConversation.messages.filter((m) => selectedMsgIds.includes(m.id));
+    const joined = selected
+      .map((m) => `[${m.senderName || (m.sender === 'customer' ? activeConversation.customerName : 'Asesor')}]: ${m.text}`)
+      .join('\n');
+    void navigator.clipboard?.writeText(joined).then(
+      () => {
+        dispatchToast('Mensajes copiados', `Se copiaron ${selected.length} mensaje(s).`, 'success');
+        handleExitSelectionMode();
+      },
+      () => dispatchToast('No se pudo copiar', 'Permiso de portapapeles denegado.', 'warning')
+    );
+  };
+
+  const handleBulkDeleteSelected = () => {
+    if (!activeConversation || selectedMsgIds.length === 0) return;
+    const count = selectedMsgIds.length;
+    openNoticeModal({
+      title: 'Eliminar mensajes seleccionados',
+      message: `¿Deseas eliminar ${count} mensaje(s) seleccionado(s) de este chat?`,
+      tone: 'danger',
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        const idSet = new Set(selectedMsgIds);
+        updateConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== activeConversation.id) return c;
+            return {
+              ...c,
+              messages: c.messages.map((m) =>
+                idSet.has(m.id) ? { ...m, isDeleted: true, text: 'Este mensaje fue eliminado' } : m
+              ),
+            };
+          })
+        );
+        handleExitSelectionMode();
+        dispatchToast('Mensajes eliminados', `Se marcaron ${count} mensaje(s) como eliminados.`, 'info');
+      },
+    });
+  };
+
+  const handleCreateReminderFromMessage = (msg: WhatsAppChatMessage) => {
+    const snippet =
+      msg.mediaType === 'audio' && msg.text.startsWith('Adjunto:')
+        ? 'Nota de voz del cliente'
+        : msg.text.slice(0, 90);
+    setReminderText(`Seguimiento: "${snippet}"`);
+    setRightDrawerTab('order');
+    setRightDrawerOpen(true);
+    dispatchToast('Recordatorio preparado', 'Elige fecha y hora en el panel derecho para agendarlo.', 'info');
+  };
+
+  const handleAddNoteFromMessage = (msg: WhatsAppChatMessage) => {
+    const snippet =
+      msg.mediaType === 'audio' && msg.text.startsWith('Adjunto:')
+        ? 'Nota de voz'
+        : msg.text.slice(0, 120);
+    setNewNoteText(`"${snippet}" — `);
+    setRightDrawerTab('notes');
+    setRightDrawerOpen(true);
+    dispatchToast('Nota interna lista', 'Completa y guarda tu nota en la pestaña Notas.', 'info');
   };
 
   const handleToggleReaction = (msgId: string, emoji: string) => {
@@ -1877,6 +2079,12 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                 return (
                   <div
                     key={conv.id}
+                    className="relative group/conv"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMsgContextMenu(null);
+                      setConvContextMenu({ x: e.clientX, y: e.clientY, conv });
+                    }}
                     onTouchStart={(e) => {
                       touchStartXRef.current = e.touches[0]?.clientX ?? null;
                     }}
@@ -1898,7 +2106,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSelectConversation(conv.id)}
-                      className={`w-full text-left px-3.5 py-3 transition-all active:scale-[0.99] flex items-center gap-3 ${
+                      className={`w-full text-left px-3.5 py-3 pr-9 transition-all active:scale-[0.99] flex items-center gap-3 ${
                         isSelected
                           ? 'bg-emerald-500/[0.09] dark:bg-emerald-500/15'
                           : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
@@ -1937,7 +2145,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
 
                         <div className="flex items-center justify-between gap-2 mt-0.5">
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate leading-snug">
-                            {lastMsg?.text || 'Sin mensajes'}
+                            {lastMsg?.mediaType === 'audio' && (!lastMsg.text || lastMsg.text.startsWith('Adjunto:'))
+                              ? '🎤 Nota de voz'
+                              : lastMsg?.text || 'Sin mensajes'}
                           </p>
                           {conv.unreadCount > 0 && (
                             <span
@@ -2000,6 +2210,19 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                           ))}
                         </div>
                       </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setMsgContextMenu(null);
+                        setConvContextMenu({ x: rect.left, y: rect.bottom + 4, conv });
+                      }}
+                      title="Opciones de conversación"
+                      className="opacity-0 group-hover/conv:opacity-100 focus:opacity-100 absolute right-1.5 top-2.5 p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-opacity"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
                     </button>
                     {idx < visibleConversations.length - 1 && (
                       <div className="ml-[68px] border-b border-zinc-100 dark:border-zinc-800/70" />
@@ -2296,6 +2519,46 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                 </div>
               </div>
 
+              {/* Barra de mensaje fijado en la conversación */}
+              {(() => {
+                const pinnedMsgs = activeConversation.messages.filter((m) => m.isPinned && !m.isDeleted);
+                const latestPinned = pinnedMsgs[pinnedMsgs.length - 1];
+                if (!latestPinned) return null;
+                return (
+                  <div className="shrink-0 px-3.5 py-2 border-b border-amber-500/20 bg-amber-500/10 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = document.getElementById(`msg-bubble-${latestPinned.id}`);
+                        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="flex items-center gap-2 min-w-0 text-left hover:underline"
+                    >
+                      <Pin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="font-semibold shrink-0">Fijado:</span>
+                      <span className="truncate">
+                        {latestPinned.mediaType === 'audio' && latestPinned.text.startsWith('Adjunto:')
+                          ? '🎤 Nota de voz'
+                          : latestPinned.text}
+                      </span>
+                      {pinnedMsgs.length > 1 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-[10px] font-bold shrink-0">
+                          +{pinnedMsgs.length - 1}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePinMessage(latestPinned.id)}
+                      className="p-1 text-amber-600 hover:text-amber-800 dark:text-amber-300 shrink-0"
+                      title="Desfijar mensaje"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })()}
+
               {/* Banner de Resumen IA si se solicitó */}
               {chatSummaryText && (
                 <div className="shrink-0 px-3.5 py-2 border-b border-purple-500/20 bg-purple-500/10 flex items-center justify-between gap-2 text-xs text-purple-900 dark:text-purple-200">
@@ -2382,14 +2645,59 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                         </div>
                       )}
                       <div
-                        onClick={() =>
-                          setActiveMsgActionsId((prev) => (prev === msg.id ? null : msg.id))
-                        }
-                        className={`group flex flex-col w-full min-w-0 ${isCustomer ? 'items-start' : 'items-end'}`}
+                        id={`msg-bubble-${msg.id}`}
+                        onClick={() => {
+                          if (selectionMode && !msg.isDeleted) {
+                            handleToggleSelectMsg(msg.id);
+                            return;
+                          }
+                          setActiveMsgActionsId((prev) => (prev === msg.id ? null : msg.id));
+                        }}
+                        onContextMenu={(e) => {
+                          if (msg.isDeleted) return;
+                          e.preventDefault();
+                          setConvContextMenu(null);
+                          setMsgContextMenu({ x: e.clientX, y: e.clientY, msg });
+                        }}
+                        className={`group flex flex-col w-full min-w-0 rounded-xl transition-colors ${
+                          selectionMode && selectedMsgIds.includes(msg.id)
+                            ? 'bg-emerald-500/12 px-1.5 py-1'
+                            : ''
+                        } ${isCustomer ? 'items-start' : 'items-end'}`}
                       >
                         <div className="flex items-center gap-1.5 max-w-[92%] sm:max-w-[82%] min-w-0">
-                          {!isCustomer && !msg.isDeleted && (
+                          {selectionMode && !msg.isDeleted && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleSelectMsg(msg.id);
+                              }}
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                selectedMsgIds.includes(msg.id)
+                                  ? 'bg-emerald-500 border-emerald-500 text-white'
+                                  : 'border-zinc-400 dark:border-zinc-500 bg-white dark:bg-zinc-900'
+                              }`}
+                              title="Seleccionar mensaje"
+                            >
+                              {selectedMsgIds.includes(msg.id) && <Check className="w-3 h-3" />}
+                            </button>
+                          )}
+                          {!isCustomer && !msg.isDeleted && !selectionMode && (
                             <div className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 flex items-center gap-0.5 transition-opacity shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setConvContextMenu(null);
+                                  setMsgContextMenu({ x: rect.left, y: rect.bottom + 4, msg });
+                                }}
+                                className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 active:bg-zinc-200/70 dark:active:bg-zinc-800"
+                                title="Más opciones"
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -2496,7 +2804,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               />
                             )}
                             {msg.mediaUrl && msg.mediaType === 'audio' && (
-                              <audio src={msg.mediaUrl} controls className="w-56 max-w-full mb-2 h-9" />
+                              <div className="mb-1">
+                                <VoiceMessagePlayer
+                                  src={msg.mediaUrl}
+                                  seed={msg.id}
+                                  isOutgoing={!isCustomer}
+                                  filename={msg.mediaFilename}
+                                />
+                              </div>
                             )}
                             {msg.mediaUrl && msg.mediaType === 'document' && (
                               <a
@@ -2509,12 +2824,18 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </a>
                             )}
 
-                            <div className="break-words [overflow-wrap:anywhere]">
-                              <FormattedWhatsAppText
-                                text={msg.text}
-                                isLightBubble={isCustomer || Boolean(msg.isDeleted)}
-                              />
-                            </div>
+                            {!(
+                              msg.mediaType === 'audio' &&
+                              msg.mediaUrl &&
+                              (!msg.text || msg.text.startsWith('Adjunto:'))
+                            ) && (
+                              <div className="break-words [overflow-wrap:anywhere]">
+                                <FormattedWhatsAppText
+                                  text={msg.text}
+                                  isLightBubble={isCustomer || Boolean(msg.isDeleted)}
+                                />
+                              </div>
+                            )}
 
                             {/* Botones interactivos del chatbot */}
                             {msg.buttons && msg.buttons.length > 0 && !msg.isDeleted && (
@@ -2537,8 +2858,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
 
-                            {/* Hora + editado + checks de entrega */}
+                            {/* Hora + editado + fijado + checks de entrega */}
                             <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+                              {msg.isPinned && !msg.isDeleted && (
+                                <Pin className="w-2.5 h-2.5 opacity-90" />
+                              )}
                               {msg.isEdited && <span className="italic">editado ·</span>}
                               <span>
                                 {new Date(msg.timestamp).toLocaleTimeString([], {
@@ -2567,8 +2891,21 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             )}
                           </div>
 
-                          {isCustomer && !msg.isDeleted && (
+                          {isCustomer && !msg.isDeleted && !selectionMode && (
                             <div className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 flex items-center gap-0.5 transition-opacity shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setConvContextMenu(null);
+                                  setMsgContextMenu({ x: rect.left, y: rect.bottom + 4, msg });
+                                }}
+                                className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 active:bg-zinc-200/70 dark:active:bg-zinc-800"
+                                title="Más opciones"
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -3053,6 +3390,58 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
                           >
                             Plantilla Reactivación 30d
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectionMode && (
+                      <div className="mb-2 px-3 py-2 rounded-xl bg-zinc-900 dark:bg-zinc-800 text-white flex flex-wrap items-center justify-between gap-2 shadow-lg">
+                        <span className="text-xs font-semibold flex items-center gap-2">
+                          <CheckSquare className="w-4 h-4 text-emerald-400" />
+                          {selectedMsgIds.length} seleccionado(s)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={selectedMsgIds.length === 0}
+                            onClick={handleBulkCopySelected}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            Copiar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={selectedMsgIds.length === 0}
+                            onClick={() => {
+                              const first = activeConversation.messages.find((m) => selectedMsgIds.includes(m.id));
+                              if (first) {
+                                setForwardingMsg(first);
+                                handleExitSelectionMode();
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <Forward className="w-3.5 h-3.5" />
+                            Reenviar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={selectedMsgIds.length === 0}
+                            onClick={handleBulkDeleteSelected}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Eliminar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExitSelectionMode}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            Cancelar
                           </button>
                         </div>
                       </div>
@@ -4187,6 +4576,162 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         </form>
         </div>
       </dialog>
+
+      {/* Menú de contexto para elementos de la Bandeja (lista de conversaciones) */}
+      {convContextMenu && (() => {
+        const targetConv =
+          conversations.find((c) => c.id === convContextMenu.conv.id) || convContextMenu.conv;
+        const convItems: ContextMenuItem[] = [
+          {
+            id: 'archive',
+            label: targetConv.isArchived ? 'Desarchivar' : 'Archivar',
+            icon: <Archive className="w-3.5 h-3.5" />,
+            onSelect: () => handleToggleArchive(targetConv.id),
+          },
+          {
+            id: 'assign',
+            label: 'Asignar',
+            icon: <UserCheck className="w-3.5 h-3.5" />,
+            subItems: [
+              {
+                id: 'unassign',
+                label: 'Sin asignar',
+                active: !targetConv.assignedUserId,
+                onSelect: () => handleAssignConversationToUser(targetConv.id, ''),
+              },
+              ...users.map((u) => ({
+                id: u.id,
+                label: u.name,
+                active: targetConv.assignedUserId === u.id,
+                onSelect: () => handleAssignConversationToUser(targetConv.id, u.id),
+              })),
+            ],
+          },
+          {
+            id: 'read',
+            label: targetConv.unreadCount > 0 ? 'Marcar como leído' : 'Marcar como no leído',
+            icon:
+              targetConv.unreadCount > 0 ? (
+                <MailOpen className="w-3.5 h-3.5" />
+              ) : (
+                <Mail className="w-3.5 h-3.5" />
+              ),
+            onSelect: () => handleToggleReadStatus(targetConv.id),
+          },
+          {
+            id: 'tag',
+            label: 'Etiquetar',
+            icon: <Tag className="w-3.5 h-3.5" />,
+            subItems: [
+              ...tags.map((t) => ({
+                id: t.id,
+                label: t.name,
+                dotColor: t.color,
+                active: (targetConv.tags || []).includes(t.name),
+                onSelect: () => handleToggleTagForConv(targetConv.id, t.name),
+              })),
+              {
+                id: 'manage-tags',
+                label: 'Gestionar etiquetas…',
+                onSelect: () => {
+                  handleSelectConversation(targetConv.id);
+                  setRightDrawerTab('tags');
+                  setRightDrawerOpen(true);
+                },
+              },
+            ],
+          },
+          {
+            id: 'delete',
+            label: 'Eliminar',
+            icon: <Trash2 className="w-3.5 h-3.5" />,
+            danger: true,
+            dividerBefore: true,
+            onSelect: () => handleDeleteConversation(targetConv),
+          },
+        ];
+        return (
+          <InboxContextMenu
+            x={convContextMenu.x}
+            y={convContextMenu.y}
+            items={convItems}
+            onClose={() => setConvContextMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Menú de contexto para burbujas de chat */}
+      {msgContextMenu && activeConversation && (() => {
+        const targetMsg =
+          activeConversation.messages.find((m) => m.id === msgContextMenu.msg.id) || msgContextMenu.msg;
+        const senderLabel =
+          targetMsg.sender === 'customer'
+            ? activeConversation.customerName
+            : targetMsg.senderName || (targetMsg.sender === 'bot' ? 'Chatbot' : 'Asesor');
+        const msgItems: ContextMenuItem[] = [
+          {
+            id: 'reply',
+            label: 'Responder',
+            icon: <Reply className="w-3.5 h-3.5" />,
+            onSelect: () =>
+              setReplyingTo({
+                id: targetMsg.id,
+                sender: senderLabel,
+                text:
+                  targetMsg.mediaType === 'audio' && targetMsg.text.startsWith('Adjunto:')
+                    ? '🎤 Nota de voz'
+                    : targetMsg.text,
+              }),
+          },
+          {
+            id: 'copy',
+            label: 'Copiar',
+            icon: <Copy className="w-3.5 h-3.5" />,
+            onSelect: () => handleCopyMessageText(targetMsg),
+          },
+          {
+            id: 'forward',
+            label: 'Reenviar',
+            icon: <Forward className="w-3.5 h-3.5" />,
+            onSelect: () => setForwardingMsg(targetMsg),
+          },
+          {
+            id: 'pin',
+            label: targetMsg.isPinned ? 'Desfijar' : 'Fijar',
+            icon: <Pin className="w-3.5 h-3.5" />,
+            onSelect: () => handleTogglePinMessage(targetMsg.id),
+          },
+          {
+            id: 'select',
+            label: 'Seleccionar',
+            icon: <CheckSquare className="w-3.5 h-3.5" />,
+            onSelect: () => handleEnterSelectionMode(targetMsg.id),
+          },
+          {
+            id: 'reminder',
+            label: 'Recordatorio',
+            icon: <Bell className="w-3.5 h-3.5" />,
+            dividerBefore: true,
+            onSelect: () => handleCreateReminderFromMessage(targetMsg),
+          },
+          {
+            id: 'note',
+            label: 'Añadir notas',
+            icon: <StickyNote className="w-3.5 h-3.5" />,
+            onSelect: () => handleAddNoteFromMessage(targetMsg),
+          },
+        ];
+        return (
+          <InboxContextMenu
+            x={msgContextMenu.x}
+            y={msgContextMenu.y}
+            items={msgItems}
+            quickReactions={MESSAGE_REACTIONS}
+            onQuickReaction={(emoji) => handleToggleReaction(targetMsg.id, emoji)}
+            onClose={() => setMsgContextMenu(null)}
+          />
+        );
+      })()}
     </div>
   );
 };
