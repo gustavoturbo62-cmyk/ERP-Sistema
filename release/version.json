@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204185058",
-  "builtAt": "2026-12-04T18:50:58.395Z",
-  "commitSha": "9ffd281",
-  "message": "feat(whatsapp,octuvia): integracion completa de Octuvia Connect Links (POST/GET status, branding, polling y verificacion de redirect) — release 20261204173946",
+  "buildId": "20261204185953",
+  "builtAt": "2026-12-04T18:59:53.861Z",
+  "commitSha": "9618472",
+  "message": "fix(inbox,octuvia): borrado persistente de chats sin resucitar ni re-seedear, visibilidad de mensajes Octuvia en bandeja y ajuste UI de botones — release 20261204185058",
   "totalFiles": 140,
-  "manifestSha256": "815ec975b5cfe23be48c9caff3a85545d40ecac86965bb70566be9281306e1f0"
+  "manifestSha256": "2d8ece8cdf5c50dd2365426e64334c98183d3a4042d6c671a030c8be0ccf2d72"
 }

@@ -25,6 +25,7 @@ import {
   WhatsAppModuleConfig,
 } from '../../types/whatsapp';
 import {
+  WHATSAPP_CONFIG_KEY,
   createDefaultWhatsAppConfig,
   createEmptyMetaCredentials,
   createOctuviaConnectLink,
@@ -45,6 +46,7 @@ import {
   testOctuviaWebhook,
 } from '../../utils/whatsappService';
 import { WhatsAppSchedulePanel } from '../whatsapp/WhatsAppSchedulePanel';
+import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 
 export const ApiConnectionsTab: React.FC = () => {
   const {
@@ -77,7 +79,22 @@ export const ApiConnectionsTab: React.FC = () => {
       return null;
     }
   });
-  const [octuviaAccounts, setOctuviaAccounts] = useState<OctuviaAccountSummary[]>([]);
+  const [octuviaAccounts, setOctuviaAccountsState] = useState<OctuviaAccountSummary[]>(() => {
+    try {
+      const raw = localStorage.getItem('kh_octuvia_accounts_v1');
+      return raw ? (JSON.parse(raw) as OctuviaAccountSummary[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const setOctuviaAccounts = (accounts: OctuviaAccountSummary[]) => {
+    setOctuviaAccountsState(accounts);
+    try {
+      localStorage.setItem('kh_octuvia_accounts_v1', JSON.stringify(accounts));
+    } catch {
+      /* ignore */
+    }
+  };
   const [octuviaOnboardingMode, setOctuviaOnboardingMode] = useState<'cloud_api' | 'business_app'>('cloud_api');
   const [octuviaTemplates, setOctuviaTemplates] = useState<OctuviaTemplateItem[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
@@ -722,8 +739,10 @@ export const ApiConnectionsTab: React.FC = () => {
 
   const handleSyncServer = async () => {
     setIsSyncingServer(true);
+    const savedConfig = saveWhatsAppConfig(config);
+    await forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(savedConfig));
     const res = await syncWhatsAppConfigToServer({
-      config,
+      config: savedConfig,
       products,
       brandName: customization.appName,
       geminiConfig: {

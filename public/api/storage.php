@@ -384,7 +384,8 @@ if ($method === 'POST' || $method === 'DELETE') {
     }
 
     // Fusión inteligente por ID y mensajes para conversaciones omnicanal (`kh_whatsapp_conversations_v1`)
-    if ($key === 'kh_whatsapp_conversations_v1') {
+    // Si llega `$forceWrite` (ej. eliminación explícita de chat), respetar la lista enviada sin resucitar chats borrados
+    if ($key === 'kh_whatsapp_conversations_v1' && !$forceWrite) {
         $existingRaw = kvGet($pdo, 'kh_whatsapp_conversations_v1');
         $existing = $existingRaw ? json_decode($existingRaw, true) : [];
         $incoming = is_array($input['data']) ? $input['data'] : json_decode($data, true);

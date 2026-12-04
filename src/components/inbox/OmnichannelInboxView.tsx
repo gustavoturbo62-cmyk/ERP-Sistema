@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { showBrowserNotification } from '../../utils/pwaManager';
+import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   ArrowLeft,
   Inbox,
@@ -806,7 +807,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           /* ignore */
         }
 
-        updateConversations((prev) => prev.filter((c) => c.id !== conv.id));
+        updateConversations((prev) => {
+          const next = prev.filter((c) => c.id !== conv.id);
+          void forcePersistKeyToServer(WHATSAPP_CONVERSATIONS_KEY, JSON.stringify(next));
+          return next;
+        });
         if (selectedConvId === conv.id) {
           handleCloseChat();
         }
