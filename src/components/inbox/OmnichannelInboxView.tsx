@@ -61,6 +61,12 @@ import {
   MailOpen,
 } from 'lucide-react';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
+import {
+  TelegramDocumentCard,
+  TelegramImageCard,
+  TelegramVideoPlayer,
+} from './TelegramMediaBubble';
+import { IosEmoji, IosEmojiPicker } from './IosEmojiPicker';
 import { InboxContextMenu, ContextMenuItem } from './InboxContextMenu';
 import {
   detectMediaTypeFromFile,
@@ -70,7 +76,6 @@ import {
   getMeta24hWindowStatus,
   MESSAGE_REACTIONS,
   playSubtleInboxChime,
-  QUICK_EMOJIS,
 } from './inboxHelpers';
 import {
   detectSentimentAndIntent,
@@ -2147,7 +2152,13 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate leading-snug">
                             {lastMsg?.mediaType === 'audio' && (!lastMsg.text || lastMsg.text.startsWith('Adjunto:'))
                               ? '🎤 Nota de voz'
-                              : lastMsg?.text || 'Sin mensajes'}
+                              : lastMsg?.mediaType === 'image' && (!lastMsg.text || lastMsg.text.startsWith('Adjunto:'))
+                                ? '🖼️ Foto'
+                                : lastMsg?.mediaType === 'video' && (!lastMsg.text || lastMsg.text.startsWith('Adjunto:'))
+                                  ? '🎬 Video'
+                                  : lastMsg?.mediaType === 'document' && (!lastMsg.text || lastMsg.text.startsWith('Adjunto:'))
+                                    ? `📄 ${lastMsg.mediaFilename || 'Documento'}`
+                                    : lastMsg?.text || 'Sin mensajes'}
                           </p>
                           {conv.unreadCount > 0 && (
                             <span
@@ -2753,8 +2764,51 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             </div>
                           )}
 
+                          {(() => {
+                            const hasRealCaption = Boolean(
+                              msg.text && !(msg.mediaUrl && msg.text.startsWith('Adjunto:'))
+                            );
+                            const isVisualMediaOnly = Boolean(
+                              msg.mediaUrl &&
+                                (msg.mediaType === 'image' || msg.mediaType === 'video') &&
+                                !hasRealCaption &&
+                                !msg.replyTo &&
+                                !msg.isForwarded &&
+                                !(msg.buttons && msg.buttons.length > 0) &&
+                                msg.status !== 'failed'
+                            );
+                            const metaContent = (
+                              <>
+                                {msg.isPinned && !msg.isDeleted && (
+                                  <Pin className="w-2.5 h-2.5 opacity-90" />
+                                )}
+                                {msg.isEdited && <span className="italic">editado ·</span>}
+                                <span>
+                                  {new Date(msg.timestamp).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                                {!isCustomer && !msg.isDeleted && (
+                                  <>
+                                    {msg.status === 'sent' && <Check className="w-3 h-3" />}
+                                    {msg.status === 'delivered' && <CheckCheck className="w-3 h-3" />}
+                                    {msg.status === 'failed' && (
+                                      <AlertTriangle className="w-3 h-3 text-rose-300" />
+                                    )}
+                                    {(msg.status === 'read' || !msg.status) && (
+                                      <CheckCheck className="w-3.5 h-3.5 text-sky-200" />
+                                    )}
+                                  </>
+                                )}
+                              </>
+                            );
+
+                            return (
                           <div
-                            className={`min-w-0 max-w-full rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-sm ${
+                            className={`min-w-0 max-w-full rounded-2xl text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-sm ${
+                              isVisualMediaOnly ? 'p-1.5' : 'px-3.5 py-2.5'
+                            } ${
                               msg.isDeleted
                                 ? 'bg-zinc-200/70 dark:bg-zinc-800/70 text-zinc-500 italic'
                                 : isCustomer
@@ -2779,32 +2833,30 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
 
-                            {/* Media adjunta (Imagen Lightbox, Video, Audio, Documento) */}
+                            {/* Media adjunta estilo Telegram (Imagen, Video, Nota de voz, Documento) */}
                             {msg.mediaUrl && msg.mediaType === 'image' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setLightboxMedia({ url: msg.mediaUrl!, filename: msg.mediaFilename })
-                                }
-                                className="block mb-2 rounded-xl overflow-hidden hover:opacity-95 transition-opacity"
-                                title="Clic para ampliar imagen"
-                              >
-                                <img
+                              <div className={hasRealCaption ? 'mb-2' : ''}>
+                                <TelegramImageCard
                                   src={msg.mediaUrl}
-                                  alt={msg.mediaFilename || 'Imagen adjunta'}
-                                  className="max-h-56 max-w-full object-cover rounded-xl"
+                                  filename={msg.mediaFilename}
+                                  onOpenLightbox={() =>
+                                    setLightboxMedia({ url: msg.mediaUrl!, filename: msg.mediaFilename })
+                                  }
+                                  overlayMeta={isVisualMediaOnly ? metaContent : undefined}
                                 />
-                              </button>
+                              </div>
                             )}
                             {msg.mediaUrl && msg.mediaType === 'video' && (
-                              <video
-                                src={msg.mediaUrl}
-                                controls
-                                className="max-h-56 max-w-full rounded-xl mb-2"
-                              />
+                              <div className={hasRealCaption ? 'mb-2' : ''}>
+                                <TelegramVideoPlayer
+                                  src={msg.mediaUrl}
+                                  seed={msg.id}
+                                  overlayMeta={isVisualMediaOnly ? metaContent : undefined}
+                                />
+                              </div>
                             )}
                             {msg.mediaUrl && msg.mediaType === 'audio' && (
-                              <div className="mb-1">
+                              <div className={hasRealCaption ? 'mb-1.5' : ''}>
                                 <VoiceMessagePlayer
                                   src={msg.mediaUrl}
                                   seed={msg.id}
@@ -2814,21 +2866,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
                             {msg.mediaUrl && msg.mediaType === 'document' && (
-                              <a
-                                href={msg.mediaUrl}
-                                download={msg.mediaFilename || 'documento'}
-                                className="mb-2 px-2.5 py-1.5 rounded-lg bg-black/15 flex items-center gap-2 text-xs min-w-0 hover:bg-black/25"
-                              >
-                                <FileText className="w-4 h-4 shrink-0" />
-                                <span className="truncate min-w-0">{msg.mediaFilename || 'Documento'}</span>
-                              </a>
+                              <div className={hasRealCaption ? 'mb-2' : ''}>
+                                <TelegramDocumentCard
+                                  src={msg.mediaUrl}
+                                  filename={msg.mediaFilename}
+                                  isOutgoing={!isCustomer}
+                                />
+                              </div>
                             )}
 
-                            {!(
-                              msg.mediaType === 'audio' &&
-                              msg.mediaUrl &&
-                              (!msg.text || msg.text.startsWith('Adjunto:'))
-                            ) && (
+                            {hasRealCaption && (
                               <div className="break-words [overflow-wrap:anywhere]">
                                 <FormattedWhatsAppText
                                   text={msg.text}
@@ -2859,30 +2906,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             )}
 
                             {/* Hora + editado + fijado + checks de entrega */}
-                            <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
-                              {msg.isPinned && !msg.isDeleted && (
-                                <Pin className="w-2.5 h-2.5 opacity-90" />
-                              )}
-                              {msg.isEdited && <span className="italic">editado ·</span>}
-                              <span>
-                                {new Date(msg.timestamp).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                              {!isCustomer && !msg.isDeleted && (
-                                <>
-                                  {msg.status === 'sent' && <Check className="w-3 h-3" />}
-                                  {msg.status === 'delivered' && <CheckCheck className="w-3 h-3" />}
-                                  {msg.status === 'failed' && (
-                                    <AlertTriangle className="w-3 h-3 text-rose-300" />
-                                  )}
-                                  {(msg.status === 'read' || !msg.status) && (
-                                    <CheckCheck className="w-3.5 h-3.5 text-sky-200" />
-                                  )}
-                                </>
-                              )}
-                            </div>
+                            {!isVisualMediaOnly && (
+                              <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-75">
+                                {metaContent}
+                              </div>
+                            )}
                             {!isCustomer && !msg.isDeleted && msg.status === 'failed' && (
                               <div className="mt-1 px-2 py-1 rounded-md bg-rose-950/40 text-rose-100 text-[10px] leading-snug flex items-start gap-1">
                                 <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-rose-300" />
@@ -2890,6 +2918,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
                           </div>
+                            );
+                          })()}
 
                           {isCustomer && !msg.isDeleted && !selectionMode && (
                             <div className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 flex items-center gap-0.5 transition-opacity shrink-0">
@@ -2946,9 +2976,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                     key={emoji}
                                     type="button"
                                     onClick={() => handleToggleReaction(msg.id, emoji)}
-                                    className="hover:scale-125 transition-transform"
+                                    className="hover:scale-125 transition-transform inline-flex items-center justify-center p-0.5"
                                   >
-                                    {emoji}
+                                    <IosEmoji emoji={emoji} size={15} />
                                   </button>
                                 ))}
                               </div>
@@ -2963,9 +2993,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                   key={emoji}
                                   type="button"
                                   onClick={() => handleToggleReaction(msg.id, emoji)}
-                                  className="text-[11px] hover:scale-125 transition-transform px-0.5"
+                                  className="hover:scale-125 transition-transform p-0.5 inline-flex items-center justify-center"
                                 >
-                                  {emoji}
+                                  <IosEmoji emoji={emoji} size={15} />
                                 </button>
                               ))}
                             </div>
@@ -3227,23 +3257,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   </div>
                 )}
 
-                {/* Picker flotante de Emojis rápidos */}
+                {/* Picker flotante de Emojis estilo iOS (compatible en todos los dispositivos) */}
                 {emojiMenuOpen && (
-                  <div className="absolute bottom-full left-3 mb-2 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl shadow-xl p-2 z-30 flex flex-wrap gap-1 max-w-[260px]">
-                    {QUICK_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          setChatInput((prev) => `${prev}${emoji}`);
-                          setEmojiMenuOpen(false);
-                        }}
-                        className="w-8 h-8 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center text-base active:scale-90 transition-transform"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
+                  <IosEmojiPicker
+                    onSelect={(emoji) => {
+                      setChatInput((prev) => `${prev}${emoji}`);
+                    }}
+                    onClose={() => setEmojiMenuOpen(false)}
+                  />
                 )}
 
                     {/* Copiloto IA + Acciones rápidas de Venta (cuando hay control humano) */}

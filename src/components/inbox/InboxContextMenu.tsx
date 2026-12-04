@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
+import { IosEmoji } from './IosEmojiPicker';
 
 export interface ContextMenuSubItem {
   id: string;
@@ -90,10 +91,10 @@ export const InboxContextMenu: React.FC<InboxContextMenuProps> = ({
                 onQuickReaction(emoji);
                 onClose();
               }}
-              className="w-8 h-8 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-110 transition-transform flex items-center justify-center text-base"
+              className="w-8 h-8 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-110 transition-transform flex items-center justify-center"
               title={`Reaccionar con ${emoji}`}
             >
-              {emoji}
+              <IosEmoji emoji={emoji} size={20} />
             </button>
           ))}
         </div>
