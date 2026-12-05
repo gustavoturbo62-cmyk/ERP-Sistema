@@ -129,9 +129,23 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     customization.logoDark?.trim() ||
     '';
 
+  const waPrefill = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('kh_wa_store_prefill_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
   // Customer Contact Fields
-  const [customerName, setCustomerName] = useState(currentCustomer?.fullName || '');
-  const [customerPhone, setCustomerPhone] = useState(currentCustomer?.phone || '');
+  const [customerName, setCustomerName] = useState(
+    currentCustomer?.fullName || (waPrefill?.name ? String(waPrefill.name) : '')
+  );
+  const [customerPhone, setCustomerPhone] = useState(
+    currentCustomer?.phone || (waPrefill?.phone ? String(waPrefill.phone) : '')
+  );
   const [customerEmail, setCustomerEmail] = useState(currentCustomer?.email || '');
   const [isLookingUpDni, setIsLookingUpDni] = useState(false);
   const [isLookingUpRuc, setIsLookingUpRuc] = useState(false);
@@ -607,6 +621,19 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     });
 
     recordStoreOrder(newOrder.id);
+
+    // Notificar confirmación automática al WhatsApp del cliente (vía Octuvia) si tiene celular y pagó o vino desde WhatsApp
+    if (customerPhone.trim() && (isAutoPaid || waPrefill?.fromWhatsApp)) {
+      void fetch('/api/culqi-pay.php?action=notify_store_order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          order: newOrder,
+          paid: isAutoPaid,
+          ref: opts?.culqiReference || '',
+        }),
+      }).catch(() => {});
+    }
 
     if (appliedCoupon) {
       registerCouponUsage(appliedCoupon.code);

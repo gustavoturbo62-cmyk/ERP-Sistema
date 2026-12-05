@@ -489,6 +489,61 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     }
   }, [tenants, activeTenant.id, switchTenant, getTablesForTenant]);
 
+  // WhatsApp WebView Prefill (?wa=1&wa_phone=...&wa_name=...&branch=...&mode=...&address=...&lat=...&lng=...)
+  useEffect(() => {
+    if (typeof window === 'undefined' || tenants.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const isFromWa =
+      params.get('wa') === '1' ||
+      Boolean(params.get('wa_phone')) ||
+      Boolean(params.get('branch'));
+    if (!isFromWa) return;
+
+    const paramBranch = params.get('branch') || '';
+    const paramMode = params.get('mode') || '';
+    const paramAddress = params.get('address') || '';
+    const paramPhone = params.get('wa_phone') || '';
+    const paramName = params.get('wa_name') || '';
+    const paramLat = Number(params.get('lat'));
+    const paramLng = Number(params.get('lng'));
+
+    if (paramBranch) {
+      const matched =
+        tenants.find((t) => t.id === paramBranch) ||
+        tenants.find((t) => t.name.toLowerCase().includes(paramBranch.toLowerCase()));
+      if (matched && activeTenant.id !== matched.id) {
+        switchTenant(matched.id);
+      }
+    }
+
+    if (paramMode === 'pickup' || paramMode === 'delivery') {
+      setDeliveryType(paramMode);
+    }
+    if (paramAddress.trim()) {
+      setDeliveryAddress(paramAddress.trim());
+    }
+    if (Number.isFinite(paramLat) && Number.isFinite(paramLng) && (paramLat !== 0 || paramLng !== 0)) {
+      setUserCoords({ lat: paramLat, lng: paramLng });
+    }
+
+    try {
+      sessionStorage.setItem(
+        'kh_wa_store_prefill_v1',
+        JSON.stringify({
+          fromWhatsApp: true,
+          phone: paramPhone.trim(),
+          name: paramName.trim(),
+          branch: paramBranch.trim(),
+          mode: paramMode === 'pickup' ? 'pickup' : 'delivery',
+          address: paramAddress.trim(),
+          ...(Number.isFinite(paramLat) && Number.isFinite(paramLng) ? { lat: paramLat, lng: paramLng } : {}),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [tenants, activeTenant.id, switchTenant]);
+
   const handleExitQrTableMode = () => {
     setQrTableContext(null);
     try {

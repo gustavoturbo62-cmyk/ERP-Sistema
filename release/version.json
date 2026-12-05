@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205025417",
-  "builtAt": "2026-12-05T02:54:17.964Z",
-  "commitSha": "0cb16e5",
-  "message": "fix(whatsapp,culqi): corregir respuesta GPS sobrescrita por flowReply + link de pago /pagar y confirmacion Culqi via Octuvia — release 20261205023805",
+  "buildId": "20261205030159",
+  "builtAt": "2026-12-05T03:01:59.385Z",
+  "commitSha": "3e134e0",
+  "message": "fix(whatsapp): priorizar siempre detector GPS determinista sobre Agente IA y confirmar pedido con carrito activo — release 20261205025417",
   "totalFiles": 140,
-  "manifestSha256": "8896a21117f084ebb255d5a9f21eca52dd5547ba7d0ab4fb3ccb659b1ab0598c"
+  "manifestSha256": "9792a348bffa681050ccc3dac19c729866d91be7791a22921d4ee6e52f190db5"
 }

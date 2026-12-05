@@ -59,6 +59,20 @@ if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
     sendResponse(['ok' => true, 'orderId' => $ordId, 'created' => !$exists]);
 }
 
+// =========================================================================
+// MODO 0B: NOTIFICAR PEDIDO DE TIENDA ONLINE / WEBVIEW POR WHATSAPP (OCTUVIA)
+// =========================================================================
+if (isset($_GET['action']) && $_GET['action'] === 'notify_store_order') {
+    $ord = is_array($payload['order'] ?? null) ? $payload['order'] : null;
+    if (!$ord || empty($ord['customerPhone'])) {
+        sendResponse(['ok' => false, 'error' => 'Pedido o telefono faltante'], 400);
+    }
+    $ref = trim((string)($payload['ref'] ?? ($ord['culqiReference'] ?? 'TIENDA-ONLINE')));
+    if ($ref === '') $ref = 'TIENDA-ONLINE';
+    notifyWhatsAppOrderPaid($pdo, $ord, $ref);
+    sendResponse(['ok' => true, 'notified' => true]);
+}
+
 /**
  * Difunde el cambio de clave al bus SSE local/Node.
  */

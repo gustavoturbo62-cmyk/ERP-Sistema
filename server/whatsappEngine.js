@@ -325,7 +325,28 @@ function normalizeOctuviaInteractive(interactive) {
     };
   }
 
-  // Otros tipos interactivos nativos de Octuvia (cta_url, flow, location_request, etc.)
+  // Botón nativo CTA URL (Meta usa action.parameters.{display_text,url}; Octuvia usa cta_url.{display_text,url})
+  if (rawType === 'cta_url') {
+    const ctaSrc =
+      (interactive.cta_url && typeof interactive.cta_url === 'object' ? interactive.cta_url : null) ||
+      (interactive.action?.parameters && typeof interactive.action.parameters === 'object'
+        ? interactive.action.parameters
+        : {});
+    const displayText = String(ctaSrc.display_text || ctaSrc.label || 'Abrir Tienda').slice(0, 20);
+    const url = String(ctaSrc.url || '').trim();
+    return {
+      type: 'cta_url',
+      ...(headerText ? { header: headerText.slice(0, 60) } : {}),
+      body: bodyText.slice(0, 1024),
+      ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
+      cta_url: {
+        display_text: displayText,
+        url,
+      },
+    };
+  }
+
+  // Otros tipos interactivos nativos de Octuvia (flow, location_request, etc.)
   return {
     ...interactive,
     ...(bodyText ? { body: bodyText.slice(0, 1024) } : {}),
@@ -454,7 +475,7 @@ async function sendMetaGraphPayload(creds, payload) {
   return { ok: true, simulated: false, messageId: data?.messages?.[0]?.id, raw: data };
 }
 
-async function sendInteractiveOrText(creds, toPhone, text, interactiveType, options, replyToMessageId) {
+async function sendInteractiveOrText(creds, toPhone, text, interactiveType, options, replyToMessageId, extra = {}) {
   const cleanTo = normalizePhone(toPhone);
   if (!cleanTo) return { ok: false, error: 'Número de destino inválido' };
   const replyPatch = replyToMessageId
@@ -462,6 +483,35 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       ? { reply_to: String(replyToMessageId).trim() }
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
+
+  if (interactiveType === 'cta_url' && extra && extra.ctaUrl && /^https?:\/\//i.test(String(extra.ctaUrl).trim())) {
+    const cleanUrl = String(extra.ctaUrl).trim();
+    const cleanLabel = String(extra.ctaLabel || '🍕 Abrir Tienda').slice(0, 20);
+    const ctaRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'cta_url',
+        body: { text: String(text).slice(0, 1024) },
+        action: {
+          name: 'cta_url',
+          parameters: {
+            display_text: cleanLabel,
+            url: cleanUrl,
+          },
+        },
+      },
+    });
+    if (ctaRes && ctaRes.ok) return ctaRes;
+    // Fallback seguro a texto con enlace clickeable si el proveedor rechaza cta_url
+    return sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'text',
+      ...replyPatch,
+      text: { preview_url: true, body: `${String(text)}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
+    });
+  }
 
   if (interactiveType === 'buttons' && Array.isArray(options) && options.length > 0) {
     return sendMetaGraphPayload(creds, {
@@ -905,6 +955,30 @@ function evaluateAutoReplySchedule(cfg, conv, now = new Date()) {
   };
 }
 
+function buildPersonalizedStoreUrl(conv, baseStoreUrl) {
+  const cleanBase = String(baseStoreUrl || state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+    .trim()
+    .replace(/\/+$/, '');
+  try {
+    const u = new URL(cleanBase.startsWith('http') ? cleanBase : `https://${cleanBase}`);
+    u.searchParams.set('wa', '1');
+    if (conv?.customerPhone) u.searchParams.set('wa_phone', String(conv.customerPhone));
+    if (conv?.customerName && !String(conv.customerName).startsWith('+')) {
+      u.searchParams.set('wa_name', String(conv.customerName).slice(0, 60));
+    }
+    if (conv?.branchId) u.searchParams.set('branch', String(conv.branchId));
+    if (conv?.deliveryMode) u.searchParams.set('mode', conv.deliveryMode === 'pickup' ? 'pickup' : 'delivery');
+    if (conv?.deliveryAddress) u.searchParams.set('address', String(conv.deliveryAddress).slice(0, 160));
+    if (conv?.lastGps && Number.isFinite(conv.lastGps.lat) && Number.isFinite(conv.lastGps.lng)) {
+      u.searchParams.set('lat', Number(conv.lastGps.lat).toFixed(6));
+      u.searchParams.set('lng', Number(conv.lastGps.lng).toFixed(6));
+    }
+    return u.toString();
+  } catch {
+    return cleanBase;
+  }
+}
+
 function buildBotReply(conv, userInput, buttonId) {
   const cfg = state.config || {};
   const nodes = Array.isArray(cfg.flowNodes) ? cfg.flowNodes.filter((n) => n.enabled) : [];
@@ -917,17 +991,14 @@ function buildBotReply(conv, userInput, buttonId) {
     const selectedBranchId = buttonId.slice('branch:'.length);
     const branch = state.branches.find((b) => b.id === selectedBranchId);
     conv.branchId = selectedBranchId;
+    const modeLabel = conv.deliveryMode === 'pickup' ? 'Recojo en local' : 'Delivery';
+    const personalizedUrl = buildPersonalizedStoreUrl(conv, storeUrl);
     return {
-      text: `Perfecto, te atenderemos desde *${branch ? branch.name : selectedBranchId}*. ¿Qué deseas hacer ahora?`,
-      interactiveType: 'buttons',
-      options: [
-        {
-          id: salesMode === 'in_chat_order' ? 'node:order_catalog' : 'node:store_link',
-          label: salesMode === 'in_chat_order' ? 'Pedir por aquí' : 'Pedir en Tienda',
-        },
-        { id: 'node:order_status', label: 'Seguir mi pedido' },
-        { id: 'node:handoff', label: 'Hablar con asesor' },
-      ],
+      text: `✅ Perfecto, te atenderemos desde *${branch ? branch.name : selectedBranchId}* (${modeLabel}).\n\nToca el botón de abajo para abrir nuestra *Tienda Online* con tu sucursal ya seleccionada, armar tu pedido con fotos y extras, y pagar con *Tarjeta o Yape/Plin* 🍕🔥.`,
+      interactiveType: 'cta_url',
+      ctaUrl: personalizedUrl,
+      ctaLabel: '🍕 Abrir Tienda',
+      options: [],
     };
   }
 
@@ -1512,15 +1583,16 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (targetNode.type === 'store_link') {
+    const personalizedUrl = buildPersonalizedStoreUrl(conv, storeUrl);
     return {
       text: interpolateNodeText(
-        targetNode.messageBody || 'Haz tu pedido online y paga al instante aquí: {{link_tienda}}'
-      ),
-      interactiveType: 'buttons',
-      options: [
-        { id: 'node:order_status', label: 'Seguir pedido' },
-        { id: 'node:handoff', label: 'Hablar con asesor' },
-      ],
+        targetNode.messageBody ||
+          'Haz tu pedido online con fotos, combos y extras, y paga al instante con Tarjeta o Yape/Plin 🍕🔥:'
+      ).replace(storeUrl, personalizedUrl),
+      interactiveType: 'cta_url',
+      ctaUrl: personalizedUrl,
+      ctaLabel: '🍕 Abrir Tienda',
+      options: [],
     };
   }
 
@@ -2807,6 +2879,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             `${incomingLocation.lat.toFixed(5)}, ${incomingLocation.lng.toFixed(5)}`;
           const isPickupMode = conv.deliveryMode === 'pickup';
           conv.deliveryAddress = readableAddr;
+          conv.lastGps = { lat: incomingLocation.lat, lng: incomingLocation.lng };
           conv.pendingStep = null;
           if (gpsCov) {
             conv.branchId = gpsCov.branchId;
@@ -2838,14 +2911,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               ],
             };
           } else {
+            const personalizedUrl = buildPersonalizedStoreUrl(conv, state.config?.storefrontBaseUrl);
             reply = {
-              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Continuamos con tu pedido desde *${gpsCov ? gpsCov.branchName : 'nuestra sucursal'}*?`,
-              interactiveType: 'buttons',
-              options: [
-                { id: 'node:order_catalog', label: '🍕 Ver Carta y Pedir' },
-                { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
-                { id: 'node:handoff', label: 'Hablar con asesor' },
-              ],
+              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\nToca el botón para abrir nuestra *Tienda Online* con tu sucursal y dirección ya cargadas, elegir tus pizzas y pagar con *Tarjeta o Yape/Plin* 🍕🔥.`,
+              interactiveType: 'cta_url',
+              ctaUrl: personalizedUrl,
+              ctaLabel: '🍕 Abrir Tienda',
+              options: [],
             };
           }
         }
@@ -2921,7 +2993,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           fromPhone,
           reply.text,
           reply.interactiveType,
-          reply.options
+          reply.options,
+          null,
+          { ctaUrl: reply.ctaUrl, ctaLabel: reply.ctaLabel }
         );
         conv.messages.push({
           id: sendRes.messageId || `bot_${Date.now()}`,
