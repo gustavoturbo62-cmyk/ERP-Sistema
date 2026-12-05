@@ -1264,20 +1264,33 @@ function buildBotReply(conv, userInput, buttonId) {
     const orderCode = `WA-${String(Date.now()).slice(-4)}`;
     conv.linkedOrderNumber = orderCode;
     const summary = cartSnapshot.map(formatCartItemLine).join('\n');
+    const orderId = `ord_wa_${Date.now()}`;
+    const cleanStoreOrigin = String(storeUrl || '').replace(/\/+$/, '');
+    const paymentUrl = cleanStoreOrigin ? `${cleanStoreOrigin}/pagar/${encodeURIComponent(orderId)}` : '';
+    const nowOrderIso = new Date().toISOString();
+    const currentTags = Array.isArray(conv.tags) ? conv.tags : [];
+    if (!currentTags.includes('Pendiente Pago')) {
+      conv.tags = [...currentTags, 'Pendiente Pago'];
+    }
     const createdOrder = {
-      id: `ord_wa_${Date.now()}`,
+      id: orderId,
       orderNumber: orderCode,
       tenantId: conv.branchId || (assignedBranch && assignedBranch.id) || 'tenant-1',
       channel: isPickup ? 'pos-takeaway' : 'online',
+      status: 'pendiente',
+      paymentStatus: 'pendiente',
+      paymentMethod: 'culqi',
+      paymentLink: paymentUrl,
       customerName: conv.customerName || `+${conv.customerPhone}`,
       customerPhone: conv.customerPhone || '',
       deliveryAddress: finalAddress,
       deliveryReference: 'Pedido tomado por Bot WhatsApp (Octuvia)',
-      paymentMethod: 'yape_plin',
       subtotal,
       deliveryFee,
       total,
       estimatedMinutes: 30,
+      createdAt: nowOrderIso,
+      updatedAt: nowOrderIso,
       items: cartSnapshot.map((i, idx) => ({
         itemId: `wa_item_${Date.now()}_${idx}`,
         productId: i.productId,
@@ -1291,12 +1304,16 @@ function buildBotReply(conv, userInput, buttonId) {
       })),
     };
     conv.cart = [];
+    const paymentBlock = paymentUrl
+      ? `\n\n💳 *Paga aquí de forma segura (Tarjeta o Yape/Plin con Culqi):*\n${paymentUrl}\n\nApenas recibamos tu pago, te confirmaremos automáticamente por este chat y tu pedido pasará a cocina 🍕🔥.`
+      : '\n\nTe avisaremos por este mismo chat cada cambio de estado de tu pedido.';
     return {
-      text: `¡Pedido registrado *#${orderCode}*!\n\n${summary}\n🏪 *Sucursal:* ${assignedBranch ? assignedBranch.name : 'Principal'}\n📍 *Entrega:* ${finalAddress}${deliveryFee > 0 ? `\n🛵 *Delivery:* S/ ${deliveryFee.toFixed(2)}` : ''}\n💰 *Total:* S/ ${total.toFixed(2)}\n\nTe avisaremos por este mismo chat cada cambio de estado de tu pedido.`,
+      text: `🧾 *¡Pedido generado #${orderCode}!*\n\n${summary}\n🏪 *Sucursal:* ${assignedBranch ? assignedBranch.name : 'Principal'}\n📍 *Entrega:* ${finalAddress}${deliveryFee > 0 ? `\n🛵 *Delivery:* S/ ${deliveryFee.toFixed(2)}` : ''}\n💰 *Total a pagar:* S/ ${total.toFixed(2)}${paymentBlock}`,
       interactiveType: 'buttons',
       createdOrder,
       options: [
         { id: 'node:order_status', label: 'Ver estado' },
+        { id: 'node:handoff', label: 'Hablar con asesor' },
         { id: 'node:welcome', label: 'Menú principal' },
       ],
     };
@@ -2066,6 +2083,60 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
   }
 }
 
+async function persistWhatsAppOrderToPhp(order) {
+  if (!order || !order.id) return false;
+  const base = String(state.config?.storefrontBaseUrl || '').trim().replace(/\/+$/, '');
+  if (!base || !/^https?:\/\//i.test(base)) return false;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (process.env.ERP_REALTIME_SECRET) {
+      headers['X-ERP-Token'] = process.env.ERP_REALTIME_SECRET;
+    }
+    const resp = await fetch(`${base}/api/culqi-pay.php?action=register_wa_order`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ order }),
+    });
+    return resp.ok;
+  } catch (err) {
+    console.warn('[WhatsAppEngine] No se pudo registrar pedido WA en PHP:', err.message);
+    return false;
+  }
+}
+
+function findCoordinatesDeep(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 4) return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findCoordinatesDeep(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const latRaw = node.latitude ?? node.lat;
+  const lngRaw = node.longitude ?? node.lng ?? node.lon;
+  if (latRaw !== undefined && lngRaw !== undefined && latRaw !== null && lngRaw !== null && latRaw !== '' && lngRaw !== '') {
+    const lat = Number(latRaw);
+    const lng = Number(lngRaw);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return {
+        lat,
+        lng,
+        name: String(node.name || node.label || node.title || '').trim(),
+        address: String(node.address || node.formatted_address || '').trim(),
+      };
+    }
+  }
+  for (const key of Object.keys(node)) {
+    const val = node[key];
+    if (val && typeof val === 'object') {
+      const found = findCoordinatesDeep(val, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 async function reverseGeocodeLocation(lat, lng) {
   try {
     const resp = await fetch(
@@ -2522,7 +2593,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
 
     const profileName = String(obj.contact?.name || `+${fromPhone}`).trim();
     const content = obj.content || {};
-    const msgType = String(obj.type || 'text').toLowerCase();
+    const msgType = String(obj.type || obj.message_type || content.type || 'text').toLowerCase();
 
     let userText = '';
     let buttonId = '';
@@ -2531,8 +2602,32 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     let mediaFilename = null;
     let incomingLocation = null;
 
-    if (msgType === 'text') {
-      userText = String(content.text?.body || '');
+    // Detectar ubicación GPS antes de evaluar texto (Octuvia puede enviar lat/lng en content, content.location u obj.location)
+    const detectedCoords =
+      msgType === 'location' || content.location || obj.location
+        ? findCoordinatesDeep(content.location || obj.location || content) || findCoordinatesDeep(obj)
+        : null;
+
+    if (detectedCoords || msgType === 'location') {
+      const locLat = detectedCoords ? detectedCoords.lat : NaN;
+      const locLng = detectedCoords ? detectedCoords.lng : NaN;
+      let resolvedAddress = detectedCoords?.address || String(content.location?.address || content.address || '').trim();
+      if (!resolvedAddress && Number.isFinite(locLat) && Number.isFinite(locLng)) {
+        resolvedAddress = (await reverseGeocodeLocation(locLat, locLng)) || '';
+      }
+      if (Number.isFinite(locLat) && Number.isFinite(locLng)) {
+        incomingLocation = {
+          lat: locLat,
+          lng: locLng,
+          name: detectedCoords?.name || (resolvedAddress ? 'Ubicación detectada' : 'Ubicación compartida'),
+          address: resolvedAddress,
+        };
+        userText = `Ubicación compartida: ${incomingLocation.address || incomingLocation.name || `${locLat}, ${locLng}`}`;
+      } else {
+        userText = String(resolvedAddress || 'Ubicación compartida');
+      }
+    } else if (msgType === 'text') {
+      userText = String(content.text?.body || content.body || '');
     } else if (msgType === 'interactive' || msgType === 'interactive_reply' || msgType === 'flow_reply') {
       const inter =
         content.interactive_reply ||
@@ -2561,31 +2656,6 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     } else if (msgType === 'button') {
       buttonId = String(content.button?.payload || '');
       userText = String(content.button?.text || buttonId);
-    } else if (
-      msgType === 'location' ||
-      content.location ||
-      obj.location ||
-      ((content.latitude !== undefined || content.lat !== undefined) &&
-        (content.longitude !== undefined || content.lng !== undefined || content.lon !== undefined))
-    ) {
-      const rawLoc = content.location || obj.location || content || {};
-      const locLat = Number(rawLoc.latitude ?? rawLoc.lat ?? rawLoc.coordinates?.latitude ?? rawLoc.coordinates?.lat);
-      const locLng = Number(rawLoc.longitude ?? rawLoc.lng ?? rawLoc.lon ?? rawLoc.coordinates?.longitude ?? rawLoc.coordinates?.lng);
-      let resolvedAddress = String(rawLoc.address || '').trim();
-      if (!resolvedAddress && Number.isFinite(locLat) && Number.isFinite(locLng)) {
-        resolvedAddress = (await reverseGeocodeLocation(locLat, locLng)) || '';
-      }
-      if (Number.isFinite(locLat) && Number.isFinite(locLng)) {
-        incomingLocation = {
-          lat: locLat,
-          lng: locLng,
-          name: String(rawLoc.name || (resolvedAddress ? 'Ubicación detectada' : 'Ubicación compartida')),
-          address: resolvedAddress,
-        };
-        userText = `Ubicación compartida: ${incomingLocation.address || incomingLocation.name || `${locLat}, ${locLng}`}`;
-      } else {
-        userText = String(rawLoc.address || rawLoc.name || 'Ubicación compartida');
-      }
     } else if (msgType === 'image') {
       mediaType = 'image';
       mediaUrl = content.image?.url || content.url || null;
@@ -2789,6 +2859,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               state,
               nodeInstruction: flowReply.nodeInstruction || '',
               onOrderCreated: (newOrder) => {
+                void persistWhatsAppOrderToPhp(newOrder);
                 if (typeof broadcastSseEvent === 'function') {
                   broadcastSseEvent({
                     action: 'whatsapp_order_created',
@@ -2807,12 +2878,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           if (!reply) {
             const fallbackNode =
               (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+            const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
             reply = fallbackNode
               ? {
-                  text: String(fallbackNode.messageBody || '').replace(
-                    /\{\{link_tienda\}\}/g,
-                    state.config?.storefrontBaseUrl || ''
-                  ),
+                  text: String(fallbackNode.messageBody || '')
+                    .replace(/\{\{marca\}\}/gi, fbBrand)
+                    .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
+                    .replace(/\{\{link_tienda\}\}/gi, state.config?.storefrontBaseUrl || ''),
                   interactiveType: fallbackNode.interactionType || 'buttons',
                   options: (fallbackNode.options || []).map((o) => ({
                     id: `node:${o.nextNodeId}`,
@@ -2821,7 +2893,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                 }
               : null;
           }
-        } else {
+        } else if (!reply && flowReply) {
           reply = flowReply;
         }
       } else if (decision.action === 'away_reply') {
@@ -2848,6 +2920,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         });
         if (reply.createdOrder) {
           state.orders = [reply.createdOrder, ...(Array.isArray(state.orders) ? state.orders : [])].slice(0, 120);
+          void persistWhatsAppOrderToPhp(reply.createdOrder);
           if (typeof broadcastSseEvent === 'function') {
             broadcastSseEvent({
               action: 'whatsapp_order_created',

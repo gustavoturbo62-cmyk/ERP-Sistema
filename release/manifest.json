@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205021955",
-  "builtAt": "2026-12-05T02:19:55.666Z",
-  "commitSha": "0953d6c",
-  "message": "feat(whatsapp,flows): plantilla completa conectada de Pizzeria con Delivery/Recojo y sugerencia de sucursal mas cercana por GPS — release 20261205021343",
+  "buildId": "20261205023805",
+  "builtAt": "2026-12-05T02:38:05.568Z",
+  "commitSha": "a6b7d8c",
+  "message": "fix(whatsapp): leer ubicacion GPS directa de Octuvia sin volver al inicio e interpolar {{marca}} en nodos — release 20261205021955",
   "totalFiles": 140,
   "files": [
     {
@@ -27,8 +27,8 @@
     },
     {
       "path": "api/culqi-pay.php",
-      "sha256": "8856195f954e1c1224f7355187d763b4d30f66b11e5c702536064abd63fb27ec",
-      "size": 46014
+      "sha256": "62c8879f5bb5d5690b44f49803bcb52ce713707e64492110ececa4f5ae297729",
+      "size": 48915
     },
     {
       "path": "api/customer-auth.php",
@@ -697,8 +697,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "0161c1e7106180204bec4ce38ac6e4402d77a13852df304fea2229412c856cb7",
-      "size": 186046
+      "sha256": "11783a49616060cf16e0af91e9c4b831c1714f5371a55a07a35b707861f4e9f9",
+      "size": 189245
     },
     {
       "path": "sw.js",

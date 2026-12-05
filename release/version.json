@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205021955",
-  "builtAt": "2026-12-05T02:19:55.666Z",
-  "commitSha": "0953d6c",
-  "message": "feat(whatsapp,flows): plantilla completa conectada de Pizzeria con Delivery/Recojo y sugerencia de sucursal mas cercana por GPS — release 20261205021343",
+  "buildId": "20261205023805",
+  "builtAt": "2026-12-05T02:38:05.568Z",
+  "commitSha": "a6b7d8c",
+  "message": "fix(whatsapp): leer ubicacion GPS directa de Octuvia sin volver al inicio e interpolar {{marca}} en nodos — release 20261205021955",
   "totalFiles": 140,
-  "manifestSha256": "6b9c096d5de33066b497baabfcc6222cc515352a12b8a60a0b2b41614b2fa0b2"
+  "manifestSha256": "0acb67dd4b79a9091f5d1e9c84af4c610bf41e095f561426e9e5eb770a171ffd"
 }

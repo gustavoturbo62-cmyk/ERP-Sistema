@@ -26,6 +26,39 @@ if (!is_array($payload)) {
     sendResponse(['ok' => false, 'error' => 'JSON invalido'], 400);
 }
 
+// =========================================================================
+// MODO 0: REGISTRAR PEDIDO DE WHATSAPP EN MYSQL PARA /pagar/<orderId>
+// =========================================================================
+if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
+    $newOrd = is_array($payload['order'] ?? null) ? $payload['order'] : null;
+    if (!$newOrd || empty($newOrd['id']) || empty($newOrd['orderNumber'])) {
+        sendResponse(['ok' => false, 'error' => 'Pedido invalido'], 400);
+    }
+    $ordId = (string)$newOrd['id'];
+    if (strpos($ordId, 'ord_wa_') !== 0 && strpos((string)$newOrd['orderNumber'], 'WA-') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Solo pedidos WhatsApp permitidos en este endpoint'], 403);
+    }
+    $rawList = kvGet($pdo, 'kh_orders_list');
+    $ordersList = $rawList ? json_decode($rawList, true) : [];
+    if (!is_array($ordersList)) $ordersList = [];
+    $exists = false;
+    foreach ($ordersList as $existing) {
+        if (is_array($existing) && (string)($existing['id'] ?? '') === $ordId) {
+            $exists = true;
+            break;
+        }
+    }
+    if (!$exists) {
+        array_unshift($ordersList, $newOrd);
+        if (count($ordersList) > 600) {
+            $ordersList = array_slice($ordersList, 0, 600);
+        }
+        kvSet($pdo, 'kh_orders_list', json_encode($ordersList, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        notifyRealtimeBus('kh_orders_list', 'new_order');
+    }
+    sendResponse(['ok' => true, 'orderId' => $ordId, 'created' => !$exists]);
+}
+
 /**
  * Difunde el cambio de clave al bus SSE local/Node.
  */
@@ -105,9 +138,9 @@ function notifyWhatsAppOrderPaid(PDO $pdo, array $order, string $ref): void {
     $phone = preg_replace('/\D+/', '', (string)($order['customerPhone'] ?? ''));
     $orderNum = (string)($order['orderNumber'] ?? '#KH');
     $total = number_format((float)($order['total'] ?? 0), 2, '.', '');
-    $confirmText = "✅ *¡Pago confirmado!*\n"
+    $confirmText = "✅ *¡Pedido recibido y pago confirmado!*\n"
         . "Recibimos tu pago de *S/ {$total}* para el pedido *{$orderNum}* (Ref: `{$ref}`).\n"
-        . "Tu pedido acaba de pasar automáticamente a *Cocina* 🍕🔥. Te avisaremos apenas salga listo.";
+        . "Tu pedido acaba de pasar automáticamente a *Cocina* 🍕🔥. Te avisaremos por aquí apenas salga listo.";
 
     // 1. Actualizar hilo en kh_whatsapp_conversations_v1
     if ($phone !== '') {
@@ -146,7 +179,7 @@ function notifyWhatsAppOrderPaid(PDO $pdo, array $order, string $ref): void {
         }
     }
 
-    // 2. Enviar por Meta WhatsApp Cloud API si hay credenciales activas
+    // 2. Enviar por Octuvia API (prioridad) o Meta WhatsApp Cloud API si hay credenciales activas
     if ($phone === '') return;
     $waCfgRaw = kvGet($pdo, 'kh_whatsapp_config_v1');
     $waCfg = $waCfgRaw ? json_decode($waCfgRaw, true) : null;
@@ -160,17 +193,46 @@ function notifyWhatsAppOrderPaid(PDO $pdo, array $order, string $ref): void {
         $creds = $waCfg['branchCredentials'][$tenantId];
     } elseif (is_array($central) && !empty($central['enabled'])) {
         $creds = $central;
+    } elseif (is_array($central) && (!empty($central['octuviaApiKey']) || !empty($central['accessToken']))) {
+        $creds = $central;
     }
     if (!is_array($creds)) return;
-
-    $phoneNumberId = trim((string)($creds['phoneNumberId'] ?? ''));
-    $accessToken = trim((string)($creds['accessToken'] ?? ''));
-    $apiVersion = trim((string)($creds['apiVersion'] ?? 'v21.0')) ?: 'v21.0';
-    if ($phoneNumberId === '' || $accessToken === '') return;
 
     if (strlen($phone) === 9 && $phone[0] === '9') {
         $phone = '51' . $phone;
     }
+
+    // 2A. Octuvia API (https://api.octuvia.com/v1/messages)
+    $octuviaKey = trim((string)($creds['octuviaApiKey'] ?? ''));
+    $octuviaAccountId = trim((string)($creds['octuviaAccountId'] ?? ''));
+    if ($octuviaKey !== '' && $octuviaAccountId !== '' && function_exists('curl_init')) {
+        $octBody = json_encode([
+            'account_id' => $octuviaAccountId,
+            'to'         => '+' . ltrim($phone, '+'),
+            'type'       => 'text',
+            'text'       => ['body' => $confirmText],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $ch = curl_init('https://api.octuvia.com/v1/messages');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 8,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $octuviaKey,
+            ],
+            CURLOPT_POSTFIELDS     => $octBody,
+        ]);
+        @curl_exec($ch);
+        curl_close($ch);
+        return;
+    }
+
+    // 2B. Fallback Meta Cloud API
+    $phoneNumberId = trim((string)($creds['phoneNumberId'] ?? ''));
+    $accessToken = trim((string)($creds['accessToken'] ?? ''));
+    $apiVersion = trim((string)($creds['apiVersion'] ?? 'v21.0')) ?: 'v21.0';
+    if ($phoneNumberId === '' || $accessToken === '') return;
 
     $url = "https://graph.facebook.com/{$apiVersion}/{$phoneNumberId}/messages";
     $waBody = json_encode([
