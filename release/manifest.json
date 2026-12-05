@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205021343",
-  "builtAt": "2026-12-05T02:13:43.557Z",
-  "commitSha": "cc2a7f4",
-  "message": "feat(whatsapp,catalog): wizard nativo de tamanos, sub-opciones con logica condicional/anidadas y extras en WhatsApp + creacion real de pedidos WA en Pedidos/KDS — release 20261204230914",
+  "buildId": "20261205021955",
+  "builtAt": "2026-12-05T02:19:55.666Z",
+  "commitSha": "0953d6c",
+  "message": "feat(whatsapp,flows): plantilla completa conectada de Pizzeria con Delivery/Recojo y sugerencia de sucursal mas cercana por GPS — release 20261205021343",
   "totalFiles": 140,
   "files": [
     {
@@ -697,8 +697,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "c7137cca1ca37cff18f5c5afa0d16b827ab1dd9d2d129daeef788b726df6177c",
-      "size": 184040
+      "sha256": "0161c1e7106180204bec4ce38ac6e4402d77a13852df304fea2229412c856cb7",
+      "size": 186046
     },
     {
       "path": "sw.js",

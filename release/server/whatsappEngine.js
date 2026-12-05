@@ -1331,6 +1331,33 @@ function buildBotReply(conv, userInput, buttonId) {
     };
   }
 
+  const brandName =
+    String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
+  const customerFirstName = String(conv.customerName || 'Cliente').trim();
+  const interpolateNodeText = (raw) =>
+    String(raw || '')
+      .replace(/\{\{marca\}\}/gi, brandName)
+      .replace(/\{\{cliente\}\}/gi, customerFirstName)
+      .replace(/\{\{link_tienda\}\}/gi, storeUrl);
+
+  // 3b. Si el cliente estaba en el paso de enviar ubicación GPS pero escribió su dirección en texto
+  if (conv.pendingStep === 'awaiting_gps_for_branch' && !buttonId && rawText) {
+    const isMenuReset = /^(hola|buenas|inicio|menu|menú|salir|cancelar)$/i.test(lower);
+    if (!isMenuReset && rawText.length >= 4) {
+      conv.deliveryAddress = rawText;
+      conv.pendingStep = null;
+      return {
+        text: `📍 *Dirección registrada:* ${rawText}\n\nAhora elige la *sucursal más cercana* o pasa directo a nuestra carta:`,
+        interactiveType: 'buttons',
+        options: [
+          { id: 'node:branch_select', label: '🏪 Elegir sucursal' },
+          { id: 'node:order_catalog', label: '🍕 Ver Carta y Pedir' },
+          { id: 'node:handoff', label: 'Hablar con asesor' },
+        ],
+      };
+    }
+  }
+
   // 4. Navegación por nodo explícito o palabras clave
   let targetNode = null;
   if (buttonId && buttonId.startsWith('node:')) {
@@ -1384,7 +1411,9 @@ function buildBotReply(conv, userInput, buttonId) {
     const mins = Number(cfg.humanHandoffMinutes || 30);
     conv.pausedUntil = new Date(Date.now() + mins * 60_000).toISOString();
     return {
-      text: targetNode.messageBody || 'Te estoy comunicando con un asesor humano. En breve te responderán por este chat.',
+      text: interpolateNodeText(
+        targetNode.messageBody || 'Te estoy comunicando con un asesor humano. En breve te responderán por este chat.'
+      ),
       interactiveType: 'text',
       options: [],
     };
@@ -1393,7 +1422,9 @@ function buildBotReply(conv, userInput, buttonId) {
   if (targetNode.type === 'order_status') {
     conv.pendingStep = 'awaiting_order_lookup';
     return {
-      text: targetNode.messageBody || 'Por favor indícame tu *número de pedido* para consultar su estado en cocina o delivery.',
+      text: interpolateNodeText(
+        targetNode.messageBody || 'Por favor indícame tu *número de pedido* para consultar su estado en cocina o delivery.'
+      ),
       interactiveType: 'text',
       options: [],
     };
@@ -1407,9 +1438,10 @@ function buildBotReply(conv, userInput, buttonId) {
       if (!currentTags.includes(targetNode.autoTag)) conv.tags = [...currentTags, targetNode.autoTag];
     }
     return {
-      text:
+      text: interpolateNodeText(
         targetNode.messageBody ||
-        '🛵 Compártenos tu *ubicación GPS* (clip 📎 → Ubicación) para asignarte el local más cercano y calcular tu delivery.',
+        '🛵 Compártenos tu *ubicación GPS* (clip 📎 → Ubicación) para asignarte el local más cercano y calcular tu delivery.'
+      ),
       interactiveType: targetNode.options?.length > 0 ? 'buttons' : 'text',
       options: (targetNode.options || []).slice(0, 3).map((o) => ({
         id: `node:${o.nextNodeId}`,
@@ -1423,9 +1455,10 @@ function buildBotReply(conv, userInput, buttonId) {
     if (conv.deliveryMode === 'pickup') conv.deliveryFee = 0;
     if (state.branches.length > 0) {
       return {
-        text:
+        text: interpolateNodeText(
           targetNode.messageBody ||
-          '🏪 Selecciona tu *sucursal más cercana* (o compárteme tu ubicación GPS 📎 para sugerirte la mejor):',
+          '🏪 Selecciona tu *sucursal más cercana* (o compárteme tu ubicación GPS 📎 para sugerirte la mejor):'
+        ),
         interactiveType: 'list',
         options: state.branches.slice(0, 10).map((b) => ({
           id: `branch:${b.id}`,
@@ -1450,7 +1483,7 @@ function buildBotReply(conv, userInput, buttonId) {
     const items = state.catalog.slice(0, 8);
     if (items.length > 0) {
       return {
-        text: targetNode.messageBody || 'Elige los productos que deseas agregar a tu pedido:',
+        text: interpolateNodeText(targetNode.messageBody || 'Elige los productos que deseas agregar a tu pedido:'),
         interactiveType: 'list',
         options: items.map((p) => ({
           id: `add_prod:${p.id}`,
@@ -1463,9 +1496,8 @@ function buildBotReply(conv, userInput, buttonId) {
 
   if (targetNode.type === 'store_link') {
     return {
-      text: (targetNode.messageBody || 'Haz tu pedido online y paga al instante aquí: {{link_tienda}}').replace(
-        /\{\{link_tienda\}\}/g,
-        storeUrl
+      text: interpolateNodeText(
+        targetNode.messageBody || 'Haz tu pedido online y paga al instante aquí: {{link_tienda}}'
       ),
       interactiveType: 'buttons',
       options: [
@@ -1476,7 +1508,7 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   return {
-    text: String(targetNode.messageBody || '').replace(/\{\{link_tienda\}\}/g, storeUrl),
+    text: interpolateNodeText(targetNode.messageBody || ''),
     interactiveType: targetNode.interactionType || 'buttons',
     options: (targetNode.options || []).map((o) => ({
       id: `node:${o.nextNodeId}`,
@@ -2529,20 +2561,31 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     } else if (msgType === 'button') {
       buttonId = String(content.button?.payload || '');
       userText = String(content.button?.text || buttonId);
-    } else if (msgType === 'location' && content.location) {
-      const locLat = Number(content.location.latitude);
-      const locLng = Number(content.location.longitude);
-      let resolvedAddress = content.location.address || '';
+    } else if (
+      msgType === 'location' ||
+      content.location ||
+      obj.location ||
+      ((content.latitude !== undefined || content.lat !== undefined) &&
+        (content.longitude !== undefined || content.lng !== undefined || content.lon !== undefined))
+    ) {
+      const rawLoc = content.location || obj.location || content || {};
+      const locLat = Number(rawLoc.latitude ?? rawLoc.lat ?? rawLoc.coordinates?.latitude ?? rawLoc.coordinates?.lat);
+      const locLng = Number(rawLoc.longitude ?? rawLoc.lng ?? rawLoc.lon ?? rawLoc.coordinates?.longitude ?? rawLoc.coordinates?.lng);
+      let resolvedAddress = String(rawLoc.address || '').trim();
       if (!resolvedAddress && Number.isFinite(locLat) && Number.isFinite(locLng)) {
         resolvedAddress = (await reverseGeocodeLocation(locLat, locLng)) || '';
       }
-      incomingLocation = {
-        lat: locLat,
-        lng: locLng,
-        name: content.location.name || (resolvedAddress ? 'Ubicación detectada' : 'Ubicación compartida'),
-        address: resolvedAddress,
-      };
-      userText = `Ubicación compartida: ${incomingLocation.address || incomingLocation.name || `${locLat}, ${locLng}`}`;
+      if (Number.isFinite(locLat) && Number.isFinite(locLng)) {
+        incomingLocation = {
+          lat: locLat,
+          lng: locLng,
+          name: String(rawLoc.name || (resolvedAddress ? 'Ubicación detectada' : 'Ubicación compartida')),
+          address: resolvedAddress,
+        };
+        userText = `Ubicación compartida: ${incomingLocation.address || incomingLocation.name || `${locLat}, ${locLng}`}`;
+      } else {
+        userText = String(rawLoc.address || rawLoc.name || 'Ubicación compartida');
+      }
     } else if (msgType === 'image') {
       mediaType = 'image';
       mediaUrl = content.image?.url || content.url || null;
@@ -2688,7 +2731,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             (mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(mediaUrl)) ||
             (mediaType === 'image' && Boolean(aiCfg.enablePaymentVoucherVision) && Boolean(mediaUrl)));
 
-        if (incomingLocation && !wantsMultimodalAi) {
+        if (incomingLocation && (!wantsMultimodalAi || conv.pendingStep === 'awaiting_gps_for_branch')) {
           const gpsCov = evaluateGpsAgainstBranches(incomingLocation.lat, incomingLocation.lng);
           const readableAddr =
             incomingLocation.address ||
