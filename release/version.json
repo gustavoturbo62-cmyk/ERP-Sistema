@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205030159",
-  "builtAt": "2026-12-05T03:01:59.385Z",
-  "commitSha": "3e134e0",
-  "message": "fix(whatsapp): priorizar siempre detector GPS determinista sobre Agente IA y confirmar pedido con carrito activo — release 20261205025417",
+  "buildId": "20261205032144",
+  "builtAt": "2026-12-05T03:21:44.714Z",
+  "commitSha": "be537ba",
+  "message": "feat(whatsapp,store): boton nativo cta_url WebView hacia Tienda Online con sucursal, GPS, telefono y confirmacion Octuvia — release 20261205030159",
   "totalFiles": 140,
-  "manifestSha256": "9792a348bffa681050ccc3dac19c729866d91be7791a22921d4ee6e52f190db5"
+  "manifestSha256": "8249efac460adf31081866ce9730667b9e0537b27a4c5c6bf5b479a4c217ec5b"
 }

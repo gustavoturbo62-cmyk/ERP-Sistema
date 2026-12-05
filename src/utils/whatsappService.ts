@@ -1713,7 +1713,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   const creds = resolveActiveCredentials(config, params.order.tenantId);
   const vars: Record<string, string> = {
     cliente: params.order.customerName || 'Cliente',
-    pedido: params.order.orderNumber,
+    pedido: String(params.order.orderNumber || '').replace(/^#+/, ''),
     sucursal: params.branchName || params.order.tenantId,
     total: Number(params.order.total || 0).toFixed(2),
     repartidor: params.order.assignedDriverName || 'Repartidor asignado',

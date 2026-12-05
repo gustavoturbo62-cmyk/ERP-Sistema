@@ -1390,18 +1390,62 @@ function buildBotReply(conv, userInput, buttonId) {
     };
   }
 
+  // Helper: formatear estado real de un pedido (respetando pendiente de pago)
+  const formatOrderStatusLine = (o) => {
+    const cleanNum = String(o.orderNumber || o.id || '').replace(/^#+/, '');
+    const isUnpaid =
+      o.paymentStatus === 'pendiente' &&
+      (o.status === 'pendiente' || o.paymentMethod === 'culqi' || String(o.id || '').startsWith('ord_wa_'));
+    const statusLabels = {
+      pendiente: '⏳ Pendiente de pago',
+      recibido: '📥 Recibido (en cola de cocina)',
+      en_cocina: '👨‍🍳 En preparación (Cocina)',
+      en_horno: '🔥 En el horno',
+      listo: '✅ Listo para despacho / recojo',
+      en_ruta: '🛵 En camino hacia tu dirección',
+      entregado: '🎉 Entregado',
+      cancelado: '❌ Cancelado',
+    };
+    const label = isUnpaid
+      ? '⏳ Pendiente de pago'
+      : statusLabels[String(o.status || 'recibido')] || String(o.status || 'recibido').replace(/_/g, ' ').toUpperCase();
+    const cleanOrigin = String(storeUrl || '').replace(/\/+$/, '');
+    const payUrl = isUnpaid
+      ? o.paymentLink || (cleanOrigin && o.id ? `${cleanOrigin}/pagar/${encodeURIComponent(o.id)}` : '')
+      : '';
+    return `• *#${cleanNum}* — ${label}\n  💰 Total: S/ ${Number(o.total || 0).toFixed(2)}${payUrl ? `\n  💳 *Link de pago:* ${payUrl}` : ''}`;
+  };
+
+  const findCustomerOrders = () => {
+    const myPhone = normalizePhone(conv.customerPhone);
+    const myLast9 = myPhone.slice(-9);
+    const linked = String(conv.linkedOrderNumber || '').replace(/^#+/, '');
+    const allMatches = (Array.isArray(state.orders) ? state.orders : []).filter((o) => {
+      if (!o) return false;
+      const oPhone = normalizePhone(o.customerPhone);
+      const oNum = String(o.orderNumber || '').replace(/^#+/, '');
+      if (linked && oNum && oNum === linked) return true;
+      if (myLast9.length >= 7 && oPhone && oPhone.slice(-9) === myLast9) return true;
+      return false;
+    });
+    const active = allMatches.filter((o) => !['entregado', 'cancelado'].includes(String(o.status || '')));
+    return active.length > 0 ? active.slice(0, 3) : allMatches.slice(0, 2);
+  };
+
   // 3. Consulta de estado de pedido
   if (conv.pendingStep === 'awaiting_order_lookup' || lower.includes('#') || /^ped[- ]?\d+/i.test(lower)) {
     conv.pendingStep = null;
     const digits = lower.replace(/\D/g, '');
-    const matched = state.orders.find((o) => {
+    const myPhone = normalizePhone(conv.customerPhone);
+    const myLast9 = myPhone.slice(-9);
+    const matched = (Array.isArray(state.orders) ? state.orders : []).find((o) => {
       const oNum = String(o.orderNumber || '').replace(/\D/g, '');
       const oPhone = normalizePhone(o.customerPhone);
-      return (digits && oNum && oNum.endsWith(digits)) || (oPhone && oPhone === normalizePhone(conv.customerPhone));
+      return (digits && oNum && oNum.endsWith(digits)) || (myLast9.length >= 7 && oPhone && oPhone.slice(-9) === myLast9);
     });
     if (matched) {
       return {
-        text: `Tu pedido *${matched.orderNumber}* está actualmente en estado: *${String(matched.status || 'recibido').replace(/_/g, ' ').toUpperCase()}*.\nTotal: S/ ${Number(matched.total || 0).toFixed(2)}.`,
+        text: `📦 *Estado de tu pedido:*\n\n${formatOrderStatusLine(matched)}`,
         interactiveType: 'buttons',
         options: [
           { id: 'node:welcome', label: 'Menú principal' },
@@ -1508,10 +1552,24 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (targetNode.type === 'order_status') {
+    const customerOrders = findCustomerOrders();
+    if (customerOrders.length > 0) {
+      conv.pendingStep = null;
+      const lines = customerOrders.map(formatOrderStatusLine).join('\n\n');
+      return {
+        text: `📦 *Tus pedidos recientes detectados automáticamente:*\n\n${lines}\n\nSi buscas otro pedido distinto, también puedes escribir su número.`,
+        interactiveType: 'buttons',
+        options: [
+          { id: 'node:order_status', label: '🔄 Actualizar estado' },
+          { id: 'node:handoff', label: 'Hablar con asesor' },
+          { id: 'node:welcome', label: 'Menú principal' },
+        ],
+      };
+    }
     conv.pendingStep = 'awaiting_order_lookup';
     return {
       text: interpolateNodeText(
-        targetNode.messageBody || 'Por favor indícame tu *número de pedido* para consultar su estado en cocina o delivery.'
+        targetNode.messageBody || 'No encontré pedidos activos asociados a tu número. Indícame tu *número de pedido* para consultarlo:'
       ),
       interactiveType: 'text',
       options: [],

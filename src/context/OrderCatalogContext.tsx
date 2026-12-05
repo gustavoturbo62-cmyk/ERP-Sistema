@@ -1541,12 +1541,17 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     );
 
     const branchForWa = tenants.find((t) => t.id === newOrder.tenantId)?.name || activeTenant.name;
-    void notifyOrderStatusViaWhatsApp({
-      order: newOrder,
-      status: 'recibido',
-      branchName: branchForWa,
-      brandName: customization.appName,
-    });
+    const isUnpaidOnlinePayment =
+      newOrder.paymentStatus === 'pendiente' &&
+      (newOrder.paymentMethod === 'culqi' || String(newOrder.id || '').startsWith('ord_wa_'));
+    if (!isUnpaidOnlinePayment) {
+      void notifyOrderStatusViaWhatsApp({
+        order: newOrder,
+        status: 'recibido',
+        branchName: branchForWa,
+        brandName: customization.appName,
+      });
+    }
 
     return newOrder;
   };
@@ -1571,20 +1576,26 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const resolvedTenantId = tenants.some((t) => t.id === incoming.tenantId)
         ? String(incoming.tenantId)
         : activeTenant.id;
-      createOrderRef.current({
+      const nowIso = new Date().toISOString();
+      const waOrder: Order = {
+        id: String(incoming.id || `ord_wa_${Date.now()}`),
+        orderNumber: String(incoming.orderNumber),
         tenantId: resolvedTenantId,
         channel: incoming.channel === 'pos-takeaway' ? 'pos-takeaway' : 'online',
+        status: incoming.paymentStatus === 'pagado' ? 'recibido' : ('recibido' as OrderStatus),
         customerName: String(incoming.customerName || 'Cliente WhatsApp'),
         customerPhone: String(incoming.customerPhone || ''),
         deliveryAddress: String(incoming.deliveryAddress || 'Por confirmar'),
-        deliveryReference: String(incoming.deliveryReference || 'Pedido tomado por Agente IA WhatsApp'),
-        paymentMethod: incoming.paymentMethod || 'yape_plin',
-        paymentStatus: 'pendiente',
+        deliveryReference: String(incoming.deliveryReference || 'Pedido tomado por Bot WhatsApp'),
+        paymentMethod: incoming.paymentMethod || 'culqi',
+        paymentStatus: incoming.paymentStatus === 'pagado' ? 'pagado' : 'pendiente',
         subtotal: Number(incoming.subtotal || incoming.total || 0),
         deliveryFee: Number(incoming.deliveryFee || 0),
         discount: 0,
         total: Number(incoming.total || 0),
         estimatedMinutes: Number(incoming.estimatedMinutes || 35),
+        createdAt: String(incoming.createdAt || nowIso),
+        updatedAt: String(incoming.updatedAt || nowIso),
         items: incoming.items.map((item: {
           itemId?: string;
           productId: string;
@@ -1607,7 +1618,19 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
           quantity: Number(item.quantity || 1),
           totalPrice: Number(item.totalPrice ?? Number(item.unitPrice || 0) * Number(item.quantity || 1)),
         })),
+      };
+      persistAndSyncOrders((prev) => {
+        if (prev.some((o) => o.id === waOrder.id || o.orderNumber === waOrder.orderNumber)) {
+          return prev;
+        }
+        return [waOrder, ...prev];
       });
+      dispatchToast(
+        'Nuevo Pedido WhatsApp',
+        `${waOrder.orderNumber} (${waOrder.paymentStatus === 'pagado' ? 'Pagado' : 'Pendiente de pago'}) registrado en Pedidos.`,
+        'info',
+        { scope: 'admin' }
+      );
     };
 
     window.addEventListener('kh-sse-whatsapp-order-created', handleWaOrder);
