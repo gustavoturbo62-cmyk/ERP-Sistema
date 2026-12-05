@@ -2602,11 +2602,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     let mediaFilename = null;
     let incomingLocation = null;
 
-    // Detectar ubicación GPS antes de evaluar texto (Octuvia puede enviar lat/lng en content, content.location u obj.location)
+    // Detectar ubicación GPS de forma incondicional antes de evaluar texto (cualquier estructura de Octuvia)
     const detectedCoords =
-      msgType === 'location' || content.location || obj.location
-        ? findCoordinatesDeep(content.location || obj.location || content) || findCoordinatesDeep(obj)
-        : null;
+      findCoordinatesDeep(content.location || obj.location || content) ||
+      (msgType === 'location' ? findCoordinatesDeep(obj) : null);
 
     if (detectedCoords || msgType === 'location') {
       const locLat = detectedCoords ? detectedCoords.lat : NaN;
@@ -2797,11 +2796,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         const aiCfg = (state.config && state.config.aiAgent) || {};
         const wantsMultimodalAi =
           aiCfg.enabled &&
-          (Boolean(incomingLocation) ||
-            (mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(mediaUrl)) ||
+          ((mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(mediaUrl)) ||
             (mediaType === 'image' && Boolean(aiCfg.enablePaymentVoucherVision) && Boolean(mediaUrl)));
 
-        if (incomingLocation && (!wantsMultimodalAi || conv.pendingStep === 'awaiting_gps_for_branch')) {
+        if (incomingLocation) {
           const gpsCov = evaluateGpsAgainstBranches(incomingLocation.lat, incomingLocation.lng);
           const readableAddr =
             incomingLocation.address ||
@@ -2825,15 +2823,31 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                 ? `\n✅ *Sucursal sugerida:* *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}${altLines}`
                 : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera del radio habitual de ${gpsCov.maxKm} km). Un asesor puede confirmar cobertura.${altLines}`
             : '';
-          reply = {
-            text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Continuamos con tu pedido desde *${gpsCov ? gpsCov.branchName : 'nuestra sucursal'}*?`,
-            interactiveType: 'buttons',
-            options: [
-              { id: 'node:order_catalog', label: '🍕 Ver Carta y Pedir' },
-              { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
-              { id: 'node:handoff', label: 'Hablar con asesor' },
-            ],
-          };
+
+          if (Array.isArray(conv.cart) && conv.cart.length > 0) {
+            const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0);
+            const fee = isPickupMode ? 0 : Number(conv.deliveryFee || 0);
+            const total = subtotal + fee;
+            reply = {
+              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n🧾 *Resumen de tu pedido:*\nSubtotal: S/ ${subtotal.toFixed(2)}${fee > 0 ? `\nDelivery: S/ ${fee.toFixed(2)}` : ''}\n💰 *Total: S/ ${total.toFixed(2)}*\n\nToca *Confirmar y Pagar* para generar tu link de pago.`,
+              interactiveType: 'buttons',
+              options: [
+                { id: 'action:finalize_order', label: '✅ Confirmar y Pagar' },
+                { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
+                { id: 'node:order_catalog', label: 'Agregar más' },
+              ],
+            };
+          } else {
+            reply = {
+              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Continuamos con tu pedido desde *${gpsCov ? gpsCov.branchName : 'nuestra sucursal'}*?`,
+              interactiveType: 'buttons',
+              options: [
+                { id: 'node:order_catalog', label: '🍕 Ver Carta y Pedir' },
+                { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
+                { id: 'node:handoff', label: 'Hablar con asesor' },
+              ],
+            };
+          }
         }
 
         const flowReply = reply

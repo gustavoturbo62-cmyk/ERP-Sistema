@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205023805",
-  "builtAt": "2026-12-05T02:38:05.568Z",
-  "commitSha": "a6b7d8c",
-  "message": "fix(whatsapp): leer ubicacion GPS directa de Octuvia sin volver al inicio e interpolar {{marca}} en nodos — release 20261205021955",
+  "buildId": "20261205025417",
+  "builtAt": "2026-12-05T02:54:17.964Z",
+  "commitSha": "0cb16e5",
+  "message": "fix(whatsapp,culqi): corregir respuesta GPS sobrescrita por flowReply + link de pago /pagar y confirmacion Culqi via Octuvia — release 20261205023805",
   "totalFiles": 140,
-  "manifestSha256": "0acb67dd4b79a9091f5d1e9c84af4c610bf41e095f561426e9e5eb770a171ffd"
+  "manifestSha256": "8896a21117f084ebb255d5a9f21eca52dd5547ba7d0ab4fb3ccb659b1ab0598c"
 }
