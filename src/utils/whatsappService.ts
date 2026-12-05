@@ -187,25 +187,71 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     enabled: true,
     triggerKeywords: ['hola', 'buenas', 'inicio', 'menu', 'menú', 'hi'],
     messageBody:
-      '¡Hola! Soy el asistente virtual de *{{marca}}*. Estoy aquí para ayudarte las 24 h. ¿Qué deseas hacer hoy?',
+      '¡Hola! Bienvenido a *{{marca}}* 🍕🔥\nEstoy aquí para ayudarte las 24 h. ¿Qué deseas hacer hoy?',
     interactionType: 'buttons',
-    position: { x: 40, y: 170 },
+    position: { x: 40, y: 200 },
     options: [
-      { id: 'opt_order', label: 'Hacer un pedido', nextNodeId: 'order_catalog' },
+      { id: 'opt_order', label: 'Hacer un pedido', nextNodeId: 'delivery_or_pickup' },
       { id: 'opt_track', label: 'Seguir mi pedido', nextNodeId: 'order_status' },
       { id: 'opt_agent', label: 'Hablar con asesor', nextNodeId: 'handoff' },
     ],
   },
   {
-    id: 'order_catalog',
-    title: 'Catálogo / Toma de Pedido',
-    type: 'order_catalog',
+    id: 'delivery_or_pickup',
+    title: '¿Delivery o Recojo?',
+    type: 'custom',
     enabled: true,
     triggerKeywords: ['pedir', 'pizza', 'carta', 'catalogo', 'catálogo', 'comprar', 'ordenar'],
     messageBody:
-      'Aquí tienes nuestros productos destacados disponibles hoy. Selecciona el que deseas agregar a tu pedido:',
+      '¡Excelente! Antes de ver la carta, indícame cómo deseas recibir tu pedido para asignarte el local más cercano:',
+    interactionType: 'buttons',
+    position: { x: 400, y: 30 },
+    options: [
+      { id: 'opt_mode_delivery', label: '🛵 Delivery (GPS)', nextNodeId: 'request_location' },
+      { id: 'opt_mode_pickup', label: '🏪 Recojo en local', nextNodeId: 'branch_select' },
+      { id: 'opt_mode_store', label: '🌐 Tienda Online', nextNodeId: 'store_link' },
+    ],
+  },
+  {
+    id: 'request_location',
+    title: 'Ubicación GPS (Delivery)',
+    type: 'request_location',
+    enabled: true,
+    triggerKeywords: ['delivery', 'envio', 'envío', 'cobertura', 'domicilio'],
+    messageBody:
+      '🛵 Compártenos tu *ubicación GPS* (toca el clip 📎 → *Ubicación* → *Enviar ubicación actual*) para detectar tu *sucursal más cercana*, validar cobertura y calcular el costo de envío.',
+    interactionType: 'buttons',
+    autoTag: 'Delivery',
+    position: { x: 780, y: 20 },
+    options: [
+      { id: 'opt_loc_branch', label: 'Elegir local manual', nextNodeId: 'branch_select' },
+      { id: 'opt_loc_cat', label: 'Ver Carta directo', nextNodeId: 'order_catalog' },
+    ],
+  },
+  {
+    id: 'branch_select',
+    title: 'Selector de Sucursal',
+    type: 'branch_select',
+    enabled: true,
+    triggerKeywords: ['sucursal', 'local', 'sede', 'recojo', 'recoger'],
+    messageBody:
+      '🏪 Elige el local donde deseas *recoger o pedir* (o envíame tu *ubicación GPS* 📎 para sugerirte el más cercano):',
     interactionType: 'list',
-    position: { x: 410, y: 30 },
+    position: { x: 780, y: 230 },
+    options: [
+      { id: 'opt_br_cat', label: 'Ver Carta y Promos', nextNodeId: 'order_catalog' },
+    ],
+  },
+  {
+    id: 'order_catalog',
+    title: 'Carta y Promos (Pedidos)',
+    type: 'order_catalog',
+    enabled: true,
+    triggerKeywords: ['promos', 'promociones', 'combos', 'ver carta'],
+    messageBody:
+      '🍕 Aquí tienes nuestras pizzas y promociones disponibles hoy. Al elegir una, podrás seleccionar tamaño, sabores/sub-opciones y extras:',
+    interactionType: 'list',
+    position: { x: 1160, y: 110 },
     options: [
       { id: 'opt_cat_store', label: 'Ver Tienda Online', nextNodeId: 'store_link' },
     ],
@@ -217,12 +263,12 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     enabled: true,
     triggerKeywords: ['tienda', 'web', 'link', 'pagar', 'online'],
     messageBody:
-      'Puedes ver toda nuestra carta con fotos, elegir promociones y pagar al instante desde nuestra tienda online:\n{{link_tienda}}',
+      'Puedes ver toda nuestra carta con fotos, armar pizzas mitad y mitad y pagar con Yape o Tarjeta al instante desde aquí:\n{{link_tienda}}',
     interactionType: 'buttons',
-    position: { x: 780, y: 30 },
+    position: { x: 780, y: 440 },
     options: [
       { id: 'opt_track_2', label: 'Seguir mi pedido', nextNodeId: 'order_status' },
-      { id: 'opt_faq_2', label: 'Horarios y sedes', nextNodeId: 'faq' },
+      { id: 'opt_faq_2', label: 'Horarios y pagos', nextNodeId: 'faq' },
     ],
   },
   {
@@ -232,9 +278,9 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     enabled: true,
     triggerKeywords: ['pedido', 'seguimiento', 'estado', 'donde esta', 'dónde está', 'demora'],
     messageBody:
-      'Con gusto reviso tu pedido en tiempo real. Por favor indícame tu *número de pedido* (ejemplo: 1024).',
+      '📦 Con gusto reviso tu pedido en tiempo real. Por favor indícame tu *número de pedido* (ejemplo: 1024).',
     interactionType: 'text',
-    position: { x: 410, y: 220 },
+    position: { x: 400, y: 270 },
     options: [],
   },
   {
@@ -242,13 +288,13 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     title: 'Horarios, Delivery y FAQ',
     type: 'faq',
     enabled: true,
-    triggerKeywords: ['horario', 'horarios', 'direccion', 'dirección', 'ubicacion', 'ubicación', 'delivery', 'yape', 'pago'],
+    triggerKeywords: ['horario', 'horarios', 'direccion', 'dirección', 'ubicacion', 'ubicación', 'yape', 'pago'],
     messageBody:
       '*Horario de atención:* Lunes a Domingo de 12:00 p.m. a 11:00 p.m.\n*Medios de pago:* Yape, Plin, Tarjeta, Transferencia y Efectivo.\n*Delivery:* Cobertura rápida desde tu sucursal más cercana.',
     interactionType: 'buttons',
-    position: { x: 780, y: 250 },
+    position: { x: 1160, y: 370 },
     options: [
-      { id: 'opt_order_faq', label: 'Hacer un pedido', nextNodeId: 'order_catalog' },
+      { id: 'opt_order_faq', label: 'Hacer un pedido', nextNodeId: 'delivery_or_pickup' },
       { id: 'opt_home_faq', label: 'Menú principal', nextNodeId: 'welcome' },
     ],
   },
@@ -259,9 +305,9 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     enabled: true,
     triggerKeywords: ['asesor', 'humano', 'persona', 'reclamo', 'ayuda', 'soporte'],
     messageBody:
-      'Perfecto, he pausado el asistente automático y notifiqué a nuestro equipo. Un asesor te responderá en breve por este mismo chat.',
+      '👨‍💻 Perfecto, he pausado el asistente automático y notifiqué a nuestro equipo. Un asesor te responderá en breve por este mismo chat.',
     interactionType: 'text',
-    position: { x: 410, y: 390 },
+    position: { x: 400, y: 460 },
     options: [],
   },
 ];

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261204230914",
-  "builtAt": "2026-12-04T23:09:14.524Z",
-  "commitSha": "980a70f",
-  "message": "fix(orders,whatsapp,gps): normalizar tenantId de pedidos WA para visibilidad en Pedidos, fallback de seguimiento automatico al hilo y lectura GPS con geocodificacion + ficha CRM — release 20261204224036",
+  "buildId": "20261205021343",
+  "builtAt": "2026-12-05T02:13:43.557Z",
+  "commitSha": "cc2a7f4",
+  "message": "feat(whatsapp,catalog): wizard nativo de tamanos, sub-opciones con logica condicional/anidadas y extras en WhatsApp + creacion real de pedidos WA en Pedidos/KDS — release 20261204230914",
   "totalFiles": 140,
-  "manifestSha256": "9c43f8aefd6a390926268400a800f5c9da9284260704f84226214e3557c50f16"
+  "manifestSha256": "3517399ceb1761e7a9cd1b45283976847b9d8c7b265dc4ae9c194e7ba01fc3d7"
 }

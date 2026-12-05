@@ -1198,6 +1198,29 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (buttonId === 'action:confirm_cart') {
+    const cartSnapshot = Array.isArray(conv.cart) ? conv.cart : [];
+    const subTotal = cartSnapshot.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const assignedBranch = state.branches.find((b) => b.id === conv.branchId) || state.branches[0];
+    const isPickupMode = conv.deliveryMode === 'pickup';
+    const knownAddress = isPickupMode
+      ? `Recojo en tienda — ${assignedBranch ? assignedBranch.name : 'Local principal'}`
+      : conv.deliveryAddress || '';
+
+    if (knownAddress) {
+      const fee = isPickupMode ? 0 : Number(conv.deliveryFee || 0);
+      const grandTotal = subTotal + fee;
+      const summary = cartSnapshot.map(formatCartItemLine).join('\n');
+      return {
+        text: `📋 *Resumen de tu pedido:*\n${summary}\n\n🏪 *Sucursal:* ${assignedBranch ? assignedBranch.name : 'Principal'}\n📍 *Entrega:* ${knownAddress}${fee > 0 ? `\n🛵 *Delivery:* S/ ${fee.toFixed(2)}` : ''}\n💰 *Total:* S/ ${grandTotal.toFixed(2)}\n\n¿Confirmamos tu pedido ahora?`,
+        interactiveType: 'buttons',
+        options: [
+          { id: 'action:finalize_order', label: '✅ Confirmar pedido' },
+          { id: 'action:change_address', label: '✏️ Cambiar dirección' },
+          { id: 'node:order_catalog', label: 'Agregar más' },
+        ],
+      };
+    }
+
     conv.pendingStep = 'awaiting_address';
     return {
       text: 'Excelente. Por favor envíame tu *dirección de entrega y referencia* o comparte tu *ubicación GPS* (o escribe *"Recojo en tienda"*).',
@@ -1206,26 +1229,53 @@ function buildBotReply(conv, userInput, buttonId) {
     };
   }
 
-  if (conv.pendingStep === 'awaiting_address' && userInput) {
+  if (buttonId === 'action:change_address') {
+    conv.deliveryMode = 'delivery';
+    conv.deliveryAddress = '';
+    conv.pendingStep = 'awaiting_address';
+    return {
+      text: '📍 Envíame tu nueva *ubicación GPS* (clip 📎 → Ubicación) o escribe tu *dirección exacta y referencia* (o *"Recojo en tienda"*):',
+      interactiveType: 'text',
+      options: [],
+    };
+  }
+
+  if (
+    (buttonId === 'action:finalize_order' || (conv.pendingStep === 'awaiting_address' && userInput)) &&
+    Array.isArray(conv.cart) &&
+    conv.cart.length > 0
+  ) {
     conv.pendingStep = null;
-    const cartSnapshot = Array.isArray(conv.cart) ? [...conv.cart] : [];
-    const total = cartSnapshot.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const cartSnapshot = [...conv.cart];
+    const assignedBranch = state.branches.find((b) => b.id === conv.branchId) || state.branches[0];
+    const isPickup =
+      buttonId === 'action:finalize_order'
+        ? conv.deliveryMode === 'pickup'
+        : lower.includes('recojo');
+    const finalAddress =
+      buttonId === 'action:finalize_order'
+        ? isPickup
+          ? `Recojo en tienda — ${assignedBranch ? assignedBranch.name : 'Local principal'}`
+          : conv.deliveryAddress || 'Dirección GPS registrada'
+        : userInput;
+    const subtotal = cartSnapshot.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    const deliveryFee = isPickup ? 0 : Number(conv.deliveryFee || 0);
+    const total = subtotal + deliveryFee;
     const orderCode = `WA-${String(Date.now()).slice(-4)}`;
     conv.linkedOrderNumber = orderCode;
     const summary = cartSnapshot.map(formatCartItemLine).join('\n');
-    const isPickup = lower.includes('recojo');
     const createdOrder = {
       id: `ord_wa_${Date.now()}`,
       orderNumber: orderCode,
-      tenantId: conv.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1',
+      tenantId: conv.branchId || (assignedBranch && assignedBranch.id) || 'tenant-1',
       channel: isPickup ? 'pos-takeaway' : 'online',
       customerName: conv.customerName || `+${conv.customerPhone}`,
       customerPhone: conv.customerPhone || '',
-      deliveryAddress: userInput,
+      deliveryAddress: finalAddress,
       deliveryReference: 'Pedido tomado por Bot WhatsApp (Octuvia)',
       paymentMethod: 'yape_plin',
-      subtotal: total,
-      deliveryFee: 0,
+      subtotal,
+      deliveryFee,
       total,
       estimatedMinutes: 30,
       items: cartSnapshot.map((i, idx) => ({
@@ -1242,7 +1292,7 @@ function buildBotReply(conv, userInput, buttonId) {
     };
     conv.cart = [];
     return {
-      text: `¡Pedido registrado *#${orderCode}*!\n\n${summary}\n*Entrega:* ${userInput}\n*Total:* S/ ${total.toFixed(2)}\n\nTe avisaremos por este mismo chat cada cambio de estado de tu pedido.`,
+      text: `¡Pedido registrado *#${orderCode}*!\n\n${summary}\n🏪 *Sucursal:* ${assignedBranch ? assignedBranch.name : 'Principal'}\n📍 *Entrega:* ${finalAddress}${deliveryFee > 0 ? `\n🛵 *Delivery:* S/ ${deliveryFee.toFixed(2)}` : ''}\n💰 *Total:* S/ ${total.toFixed(2)}\n\nTe avisaremos por este mismo chat cada cambio de estado de tu pedido.`,
       interactiveType: 'buttons',
       createdOrder,
       options: [
@@ -1347,6 +1397,43 @@ function buildBotReply(conv, userInput, buttonId) {
       interactiveType: 'text',
       options: [],
     };
+  }
+
+  if (targetNode.type === 'request_location') {
+    conv.deliveryMode = 'delivery';
+    conv.pendingStep = 'awaiting_gps_for_branch';
+    if (targetNode.autoTag) {
+      const currentTags = Array.isArray(conv.tags) ? conv.tags : [];
+      if (!currentTags.includes(targetNode.autoTag)) conv.tags = [...currentTags, targetNode.autoTag];
+    }
+    return {
+      text:
+        targetNode.messageBody ||
+        '🛵 Compártenos tu *ubicación GPS* (clip 📎 → Ubicación) para asignarte el local más cercano y calcular tu delivery.',
+      interactiveType: targetNode.options?.length > 0 ? 'buttons' : 'text',
+      options: (targetNode.options || []).slice(0, 3).map((o) => ({
+        id: `node:${o.nextNodeId}`,
+        label: o.label,
+      })),
+    };
+  }
+
+  if (targetNode.type === 'branch_select') {
+    if (!conv.deliveryMode) conv.deliveryMode = 'pickup';
+    if (conv.deliveryMode === 'pickup') conv.deliveryFee = 0;
+    if (state.branches.length > 0) {
+      return {
+        text:
+          targetNode.messageBody ||
+          '🏪 Selecciona tu *sucursal más cercana* (o compárteme tu ubicación GPS 📎 para sugerirte la mejor):',
+        interactiveType: 'list',
+        options: state.branches.slice(0, 10).map((b) => ({
+          id: `branch:${b.id}`,
+          label: String(b.name || 'Sucursal').slice(0, 24),
+          description: String(b.address || 'Sucursal disponible').slice(0, 72),
+        })),
+      };
+    }
   }
 
   if (targetNode.type === 'order_catalog') {
@@ -1983,27 +2070,31 @@ function calcHaversineKm(lat1, lng1, lat2, lng2) {
 
 function evaluateGpsAgainstBranches(lat, lng) {
   const branches = Array.isArray(state.branches) ? state.branches : [];
-  let best = null;
+  const ranked = [];
   for (const b of branches) {
     const bLat = Number(b?.lat);
     const bLng = Number(b?.lng);
     if (!Number.isFinite(bLat) || !Number.isFinite(bLng)) continue;
     const km = calcHaversineKm(bLat, bLng, lat, lng);
-    if (!best || km < best.km) {
-      const maxKm = Number(b.deliveryRadiusKm) > 0 ? Number(b.deliveryRadiusKm) : 8;
-      const baseFee = Number(b.deliveryFee) > 0 ? Number(b.deliveryFee) : 5;
-      const estimatedFee = km <= 2 ? baseFee : Math.round((baseFee + (km - 2) * 1.5) * 2) / 2;
-      best = {
-        branchId: b.id,
-        branchName: b.name || 'Sucursal',
-        km: Math.round(km * 10) / 10,
-        maxKm,
-        withinCoverage: km <= maxKm,
-        estimatedFee,
-      };
-    }
+    const maxKm = Number(b.deliveryRadiusKm) > 0 ? Number(b.deliveryRadiusKm) : 8;
+    const baseFee = Number(b.deliveryFee) > 0 ? Number(b.deliveryFee) : 5;
+    const estimatedFee = km <= 2 ? baseFee : Math.round((baseFee + (km - 2) * 1.5) * 2) / 2;
+    ranked.push({
+      branchId: b.id,
+      branchName: b.name || 'Sucursal',
+      branchAddress: b.address || '',
+      km: Math.round(km * 10) / 10,
+      maxKm,
+      withinCoverage: km <= maxKm,
+      estimatedFee,
+    });
   }
-  return best;
+  ranked.sort((a, b) => a.km - b.km);
+  if (ranked.length === 0) return null;
+  return {
+    ...ranked[0],
+    alternatives: ranked.slice(1, 3),
+  };
 }
 
 async function downloadOctuviaMediaAsBase64(creds, mediaUrl, fallbackMimeType) {
@@ -2603,16 +2694,30 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             incomingLocation.address ||
             incomingLocation.name ||
             `${incomingLocation.lat.toFixed(5)}, ${incomingLocation.lng.toFixed(5)}`;
+          const isPickupMode = conv.deliveryMode === 'pickup';
+          conv.deliveryAddress = readableAddr;
+          conv.pendingStep = null;
+          if (gpsCov) {
+            conv.branchId = gpsCov.branchId;
+            conv.deliveryFee = isPickupMode ? 0 : gpsCov.estimatedFee;
+          }
+          const altLines =
+            gpsCov && Array.isArray(gpsCov.alternatives) && gpsCov.alternatives.length > 0
+              ? `\n📍 *Otras sedes:* ${gpsCov.alternatives.map((a) => `${a.branchName} (${a.km} km)`).join(' · ')}`
+              : '';
           const covText = gpsCov
-            ? gpsCov.withinCoverage
-              ? `\n✅ *Cobertura confirmada* desde *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}`
-              : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera de nuestro radio habitual de ${gpsCov.maxKm} km). Un asesor revisará si podemos cubrir tu zona.`
+            ? isPickupMode
+              ? `\n🏪 *Local más cercano para recojo:* *${gpsCov.branchName}* (${gpsCov.km} km)${gpsCov.branchAddress ? `\n📌 ${gpsCov.branchAddress}` : ''}${altLines}`
+              : gpsCov.withinCoverage
+                ? `\n✅ *Sucursal sugerida:* *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}${altLines}`
+                : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera del radio habitual de ${gpsCov.maxKm} km). Un asesor puede confirmar cobertura.${altLines}`
             : '';
           reply = {
-            text: `📍 *¡Ubicación recibida y guardada en tu ficha!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Deseas continuar con tu pedido o hablar con un asesor?`,
+            text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n¿Continuamos con tu pedido desde *${gpsCov ? gpsCov.branchName : 'nuestra sucursal'}*?`,
             interactiveType: 'buttons',
             options: [
-              { id: 'node:order_catalog', label: 'Hacer pedido' },
+              { id: 'node:order_catalog', label: '🍕 Ver Carta y Pedir' },
+              { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
               { id: 'node:handoff', label: 'Hablar con asesor' },
             ],
           };
