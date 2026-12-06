@@ -131,6 +131,8 @@ import {
   Unlock,
   Eye,
   EyeOff,
+  Map as MapIcon,
+  UtensilsCrossed,
 } from 'lucide-react';
 
 export type MainModuleId =
@@ -745,25 +747,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </div>
           </div>
 
-          {/* Right: Cash Register Action (POS) + Notification Bell + Operator Popover Dropdown */}
+          {/* Right: Cash Register Action (POS) + Operator Popover Dropdown */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0" ref={stationUserMenuRef}>
-            <button
-              type="button"
-              onClick={() => setIsNotificationsOpen(true)}
-              aria-label="Abrir centro de notificaciones"
-              title="Centro de notificaciones"
-              className="relative h-9 w-9 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0"
-            >
-              <Bell className="w-4 h-4" />
-              {totalBellBadge > 0 && (
-                <span
-                  style={{ backgroundColor: customization.primaryColor }}
-                  className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black text-white flex items-center justify-center tabular-nums shadow-xs"
-                >
-                  {totalBellBadge > 99 ? '99+' : totalBellBadge}
-                </span>
-              )}
-            </button>
             {isCashierRole && (
               stationCashSession.isOpen ? (
                 <button
@@ -830,82 +815,78 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     </div>
                   </div>
 
-                  {/* Mi Ficha & Boleta */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsStationUserMenuOpen(false);
-                      setIsPersonalVoucherOpen(true);
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
-                  >
-                    <span className="flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-amber-500" />
-                      <span>Mi Ficha & Boleta</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-zinc-400">Ver</span>
-                  </button>
-
-                  {/* Thermal Receipt & Comanda Builder (For Cashiers) */}
+                  {/* POS View Switcher: Carta / Plano de Salón (For Cashiers) */}
                   {isCashierRole && (
-                    <>
+                    <div className="space-y-1 pb-1 border-b border-zinc-200 dark:border-zinc-800">
                       <button
                         type="button"
                         onClick={() => {
+                          setStationPosTab('carta');
                           setIsStationUserMenuOpen(false);
-                          window.dispatchEvent(new CustomEvent('kh:open-cash-expense-modal'));
                         }}
-                        className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
+                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
+                          stationPosTab === 'carta'
+                            ? 'bg-brand-500/12 text-brand-700 dark:text-brand-300'
+                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                        }`}
                       >
                         <span className="flex items-center gap-2">
-                          <Wallet className="w-4 h-4 text-rose-500" />
-                          <span>Registrar Gasto / Egreso</span>
+                          <UtensilsCrossed className="w-4 h-4 text-brand-500" />
+                          <span>Carta de Productos</span>
                         </span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                          Caja Chica
-                        </span>
+                        {stationPosTab === 'carta' && (
+                          <span className="w-2 h-2 rounded-full bg-brand-500" />
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
+                          setStationPosTab('mesas');
                           setIsStationUserMenuOpen(false);
-                          window.dispatchEvent(
-                            new CustomEvent(
-                              stationCashSession.isOpen ? 'kh:open-cash-close-modal' : 'kh:open-cash-open-modal'
-                            )
-                          );
                         }}
-                        className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
+                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
+                          stationPosTab === 'mesas'
+                            ? 'bg-brand-500/12 text-brand-700 dark:text-brand-300'
+                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                        }`}
                       >
                         <span className="flex items-center gap-2">
-                          {stationCashSession.isOpen ? (
-                            <Lock className="w-4 h-4 text-rose-500" />
-                          ) : (
-                            <Unlock className="w-4 h-4 text-emerald-500" />
-                          )}
-                          <span>{stationCashSession.isOpen ? 'Cerrar Caja del Día' : 'Aperturar Caja'}</span>
+                          <MapIcon className="w-4 h-4 text-brand-500" />
+                          <span>Plano de Salón</span>
                         </span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                          {stationCashSession.isOpen ? 'Abierta' : 'Cerrada'}
-                        </span>
+                        {stationPosTab === 'mesas' && (
+                          <span className="w-2 h-2 rounded-full bg-brand-500" />
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsStationUserMenuOpen(false);
-                          setIsThermalModalOpen(true);
-                        }}
-                        className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Receipt className="w-4 h-4 text-amber-500" />
-                          <span>Recibos & Comandas Térmicas</span>
-                        </span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
-                          80/58mm
-                        </span>
-                      </button>
-                    </>
+                    </div>
+                  )}
+
+                  {/* Cash Register Action (For Cashiers) */}
+                  {isCashierRole && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStationUserMenuOpen(false);
+                        window.dispatchEvent(
+                          new CustomEvent(
+                            stationCashSession.isOpen ? 'kh:open-cash-close-modal' : 'kh:open-cash-open-modal'
+                          )
+                        );
+                      }}
+                      className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        {stationCashSession.isOpen ? (
+                          <Lock className="w-4 h-4 text-rose-500" />
+                        ) : (
+                          <Unlock className="w-4 h-4 text-emerald-500" />
+                        )}
+                        <span>{stationCashSession.isOpen ? 'Cerrar Caja del Día' : 'Aperturar Caja'}</span>
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                        {stationCashSession.isOpen ? 'Abierta' : 'Cerrada'}
+                      </span>
+                    </button>
                   )}
 
                   {/* Theme Mode Toggle (Sun / Moon) */}
@@ -931,18 +912,45 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
                   <div className="border-t border-zinc-200 dark:border-zinc-800 my-1" />
 
-                  {/* Cerrar Turno */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsStationUserMenuOpen(false);
-                      logoutSession();
-                    }}
-                    className="w-full p-2.5 rounded-xl text-left hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2 transition-colors"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    <span>Cerrar Turno / Salir</span>
-                  </button>
+                  {/* Cerrar Turno (bloqueado para cajero mientras la caja del día esté abierta) */}
+                  {(() => {
+                    const isLogoutLocked = isCashierRole && stationCashSession.isOpen;
+                    return (
+                      <button
+                        type="button"
+                        disabled={isLogoutLocked}
+                        title={
+                          isLogoutLocked
+                            ? 'Debes cerrar la caja del día antes de cerrar tu turno'
+                            : 'Cerrar turno y salir'
+                        }
+                        onClick={() => {
+                          if (isLogoutLocked) return;
+                          setIsStationUserMenuOpen(false);
+                          logoutSession();
+                        }}
+                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                          isLogoutLocked
+                            ? 'text-zinc-400 dark:text-zinc-500 bg-zinc-100/70 dark:bg-zinc-800/40 cursor-not-allowed opacity-65'
+                            : 'hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          {isLogoutLocked ? (
+                            <Lock className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <LogOut className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>Cerrar Turno / Salir</span>
+                        </span>
+                        {isLogoutLocked && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-200/80 dark:bg-zinc-700/70 text-zinc-600 dark:text-zinc-300 whitespace-nowrap shrink-0">
+                            Cierra caja
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -1323,9 +1331,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
             {/* Multisucursal Popover */}
             {isSuperAdminOrManager && tenantMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-72 rounded-2xl bg-white dark:bg-[#18181c] border border-zinc-200 dark:border-zinc-700/90 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  Selector Multisucursal en Vivo
+              <div className="absolute left-0 right-0 top-full mt-1.5 w-full min-w-[232px] rounded-2xl bg-erp-card border border-erp-border shadow-2xl p-1.5 z-[80] animate-in fade-in zoom-in-95 duration-150">
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-erp-muted">
+                  Cambiar sucursal
                 </div>
 
                 {/* Consolidated Option (only for admins or roles with workspace:consolidated) */}
@@ -1336,18 +1344,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     switchTenant('consolidated');
                     setTenantMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors mb-1 ${
+                  className={`w-full flex items-center justify-between gap-2 px-2 py-2 rounded-xl text-xs transition-colors mb-1 ${
                     branchScope === 'consolidated'
                       ? 'saas-option-active font-semibold'
-                      : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80'
+                      : 'text-erp-text hover:bg-erp-subcard'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <Globe2 className="h-4 w-4 text-emerald-500 shrink-0" />
                     <div className="text-left min-w-0">
-                      <span className="block truncate font-semibold">Consolidado Corporativo</span>
-                      <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">
-                        Suma de las {tenants.length} pizzerías
+                      <span className="block truncate font-semibold">Consolidado</span>
+                      <span className="text-[10px] text-erp-muted block truncate">
+                        {tenants.length} sucursales
                       </span>
                     </div>
                   </div>
@@ -1357,9 +1365,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 </button>
                 )}
 
-                <div className="border-t border-zinc-200 dark:border-zinc-800 my-1" />
+                <div className="border-t border-erp-border my-1" />
 
-                <div className="space-y-0.5 max-h-60 overflow-y-auto">
+                <div className="space-y-0.5 max-h-60 sidebar-scroll">
                   {tenants.map(t => {
                     const isSelected = branchScope === 'branch' && t.id === activeTenant.id;
                     const sales = liveSalesByTenant[t.id] || 0;
@@ -1371,30 +1379,29 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                           switchTenant(t.id);
                           setTenantMenuOpen(false);
                         }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors ${
+                        className={`w-full flex items-center justify-between gap-1.5 px-2 py-2 rounded-xl text-xs transition-colors ${
                           isSelected
                             ? 'saas-option-active font-semibold'
-                            : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
+                            : 'text-erp-text hover:bg-erp-subcard'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <Store className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                          <Store className="h-3.5 w-3.5 text-erp-muted shrink-0" />
                           <div className="text-left min-w-0">
                             <span className="truncate block">
                               {t.name.replace('Gastro - ', '')}
                             </span>
-                            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate block">
-                              {t.operations?.branchCode ? `${t.operations.branchCode} · ` : ''}
-                              {t.operations?.branchFormat || t.operations?.managerName || 'Sucursal Propia'}
+                            <span className="text-[10px] text-erp-muted truncate block">
+                              {t.operations?.branchCode || t.operations?.branchFormat || 'Sucursal'}
                             </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-mono">
-                            S/ {sales.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-erp-subcard text-erp-text font-mono tabular-nums">
+                            S/ {sales.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
                           </span>
                           {isSelected && (
-                            <Check className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
+                            <Check className="h-3.5 w-3.5 shrink-0" style={{ color: customization.primaryColor }} />
                           )}
                         </div>
                       </button>

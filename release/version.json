@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206061909",
-  "builtAt": "2026-12-06T06:19:09.632Z",
-  "commitSha": "e9920a1",
-  "message": "feat(ui,whatsapp): OTP WhatsApp en registro, rediseno Calm Craft (5 fases), sidebar Gemini y consolidacion de modulos — release 20261206060623",
+  "buildId": "20261206065003",
+  "builtAt": "2026-12-06T06:50:03.224Z",
+  "commitSha": "5069deb",
+  "message": "feat(ui): desplegable Operaciones en cabecera desktop/movil y Off-Canvas gemelos — release 20261206061909",
   "totalFiles": 142,
-  "manifestSha256": "67cc24369bb69c8c9ce2347fb30c389ac9dadfe12364983845d45ec2e1c09b1f"
+  "manifestSha256": "be109be8b1b7b961c105ff0b66323569d5033df79bfcdc9a0b6c91b488c7384f"
 }

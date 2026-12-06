@@ -737,823 +737,1007 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
   const enabledExtras = (product?.allowedExtras || []).filter((e) => e.enabled !== false);
 
+  const summaryChips = useMemo(() => {
+    if (!product) return [] as string[];
+    const chips: string[] = [];
+    if (isApparel && product.apparelConfig) {
+      const col = product.apparelConfig.colors.find((c) => c.id === apparelColorId);
+      const mod = product.apparelConfig.models.find((m) => m.id === apparelModelId);
+      const sz = product.apparelConfig.sizes.find((s) => s.id === apparelSizeId);
+      if (col) chips.push(col.name);
+      if (mod) chips.push(mod.name);
+      if (sz) chips.push(`Talla ${sz.name}`);
+      if (apparelGiftWrap) chips.push('Regalo');
+      if (apparelCustomPrintText.trim()) chips.push('Personalizado');
+    } else {
+      if (selectedSize) chips.push(selectedSize.name);
+      if (isHalfAndHalf && firstHalfPizza && secondHalfPizza) {
+        chips.push(`${firstHalfPizza.name} / ${secondHalfPizza.name}`);
+      }
+      visibleSubOptionGroups.forEach((group) => {
+        (group.choices || []).forEach((choice) => {
+          if (!isChoiceActive(group, choice)) return;
+          const q = choice.isMultiple ? subOptionQuantities[choice.id] || 0 : 1;
+          chips.push(q > 1 ? `${choice.name} x${q}` : choice.name);
+        });
+      });
+      enabledExtras.forEach((ext) => {
+        const q = extraQuantities[ext.id] || 0;
+        if (q > 0) chips.push(q > 1 ? `+${ext.name} x${q}` : `+${ext.name}`);
+      });
+    }
+    return chips;
+  }, [
+    product,
+    isApparel,
+    apparelColorId,
+    apparelModelId,
+    apparelSizeId,
+    apparelGiftWrap,
+    apparelCustomPrintText,
+    selectedSize,
+    isHalfAndHalf,
+    firstHalfPizza,
+    secondHalfPizza,
+    visibleSubOptionGroups,
+    selectedSubOptions,
+    selectedSubOptionsMulti,
+    subOptionQuantities,
+    enabledExtras,
+    extraQuantities,
+  ]);
+
+  const productImageSrc = (isApparel && selectedApparelColor?.imageUrl) || product?.imageUrl || '';
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="max-w-xl w-full p-0 bg-transparent border-0"
+      className="max-w-3xl w-[calc(100%-1.25rem)] sm:w-full p-0 bg-transparent border-0"
     >
       {isOpen && product && (
-        <div className="touch-surface w-full max-h-[90dvh] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-zinc-900 dark:text-zinc-100">
-          {/* Header with image */}
-          <div className="relative h-44 sm:h-52 w-full overflow-hidden bg-zinc-950 shrink-0">
-            <img
-              src={(isApparel && selectedApparelColor?.imageUrl) || product.imageUrl}
-              alt={product.name}
-              className="w-full h-full object-cover brightness-95"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-
+        <div className="touch-surface w-full max-h-[92dvh] md:max-h-[86dvh] bg-erp-card border border-erp-border rounded-3xl shadow-2xl flex flex-col overflow-hidden text-erp-text">
+          {/* COMPACT MOBILE HEADER (< md) */}
+          <div className="md:hidden flex items-center gap-3 px-4 py-3 border-b border-erp-border bg-erp-card shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden shrink-0 flex items-center justify-center">
+              <img
+                src={productImageSrc}
+                alt={product.name}
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {product.badge && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-brand-500 text-brand-foreground">
+                    {product.badge}
+                  </span>
+                )}
+                <span className="text-xs font-extrabold text-brand-600 dark:text-brand-400 tabular-nums">
+                  S/ {unitPrice.toFixed(2)} c/u
+                </span>
+              </div>
+              <h2 id={titleId} className="text-base font-extrabold text-erp-text leading-tight line-clamp-2 mt-0.5">
+                {product.name}
+              </h2>
+            </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Cerrar personalizador de producto"
-              className="absolute top-3 right-3 h-11 w-11 rounded-full bg-black/65 text-white hover:bg-black/85 flex items-center justify-center transition-colors backdrop-blur-sm"
+              className="h-11 w-11 rounded-2xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text flex items-center justify-center shrink-0 active:scale-95 transition-all"
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
-
-            {product.badge && (
-              <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500 text-zinc-950 shadow-md">
-                {product.badge}
-              </span>
-            )}
-
-            <div className="absolute bottom-3 left-4 right-4">
-              <h2 id={titleId} className="text-lg sm:text-2xl font-black text-white drop-shadow-md leading-tight">
-                {product.name}
-              </h2>
-              <p className="text-xs sm:text-sm text-zinc-200 line-clamp-2 mt-1 drop-shadow">
-                {product.description}
-              </p>
-            </div>
           </div>
 
-          {/* Scrollable Configuration Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 saas-scroll bg-white dark:bg-zinc-900">
-            {/* 0. Half & Half Flavor Selector */}
-            {isHalfAndHalf && availableFlavorPizzas.length > 0 && (
-              <div className="space-y-3 p-3.5 rounded-2xl border border-amber-500/30 bg-amber-500/5">
-                <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                  <Pizza className="w-4 h-4" aria-hidden="true" /> Combina tus 2 Mitades
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
-                      1ra Mitad
-                    </label>
-                    <select
-                      value={firstHalfId}
-                      onChange={(e) => setFirstHalfId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-xs font-bold text-zinc-900 dark:text-white"
-                    >
-                      {availableFlavorPizzas.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
-                      2da Mitad
-                    </label>
-                    <select
-                      value={secondHalfId}
-                      onChange={(e) => setSecondHalfId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-xs font-bold text-zinc-900 dark:text-white"
-                    >
-                      {availableFlavorPizzas.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+          {/* MAIN SPLIT BODY (Left Product Summary on Desktop + Right Scrollable Options) */}
+          <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+            {/* DESKTOP LEFT PANEL: Square 1:1 Image + Product Info + Live Selection Summary */}
+            <aside className="hidden md:flex md:w-[270px] lg:w-[290px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/45 p-4 gap-3.5 overflow-y-auto sidebar-scroll">
+              <div className="relative aspect-square w-full rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden flex items-center justify-center shrink-0">
+                <img
+                  src={productImageSrc}
+                  alt={product.name}
+                  className="w-full h-full object-contain"
+                />
+                {product.badge && (
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-brand-500 text-brand-foreground shadow-sm">
+                    {product.badge}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-extrabold text-erp-text leading-snug">
+                  {product.name}
+                </h2>
+                {product.description && (
+                  <p className="text-xs text-erp-muted leading-relaxed line-clamp-3">
+                    {product.description}
+                  </p>
+                )}
+                <div className="pt-1 flex items-baseline justify-between border-t border-erp-border/60">
+                  <span className="text-[11px] font-semibold text-erp-muted">Precio unitario</span>
+                  <span className="text-base font-black text-erp-text tabular-nums">
+                    S/ {unitPrice.toFixed(2)}
+                  </span>
                 </div>
               </div>
-            )}
 
-            {/* 0.5 Apparel Selectors (Color, Model, Size, Textile Options) */}
-            {isApparel && product.apparelConfig && (
-              <div className="space-y-4">
-                {(product.apparelConfig.brand || product.apparelConfig.material || product.apparelConfig.collection) && (
-                  <div className="flex flex-wrap gap-1.5 text-[11px]">
-                    {product.apparelConfig.brand && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 font-bold text-zinc-700 dark:text-zinc-300">
-                        Marca: {product.apparelConfig.brand}
-                      </span>
-                    )}
-                    {product.apparelConfig.material && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 font-bold text-zinc-700 dark:text-zinc-300">
-                        {product.apparelConfig.material}
-                      </span>
-                    )}
-                    {product.apparelConfig.collection && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-sky-500/15 font-bold text-sky-700 dark:text-sky-300">
-                        {product.apparelConfig.collection}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* Colores */}
-                {product.apparelConfig.colors.filter((c) => c.enabled).length > 0 && (
-                  <div className="space-y-2">
-                    <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 flex items-center gap-1.5">
-                      <Palette className="w-4 h-4" /> Color: {selectedApparelColor?.name || 'Elige'}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {product.apparelConfig.colors
-                        .filter((c) => c.enabled)
-                        .map((col) => {
-                          const isSel = apparelColorId === col.id;
-                          return (
-                            <button
-                              key={col.id}
-                              type="button"
-                              onClick={() => setApparelColorId(col.id)}
-                              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all ${
-                                isSel
-                                  ? 'border-purple-500 bg-purple-500/15 text-zinc-950 dark:text-white ring-2 ring-purple-500/30'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 text-zinc-700 dark:text-zinc-300'
-                              }`}
-                            >
-                              <span
-                                className="w-4 h-4 rounded-full border border-zinc-300 dark:border-zinc-600 shrink-0"
-                                style={{ backgroundColor: col.hex }}
-                              />
-                              <span>{col.name}</span>
-                              {col.priceDelta ? (
-                                <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                                  +S/ {col.priceDelta.toFixed(2)}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Modelos / Cortes */}
-                {product.apparelConfig.models.filter((m) => m.enabled).length > 0 && (
-                  <div className="space-y-2">
-                    <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                      <Shirt className="w-4 h-4" /> Modelo / Corte
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {product.apparelConfig.models
-                        .filter((m) => m.enabled)
-                        .map((mod) => {
-                          const isSel = apparelModelId === mod.id;
-                          return (
-                            <button
-                              key={mod.id}
-                              type="button"
-                              onClick={() => setApparelModelId(mod.id)}
-                              className={`p-2.5 rounded-xl border text-left transition-all ${
-                                isSel
-                                  ? 'border-emerald-500 bg-emerald-500/15 text-zinc-950 dark:text-white ring-2 ring-emerald-500/30'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 text-zinc-700 dark:text-zinc-300'
-                              }`}
-                            >
-                              <div className="font-bold text-xs">{mod.name}</div>
-                              {mod.description && (
-                                <div className="text-[10px] text-zinc-500 dark:text-zinc-400 line-clamp-1">
-                                  {mod.description}
-                                </div>
-                              )}
-                              {mod.priceDelta ? (
-                                <div className="text-[10px] font-black text-amber-600 dark:text-amber-400 mt-0.5">
-                                  +S/ {mod.priceDelta.toFixed(2)}
-                                </div>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Tallas */}
-                {product.apparelConfig.sizes.filter((s) => s.enabled).length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                        <Ruler className="w-4 h-4" /> Talla
-                      </span>
-                      {product.apparelConfig.sizeGuideText && (
-                        <button
-                          type="button"
-                          onClick={() => setShowSizeGuide((v) => !v)}
-                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
-                        >
-                          {showSizeGuide ? 'Ocultar Guía de Tallas' : 'Ver Guía de Tallas'}
-                        </button>
-                      )}
-                    </div>
-                    {showSizeGuide && product.apparelConfig.sizeGuideText && (
-                      <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-xs text-zinc-700 dark:text-zinc-300">
-                        {product.apparelConfig.sizeGuideText}
-                      </div>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {product.apparelConfig.sizes
-                        .filter((s) => s.enabled)
-                        .map((sz) => {
-                          const isSel = apparelSizeId === sz.id;
-                          return (
-                            <button
-                              key={sz.id}
-                              type="button"
-                              onClick={() => setApparelSizeId(sz.id)}
-                              className={`min-w-[52px] px-3 py-2 rounded-xl border text-xs font-black transition-all ${
-                                isSel
-                                  ? 'border-amber-500 bg-amber-500/20 text-zinc-950 dark:text-white ring-2 ring-amber-500/40'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 text-zinc-700 dark:text-zinc-300'
-                              }`}
-                            >
-                              {sz.name}
-                              {sz.priceDelta ? ` (+S/${sz.priceDelta.toFixed(0)})` : ''}
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                )}
-
-                {/* SKU & Stock badge */}
-                {matchedApparelVariant && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    {matchedApparelVariant.sku && (
-                      <span className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 font-mono text-zinc-600 dark:text-zinc-300">
-                        SKU: {matchedApparelVariant.sku}
-                      </span>
-                    )}
-                    {typeof matchedApparelStock === 'number' && (
+              {/* Live Selection Summary */}
+              {summaryChips.length > 0 && (
+                <div className="pt-2 border-t border-erp-border/60 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-erp-muted block">
+                    Tu selección
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {summaryChips.map((chip, idx) => (
                       <span
-                        className={`px-2.5 py-1 rounded-lg font-bold ${
-                          matchedApparelStock > 0
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                        }`}
+                        key={`${chip}-${idx}`}
+                        className="px-2 py-0.5 rounded-lg bg-erp-card border border-erp-border text-[11px] font-semibold text-erp-text"
                       >
-                        {matchedApparelStock > 0
-                          ? `Stock en sede: ${matchedApparelStock} und.`
-                          : 'Agotado en esta sede'}
+                        {chip}
                       </span>
-                    )}
+                    ))}
                   </div>
-                )}
-
-                {/* Opciones retail adicionales */}
-                {(product.apparelConfig.allowGiftWrap || product.apparelConfig.allowCustomPrint) && (
-                  <div className="space-y-2 pt-1">
-                    {product.apparelConfig.allowGiftWrap && (
-                      <label className="flex items-center justify-between p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 cursor-pointer">
-                        <span className="flex items-center gap-2 text-xs font-bold">
-                          <Gift className="w-4 h-4 text-rose-500" />
-                          <span>Empaque de regalo</span>
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {(product.apparelConfig.giftWrapPrice || 0) > 0 && (
-                            <span className="text-xs font-black text-amber-600 dark:text-amber-400">
-                              +S/ {(product.apparelConfig.giftWrapPrice || 0).toFixed(2)}
-                            </span>
-                          )}
-                          <input
-                            type="checkbox"
-                            checked={apparelGiftWrap}
-                            onChange={(e) => setApparelGiftWrap(e.target.checked)}
-                            className="accent-amber-500"
-                          />
-                        </div>
-                      </label>
-                    )}
-
-                    {product.apparelConfig.allowCustomPrint && (
-                      <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span>{product.apparelConfig.customPrintLabel || 'Personalización'}</span>
-                          {(product.apparelConfig.customPrintPrice || 0) > 0 && (
-                            <span className="text-amber-600 dark:text-amber-400 font-black">
-                              +S/ {(product.apparelConfig.customPrintPrice || 0).toFixed(2)}
-                            </span>
-                          )}
-                        </div>
-                        <input
-                          type="text"
-                          value={apparelCustomPrintText}
-                          onChange={(e) => setApparelCustomPrintText(e.target.value)}
-                          placeholder="Escribe el texto / iniciales para bordar o estampar (opcional)..."
-                          className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs"
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 1. Size Selection */}
-            {!isApparel && product.hasSizes && product.sizes.filter((s) => s.enabled).length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                    <Pizza className="w-4 h-4" aria-hidden="true" /> 1. Selecciona el Tamaño
-                  </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">Táctil</span>
                 </div>
+              )}
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {product.sizes
-                    .filter((s) => s.enabled)
-                    .map((size) => {
-                      const isSelected = selectedSize?.id === size.id;
-                      return (
-                        <button
-                          key={size.id}
-                          type="button"
-                          onClick={() => setSelectedSize(size)}
-                          className={`min-h-[68px] flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all active:scale-[0.98] ${
-                            isSelected
-                              ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white ring-2 ring-amber-500/40 font-bold shadow-sm'
-                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
-                          }`}
+              {/* Apparel SKU & Stock on Desktop Left Panel */}
+              {isApparel && matchedApparelVariant && (
+                <div className="mt-auto pt-2 border-t border-erp-border/60 flex flex-col gap-1.5 text-[11px]">
+                  {matchedApparelVariant.sku && (
+                    <span className="px-2.5 py-1 rounded-lg bg-erp-card border border-erp-border font-mono text-erp-muted truncate">
+                      SKU: {matchedApparelVariant.sku}
+                    </span>
+                  )}
+                  {typeof matchedApparelStock === 'number' && (
+                    <span
+                      className={`px-2.5 py-1 rounded-lg font-bold ${
+                        matchedApparelStock > 0
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {matchedApparelStock > 0
+                        ? `Stock en sede: ${matchedApparelStock} und.`
+                        : 'Agotado en esta sede'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </aside>
+
+            {/* RIGHT PANEL: Clean Top Bar (Desktop Close) + Scrollable Options */}
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-erp-card">
+              <div className="hidden md:flex items-center justify-between px-5 py-3 border-b border-erp-border shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-erp-muted">
+                    {isApparel ? 'Configurar prenda y variantes' : 'Personalizar pedido'}
+                  </span>
+                  {mode === 'pos' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-500/12 text-brand-600 dark:text-brand-400">
+                      POS Rápido
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Cerrar personalizador de producto"
+                  className="h-9 w-9 rounded-xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text flex items-center justify-center transition-colors active:scale-95"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Scrollable Configuration Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 sidebar-scroll">
+                {/* 0. Half & Half Flavor Selector */}
+                {isHalfAndHalf && availableFlavorPizzas.length > 0 && (
+                  <div className="space-y-3 p-3.5 rounded-2xl border border-erp-border bg-erp-subcard/50">
+                    <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                      <Pizza className="w-4 h-4 text-brand-500" aria-hidden="true" /> Combina tus 2 Mitades
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-erp-muted block mb-1">
+                          1ra Mitad
+                        </label>
+                        <select
+                          value={firstHalfId}
+                          onChange={(e) => setFirstHalfId(e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-bold text-erp-text focus:outline-none focus:border-brand-500"
                         >
-                          <span className="font-bold text-sm">{size.name}</span>
-                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">{size.slices} Cortes</span>
-                          <span className="text-xs font-black text-amber-600 dark:text-amber-400 mt-1">
-                            S/ {resolveSizePrice(product, size, activeTenantId).toFixed(2)}
+                          {availableFlavorPizzas.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-erp-muted block mb-1">
+                          2da Mitad
+                        </label>
+                        <select
+                          value={secondHalfId}
+                          onChange={(e) => setSecondHalfId(e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-bold text-erp-text focus:outline-none focus:border-brand-500"
+                        >
+                          {availableFlavorPizzas.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 0.5 Apparel Selectors (Color, Model, Size, Textile Options) */}
+                {isApparel && product.apparelConfig && (
+                  <div className="space-y-4">
+                    {(product.apparelConfig.brand || product.apparelConfig.material || product.apparelConfig.collection) && (
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {product.apparelConfig.brand && (
+                          <span className="px-2.5 py-1 rounded-lg bg-erp-subcard border border-erp-border font-semibold text-erp-text">
+                            Marca: {product.apparelConfig.brand}
                           </span>
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-
-            {/* 2. Sub-options (with conditional visibility, multi-select, quantities & nested sub-extras) */}
-            {visibleSubOptionGroups.map((group) => {
-              const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
-              const groupTotalSelected = getGroupTotalSelected(group);
-              const isGroupAtMax = Boolean(
-                group.maxSelection && group.maxSelection > 0 && groupTotalSelected >= group.maxSelection
-              );
-
-              return (
-                <div key={group.id} className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                      <ChefHat className="w-4 h-4 text-amber-500" aria-hidden="true" /> {group.name}
-                    </span>
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0">
-                      {isGroupMulti
-                        ? `${group.required ? 'Obligatorio · ' : ''}Máx ${group.maxSelection} (${groupTotalSelected}/${group.maxSelection})`
-                        : group.required
-                        ? 'Obligatorio'
-                        : 'Opcional'}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {(group.choices || []).map((choice) => {
-                      const isMultiple = !!choice.isMultiple;
-                      const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
-                      const isSelected = isMultiple ? qty > 0 : isSingleChoiceSelected(group, choice.id);
-                      const maxPerChoice =
-                        choice.maxQuantity && choice.maxQuantity > 0 ? choice.maxQuantity : 99;
-                      const isChoiceAtMax = isMultiple ? qty >= maxPerChoice || isGroupAtMax : isGroupAtMax;
-                      const freeQty = choice.freeQuantity || 0;
-
-                      const hasNested = Boolean(choice.nestedChoices && choice.nestedChoices.length > 0);
-                      const curNestedIds = selectedNestedChoices[choice.id] || [];
-                      const maxSubLimit =
-                        choice.subExtrasLimit && choice.subExtrasLimit > 0 ? choice.subExtrasLimit : null;
-                      const hasMultiNested = (choice.nestedChoices || []).some((n) => n.isMultiple);
-                      const requiredSubCount =
-                        maxSubLimit !== null && hasNested
-                          ? hasMultiNested
-                            ? maxSubLimit
-                            : Math.min(maxSubLimit, choice.nestedChoices!.length)
-                          : null;
-                      const totalNestedSelected = (choice.nestedChoices || []).reduce((sum, n) => {
-                        if (n.isMultiple) return sum + (nestedChoiceQuantities[getNestedKey(choice.id, n.id)] || 0);
-                        return sum + (curNestedIds.includes(n.id) ? 1 : 0);
-                      }, 0);
-                      const isSubLimitReached = maxSubLimit !== null && totalNestedSelected >= maxSubLimit;
-
-                      return (
-                        <div key={choice.id} className="space-y-2">
-                          <div
-                            onClick={() => {
-                              if (isMultiple) {
-                                if (qty === 0 && !isChoiceAtMax) {
-                                  handleUpdateChoiceQty(group, choice, 1);
-                                }
-                              } else {
-                                if (!isSelected && isGroupMulti && isGroupAtMax) return;
-                                handleSelectSingleChoice(group, choice.id);
-                              }
-                            }}
-                            className={`min-h-[48px] w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm transition-all cursor-pointer ${
-                              isSelected
-                                ? 'border-amber-500 bg-amber-500/10 text-zinc-950 dark:text-white font-semibold ring-1 ring-amber-500/40'
-                                : !isSelected && isGroupMulti && isGroupAtMax
-                                ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100/60 dark:bg-zinc-900/40 text-zinc-400 opacity-50 cursor-not-allowed'
-                                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/30 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              {!isMultiple && (
-                                <div
-                                  className={`w-5 h-5 ${
-                                    isGroupMulti ? 'rounded-md' : 'rounded-full'
-                                  } border flex items-center justify-center shrink-0 ${
-                                    isSelected
-                                      ? 'border-amber-500 bg-amber-500 text-zinc-950'
-                                      : 'border-zinc-400 dark:border-zinc-600'
-                                  }`}
-                                >
-                                  {isSelected &&
-                                    (isGroupMulti ? (
-                                      <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                                    ) : (
-                                      <div className="w-2 h-2 rounded-full bg-white dark:bg-zinc-950" />
-                                    ))}
-                                </div>
-                              )}
-
-                              {choice.imageUrl && (
-                                <img
-                                  src={choice.imageUrl}
-                                  alt={choice.name}
-                                  className="w-9 h-9 rounded-lg object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
-                                />
-                              )}
-
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="truncate font-semibold">{choice.name}</span>
-                                  {choice.isRecommended && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] font-black uppercase">
-                                      Recomendado
-                                    </span>
-                                  )}
-                                  {freeQty > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-black">
-                                      {freeQty} Gratis
-                                    </span>
-                                  )}
-                                  {hasNested && (
-                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[9px] font-black inline-flex items-center gap-0.5">
-                                      <Layers className="w-2.5 h-2.5" aria-hidden="true" />
-                                      {choice.nestedChoices!.length} sub-opc.
-                                    </span>
-                                  )}
-                                </div>
-                                {choice.description && (
-                                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                                    {choice.description}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0 ml-2">
-                              {!choice.hidePrice && (
-                                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                                  {resolveSubOptionPriceDelta(choice, activeTenantId) > 0
-                                    ? `+S/ ${resolveSubOptionPriceDelta(choice, activeTenantId).toFixed(2)}`
-                                    : 'Incluido'}
-                                </span>
-                              )}
-
-                              {isMultiple && (
-                                <div
-                                  className="flex items-center gap-1"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    type="button"
-                                    disabled={qty <= 0}
-                                    onClick={() => handleUpdateChoiceQty(group, choice, -1)}
-                                    aria-label={`Disminuir ${choice.name}`}
-                                    className="w-7 h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 flex items-center justify-center disabled:opacity-30"
-                                  >
-                                    <Minus className="w-3 h-3" aria-hidden="true" />
-                                  </button>
-                                  <span className="w-5 text-center font-black text-xs">{qty}</span>
-                                  <button
-                                    type="button"
-                                    disabled={isChoiceAtMax}
-                                    onClick={() => handleUpdateChoiceQty(group, choice, 1)}
-                                    aria-label={`Aumentar ${choice.name}`}
-                                    className="w-7 h-7 rounded-lg bg-amber-500 text-zinc-950 flex items-center justify-center font-black disabled:opacity-30"
-                                  >
-                                    <Plus className="w-3 h-3" aria-hidden="true" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Nested Sub-extras Drawer */}
-                          {isSelected && hasNested && (
-                            <div className="ml-4 sm:ml-6 p-3 rounded-2xl border-2 border-dashed border-rose-300 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 space-y-2">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-400">
-                                  Sub-opciones de {choice.name}
-                                </span>
-                                {requiredSubCount !== null && (
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                      totalNestedSelected === requiredSubCount
-                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                                    }`}
-                                  >
-                                    Elige {requiredSubCount} ({totalNestedSelected}/{requiredSubCount})
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                {choice.nestedChoices!.map((nest) => {
-                                  const isNestMultiple = !!nest.isMultiple;
-                                  const nestQty = isNestMultiple
-                                    ? nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0
-                                    : 0;
-                                  const isNestSelected = isNestMultiple
-                                    ? nestQty > 0
-                                    : curNestedIds.includes(nest.id);
-                                  const isNestAtMax = Boolean(
-                                    (nest.maxQty && nest.maxQty > 0 && nestQty >= nest.maxQty) ||
-                                      isSubLimitReached
-                                  );
-                                  const isNestDisabled = isNestMultiple
-                                    ? nestQty === 0 && isSubLimitReached
-                                    : !isNestSelected && isSubLimitReached;
-
-                                  if (isNestMultiple) {
-                                    return (
-                                      <div
-                                        key={nest.id}
-                                        onClick={() => {
-                                          if (nestQty === 0 && !isNestAtMax) {
-                                            handleUpdateNestedQty(choice, nest, 1);
-                                          }
-                                        }}
-                                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
-                                          isNestSelected
-                                            ? 'border-rose-500 bg-white dark:bg-zinc-900 text-rose-600 dark:text-rose-400 font-bold shadow-xs'
-                                            : isNestDisabled
-                                            ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-400 opacity-45 cursor-not-allowed'
-                                            : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-zinc-300'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                                          {nest.imageUrl && (
-                                            <img
-                                              src={nest.imageUrl}
-                                              alt={nest.name}
-                                              className="w-7 h-7 rounded-lg object-cover shrink-0"
-                                            />
-                                          )}
-                                          <div className="min-w-0">
-                                            <span className="block truncate">{nest.name}</span>
-                                            {nest.priceDelta > 0 && !nest.hidePrice && (
-                                              <span className="font-bold text-rose-600 dark:text-rose-400 text-[11px]">
-                                                +S/ {nest.priceDelta.toFixed(2)} c/u
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        <div
-                                          className="flex items-center gap-1 shrink-0"
-                                          onClick={(e) => e.stopPropagation()}
-                                        >
-                                          <button
-                                            type="button"
-                                            disabled={nestQty <= 0}
-                                            onClick={() => handleUpdateNestedQty(choice, nest, -1)}
-                                            aria-label={`Disminuir ${nest.name}`}
-                                            className="w-6 h-6 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 flex items-center justify-center font-black disabled:opacity-25"
-                                          >
-                                            <Minus className="w-3 h-3" aria-hidden="true" />
-                                          </button>
-                                          <span className="w-5 text-center font-black text-xs">{nestQty}</span>
-                                          <button
-                                            type="button"
-                                            disabled={isNestAtMax}
-                                            onClick={() => handleUpdateNestedQty(choice, nest, 1)}
-                                            aria-label={`Aumentar ${nest.name}`}
-                                            className="w-6 h-6 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center font-black disabled:opacity-25"
-                                          >
-                                            <Plus className="w-3 h-3" aria-hidden="true" />
-                                          </button>
-                                        </div>
-                                      </div>
-                                    );
-                                  }
-
-                                  return (
-                                    <button
-                                      key={nest.id}
-                                      type="button"
-                                      disabled={isNestDisabled}
-                                      onClick={() =>
-                                        handleToggleNestedChoice(
-                                          choice,
-                                          nest.id,
-                                          maxSubLimit,
-                                          totalNestedSelected
-                                        )
-                                      }
-                                      className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs transition-colors ${
-                                        isNestSelected
-                                          ? 'border-rose-500 bg-white dark:bg-zinc-900 text-rose-600 dark:text-rose-400 font-bold shadow-xs'
-                                          : isNestDisabled
-                                          ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-400 opacity-45 cursor-not-allowed'
-                                          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-zinc-300'
-                                      }`}
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        {nest.imageUrl && (
-                                          <img
-                                            src={nest.imageUrl}
-                                            alt={nest.name}
-                                            className="w-6 h-6 rounded-md object-cover shrink-0"
-                                          />
-                                        )}
-                                        <span className="truncate">{nest.name}</span>
-                                      </div>
-                                      {nest.priceDelta > 0 && !nest.hidePrice && (
-                                        <span className="font-bold text-rose-600 dark:text-rose-400 shrink-0">
-                                          +S/ {nest.priceDelta.toFixed(2)}
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-
-            {/* 3. Extras & Modifiers (with quantity & conditionalRule pricing) */}
-            {enabledExtras.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-amber-500" aria-hidden="true" /> Extras & Adicionales
-                  </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">Suma al total</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {enabledExtras.map((extra) => {
-                    const qty = extraQuantities[extra.id] || 0;
-                    const isChecked = qty > 0;
-                    const effectivePrice = getEffectiveExtraUnitPrice(extra, Math.max(1, qty));
-                    const isDiscountActive = Boolean(
-                      extra.conditionalRule && qty >= extra.conditionalRule.minQty
-                    );
-
-                    return (
-                      <div
-                        key={extra.id}
-                        onClick={() => {
-                          if (!extra.conditionalRule || qty === 0) {
-                            handleToggleExtra(extra.id);
-                          }
-                        }}
-                        className={`min-h-[48px] flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm transition-all text-left cursor-pointer ${
-                          isChecked
-                            ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white ring-1 ring-amber-500/30 font-semibold'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/30 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 mr-2">
-                          <div
-                            className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                              isChecked
-                                ? 'border-amber-500 bg-amber-500 text-zinc-950'
-                                : 'border-zinc-400 dark:border-zinc-600'
-                            }`}
-                          >
-                            {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />}
-                          </div>
-
-                          {extra.imageUrl && (
-                            <img
-                              src={extra.imageUrl}
-                              alt={extra.name}
-                              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
-                            />
-                          )}
-
-                          <div className="min-w-0">
-                            <span className="truncate block font-bold">{extra.name}</span>
-                            {extra.isIncluded && (
-                              <span className="text-[9px] font-black uppercase text-emerald-600 dark:text-emerald-400 block">
-                                ✓ Incluido por defecto
-                              </span>
-                            )}
-                            {extra.conditionalRule && !extra.isIncluded && (
-                              <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 block">
-                                Desde {extra.conditionalRule.minQty}u: S/{' '}
-                                {extra.conditionalRule.discountedPrice.toFixed(2)} c/u
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {extra.conditionalRule && isChecked ? (
-                          <div
-                            className="flex items-center gap-1 shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateExtraQty(extra.id, -1)}
-                              aria-label={`Disminuir ${extra.name}`}
-                              className="w-6 h-6 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 flex items-center justify-center"
-                            >
-                              <Minus className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                            <span className="w-5 text-center font-black text-xs">{qty}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateExtraQty(extra.id, 1)}
-                              aria-label={`Aumentar ${extra.name}`}
-                              className="w-6 h-6 rounded-lg bg-amber-500 text-zinc-950 flex items-center justify-center font-black"
-                            >
-                              <Plus className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                          </div>
-                        ) : (
-                          <span
-                            className={`text-xs font-bold shrink-0 ${
-                              extra.isIncluded
-                                ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full'
-                                : isDiscountActive
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-amber-600 dark:text-amber-400'
-                            }`}
-                          >
-                            {extra.isIncluded ? 'Incluido' : `+S/ ${effectivePrice.toFixed(2)}`}
+                        )}
+                        {product.apparelConfig.material && (
+                          <span className="px-2.5 py-1 rounded-lg bg-erp-subcard border border-erp-border font-semibold text-erp-muted">
+                            {product.apparelConfig.material}
+                          </span>
+                        )}
+                        {product.apparelConfig.collection && (
+                          <span className="px-2.5 py-1 rounded-lg bg-brand-500/12 font-bold text-brand-600 dark:text-brand-400">
+                            {product.apparelConfig.collection}
                           </span>
                         )}
                       </div>
-                    );
-                  })}
+                    )}
+
+                    {/* Colores */}
+                    {product.apparelConfig.colors.filter((c) => c.enabled).length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                            <Palette className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Color
+                          </span>
+                          <span className="text-xs font-semibold text-erp-muted">
+                            {selectedApparelColor?.name || 'Elige un color'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {product.apparelConfig.colors
+                            .filter((c) => c.enabled)
+                            .map((col) => {
+                              const isSel = apparelColorId === col.id;
+                              return (
+                                <button
+                                  key={col.id}
+                                  type="button"
+                                  onClick={() => setApparelColorId(col.id)}
+                                  className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all active:scale-95 ${
+                                    isSel
+                                      ? 'border-brand-500 bg-brand-500/10 text-erp-text ring-2 ring-brand-500/25 shadow-2xs'
+                                      : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                                  }`}
+                                >
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-black/15 dark:border-white/20 shrink-0 shadow-2xs"
+                                    style={{ backgroundColor: col.hex }}
+                                  />
+                                  <span>{col.name}</span>
+                                  {col.priceDelta ? (
+                                    <span className="text-[11px] font-bold text-brand-600 dark:text-brand-400 tabular-nums">
+                                      +S/ {col.priceDelta.toFixed(2)}
+                                    </span>
+                                  ) : null}
+                                  {isSel && <Check className="w-3.5 h-3.5 text-brand-500 shrink-0" aria-hidden="true" />}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tallas */}
+                    {product.apparelConfig.sizes.filter((s) => s.enabled).length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                            <Ruler className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Talla
+                          </span>
+                          {product.apparelConfig.sizeGuideText && (
+                            <button
+                              type="button"
+                              onClick={() => setShowSizeGuide((v) => !v)}
+                              className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline py-1"
+                            >
+                              {showSizeGuide ? 'Ocultar guía' : 'Guía de tallas'}
+                            </button>
+                          )}
+                        </div>
+                        {showSizeGuide && product.apparelConfig.sizeGuideText && (
+                          <div className="p-3 rounded-xl bg-erp-subcard border border-erp-border text-xs text-erp-muted leading-relaxed">
+                            {product.apparelConfig.sizeGuideText}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                          {product.apparelConfig.sizes
+                            .filter((s) => s.enabled)
+                            .map((sz) => {
+                              const isSel = apparelSizeId === sz.id;
+                              return (
+                                <button
+                                  key={sz.id}
+                                  type="button"
+                                  onClick={() => setApparelSizeId(sz.id)}
+                                  className={`min-h-[46px] px-2.5 py-2 rounded-xl border text-sm font-extrabold transition-all active:scale-95 flex flex-col items-center justify-center ${
+                                    isSel
+                                      ? 'border-brand-500 bg-brand-500 text-brand-foreground shadow-sm'
+                                      : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                                  }`}
+                                >
+                                  <span>{sz.name}</span>
+                                  {sz.priceDelta ? (
+                                    <span className={`text-[10px] font-bold tabular-nums ${isSel ? 'opacity-90' : 'text-erp-muted'}`}>
+                                      +S/{sz.priceDelta.toFixed(0)}
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Modelos / Cortes */}
+                    {product.apparelConfig.models.filter((m) => m.enabled).length > 0 && (
+                      <div className="space-y-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                          <Shirt className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Modelo / Corte
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          {product.apparelConfig.models
+                            .filter((m) => m.enabled)
+                            .map((mod) => {
+                              const isSel = apparelModelId === mod.id;
+                              return (
+                                <button
+                                  key={mod.id}
+                                  type="button"
+                                  onClick={() => setApparelModelId(mod.id)}
+                                  className={`min-h-[52px] p-3 rounded-xl border text-left transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
+                                    isSel
+                                      ? 'border-brand-500 bg-brand-500/10 text-erp-text ring-2 ring-brand-500/20'
+                                      : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-xs truncate">{mod.name}</div>
+                                    {mod.description && (
+                                      <div className="text-[11px] text-erp-muted line-clamp-1">
+                                        {mod.description}
+                                      </div>
+                                    )}
+                                    {mod.priceDelta ? (
+                                      <div className="text-[11px] font-bold text-brand-600 dark:text-brand-400 mt-0.5 tabular-nums">
+                                        +S/ {mod.priceDelta.toFixed(2)}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                  {isSel && <Check className="w-4 h-4 text-brand-500 shrink-0" aria-hidden="true" />}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SKU & Stock badge on Mobile only (Desktop shows in left sidebar) */}
+                    {matchedApparelVariant && (
+                      <div className="md:hidden flex flex-wrap items-center gap-2 text-[11px]">
+                        {matchedApparelVariant.sku && (
+                          <span className="px-2.5 py-1 rounded-lg bg-erp-subcard border border-erp-border font-mono text-erp-muted">
+                            SKU: {matchedApparelVariant.sku}
+                          </span>
+                        )}
+                        {typeof matchedApparelStock === 'number' && (
+                          <span
+                            className={`px-2.5 py-1 rounded-lg font-bold ${
+                              matchedApparelStock > 0
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                            }`}
+                          >
+                            {matchedApparelStock > 0
+                              ? `Stock en sede: ${matchedApparelStock} und.`
+                              : 'Agotado en esta sede'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Opciones retail adicionales */}
+                    {(product.apparelConfig.allowGiftWrap || product.apparelConfig.allowCustomPrint) && (
+                      <div className="space-y-2.5 pt-1">
+                        {product.apparelConfig.allowGiftWrap && (
+                          <label
+                            className={`min-h-[48px] flex items-center justify-between px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all ${
+                              apparelGiftWrap
+                                ? 'border-brand-500 bg-brand-500/10'
+                                : 'border-erp-border bg-erp-subcard/60 hover:border-brand-500/40'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 text-xs font-bold text-erp-text">
+                              <Gift className="w-4 h-4 text-brand-500 shrink-0" aria-hidden="true" />
+                              <span>Empaque de regalo</span>
+                            </span>
+                            <div className="flex items-center gap-2.5">
+                              {(product.apparelConfig.giftWrapPrice || 0) > 0 && (
+                                <span className="text-xs font-extrabold text-brand-600 dark:text-brand-400 tabular-nums">
+                                  +S/ {(product.apparelConfig.giftWrapPrice || 0).toFixed(2)}
+                                </span>
+                              )}
+                              <input
+                                type="checkbox"
+                                checked={apparelGiftWrap}
+                                onChange={(e) => setApparelGiftWrap(e.target.checked)}
+                                className="w-4 h-4 rounded accent-[var(--brand-500)]"
+                              />
+                            </div>
+                          </label>
+                        )}
+
+                        {product.apparelConfig.allowCustomPrint && (
+                          <div className="p-3.5 rounded-xl border border-erp-border bg-erp-subcard/60 space-y-2">
+                            <div className="flex items-center justify-between text-xs font-bold text-erp-text">
+                              <span>{product.apparelConfig.customPrintLabel || 'Personalización'}</span>
+                              {(product.apparelConfig.customPrintPrice || 0) > 0 && (
+                                <span className="text-brand-600 dark:text-brand-400 font-extrabold tabular-nums">
+                                  +S/ {(product.apparelConfig.customPrintPrice || 0).toFixed(2)}
+                                </span>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              value={apparelCustomPrintText}
+                              onChange={(e) => setApparelCustomPrintText(e.target.value)}
+                              placeholder="Texto / iniciales para bordar o estampar (opcional)..."
+                              className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs text-erp-text placeholder:text-erp-muted focus:outline-none focus:border-brand-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 1. Size Selection */}
+                {!isApparel && product.hasSizes && product.sizes.filter((s) => s.enabled).length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                        <Pizza className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Tamaño
+                      </span>
+                      <span className="text-[11px] font-medium text-erp-muted">Elige 1 opción</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {product.sizes
+                        .filter((s) => s.enabled)
+                        .map((size) => {
+                          const isSelected = selectedSize?.id === size.id;
+                          return (
+                            <button
+                              key={size.id}
+                              type="button"
+                              onClick={() => setSelectedSize(size)}
+                              className={`min-h-[68px] flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all active:scale-[0.97] ${
+                                isSelected
+                                  ? 'border-brand-500 bg-brand-500/10 text-erp-text ring-2 ring-brand-500/25 shadow-2xs'
+                                  : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                              }`}
+                            >
+                              <span className="font-extrabold text-sm leading-tight">{size.name}</span>
+                              <span className="text-[11px] text-erp-muted mt-0.5">{size.slices} cortes</span>
+                              <span className="text-xs font-black text-brand-600 dark:text-brand-400 mt-1 tabular-nums">
+                                S/ {resolveSizePrice(product, size, activeTenantId).toFixed(2)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Sub-options (with conditional visibility, multi-select, quantities & nested sub-extras) */}
+                {visibleSubOptionGroups.map((group) => {
+                  const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
+                  const groupTotalSelected = getGroupTotalSelected(group);
+                  const isGroupAtMax = Boolean(
+                    group.maxSelection && group.maxSelection > 0 && groupTotalSelected >= group.maxSelection
+                  );
+
+                  return (
+                    <div key={group.id} className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                          <ChefHat className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> {group.name}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                            group.required
+                              ? 'bg-brand-500/12 text-brand-600 dark:text-brand-400'
+                              : 'bg-erp-subcard text-erp-muted'
+                          }`}
+                        >
+                          {isGroupMulti
+                            ? `${group.required ? 'Obligatorio · ' : ''}${groupTotalSelected}/${group.maxSelection}`
+                            : group.required
+                            ? 'Obligatorio'
+                            : 'Opcional'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {(group.choices || []).map((choice) => {
+                          const isMultiple = !!choice.isMultiple;
+                          const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
+                          const isSelected = isMultiple ? qty > 0 : isSingleChoiceSelected(group, choice.id);
+                          const maxPerChoice =
+                            choice.maxQuantity && choice.maxQuantity > 0 ? choice.maxQuantity : 99;
+                          const isChoiceAtMax = isMultiple ? qty >= maxPerChoice || isGroupAtMax : isGroupAtMax;
+                          const freeQty = choice.freeQuantity || 0;
+
+                          const hasNested = Boolean(choice.nestedChoices && choice.nestedChoices.length > 0);
+                          const curNestedIds = selectedNestedChoices[choice.id] || [];
+                          const maxSubLimit =
+                            choice.subExtrasLimit && choice.subExtrasLimit > 0 ? choice.subExtrasLimit : null;
+                          const hasMultiNested = (choice.nestedChoices || []).some((n) => n.isMultiple);
+                          const requiredSubCount =
+                            maxSubLimit !== null && hasNested
+                              ? hasMultiNested
+                                ? maxSubLimit
+                                : Math.min(maxSubLimit, choice.nestedChoices!.length)
+                              : null;
+                          const totalNestedSelected = (choice.nestedChoices || []).reduce((sum, n) => {
+                            if (n.isMultiple) return sum + (nestedChoiceQuantities[getNestedKey(choice.id, n.id)] || 0);
+                            return sum + (curNestedIds.includes(n.id) ? 1 : 0);
+                          }, 0);
+                          const isSubLimitReached = maxSubLimit !== null && totalNestedSelected >= maxSubLimit;
+
+                          return (
+                            <div key={choice.id} className="space-y-2">
+                              <div
+                                onClick={() => {
+                                  if (isMultiple) {
+                                    if (qty === 0 && !isChoiceAtMax) {
+                                      handleUpdateChoiceQty(group, choice, 1);
+                                    }
+                                  } else {
+                                    if (!isSelected && isGroupMulti && isGroupAtMax) return;
+                                    handleSelectSingleChoice(group, choice.id);
+                                  }
+                                }}
+                                className={`min-h-[48px] w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm transition-all cursor-pointer active:scale-[0.99] ${
+                                  isSelected
+                                    ? 'border-brand-500 bg-brand-500/10 text-erp-text font-semibold ring-1 ring-brand-500/25'
+                                    : !isSelected && isGroupMulti && isGroupAtMax
+                                    ? 'border-erp-border bg-erp-subcard/40 text-erp-muted opacity-50 cursor-not-allowed'
+                                    : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  {!isMultiple && (
+                                    <div
+                                      className={`w-5 h-5 ${
+                                        isGroupMulti ? 'rounded-md' : 'rounded-full'
+                                      } border flex items-center justify-center shrink-0 transition-colors ${
+                                        isSelected
+                                          ? 'border-brand-500 bg-brand-500 text-brand-foreground'
+                                          : 'border-erp-border bg-erp-card'
+                                      }`}
+                                    >
+                                      {isSelected &&
+                                        (isGroupMulti ? (
+                                          <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                                        ) : (
+                                          <div className="w-2 h-2 rounded-full bg-brand-foreground" />
+                                        ))}
+                                    </div>
+                                  )}
+
+                                  {choice.imageUrl && (
+                                    <img
+                                      src={choice.imageUrl}
+                                      alt={choice.name}
+                                      className="w-9 h-9 rounded-lg object-contain bg-erp-card shrink-0 border border-erp-border"
+                                    />
+                                  )}
+
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="truncate font-semibold">{choice.name}</span>
+                                      {choice.isRecommended && (
+                                        <span className="px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400 text-[9px] font-bold uppercase">
+                                          Recomendado
+                                        </span>
+                                      )}
+                                      {freeQty > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold">
+                                          {freeQty} Gratis
+                                        </span>
+                                      )}
+                                      {hasNested && (
+                                        <span className="px-1.5 py-0.5 rounded bg-erp-card border border-erp-border text-erp-muted text-[9px] font-bold inline-flex items-center gap-0.5">
+                                          <Layers className="w-2.5 h-2.5" aria-hidden="true" />
+                                          {choice.nestedChoices!.length} sub-opc.
+                                        </span>
+                                      )}
+                                    </div>
+                                    {choice.description && (
+                                      <p className="text-[11px] text-erp-muted truncate">
+                                        {choice.description}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0 ml-2">
+                                  {!choice.hidePrice && (
+                                    <span className="text-xs font-bold text-erp-muted tabular-nums">
+                                      {resolveSubOptionPriceDelta(choice, activeTenantId) > 0
+                                        ? `+S/ ${resolveSubOptionPriceDelta(choice, activeTenantId).toFixed(2)}`
+                                        : 'Incluido'}
+                                    </span>
+                                  )}
+
+                                  {isMultiple && (
+                                    <div
+                                      className="flex items-center gap-1"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <button
+                                        type="button"
+                                        disabled={qty <= 0}
+                                        onClick={() => handleUpdateChoiceQty(group, choice, -1)}
+                                        aria-label={`Disminuir ${choice.name}`}
+                                        className="w-8 h-8 rounded-lg border border-erp-border bg-erp-card text-erp-text flex items-center justify-center disabled:opacity-30 active:scale-90"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                      <span className="w-6 text-center font-black text-xs tabular-nums">{qty}</span>
+                                      <button
+                                        type="button"
+                                        disabled={isChoiceAtMax}
+                                        onClick={() => handleUpdateChoiceQty(group, choice, 1)}
+                                        aria-label={`Aumentar ${choice.name}`}
+                                        className="w-8 h-8 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center font-black disabled:opacity-30 active:scale-90"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Nested Sub-extras Drawer */}
+                              {isSelected && hasNested && (
+                                <div className="ml-3 sm:ml-5 p-3 rounded-2xl border border-dashed border-brand-500/40 bg-brand-500/[0.04] space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">
+                                      Sub-opciones de {choice.name}
+                                    </span>
+                                    {requiredSubCount !== null && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                          totalNestedSelected === requiredSubCount
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                            : 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
+                                        }`}
+                                      >
+                                        Elige {requiredSubCount} ({totalNestedSelected}/{requiredSubCount})
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {choice.nestedChoices!.map((nest) => {
+                                      const isNestMultiple = !!nest.isMultiple;
+                                      const nestQty = isNestMultiple
+                                        ? nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0
+                                        : 0;
+                                      const isNestSelected = isNestMultiple
+                                        ? nestQty > 0
+                                        : curNestedIds.includes(nest.id);
+                                      const isNestAtMax = Boolean(
+                                        (nest.maxQty && nest.maxQty > 0 && nestQty >= nest.maxQty) ||
+                                          isSubLimitReached
+                                      );
+                                      const isNestDisabled = isNestMultiple
+                                        ? nestQty === 0 && isSubLimitReached
+                                        : !isNestSelected && isSubLimitReached;
+
+                                      if (isNestMultiple) {
+                                        return (
+                                          <div
+                                            key={nest.id}
+                                            onClick={() => {
+                                              if (nestQty === 0 && !isNestAtMax) {
+                                                handleUpdateNestedQty(choice, nest, 1);
+                                              }
+                                            }}
+                                            className={`min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                              isNestSelected
+                                                ? 'border-brand-500 bg-erp-card text-erp-text font-bold shadow-2xs'
+                                                : isNestDisabled
+                                                ? 'border-erp-border bg-erp-subcard text-erp-muted opacity-45 cursor-not-allowed'
+                                                : 'border-erp-border bg-erp-card text-erp-text hover:border-brand-500/40'
+                                            }`}
+                                          >
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                              {nest.imageUrl && (
+                                                <img
+                                                  src={nest.imageUrl}
+                                                  alt={nest.name}
+                                                  className="w-7 h-7 rounded-lg object-contain bg-erp-subcard shrink-0"
+                                                />
+                                              )}
+                                              <div className="min-w-0">
+                                                <span className="block truncate">{nest.name}</span>
+                                                {nest.priceDelta > 0 && !nest.hidePrice && (
+                                                  <span className="font-bold text-brand-600 dark:text-brand-400 text-[11px] tabular-nums">
+                                                    +S/ {nest.priceDelta.toFixed(2)} c/u
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+
+                                            <div
+                                              className="flex items-center gap-1 shrink-0"
+                                              onClick={(e) => e.stopPropagation()}
+                                            >
+                                              <button
+                                                type="button"
+                                                disabled={nestQty <= 0}
+                                                onClick={() => handleUpdateNestedQty(choice, nest, -1)}
+                                                aria-label={`Disminuir ${nest.name}`}
+                                                className="w-7 h-7 rounded-lg border border-erp-border bg-erp-subcard flex items-center justify-center font-black disabled:opacity-25"
+                                              >
+                                                <Minus className="w-3 h-3" aria-hidden="true" />
+                                              </button>
+                                              <span className="w-5 text-center font-black text-xs tabular-nums">{nestQty}</span>
+                                              <button
+                                                type="button"
+                                                disabled={isNestAtMax}
+                                                onClick={() => handleUpdateNestedQty(choice, nest, 1)}
+                                                aria-label={`Aumentar ${nest.name}`}
+                                                className="w-7 h-7 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center font-black disabled:opacity-25"
+                                              >
+                                                <Plus className="w-3 h-3" aria-hidden="true" />
+                                              </button>
+                                            </div>
+                                          </div>
+                                        );
+                                      }
+
+                                      return (
+                                        <button
+                                          key={nest.id}
+                                          type="button"
+                                          disabled={isNestDisabled}
+                                          onClick={() =>
+                                            handleToggleNestedChoice(
+                                              choice,
+                                              nest.id,
+                                              maxSubLimit,
+                                              totalNestedSelected
+                                            )
+                                          }
+                                          className={`min-h-[44px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs transition-colors active:scale-[0.98] ${
+                                            isNestSelected
+                                              ? 'border-brand-500 bg-brand-500/10 text-erp-text font-bold shadow-2xs'
+                                              : isNestDisabled
+                                              ? 'border-erp-border bg-erp-subcard text-erp-muted opacity-45 cursor-not-allowed'
+                                              : 'border-erp-border bg-erp-card text-erp-text hover:border-brand-500/40'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            {nest.imageUrl && (
+                                              <img
+                                                src={nest.imageUrl}
+                                                alt={nest.name}
+                                                className="w-6 h-6 rounded-md object-contain bg-erp-subcard shrink-0"
+                                              />
+                                            )}
+                                            <span className="truncate">{nest.name}</span>
+                                          </div>
+                                          {nest.priceDelta > 0 && !nest.hidePrice && (
+                                            <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0 tabular-nums">
+                                              +S/ {nest.priceDelta.toFixed(2)}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* 3. Extras & Modifiers (with quantity & conditionalRule pricing) */}
+                {enabledExtras.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Extras & Adicionales
+                      </span>
+                      <span className="text-[11px] text-erp-muted">Suma al total</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {enabledExtras.map((extra) => {
+                        const qty = extraQuantities[extra.id] || 0;
+                        const isChecked = qty > 0;
+                        const effectivePrice = getEffectiveExtraUnitPrice(extra, Math.max(1, qty));
+                        const isDiscountActive = Boolean(
+                          extra.conditionalRule && qty >= extra.conditionalRule.minQty
+                        );
+
+                        return (
+                          <div
+                            key={extra.id}
+                            onClick={() => {
+                              if (!extra.conditionalRule || qty === 0) {
+                                handleToggleExtra(extra.id);
+                              }
+                            }}
+                            className={`min-h-[48px] flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs transition-all text-left cursor-pointer active:scale-[0.98] ${
+                              isChecked
+                                ? 'border-brand-500 bg-brand-500/10 text-erp-text ring-1 ring-brand-500/25 font-semibold'
+                                : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 mr-2">
+                              <div
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                                  isChecked
+                                    ? 'border-brand-500 bg-brand-500 text-brand-foreground'
+                                    : 'border-erp-border bg-erp-card'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />}
+                              </div>
+
+                              {extra.imageUrl && (
+                                <img
+                                  src={extra.imageUrl}
+                                  alt={extra.name}
+                                  className="w-8 h-8 rounded-lg object-contain bg-erp-card shrink-0 border border-erp-border"
+                                />
+                              )}
+
+                              <div className="min-w-0">
+                                <span className="truncate block font-bold">{extra.name}</span>
+                                {extra.isIncluded && (
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block">
+                                    Incluido
+                                  </span>
+                                )}
+                                {extra.conditionalRule && !extra.isIncluded && (
+                                  <span className="text-[10px] font-semibold text-brand-600 dark:text-brand-400 block">
+                                    Desde {extra.conditionalRule.minQty}u: S/{' '}
+                                    {extra.conditionalRule.discountedPrice.toFixed(2)} c/u
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {extra.conditionalRule && isChecked ? (
+                              <div
+                                className="flex items-center gap-1 shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateExtraQty(extra.id, -1)}
+                                  aria-label={`Disminuir ${extra.name}`}
+                                  className="w-8 h-8 rounded-lg border border-erp-border bg-erp-card flex items-center justify-center active:scale-90"
+                                >
+                                  <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <span className="w-5 text-center font-black text-xs tabular-nums">{qty}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateExtraQty(extra.id, 1)}
+                                  aria-label={`Aumentar ${extra.name}`}
+                                  className="w-8 h-8 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center font-black active:scale-90"
+                                >
+                                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className={`text-xs font-bold shrink-0 tabular-nums ${
+                                  extra.isIncluded
+                                    ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 px-2 py-0.5 rounded-full'
+                                    : isDiscountActive
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-brand-600 dark:text-brand-400'
+                                }`}
+                              >
+                                {extra.isIncluded ? 'Incluido' : `+S/ ${effectivePrice.toFixed(2)}`}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Notes */}
+                <div className="space-y-1.5">
+                  <label htmlFor={notesId} className="text-[11px] font-bold uppercase tracking-wider text-erp-muted block">
+                    {isApparel ? 'Nota adicional / Observación' : 'Instrucciones especiales para cocina'}
+                  </label>
+                  <textarea
+                    id={notesId}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder={
+                      isApparel
+                        ? 'Ej: Entregar en bolsa separada, nota de regalo...'
+                        : 'Ej: Sin orégano, bien crocante, cortar en porciones pequeñas...'
+                    }
+                    rows={2}
+                    className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-erp-subcard/60 border border-erp-border rounded-xl text-erp-text placeholder:text-erp-muted focus:outline-none focus:border-brand-500 resize-none"
+                  />
                 </div>
               </div>
-            )}
-
-            {/* Notes */}
-            <div className="space-y-1.5">
-              <label htmlFor={notesId} className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 block">
-                Instrucciones Especiales para Cocina / Horno
-              </label>
-              <textarea
-                id={notesId}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej: Sin orégano, bien crocante, cortar en porciones pequeñas..."
-                rows={2}
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-amber-500"
-              />
             </div>
           </div>
 
           {/* Validation hint if incomplete */}
           {!selectionValidation.valid && selectionValidation.reason && (
-            <div className="px-4 py-2 bg-rose-500/10 border-t border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">
+            <div className="px-4 py-2 bg-rose-500/10 border-t border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2 shrink-0">
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{selectionValidation.reason}</span>
             </div>
           )}
 
           {/* Footer Actions */}
-          <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 flex items-center justify-between gap-3">
-            <div className="flex items-center bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-xl p-1 shrink-0">
+          <div className="p-3.5 sm:p-4 border-t border-erp-border bg-erp-subcard/60 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center bg-erp-card border border-erp-border rounded-xl p-1 shrink-0">
               <button
                 type="button"
                 aria-label="Disminuir cantidad"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
-                className="h-10 w-10 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-30 transition-colors"
+                className="h-11 w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
               >
                 <Minus className="w-4 h-4" aria-hidden="true" />
               </button>
-              <span className="w-9 text-center font-bold text-sm text-zinc-900 dark:text-white">{quantity}</span>
+              <span className="w-9 text-center font-black text-sm text-erp-text tabular-nums">{quantity}</span>
               <button
                 type="button"
                 aria-label="Aumentar cantidad"
                 onClick={() => setQuantity((q) => q + 1)}
-                className="h-10 w-10 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                className="h-11 w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -1563,10 +1747,10 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={handleAdd}
               disabled={!selectionValidation.valid}
-              className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 px-5 py-3 rounded-xl font-bold text-sm sm:text-base bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-zinc-950 shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between gap-3"
+              className="saas-btn-primary flex-1 min-h-[50px] whitespace-nowrap shrink-0 px-5 py-3 rounded-xl font-bold text-sm sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-3"
             >
               <span>{mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}</span>
-              <span className="text-zinc-950 font-black tracking-tight">
+              <span className="font-black tracking-tight tabular-nums">
                 S/ {totalPrice.toFixed(2)}
               </span>
             </button>

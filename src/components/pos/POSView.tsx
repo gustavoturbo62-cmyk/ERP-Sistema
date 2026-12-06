@@ -116,6 +116,8 @@ import {
   Map as MapIcon,
   CalendarClock,
   BellRing,
+  UserPlus,
+  UserCheck,
 } from 'lucide-react';
 import { useBenefits } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
@@ -277,6 +279,26 @@ export const POSView: React.FC<POSViewProps> = ({
   const [countedCashInput, setCountedCashInput] = useState('');
   const [inputFloatAmount, setInputFloatAmount] = useState('200.00');
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
+  const [isCustomerPopoverOpen, setIsCustomerPopoverOpen] = useState(false);
+  const customerPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isCustomerPopoverOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (customerPopoverRef.current && !customerPopoverRef.current.contains(e.target as Node)) {
+        setIsCustomerPopoverOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsCustomerPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isCustomerPopoverOpen]);
 
   // Ticket / Comanda State
   const [ticketItems, setTicketItems] = useState<OrderItem[]>([]);
@@ -1698,7 +1720,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   setSelectedTableId(branchTables[0].id);
                 }
               }}
-              className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
                 active
                   ? 'bg-brand-500 text-brand-foreground font-black shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
@@ -1711,18 +1733,303 @@ export const POSView: React.FC<POSViewProps> = ({
         })}
       </div>
 
-      {/* Comanda Header */}
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+      {/* Comanda Header + Circular Floating Client Button */}
+      <div className="relative flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800" ref={customerPopoverRef}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Receipt className="w-4 h-4 text-brand-500 shrink-0" aria-hidden="true" />
           <span className="text-xs font-black uppercase tracking-wider text-zinc-900 dark:text-white truncate">
             {currentTableActiveOrder && ticketItems.length === 0 ? 'Mesa en Consumo' : 'Comanda Activa'}
           </span>
         </div>
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 uppercase shrink-0">
-          {channel === 'pos-salon' ? 'Salón' : channel === 'pos-takeaway' ? 'Para Llevar' : 'Delivery'}
-        </span>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 uppercase shrink-0">
+            {channel === 'pos-salon' ? 'Salón' : channel === 'pos-takeaway' ? 'Para Llevar' : 'Delivery'}
+          </span>
+
+          {(!currentTableActiveOrder || ticketItems.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setIsCustomerPopoverOpen((v) => !v)}
+              aria-label={selectedCustomer ? `Cliente: ${selectedCustomer.fullName}` : 'Buscar o agregar cliente'}
+              title={selectedCustomer ? `Cliente: ${selectedCustomer.fullName}` : 'Buscar o vincular cliente'}
+              className={`relative h-9 w-9 rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 border ${
+                selectedCustomer
+                  ? 'bg-brand-500 text-brand-foreground border-brand-500 shadow-xs'
+                  : isCustomerPopoverOpen
+                  ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 border-brand-500'
+                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-zinc-700 hover:border-brand-500/60 hover:text-brand-600'
+              }`}
+            >
+              {selectedCustomer ? (
+                <UserCheck className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+              )}
+              {selectedCustomer && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Floating Card Popover: Buscar / Vincular Cliente */}
+        {isCustomerPopoverOpen && (!currentTableActiveOrder || ticketItems.length > 0) && (
+          <div className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-40 rounded-2xl bg-erp-card border border-erp-border shadow-2xl p-3.5 space-y-2.5 animate-in fade-in zoom-in-95 duration-100">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-erp-border">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
+                <UserIcon className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Cliente (DNI / CRM)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomerPopoverOpen(false);
+                    openCustomerModal(selectedCustomer || undefined);
+                  }}
+                  className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline whitespace-nowrap"
+                >
+                  {selectedCustomer ? 'Editar Datos' : '+ Manual'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cerrar buscador de cliente"
+                  onClick={() => setIsCustomerPopoverOpen(false)}
+                  className="h-7 w-7 rounded-lg bg-erp-subcard text-erp-muted hover:text-erp-text flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {selectedCustomer ? (
+              <div className="p-2.5 rounded-xl bg-erp-subcard/70 border border-emerald-500/30 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 text-xs">
+                    <p className="font-bold text-erp-text truncate">{selectedCustomer.fullName}</p>
+                    <p className="text-[11px] text-erp-muted truncate">
+                      {selectedCustomer.dni ? `DNI ${selectedCustomer.dni}` : 'Sin DNI'}
+                      {selectedCustomer.whatsapp ? ` · ${selectedCustomer.whatsapp}` : ''}
+                    </p>
+                    {selectedCustomer.address && (
+                      <p className="text-[10px] text-brand-600 dark:text-brand-400 truncate mt-0.5">
+                        📍 {selectedCustomer.address}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Desvincular cliente"
+                    onClick={() => {
+                      setSelectedCustomer(null);
+                      setAppliedReward(null);
+                      setQuickDniInput('');
+                    }}
+                    className="p-1.5 rounded-lg text-erp-muted hover:text-rose-500 hover:bg-rose-500/10 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Loyalty Points & Active Rewards */}
+                <div className="pt-2 border-t border-erp-border">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <span className="text-[10px] font-black uppercase text-brand-600 dark:text-brand-400 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-brand-500" />
+                      Puntos Club: {customerPoints} pts
+                    </span>
+                    {appliedReward && (
+                      <button
+                        type="button"
+                        onClick={() => setAppliedReward(null)}
+                        className="text-[10px] font-bold text-rose-500 hover:underline"
+                      >
+                        Quitar canje
+                      </button>
+                    )}
+                  </div>
+
+                  {appliedReward ? (
+                    <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-between">
+                      <span className="truncate">🎁 {appliedReward.title}</span>
+                      <span className="shrink-0 font-mono">-S/ {rewardDiscount.toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    (() => {
+                      const claimable = rewards.filter(
+                        (r) => r.isActive && r.pointsCost <= customerPoints
+                      );
+                      if (claimable.length === 0) {
+                        return (
+                          <p className="text-[10px] text-erp-muted italic">
+                            {customerPoints === 0
+                              ? 'Sin puntos acumulados aún.'
+                              : 'No alcanza para premios activos.'}
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="space-y-1">
+                          <p className="text-[10px] text-erp-muted font-semibold">Premios canjeables:</p>
+                          {claimable.map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => {
+                                setAppliedReward(r);
+                                dispatchToast('Premio Seleccionado', `Se aplicará "${r.title}" al ticket.`, 'info');
+                              }}
+                              className="w-full p-1.5 rounded-lg border border-brand-500/30 bg-brand-500/5 hover:border-brand-500 text-left text-xs flex items-center justify-between transition-all"
+                            >
+                              <span className="truncate text-erp-text font-medium">
+                                {r.badgeIcon} {r.title} ({r.pointsCost} pts)
+                              </span>
+                              <span className="text-[10px] font-black text-brand-600 dark:text-brand-400 shrink-0 ml-1">
+                                Canjear
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={quickDniInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setQuickDniInput(val);
+                      const q = val.trim().toLowerCase();
+                      if (q.length >= 2) {
+                        const matches = customers
+                          .filter(
+                            (c) =>
+                              c.fullName.toLowerCase().includes(q) ||
+                              c.dni.includes(q) ||
+                              c.whatsapp.includes(q)
+                          )
+                          .slice(0, 5);
+                        setCustomerSearchMatches(matches);
+                        setShowCustomerSearchDropdown(matches.length > 0);
+                      } else {
+                        setShowCustomerSearchDropdown(false);
+                      }
+                      const clean = val.replace(/\D/g, '').slice(0, 8);
+                      if (clean.length === 8 && val.length === 8) {
+                        void handleQuickDniLookup(clean);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleQuickCustomerSearch();
+                      }
+                    }}
+                    placeholder="DNI (8 dígitos) o Nombre..."
+                    aria-label="Buscar cliente por DNI o Nombre"
+                    className="min-h-[42px] flex-1 min-w-0 px-3 py-2 bg-erp-subcard border border-erp-border rounded-xl text-xs font-mono text-erp-text focus:outline-none focus:border-brand-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isLookingUpDni}
+                    onClick={() => void handleQuickCustomerSearch()}
+                    className="saas-btn-primary min-h-[42px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 shrink-0"
+                  >
+                    {isLookingUpDni ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>Buscar</span>
+                  </button>
+                </div>
+
+                {/* Autocomplete Results inside Floating Card */}
+                {showCustomerSearchDropdown && customerSearchMatches.length > 0 && (
+                  <div className="bg-erp-subcard/70 border border-erp-border rounded-xl overflow-hidden max-h-48 overflow-y-auto sidebar-scroll">
+                    {customerSearchMatches.map((c) => {
+                      const cleanDni = (c.dni || '').replace(/\D/g, '');
+                      const cleanPhone = (c.whatsapp || '').replace(/\D/g, '').slice(-9);
+                      const acc = accounts.find(
+                        (a) =>
+                          (cleanDni && a.dni && a.dni.replace(/\D/g, '') === cleanDni) ||
+                          (cleanPhone && a.phone && a.phone.replace(/\D/g, '').slice(-9) === cleanPhone) ||
+                          (a.fullName &&
+                            c.fullName &&
+                            a.fullName.toLowerCase().trim() === c.fullName.toLowerCase().trim())
+                      );
+                      const pts = acc ? acc.points || 0 : c.loyaltyPoints || 0;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCustomer({ ...c, loyaltyPoints: pts });
+                            setShowCustomerSearchDropdown(false);
+                            setQuickDniInput('');
+                            setIsCustomerPopoverOpen(false);
+                            dispatchToast(
+                              'Cliente Vinculado',
+                              `${c.fullName} seleccionado (${pts} pts).`,
+                              'success'
+                            );
+                          }}
+                          className="w-full text-left p-2.5 hover:bg-brand-500/10 border-b border-erp-border last:border-0 flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-erp-text truncate">{c.fullName}</p>
+                            <p className="text-[10px] text-erp-muted">
+                              {c.dni ? `DNI ${c.dni}` : 'Sin DNI'} {c.whatsapp ? `· ${c.whatsapp}` : ''}
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-black text-brand-600 dark:text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md shrink-0">
+                            ⭐ {pts} pts
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Compact Selected Customer Chip (only when a customer is linked) */}
+      {selectedCustomer && (!currentTableActiveOrder || ticketItems.length > 0) && (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs">
+          <button
+            type="button"
+            onClick={() => setIsCustomerPopoverOpen(true)}
+            className="flex items-center gap-2 min-w-0 text-left flex-1"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+            <span className="font-bold text-zinc-900 dark:text-white truncate">{selectedCustomer.fullName}</span>
+            <span className="text-[10px] font-bold text-brand-600 dark:text-brand-400 shrink-0">
+              · {customerPoints} pts
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Quitar cliente"
+            onClick={() => {
+              setSelectedCustomer(null);
+              setAppliedReward(null);
+              setQuickDniInput('');
+            }}
+            className="p-1 rounded-md text-zinc-400 hover:text-rose-500 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Selected Table Indicator (Salón) */}
       {channel === 'pos-salon' && (
@@ -1746,219 +2053,6 @@ export const POSView: React.FC<POSViewProps> = ({
             Ver Plano 🪑
           </span>
         </button>
-      )}
-
-      {/* Customer DNI Lookup & Manual CRM Selector (Only when opening a new ticket) */}
-      {(!currentTableActiveOrder || ticketItems.length > 0) && (
-        <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-2">
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-              <UserIcon className="w-3 h-3 text-brand-500" aria-hidden="true" /> Cliente (API DNI / CRM)
-            </span>
-            <button
-              type="button"
-              onClick={() => openCustomerModal(selectedCustomer || undefined)}
-              className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
-            >
-              {selectedCustomer ? 'Editar Datos' : '+ Manual'}
-            </button>
-          </div>
-
-          {selectedCustomer ? (
-            <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-emerald-500/30 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 text-xs">
-                  <p className="font-bold text-zinc-900 dark:text-white truncate">{selectedCustomer.fullName}</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                    {selectedCustomer.dni ? `DNI ${selectedCustomer.dni}` : 'Sin DNI'}
-                    {selectedCustomer.whatsapp ? ` · ${selectedCustomer.whatsapp}` : ''}
-                  </p>
-                  {selectedCustomer.address && (
-                    <p className="text-[10px] text-brand-600 dark:text-brand-400 truncate mt-0.5">
-                      📍 {selectedCustomer.address}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  aria-label="Desvincular cliente"
-                  onClick={() => {
-                    setSelectedCustomer(null);
-                    setAppliedReward(null);
-                    setQuickDniInput('');
-                  }}
-                  className="p-1 rounded-md text-zinc-400 hover:text-rose-500 shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-
-              {/* Loyalty Points & Active Rewards */}
-              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className="text-[10px] font-black uppercase text-brand-600 dark:text-brand-400 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-brand-500" />
-                    Puntos Club: {customerPoints} pts
-                  </span>
-                  {appliedReward && (
-                    <button
-                      type="button"
-                      onClick={() => setAppliedReward(null)}
-                      className="text-[10px] font-bold text-rose-500 hover:underline"
-                    >
-                      Quitar canje
-                    </button>
-                  )}
-                </div>
-
-                {appliedReward ? (
-                  <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-between">
-                    <span className="truncate">🎁 {appliedReward.title}</span>
-                    <span className="shrink-0 font-mono">-S/ {rewardDiscount.toFixed(2)}</span>
-                  </div>
-                ) : (
-                  (() => {
-                    const claimable = rewards.filter(
-                      (r) => r.isActive && r.pointsCost <= customerPoints
-                    );
-                    if (claimable.length === 0) {
-                      return (
-                        <p className="text-[10px] text-zinc-400 italic">
-                          {customerPoints === 0
-                            ? 'Sin puntos acumulados aún.'
-                            : 'No alcanza para premios activos.'}
-                        </p>
-                      );
-                    }
-                    return (
-                      <div className="space-y-1">
-                        <p className="text-[10px] text-zinc-500 font-semibold">Premios canjeables:</p>
-                        {claimable.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => {
-                              setAppliedReward(r);
-                              dispatchToast('Premio Seleccionado', `Se aplicará "${r.title}" al ticket.`, 'info');
-                            }}
-                            className="w-full p-1.5 rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50/50 dark:bg-amber-950/20 hover:border-brand-500 text-left text-xs flex items-center justify-between transition-all"
-                          >
-                            <span className="truncate text-zinc-900 dark:text-white font-medium">
-                              {r.badgeIcon} {r.title} ({r.pointsCost} pts)
-                            </span>
-                            <span className="text-[10px] font-black text-brand-700 dark:text-brand-300 shrink-0 ml-1">
-                              Canjear
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  })()
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="relative">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={quickDniInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setQuickDniInput(val);
-                    const q = val.trim().toLowerCase();
-                    if (q.length >= 2) {
-                      const matches = customers
-                        .filter(
-                          (c) =>
-                            c.fullName.toLowerCase().includes(q) ||
-                            c.dni.includes(q) ||
-                            c.whatsapp.includes(q)
-                        )
-                        .slice(0, 5);
-                      setCustomerSearchMatches(matches);
-                      setShowCustomerSearchDropdown(matches.length > 0);
-                    } else {
-                      setShowCustomerSearchDropdown(false);
-                    }
-                    const clean = val.replace(/\D/g, '').slice(0, 8);
-                    if (clean.length === 8 && val.length === 8) {
-                      void handleQuickDniLookup(clean);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleQuickCustomerSearch();
-                    }
-                  }}
-                  placeholder="DNI (8 dígitos) o Nombre..."
-                  aria-label="Buscar cliente por DNI o Nombre"
-                  className="min-h-[40px] flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-xs font-mono text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
-                />
-                <button
-                  type="button"
-                  disabled={isLookingUpDni}
-                  onClick={() => void handleQuickCustomerSearch()}
-                  className="min-h-[40px] px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  {isLookingUpDni ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>Buscar</span>
-                </button>
-              </div>
-
-              {/* Autocomplete Dropdown */}
-              {showCustomerSearchDropdown && customerSearchMatches.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden max-h-48 overflow-y-auto saas-scroll">
-                  {customerSearchMatches.map((c) => {
-                    const cleanDni = (c.dni || '').replace(/\D/g, '');
-                    const cleanPhone = (c.whatsapp || '').replace(/\D/g, '').slice(-9);
-                    const acc = accounts.find(
-                      (a) =>
-                        (cleanDni && a.dni && a.dni.replace(/\D/g, '') === cleanDni) ||
-                        (cleanPhone && a.phone && a.phone.replace(/\D/g, '').slice(-9) === cleanPhone) ||
-                        (a.fullName &&
-                          c.fullName &&
-                          a.fullName.toLowerCase().trim() === c.fullName.toLowerCase().trim())
-                    );
-                    const pts = acc ? acc.points || 0 : c.loyaltyPoints || 0;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCustomer({ ...c, loyaltyPoints: pts });
-                          setShowCustomerSearchDropdown(false);
-                          setQuickDniInput('');
-                          dispatchToast(
-                            'Cliente Vinculado',
-                            `${c.fullName} seleccionado (${pts} pts).`,
-                            'success'
-                          );
-                        }}
-                        className="w-full text-left p-2.5 hover:bg-brand-500/10 border-b border-zinc-100 dark:border-zinc-800 last:border-0 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">{c.fullName}</p>
-                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
-                            {c.dni ? `DNI ${c.dni}` : 'Sin DNI'} {c.whatsapp ? `· ${c.whatsapp}` : ''}
-                          </p>
-                        </div>
-                        <span className="text-[10px] font-black text-brand-600 dark:text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md shrink-0">
-                          ⭐ {pts} pts
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
       )}
 
       {/* Cart Items List OR Occupied Table Active Order */}
@@ -2569,13 +2663,13 @@ export const POSView: React.FC<POSViewProps> = ({
               type="button"
               onClick={handleSendToKitchen}
               disabled={ticketItems.length === 0}
-              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-amber-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
+              className="saas-btn-primary w-full min-h-[50px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-bold text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between"
             >
               <span className="flex items-center gap-1.5">
                 <Flame className="w-4 h-4" aria-hidden="true" />
                 <span>Comandar a Cocina</span>
               </span>
-              <span>S/ {total.toFixed(2)}</span>
+              <span className="font-mono tabular-nums">S/ {total.toFixed(2)}</span>
             </button>
           </>
         )}
@@ -2908,86 +3002,20 @@ export const POSView: React.FC<POSViewProps> = ({
         </header>
       )}
 
-      {/* When hideHeader is true (inside MainLayout), still provide a compact 1-tap Carta / Plano 2D bar */}
-      {hideHeader && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs">
-          <div className="inline-flex p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700">
-            <button
-              type="button"
-              onClick={() => setActivePosTab('carta')}
-              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-[0.97] ${
-                activePosTab === 'carta'
-                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <UtensilsCrossed className="w-3.5 h-3.5 text-brand-500" />
-              <span>Carta ({availableBranchProducts.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePosTab('mesas')}
-              className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-[0.97] ${
-                activePosTab === 'mesas'
-                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5 text-brand-500" />
-              <span>Plano de Salón ({occupiedTablesCount}/{branchTables.length})</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setReservationQuickSearch('');
-                setIsReservationsModalOpen(true);
-              }}
-              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold flex items-center gap-1.5 active:scale-[0.97] ${
-                upcomingReservations.length > 0
-                  ? 'border-brand-500 bg-brand-500/15 text-amber-800 dark:text-brand-300'
-                  : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-brand-500/50'
-              }`}
-            >
-              {upcomingReservations.length > 0 ? (
-                <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse" />
-              ) : (
-                <CalendarClock className="w-3.5 h-3.5 text-brand-500" />
-              )}
-              <span>Reservas</span>
-              {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
-                <span
-                  className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-                    upcomingReservations.length > 0
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                  }`}
-                >
-                  {upcomingReservations.length > 0
-                    ? upcomingReservations.length
-                    : todayActiveReservationsCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenExpenseModal}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 flex items-center gap-1 hover:border-rose-500/50 active:scale-[0.97]"
-            >
-              <Wallet className="w-3.5 h-3.5 text-rose-500" />
-              <span>Gasto</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsThermalModalOpen(true)}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 flex items-center gap-1 hover:border-brand-500/50 active:scale-[0.97]"
-            >
-              <Printer className="w-3.5 h-3.5 text-brand-500" />
-              <span>Tickets</span>
-            </button>
-          </div>
+      {/* Compact Back-to-Carta bar only when viewing Plano de Salón inside MainLayout */}
+      {hideHeader && activePosTab === 'mesas' && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-erp-card border border-erp-border shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setActivePosTab('carta')}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-erp-subcard hover:border-brand-500/50 border border-erp-border text-xs font-bold text-erp-text flex items-center gap-1.5 active:scale-[0.97] transition-all"
+          >
+            <ChevronLeft className="w-4 h-4 text-brand-500" />
+            <span>Volver a la Carta ({availableBranchProducts.length})</span>
+          </button>
+          <span className="text-xs font-bold text-erp-muted tabular-nums">
+            Plano de Salón · {occupiedTablesCount}/{branchTables.length} ocupadas
+          </span>
         </div>
       )}
 
@@ -3117,25 +3145,50 @@ export const POSView: React.FC<POSViewProps> = ({
                     )}
                   </div>
 
-                  {/* Quick Context Pill when Salon table is selected */}
-                  {channel === 'pos-salon' && selectedTable && (
+                  {/* Quick Actions next to Search Bar: Reservas & Gasto */}
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setActivePosTab('mesas')}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/12 hover:bg-brand-500/20 border border-brand-500/30 text-xs font-semibold text-zinc-900 dark:text-white flex items-center justify-between sm:justify-center gap-2 shrink-0 transition-colors active:scale-[0.97]"
+                      onClick={() => {
+                        setReservationQuickSearch('');
+                        setIsReservationsModalOpen(true);
+                      }}
+                      className={`min-h-[42px] sm:min-h-[40px] flex-1 sm:flex-none px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-colors whitespace-nowrap ${
+                        upcomingReservations.length > 0
+                          ? 'border-brand-500 bg-brand-500/12 text-brand-700 dark:text-brand-300'
+                          : 'border-erp-border bg-erp-subcard/70 text-erp-text hover:border-brand-500/50'
+                      }`}
                     >
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-amber-500" />
-                        <span className="font-bold">{selectedTable.name}</span>
-                        <span className="text-zinc-500 dark:text-zinc-400 text-[11px]">
-                          ({selectedTable.zone})
+                      {upcomingReservations.length > 0 ? (
+                        <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse" />
+                      ) : (
+                        <CalendarClock className="w-3.5 h-3.5 text-brand-500" />
+                      )}
+                      <span>Reservas</span>
+                      {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded-md text-[10px] font-black tabular-nums ${
+                            upcomingReservations.length > 0
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-erp-card border border-erp-border text-erp-text'
+                          }`}
+                        >
+                          {upcomingReservations.length > 0
+                            ? upcomingReservations.length
+                            : todayActiveReservationsCount}
                         </span>
-                      </span>
-                      <span className="text-[11px] font-bold text-brand-700 dark:text-brand-300 underline">
-                        Plano 2D
-                      </span>
+                      )}
                     </button>
-                  )}
+
+                    <button
+                      type="button"
+                      onClick={handleOpenExpenseModal}
+                      className="min-h-[42px] sm:min-h-[40px] flex-1 sm:flex-none px-3 py-1.5 rounded-xl border border-erp-border bg-erp-subcard/70 text-xs font-bold text-erp-text flex items-center justify-center gap-1.5 hover:border-rose-500/50 active:scale-[0.97] transition-colors whitespace-nowrap"
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-rose-500" />
+                      <span>Gasto</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Clean Category Filter Strip with CategoryIconBadge & Counts */}
@@ -3149,7 +3202,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         key={cat.id}
                         type="button"
                         onClick={() => setActiveCategory(cat.id)}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.97] flex items-center gap-1.5 shrink-0 ${
+                        className={`min-h-[42px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.97] flex items-center gap-1.5 shrink-0 ${
                           active
                             ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
                             : 'bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
@@ -3192,7 +3245,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 sm:gap-3">
                   {filteredProducts.map((p) => {
                     const enabledSizes =
                       p.productType !== 'apparel' && p.hasSizes
@@ -3234,70 +3287,71 @@ export const POSView: React.FC<POSViewProps> = ({
                             }
                           }
                         }}
-                        className={`p-2.5 bg-white dark:bg-zinc-900 border rounded-2xl flex flex-col justify-between text-left transition-colors cursor-pointer select-none group active:scale-[0.98] shadow-2xs ${
+                        className={`p-2 bg-erp-card border rounded-2xl flex flex-col justify-between text-left transition-all cursor-pointer select-none group active:scale-[0.98] shadow-2xs ${
                           inTicket
                             ? 'border-brand-500 ring-1 ring-brand-500/35'
-                            : 'border-zinc-200/90 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                            : 'border-erp-border hover:border-erp-border-strong'
                         }`}
                       >
                         <div>
-                          <div className="relative h-28 w-full rounded-xl overflow-hidden mb-2 bg-zinc-100 dark:bg-zinc-950">
+                          <div className="relative aspect-square w-full rounded-xl overflow-hidden mb-2 bg-erp-subcard border border-erp-border/60 flex items-center justify-center">
                             <img
                               src={p.imageUrl}
                               alt={p.name}
                               loading="lazy"
-                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                              className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-200"
                             />
                             {p.badge && (
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900/90 text-white">
+                              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900/90 text-white">
                                 {p.badge}
                               </span>
                             )}
 
-                            {/* Options / Customizer trigger button */}
+                            {/* Options / Customizer trigger button (touch-friendly) */}
                             <button
                               type="button"
                               title="Personalizar tamaños, mitad y mitad, extras o notas"
+                              aria-label={`Opciones de ${p.name}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedProduct(p);
                               }}
-                              className="absolute top-2 right-2 h-7 px-2 rounded-lg bg-zinc-950/80 hover:bg-zinc-950 text-white text-[10px] font-semibold flex items-center gap-1 transition-colors"
+                              className="absolute top-1.5 right-1.5 min-h-[32px] min-w-[32px] px-2 rounded-lg bg-zinc-950/80 hover:bg-zinc-950 text-white text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors active:scale-95"
                             >
-                              <SlidersHorizontal className="w-3 h-3" />
-                              <span>Opciones</span>
+                              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                              <span className="hidden sm:inline xl:hidden 2xl:inline">Opciones</span>
                             </button>
 
-                            {/* Active quantity badge when already in comanda */}
+                            {/* Active quantity badge when already in comanda (touch-friendly +/-) */}
                             {inTicket && (
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className="absolute bottom-2 left-2 right-2 px-2 py-1 rounded-xl bg-zinc-950/95 text-white flex items-center justify-between shadow-md"
+                                className="absolute bottom-1.5 left-1.5 right-1.5 px-1.5 py-1 rounded-xl bg-zinc-950/95 text-white flex items-center justify-between shadow-md"
                               >
                                 <button
                                   type="button"
                                   aria-label="Restar unidad"
                                   onClick={() => handleUpdateItemQty(inTicket.lastItemId, -1)}
-                                  className="w-6 h-6 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center active:scale-95"
+                                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center active:scale-95"
                                 >
-                                  <Minus className="w-3 h-3" />
+                                  <Minus className="w-3.5 h-3.5" />
                                 </button>
-                                <span className="text-[11px] font-mono font-bold tabular-nums text-brand-400">
-                                  {inTicket.qty} en comanda
+                                <span className="text-xs font-mono font-bold tabular-nums text-white px-1">
+                                  {inTicket.qty}
                                 </span>
                                 <button
                                   type="button"
                                   aria-label="Sumar unidad"
                                   onClick={() => handleUpdateItemQty(inTicket.lastItemId, 1)}
-                                  className="w-6 h-6 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center active:scale-95"
+                                  className="w-8 h-8 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center active:scale-95"
                                 >
-                                  <Plus className="w-3 h-3 stroke-[2.5]" />
+                                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                                 </button>
                               </div>
                             )}
                           </div>
 
-                          <h4 className="font-semibold text-xs sm:text-sm text-zinc-900 dark:text-white line-clamp-1 leading-snug">
+                          <h4 className="font-semibold text-xs text-erp-text line-clamp-2 leading-snug min-h-[2rem]">
                             {p.name}
                           </h4>
                         </div>
@@ -3306,7 +3360,7 @@ export const POSView: React.FC<POSViewProps> = ({
                         {enabledSizes.length > 1 && !hasRequiredSubOptions ? (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80 grid grid-cols-2 gap-1"
+                            className="mt-2 pt-2 border-t border-erp-border grid grid-cols-2 gap-1"
                           >
                             {enabledSizes.slice(0, 4).map((sz) => {
                               const szPrice = resolveSizePrice(p, sz, activeTenant.id);
@@ -3315,10 +3369,10 @@ export const POSView: React.FC<POSViewProps> = ({
                                   key={sz.id}
                                   type="button"
                                   onClick={() => handleQuickAddProduct(p, sz)}
-                                  className="px-2 py-1 rounded-lg bg-zinc-100/90 dark:bg-zinc-800/90 hover:bg-brand-500 hover:text-zinc-950 text-zinc-800 dark:text-zinc-200 text-[10px] font-semibold flex items-center justify-between gap-1 transition-colors active:scale-95"
+                                  className="min-h-[36px] sm:min-h-[30px] px-1.5 py-1 rounded-lg bg-erp-subcard hover:bg-brand-500 hover:text-brand-foreground text-erp-text text-[10px] font-semibold flex items-center justify-between gap-1 transition-colors active:scale-95 border border-erp-border"
                                   title={`Agregar ${p.name} (${sz.name})`}
                                 >
-                                  <span className="truncate">{sz.name.slice(0, 6)}.</span>
+                                  <span className="truncate">{sz.name.slice(0, 5)}.</span>
                                   <span className="font-mono font-bold tabular-nums shrink-0">
                                     S/{szPrice.toFixed(0)}
                                   </span>
@@ -3327,12 +3381,12 @@ export const POSView: React.FC<POSViewProps> = ({
                             })}
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between gap-1 mt-2 pt-1.5 border-t border-zinc-100 dark:border-zinc-800/80">
-                            <span className="text-xs sm:text-sm font-mono font-bold tabular-nums text-zinc-900 dark:text-white">
+                          <div className="flex items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-erp-border">
+                            <span className="text-xs font-mono font-bold tabular-nums text-erp-text truncate">
                               S/ {basePrice.toFixed(2)}
                             </span>
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-500/15 group-hover:bg-brand-500 text-brand-700 dark:text-brand-300 group-hover:text-zinc-950 text-[11px] font-bold transition-colors">
-                              <Plus className="w-3 h-3 stroke-[2.5]" />
+                            <span className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-500/15 group-hover:bg-brand-500 text-brand-700 dark:text-brand-300 group-hover:text-brand-foreground text-[11px] font-bold transition-colors whitespace-nowrap shrink-0">
+                              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                               <span>{canQuickAddSingle ? 'Agregar' : 'Elegir'}</span>
                             </span>
                           </div>
@@ -3384,12 +3438,12 @@ export const POSView: React.FC<POSViewProps> = ({
                     <Receipt className="w-4 h-4" aria-hidden="true" />
                     <span>Ver Comanda ({totalUnits})</span>
                     {channel === 'pos-salon' && selectedTable && (
-                      <span className="px-1.5 py-0.5 rounded bg-zinc-950/15 text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-bold">
                         {selectedTable.name}
                       </span>
                     )}
                   </span>
-                  <span>S/ {total.toFixed(2)}</span>
+                  <span className="tabular-nums">S/ {total.toFixed(2)}</span>
                 </button>
               )}
             </div>
@@ -3414,7 +3468,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 type="button"
                 aria-label="Cerrar comanda móvil"
                 onClick={() => setIsMobileCartOpen(false)}
-                className="h-9 w-9 rounded-xl flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="h-11 w-11 rounded-xl flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-95"
               >
                 <X className="w-5 h-5" />
               </button>
