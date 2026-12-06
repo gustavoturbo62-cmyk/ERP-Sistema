@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206070149",
-  "builtAt": "2026-12-06T07:01:49.001Z",
-  "commitSha": "a8a44d1",
-  "message": "fix(pos): release v2026.12.06-4 - detect all product types, sub-options, conditional logic & extras in POS",
+  "buildId": "20261206070658",
+  "builtAt": "2026-12-06T07:06:58.972Z",
+  "commitSha": "dbcbad3",
+  "message": "style(pos): release v2026.12.06-5 - widen ProductCustomizerModal to max-w-5xl with 3-col nested options",
   "totalFiles": 142,
-  "manifestSha256": "3483adcc2813911b5e75b3c286fd4ae9472ffb69a9b17b44e7886d9b20eca37b"
+  "manifestSha256": "d274c1b4cf7bfc78ea204535ff3c489af4b71246d6851572d9451249770b4769"
 }

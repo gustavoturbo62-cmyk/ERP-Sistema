@@ -807,7 +807,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="max-w-4xl lg:max-w-5xl w-[calc(100%-1.25rem)] sm:w-[calc(100%-2rem)] p-0 bg-transparent border-0"
+      className="modal-pos-customizer p-0 bg-transparent border-0"
     >
       {isOpen && product && (
         <div className="touch-surface w-full max-h-[92dvh] md:max-h-[86dvh] bg-erp-card border border-erp-border rounded-3xl shadow-2xl flex flex-col overflow-hidden text-erp-text">
@@ -848,7 +848,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           {/* MAIN SPLIT BODY (Left Product Summary on Desktop + Right Scrollable Options) */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
             {/* DESKTOP LEFT PANEL: Square 1:1 Image + Product Info + Live Selection Summary */}
-            <aside className="hidden md:flex md:w-[280px] lg:w-[310px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/45 p-4 gap-3.5 overflow-y-auto sidebar-scroll">
+            <aside className="hidden md:flex md:w-[290px] lg:w-[330px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/45 p-5 gap-4 overflow-y-auto sidebar-scroll">
               <div className="relative aspect-square w-full rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src={productImageSrc}
@@ -1299,7 +1299,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                         </span>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
                         {(group.choices || []).map((choice) => {
                           const isMultiple = !!choice.isMultiple;
                           const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
@@ -1327,7 +1327,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                           const isSubLimitReached = maxSubLimit !== null && totalNestedSelected >= maxSubLimit;
 
                           return (
-                            <div key={choice.id} className="space-y-2">
+                            <div key={choice.id} className={`space-y-2 ${isSelected && hasNested ? 'lg:col-span-2' : ''}`}>
                               <div
                                 onClick={() => {
                                   if (isMultiple) {

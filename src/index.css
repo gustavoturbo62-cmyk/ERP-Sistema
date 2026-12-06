@@ -213,6 +213,7 @@ dialog:modal {
 @media (max-width: 639px) {
   dialog:modal,
   dialog:modal.modal-wide,
+  dialog:modal.modal-pos-customizer,
   dialog:modal.thermal-builder-dialog {
     inset: auto 0 0 0 !important;
     margin: 0 !important;
@@ -273,6 +274,11 @@ dialog:modal {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+dialog:modal.modal-pos-customizer {
+  max-width: min(94vw, 1140px) !important;
+  width: min(94vw, 1140px) !important;
 }
 
 dialog:modal.modal-wide,
