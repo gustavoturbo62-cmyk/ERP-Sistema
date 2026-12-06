@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206151017",
-  "builtAt": "2026-12-06T15:10:17.938Z",
-  "commitSha": "92346e0",
-  "message": "feat(whatsapp): release v2026.12.06-9 - Estudio de Flujos (10 tipos interactivos, CTA Mi Tienda, Catalogo/Flow en WhatsApp) y botones fuera de la burbuja en el chat",
+  "buildId": "20261206152903",
+  "builtAt": "2026-12-06T15:29:03.799Z",
+  "commitSha": "53f180d",
+  "message": "feat(inbox,settings): release v2026.12.06-10 - fix CTA WhatsApp fallback y errores exactos, modal POS dinamico desde bandeja con customizer completo, y Actualizacion y Backup v2.9.0 - ERP",
   "totalFiles": 142,
   "files": [
     {
@@ -127,8 +127,8 @@
     },
     {
       "path": "api/system-update.php",
-      "sha256": "688cf7dee12439d31509cb3fffbe5e85a0fdb740bab13595a42826222b6b9490",
-      "size": 31392
+      "sha256": "dfa9a2a7561aaa516e227b537e7421788a8372ccd46181ef267d8e7d8ee4ffaa",
+      "size": 32072
     },
     {
       "path": "api/test.php",

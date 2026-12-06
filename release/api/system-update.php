@@ -706,6 +706,18 @@ switch ($action) {
                 @opcache_reset();
             }
 
+            // 6b. Reiniciar automáticamente el servidor Node.js (Phusion Passenger en cPanel) si se actualizó /server
+            $serverTmpDir = $rootTarget . '/server/tmp';
+            if (is_dir($rootTarget . '/server')) {
+                if (!is_dir($serverTmpDir)) {
+                    @mkdir($serverTmpDir, 0755, true);
+                }
+                if (@file_put_contents($serverTmpDir . '/restart.txt', "restart " . gmdate('c') . "\n") !== false) {
+                    @touch($serverTmpDir . '/restart.txt');
+                    $steps[] = 'Servidor Node.js (WhatsApp / SSE) reiniciado automáticamente (server/tmp/restart.txt).';
+                }
+            }
+
             // 7. Ejecutar auto-migración no destructiva de Base de Datos MySQL
             $dbStats = ensureDatabaseSchema($rootTarget);
             if ($dbStats['connected']) {
