@@ -255,6 +255,30 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   const [showSalary, setShowSalary] = useState(false);
   const [isProfileOffcanvasOpen, setIsProfileOffcanvasOpen] = useState(false);
   const [profileOffcanvasView, setProfileOffcanvasView] = useState<'summary' | 'edit'>('summary');
+  const [opsMenuOpen, setOpsMenuOpen] = useState(false);
+  const opsDropdownDesktopRef = useRef<HTMLDivElement>(null);
+  const opsDropdownMobileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!opsMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      const inDesktop = opsDropdownDesktopRef.current?.contains(target);
+      const inMobile = opsDropdownMobileRef.current?.contains(target);
+      if (!inDesktop && !inMobile) {
+        setOpsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpsMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [opsMenuOpen]);
   const [marketingInitialTab, setMarketingInitialTab] = useState<'clients' | 'whatsapp' | undefined>(undefined);
   const [liveInboxUnreadCount, setLiveInboxUnreadCount] = useState<number>(() =>
     loadWhatsAppConversations().reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0)
@@ -995,6 +1019,158 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
   const isSidebarCompact = sidebarCollapsed && !mobileMenuOpen;
 
+  const activeKitchenOpsCount = orders.filter(
+    (o) => o.status === 'recibido' || o.status === 'en_cocina' || o.status === 'en_horno'
+  ).length;
+  const activeDeliveryOpsCount = orders.filter(
+    (o) => o.status === 'listo' || o.status === 'en_ruta'
+  ).length;
+  const totalOpsActiveCount = activeKitchenOpsCount + activeDeliveryOpsCount;
+
+  const operationsDropdownItems: Array<{
+    id: MainModuleId;
+    label: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    ...(canAccessModule('pos')
+      ? [{ id: 'pos' as MainModuleId, label: 'POS & Mesas', subtitle: 'Caja, salón y cobros', icon: Receipt }]
+      : []),
+    ...(canAccessModule('kiosk')
+      ? [{ id: 'kiosk' as MainModuleId, label: 'Kiosco 9:16', subtitle: 'Autoservicio táctil', icon: Smartphone }]
+      : []),
+    ...(canAccessModule('kitchen')
+      ? [
+          {
+            id: 'kitchen' as MainModuleId,
+            label: operationsWorkflow.moduleLabel,
+            subtitle: 'Cola de cocina en vivo',
+            icon: Flame,
+            badge: activeKitchenOpsCount > 0 ? activeKitchenOpsCount : undefined,
+          },
+        ]
+      : []),
+    ...(canAccessModule('kitchen_station')
+      ? [
+          {
+            id: 'kitchen_station' as MainModuleId,
+            label: operationsWorkflow.stationLabel,
+            subtitle: 'Recetario y mermas',
+            icon: ChefHat,
+          },
+        ]
+      : []),
+    ...(canAccessModule('delivery')
+      ? [
+          {
+            id: 'delivery' as MainModuleId,
+            label: 'Delivery & Ruta',
+            subtitle: 'Despacho y motorizados',
+            icon: Bike,
+            badge: activeDeliveryOpsCount > 0 ? activeDeliveryOpsCount : undefined,
+          },
+        ]
+      : []),
+    ...(canAccessModule('benefits')
+      ? [{ id: 'benefits' as MainModuleId, label: 'Beneficios', subtitle: 'Puntos, cupones y premios', icon: Gift }]
+      : []),
+  ];
+
+  const activeOpsItem = operationsDropdownItems.find((item) => item.id === activeMainModule) || null;
+
+  const renderOperationsDropdown = (
+    containerRef: React.RefObject<HTMLDivElement | null>,
+    variant: 'desktop' | 'mobile'
+  ) => {
+    if (operationsDropdownItems.length === 0) return null;
+    return (
+      <div ref={containerRef} className="relative shrink-0">
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={opsMenuOpen}
+          onClick={() => setOpsMenuOpen((v) => !v)}
+          className={`inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 active:scale-95 border ${
+            variant === 'mobile'
+              ? 'min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold bg-erp-subcard border-erp-border text-erp-text'
+              : 'h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-erp-subcard hover:bg-erp-card border-erp-border text-erp-text'
+          } ${activeOpsItem ? 'border-brand-500/50' : ''}`}
+        >
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+            style={{ backgroundColor: activeOpsItem ? customization.primaryColor : '#10b981' }}
+            aria-hidden="true"
+          />
+          <span className="truncate max-w-[115px]">
+            {activeOpsItem ? activeOpsItem.label : 'Operaciones'}
+          </span>
+          {totalOpsActiveCount > 0 && !activeOpsItem && (
+            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 font-bold">
+              {totalOpsActiveCount}
+            </span>
+          )}
+          <ChevronsUpDown className="h-3 w-3 text-erp-muted shrink-0" />
+        </button>
+
+        {opsMenuOpen && (
+          <div
+            role="menu"
+            className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-erp-card border border-erp-border shadow-2xl p-1.5 z-[75] animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-erp-muted">
+              Operaciones &amp; Ventas
+            </div>
+            <div className="space-y-0.5">
+              {operationsDropdownItems.map((item) => {
+                const Icon = item.icon;
+                const isCurrent = activeMainModule === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveMainModule(item.id);
+                      setOpsMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
+                      isCurrent
+                        ? 'bg-erp-subcard border border-erp-border-strong'
+                        : 'hover:bg-erp-subcard border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-8 h-8 rounded-lg bg-erp-canvas border border-erp-border flex items-center justify-center shrink-0"
+                        style={isCurrent ? { color: customization.primaryColor } : undefined}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-erp-text block truncate">
+                          {item.label}
+                        </span>
+                        <span className="text-[10px] text-erp-muted block truncate">
+                          {item.subtitle}
+                        </span>
+                      </div>
+                    </div>
+                    {typeof item.badge === 'number' && (
+                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-brand-500 text-brand-foreground font-bold shrink-0">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
       className="w-full h-dvh flex erp-shell-surface text-zinc-900 dark:text-zinc-100 antialiased overflow-hidden"
@@ -1634,206 +1810,6 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             )}
           </div>
           )}
-
-          {(['pos', 'kiosk', 'kitchen', 'kitchen_station', 'delivery', 'benefits'] as MainModuleId[]).some(canAccessModule) && (
-          <div className="space-y-0.5">
-            {!isSidebarCompact && (
-              <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
-                Operaciones & Ventas
-              </span>
-            )}
-
-            {/* POS Button */}
-            {canAccessModule('pos') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('pos');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'pos'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Punto de Venta POS & Mesas"
-            >
-              <Receipt
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'pos' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">POS & Mesas</span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Kiosco Autoservicio 9:16 (Culqi) Button */}
-            {canAccessModule('kiosk') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('kiosk');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'kiosk'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Kiosco Vertical de Autoservicio (9:16 • Culqi)"
-            >
-              <Smartphone
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'kiosk' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Kiosco 9:16</span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Cocina KDS Button */}
-            {canAccessModule('kitchen') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('kitchen');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'kitchen'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title={operationsWorkflow.moduleLabel}
-            >
-              <Flame
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'kitchen' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">{operationsWorkflow.moduleLabel}</span>
-                  {(() => {
-                    const activeKitchenCount = orders.filter(
-                      (o) =>
-                        o.status === 'recibido' ||
-                        o.status === 'en_cocina' ||
-                        o.status === 'en_horno'
-                    ).length;
-                    return activeKitchenCount > 0 ? (
-                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold">
-                        {activeKitchenCount}
-                      </span>
-                    ) : null;
-                  })()}
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Estación de Cocina / Operativa Button */}
-            {canAccessModule('kitchen_station') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('kitchen_station');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'kitchen_station'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title={`${operationsWorkflow.stationLabel} (Preparación, Recetario, Mermas y Turno)`}
-            >
-              <ChefHat
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'kitchen_station' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">{operationsWorkflow.stationLabel}</span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Delivery & Motorizados Button */}
-            {canAccessModule('delivery') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('delivery');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'delivery'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Central de Delivery & Motorizados"
-            >
-              <Bike
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'delivery' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Delivery & Ruta</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
-                    {orders.filter((o) => o.status === 'listo' || o.status === 'en_ruta').length}
-                  </span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Beneficios, Cupones & Puntos Button */}
-            {canAccessModule('benefits') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('benefits');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                isSidebarCompact ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'benefits'
-                  ? 'erp-nav-item-active rounded-lg'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Beneficios, Cupones & Tarjetas de Puntos"
-            >
-              <Gift
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'benefits' ? { color: customization.primaryColor } : undefined}
-              />
-              {!isSidebarCompact && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Beneficios</span>
-                </div>
-              )}
-            </button>
-            )}
-          </div>
-          )}
         </div>
 
         {/* Bottom Single Clean User Profile Card (Opens Rounded Off-Canvas) */}
@@ -1876,10 +1852,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         </div>
       </aside>
 
-      {/* ROUNDED PROFILE OFF-CANVAS (Summary + Inline Edit Profile, Boleta, Theme, Role Simulator, Logout) */}
+      {/* ROUNDED PROFILE OFF-CANVAS (Matches NotificationCenterDrawer: max-w-md, rounded-3xl, bottom-sheet on mobile) */}
       {isProfileOffcanvasOpen && (
         <div
-          className="fixed inset-0 z-[80] flex justify-end bg-black/50 backdrop-blur-xs p-2.5 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-[90] flex justify-end items-end sm:items-stretch bg-black/50 backdrop-blur-[2px] sm:p-3.5 animate-in fade-in duration-150"
           onClick={() => setIsProfileOffcanvasOpen(false)}
         >
           <div
@@ -1887,7 +1863,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             aria-modal="true"
             aria-label="Perfil de operador"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm h-full bg-erp-card border border-erp-border rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
+            className="w-full sm:max-w-md h-[88dvh] sm:h-full bg-erp-card border border-erp-border rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="p-5 border-b border-erp-border flex items-center justify-between gap-3 shrink-0">
@@ -2309,23 +2285,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   </span>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (isSuperAdminOrManager) {
-                    setMobileMenuOpen(true);
-                    setTenantMenuOpen(true);
-                  }
-                }}
-                className="min-h-[34px] text-[11px] font-semibold px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-700 dark:text-zinc-200 truncate max-w-[135px] flex items-center gap-1 active:scale-95 transition-transform"
-              >
-                {branchScope === 'consolidated' ? (
-                  <Globe2 className="h-3 w-3 shrink-0" style={{ color: customization.primaryColor }} />
-                ) : (
-                  <Store className="h-3 w-3 shrink-0" style={{ color: customization.primaryColor }} />
-                )}
-                <span className="truncate">{activeBranchLabel}</span>
-              </button>
+              {renderOperationsDropdown(opsDropdownMobileRef, 'mobile')}
             </div>
           </div>
         </header>
@@ -2339,7 +2299,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               : 'overflow-hidden'
           }`}
         >
-          {/* DESKTOP BREADCRUMB BAR (Maydin / Wallbox clean inset header) */}
+          {/* DESKTOP BREADCRUMB BAR (Maydin / Wallbox clean inset header + Modern Operations Dropdown) */}
           {activeMainModule !== 'pos' && activeMainModule !== 'kiosk' && activeMainModule !== 'kitchen' && (
             <div className="hidden lg:flex items-center justify-between h-11 px-5 xl:px-8 border-b border-erp-border shrink-0 bg-erp-canvas/80">
               <div className="flex items-center gap-2 text-xs min-w-0">
@@ -2353,10 +2313,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-erp-muted px-2 py-1 rounded-lg bg-erp-subcard border border-erp-border">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                  <span>En vivo</span>
-                </span>
+                {renderOperationsDropdown(opsDropdownDesktopRef, 'desktop')}
                 {onNavigateToStore && (
                   <button
                     type="button"

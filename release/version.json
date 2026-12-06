@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206060623",
-  "builtAt": "2026-12-06T06:06:23.552Z",
-  "commitSha": "841d312",
-  "message": "fix(whatsapp,orders): detectar pedidos activos por numero automaticamente y evitar confirmar pedidos sin pagar — release 20261205032144",
+  "buildId": "20261206061909",
+  "builtAt": "2026-12-06T06:19:09.632Z",
+  "commitSha": "e9920a1",
+  "message": "feat(ui,whatsapp): OTP WhatsApp en registro, rediseno Calm Craft (5 fases), sidebar Gemini y consolidacion de modulos — release 20261206060623",
   "totalFiles": 142,
-  "manifestSha256": "3c99977aab8704d81591653242ba6dab00ae50c461d1b1e08e0b4188c89a7904"
+  "manifestSha256": "67cc24369bb69c8c9ce2347fb30c389ac9dadfe12364983845d45ec2e1c09b1f"
 }

@@ -111,7 +111,7 @@ export const NotificationCenterDrawer: React.FC<NotificationCenterDrawerProps> =
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex justify-end items-end sm:items-stretch bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[90] flex justify-end items-end sm:items-stretch bg-black/50 backdrop-blur-[2px] sm:p-3.5 animate-in fade-in duration-150"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -119,10 +119,10 @@ export const NotificationCenterDrawer: React.FC<NotificationCenterDrawerProps> =
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="w-full sm:max-w-md h-[86dvh] sm:h-dvh bg-white dark:bg-[#111114] border-t sm:border-t-0 sm:border-l border-zinc-200 dark:border-zinc-800 rounded-t-3xl sm:rounded-none shadow-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-md h-[88dvh] sm:h-full bg-erp-card border border-erp-border rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-5 py-4 border-b border-erp-border flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="h-9 w-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
