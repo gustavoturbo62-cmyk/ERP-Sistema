@@ -259,18 +259,16 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
   },
   {
     id: 'store_link',
-    title: 'Enlace a Tienda Online',
+    title: 'Mi Tienda Online (Botón CTA)',
     type: 'store_link',
     enabled: true,
     triggerKeywords: ['tienda', 'web', 'link', 'pagar', 'online'],
-    messageBody:
-      'Puedes ver toda nuestra carta con fotos, armar pizzas mitad y mitad y pagar con Yape o Tarjeta al instante desde aquí:\n{{link_tienda}}',
-    interactionType: 'buttons',
+    messageBody: 'MI TIENDA — Explora nuestra carta con fotos, arma tu pedido y paga al instante 🍕🔥',
+    interactionType: 'cta_url',
+    ctaLabel: 'Ver tienda',
+    ctaUrl: '{{link_tienda}}',
     position: { x: 780, y: 440 },
-    options: [
-      { id: 'opt_track_2', label: 'Seguir mi pedido', nextNodeId: 'order_status' },
-      { id: 'opt_faq_2', label: 'Horarios y pagos', nextNodeId: 'faq' },
-    ],
+    options: [],
   },
   {
     id: 'order_status',
@@ -2016,6 +2014,18 @@ export interface LocalBotTurnResult {
   replyText: string;
   interactiveType: WhatsAppInteractionType;
   buttons: WhatsAppInteractiveButton[];
+  headerText?: string;
+  footerText?: string;
+  listButtonText?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  carouselCards?: WhatsAppFlowNode['carouselCards'];
+  flowMeta?: WhatsAppFlowNode['flowMeta'];
+  callMeta?: WhatsAppFlowNode['callMeta'];
+  productMeta?: WhatsAppFlowNode['productMeta'];
+  catalogMeta?: WhatsAppFlowNode['catalogMeta'];
+  location?: WhatsAppMessageLocation;
+  contactCard?: WhatsAppFlowNode['contactCard'];
   updatedConversation: WhatsAppConversation;
   createdOrderPayload?: {
     branchId: string;
@@ -2276,6 +2286,29 @@ export function runLocalChatbotTurn(params: {
   return {
     replyText: renderText(targetNode.messageBody),
     interactiveType: targetNode.interactionType,
+    headerText: targetNode.headerText,
+    footerText: targetNode.footerText,
+    listButtonText: targetNode.listButtonText,
+    ctaLabel: targetNode.ctaLabel,
+    ctaUrl: targetNode.ctaUrl ? renderText(targetNode.ctaUrl) : undefined,
+    carouselCards: targetNode.carouselCards?.map((c) => ({ ...c, url: renderText(c.url) })),
+    flowMeta: targetNode.flowMeta,
+    callMeta: targetNode.callMeta,
+    productMeta: targetNode.productMeta,
+    catalogMeta: targetNode.catalogMeta,
+    location:
+      targetNode.interactionType === 'location' &&
+      targetNode.locationMode !== 'request' &&
+      Number.isFinite(Number(targetNode.locationLat)) &&
+      Number.isFinite(Number(targetNode.locationLng))
+        ? {
+            lat: Number(targetNode.locationLat),
+            lng: Number(targetNode.locationLng),
+            name: targetNode.locationName,
+            address: targetNode.locationAddress,
+          }
+        : undefined,
+    contactCard: targetNode.contactCard,
     buttons: targetNode.options.map((o) => ({
       id: `node:${o.nextNodeId}`,
       label: o.label,

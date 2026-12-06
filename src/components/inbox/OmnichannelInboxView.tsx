@@ -65,6 +65,10 @@ import {
   RefreshCw,
   Megaphone,
   Phone,
+  CornerUpLeft,
+  List,
+  Store,
+  Workflow,
 } from 'lucide-react';
 import { WhatsAppLocationCard } from './WhatsAppLocationCard';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
@@ -2009,7 +2013,19 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       timestamp: new Date().toISOString(),
       status: 'read',
       interactiveType: turn.interactiveType,
+      headerText: turn.headerText,
+      footerText: turn.footerText,
+      listButtonText: turn.listButtonText,
       buttons: turn.buttons,
+      ctaLabel: turn.ctaLabel,
+      ctaUrl: turn.ctaUrl,
+      carouselCards: turn.carouselCards,
+      flowMeta: turn.flowMeta,
+      callMeta: turn.callMeta,
+      productMeta: turn.productMeta,
+      catalogMeta: turn.catalogMeta,
+      location: turn.location,
+      contactCard: turn.contactCard,
     };
 
     const { sentiment, intent } = detectSentimentAndIntent(incomingMsg.text);
@@ -3206,6 +3222,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             );
 
                             return (
+                          <div className="flex flex-col min-w-0 max-w-full">
                           <div
                             className={`min-w-0 max-w-full rounded-2xl text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] shadow-sm ${
                               isVisualMediaOnly ? 'p-1.5' : 'px-3.5 py-2.5'
@@ -3369,6 +3386,12 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
 
+                            {msg.headerText && !msg.isDeleted && (
+                              <div className="text-xs font-extrabold mb-1 tracking-tight">
+                                {msg.headerText}
+                              </div>
+                            )}
+
                             {hasRealCaption && !msg.location && !msg.contactCard && (
                               <div className="break-words [overflow-wrap:anywhere]">
                                 <FormattedWhatsAppText
@@ -3378,37 +3401,9 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                               </div>
                             )}
 
-                            {/* Botón CTA URL nativo */}
-                            {msg.ctaUrl && !msg.isDeleted && (
-                              <a
-                                href={msg.ctaUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-2 inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl text-xs font-bold bg-white/95 text-emerald-700 hover:bg-white shadow-sm transition-all"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>{msg.ctaLabel || 'Abrir enlace'}</span>
-                              </a>
-                            )}
-
-                            {/* Botones interactivos del chatbot */}
-                            {msg.buttons && msg.buttons.length > 0 && !msg.isDeleted && (
-                              <div className="mt-2.5 flex flex-wrap gap-1.5 max-w-full">
-                                {msg.buttons.map((btn) => (
-                                  <button
-                                    key={btn.id}
-                                    type="button"
-                                    onClick={() => handleSendTurn(btn.label, btn.id)}
-                                    className="max-w-full px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white/95 text-emerald-800 hover:bg-white active:scale-[0.97] transition-all shadow-sm text-left break-words"
-                                  >
-                                    <div>{btn.label}</div>
-                                    {btn.description && (
-                                      <div className="text-[10px] font-normal text-zinc-500">
-                                        {btn.description}
-                                      </div>
-                                    )}
-                                  </button>
-                                ))}
+                            {msg.footerText && !msg.isDeleted && (
+                              <div className="mt-1 text-[11px] opacity-75">
+                                {msg.footerText}
                               </div>
                             )}
 
@@ -3424,6 +3419,140 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 <span>{msg.errorMessage || 'No se pudo entregar el mensaje por WhatsApp.'}</span>
                               </div>
                             )}
+                          </div>
+
+                          {/* Botones y tarjetas interactivas FUERA de la burbuja de chat */}
+                          {!msg.isDeleted && (
+                            <>
+                              {/* Botón CTA URL nativo */}
+                              {msg.ctaUrl && (
+                                <a
+                                  href={msg.ctaUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mt-1.5 relative flex items-center justify-center w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-50 dark:hover:bg-zinc-800 shadow-xs transition-all"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5 absolute left-3.5 shrink-0" />
+                                  <span className="truncate px-5">{msg.ctaLabel || 'Visitar'}</span>
+                                </a>
+                              )}
+
+                              {/* Botón WhatsApp Flow nativo */}
+                              {msg.interactiveType === 'flow' && msg.flowMeta && (
+                                <div className="mt-1.5 relative flex items-center justify-center w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xs">
+                                  <Workflow className="w-3.5 h-3.5 absolute left-3.5 shrink-0" />
+                                  <span className="truncate px-5">{msg.flowMeta.flowCta || 'Abrir flujo'}</span>
+                                </div>
+                              )}
+
+                              {/* Botón Catálogo nativo dentro de WhatsApp */}
+                              {msg.interactiveType === 'catalog' && (
+                                <div className="mt-1.5 relative flex items-center justify-center w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xs">
+                                  <Store className="w-3.5 h-3.5 absolute left-3.5 shrink-0" />
+                                  <span className="truncate px-5">Ver catálogo</span>
+                                </div>
+                              )}
+
+                              {/* Tarjeta Producto único */}
+                              {msg.interactiveType === 'product' && msg.productMeta && (
+                                <div className="mt-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 overflow-hidden shadow-xs text-zinc-800 dark:text-zinc-100">
+                                  {msg.productMeta.productImageUrl && (
+                                    <img
+                                      src={msg.productMeta.productImageUrl}
+                                      alt={msg.productMeta.productName || 'Producto'}
+                                      className="w-full h-28 object-cover"
+                                    />
+                                  )}
+                                  <div className="p-2.5 flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-bold truncate">
+                                        {msg.productMeta.productName || msg.productMeta.productRetailerId}
+                                      </div>
+                                      {msg.productMeta.productPrice !== undefined && (
+                                        <div className="text-[11px] font-semibold text-emerald-600">
+                                          S/ {Number(msg.productMeta.productPrice).toFixed(2)}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <ShoppingBag className="w-4 h-4 text-indigo-500 shrink-0" />
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Botón Llamada */}
+                              {msg.interactiveType === 'call' && msg.callMeta && (
+                                <a
+                                  href={msg.callMeta.phoneNumber ? `tel:${msg.callMeta.phoneNumber}` : undefined}
+                                  className="mt-1.5 relative flex items-center justify-center w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xs"
+                                >
+                                  <Phone className="w-3.5 h-3.5 absolute left-3.5 shrink-0" />
+                                  <span className="truncate px-5">{msg.callMeta.displayText || 'Llamar ahora'}</span>
+                                </a>
+                              )}
+
+                              {/* Carrusel de tarjetas interactivo */}
+                              {msg.carouselCards && msg.carouselCards.length > 0 && (
+                                <div className="mt-1.5 flex gap-2 overflow-x-auto pb-1 max-w-[300px] sm:max-w-[380px]">
+                                  {msg.carouselCards.map((card, cIdx) => (
+                                    <div
+                                      key={card.id || cIdx}
+                                      className="w-[175px] shrink-0 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 overflow-hidden shadow-xs text-zinc-800 dark:text-zinc-100 flex flex-col"
+                                    >
+                                      <div className="h-24 bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center overflow-hidden">
+                                        {card.imageUrl ? (
+                                          <img src={card.imageUrl} alt="" className="w-full h-full object-cover" />
+                                        ) : (
+                                          <span className="text-[11px] text-zinc-400 font-semibold">Card {cIdx + 1}</span>
+                                        )}
+                                      </div>
+                                      {card.bodyText && (
+                                        <div className="p-2 text-[11px] leading-snug line-clamp-2 flex-1">
+                                          {card.bodyText}
+                                        </div>
+                                      )}
+                                      <a
+                                        href={card.url || '#'}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="border-t border-zinc-100 dark:border-zinc-800 py-2 px-2 flex items-center justify-center gap-1.5 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                                      >
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                        <span className="truncate">{card.buttonText || 'Visitar'}</span>
+                                      </a>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Botones interactivos del chatbot (apilados full-width fuera de la burbuja) */}
+                              {msg.buttons && msg.buttons.length > 0 && (
+                                <div className="mt-1.5 space-y-1.5 w-full">
+                                  {msg.interactiveType === 'list' && (
+                                    <div className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl bg-white dark:bg-zinc-900 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xs">
+                                      <List className="w-3.5 h-3.5" />
+                                      <span>{msg.listButtonText || 'Ver opciones'}</span>
+                                    </div>
+                                  )}
+                                  {msg.buttons.map((btn) => (
+                                    <button
+                                      key={btn.id}
+                                      type="button"
+                                      onClick={() => handleSendTurn(btn.label, btn.id)}
+                                      className="relative flex flex-col items-center justify-center w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 border border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-50 dark:hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-xs"
+                                    >
+                                      <CornerUpLeft className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 shrink-0 opacity-85" />
+                                      <span className="px-5 text-center break-words leading-snug">{btn.label}</span>
+                                      {btn.description && (
+                                        <span className="px-5 text-[10px] font-normal text-zinc-500 dark:text-zinc-400 text-center">
+                                          {btn.description}
+                                        </span>
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
                           </div>
                             );
                           })()}

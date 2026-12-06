@@ -3,7 +3,18 @@ import { OrderStatus } from './catalog';
 export type WhatsAppNumberMode = 'centralized' | 'per_branch';
 export type WhatsAppSalesMode = 'in_chat_order' | 'storefront_link';
 
-export type WhatsAppInteractionType = 'text' | 'buttons' | 'list';
+export type WhatsAppInteractionType =
+  | 'text'
+  | 'buttons'
+  | 'list'
+  | 'cta_url'
+  | 'flow'
+  | 'location'
+  | 'contacts'
+  | 'call'
+  | 'product'
+  | 'catalog'
+  | 'carousel';
 
 export type WhatsAppScheduleMode = '24_7' | '24_6' | 'custom';
 export type WhatsAppOffHoursBehavior = 'away_once_per_day' | 'away_always' | 'silent';
@@ -193,6 +204,41 @@ export interface WhatsAppContactCard {
   organization?: string;
 }
 
+export interface WhatsAppCarouselCard {
+  id: string;
+  imageUrl: string;
+  bodyText?: string;
+  buttonText: string;
+  url: string;
+}
+
+export interface WhatsAppFlowMeta {
+  flowId: string;
+  flowCta: string;
+  flowToken?: string;
+  flowAction?: 'navigate' | 'data_exchange';
+  screen?: string;
+  mode?: 'published' | 'draft';
+}
+
+export interface WhatsAppCallMeta {
+  displayText: string;
+  phoneNumber?: string;
+}
+
+export interface WhatsAppProductMeta {
+  catalogId: string;
+  productRetailerId: string;
+  productName?: string;
+  productPrice?: number;
+  productImageUrl?: string;
+}
+
+export interface WhatsAppCatalogMeta {
+  thumbnailProductRetailerId?: string;
+  catalogTitle?: string;
+}
+
 export interface OctuviaAttributionMeta {
   sourceType?: string;
   sourceId?: string;
@@ -214,15 +260,26 @@ export interface WhatsAppFlowNode {
   options: WhatsAppFlowOption[];
   position?: { x: number; y: number };
   /** Campos enriquecidos para Flujos 2.0 (Octuvia / WhatsApp nativo) */
+  headerText?: string;
+  footerText?: string;
+  listButtonText?: string;
+  listSectionTitle?: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'document' | 'audio';
   mediaFilename?: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  locationMode?: 'send' | 'request';
   locationLat?: number;
   locationLng?: number;
   locationName?: string;
   locationAddress?: string;
+  contactCard?: WhatsAppContactCard;
+  flowMeta?: WhatsAppFlowMeta;
+  callMeta?: WhatsAppCallMeta;
+  productMeta?: WhatsAppProductMeta;
+  catalogMeta?: WhatsAppCatalogMeta;
+  carouselCards?: WhatsAppCarouselCard[];
   autoTag?: string;
   pauseBotMinutes?: number;
 }
@@ -276,7 +333,15 @@ export interface WhatsAppChatMessage {
   status?: 'sent' | 'delivered' | 'read' | 'failed';
   errorMessage?: string;
   interactiveType?: WhatsAppInteractionType;
+  headerText?: string;
+  footerText?: string;
+  listButtonText?: string;
   buttons?: WhatsAppInteractiveButton[];
+  carouselCards?: WhatsAppCarouselCard[];
+  flowMeta?: WhatsAppFlowMeta;
+  callMeta?: WhatsAppCallMeta;
+  productMeta?: WhatsAppProductMeta;
+  catalogMeta?: WhatsAppCatalogMeta;
   templateName?: string;
   replyTo?: WhatsAppMessageReplyRef;
   mediaType?: 'image' | 'video' | 'audio' | 'document';

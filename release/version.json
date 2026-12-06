@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206075217",
-  "builtAt": "2026-12-06T07:52:17.556Z",
-  "commitSha": "1440d65",
-  "message": "feat(mobile-pos): release v2026.12.06-7 - QuipuERP APK branding/icons, APK image URL bridge, scrollable mobile 2D floor plan, sticky expense footer & empty-table reset",
+  "buildId": "20261206145002",
+  "builtAt": "2026-12-06T14:50:02.692Z",
+  "commitSha": "770ff7a",
+  "message": "feat(catalog): release v2026.12.06-8 - add hideInStorefront option (Solo POS / Backend)",
   "totalFiles": 142,
-  "manifestSha256": "6ff3a59d67bc85fe094c461e3def0d6122c1cb593f54c3580bbf4ed54982733c"
+  "manifestSha256": "aff5915ffdde7885f34f4c06686f5aef3cc93c371a614aad7e382278d4f7be2a"
 }

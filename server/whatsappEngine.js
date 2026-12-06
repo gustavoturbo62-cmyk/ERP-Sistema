@@ -431,7 +431,99 @@ function normalizeOctuviaInteractive(interactive) {
     };
   }
 
-  // Otros tipos interactivos nativos de Octuvia (flow, location_request, etc.)
+  // Carrusel de tarjetas (2-10 tarjetas con imagen, texto y botón CTA URL)
+  if (rawType === 'carousel') {
+    const rawCards = Array.isArray(interactive.carousel?.cards)
+      ? interactive.carousel.cards
+      : Array.isArray(interactive.action?.cards)
+        ? interactive.action.cards
+        : Array.isArray(interactive.cards)
+          ? interactive.cards
+          : [];
+    const cards = rawCards.slice(0, 10).map((card, idx) => {
+      const imgUrl = String(card?.header?.url || card?.header?.image?.link || card?.imageUrl || '').trim();
+      const cardBody = String(card?.body?.text || card?.body || card?.bodyText || '').slice(0, 160);
+      const btnText = String(
+        card?.cta_url?.display_text || card?.action?.parameters?.display_text || card?.buttonText || 'Ver más'
+      ).slice(0, 20);
+      const btnUrl = String(
+        card?.cta_url?.url || card?.action?.parameters?.url || card?.url || ''
+      ).trim();
+      return {
+        card_index: idx,
+        header: { type: 'image', url: imgUrl },
+        ...(cardBody ? { body: cardBody } : {}),
+        cta_url: { display_text: btnText, url: btnUrl },
+      };
+    });
+    return {
+      type: 'carousel',
+      body: bodyText.slice(0, 1024),
+      carousel: { cards },
+    };
+  }
+
+  // WhatsApp Flow nativo
+  if (rawType === 'flow') {
+    const f = interactive.flow || interactive.action?.parameters || {};
+    return {
+      type: 'flow',
+      ...(headerText ? { header: headerText.slice(0, 60) } : {}),
+      body: bodyText.slice(0, 1024),
+      ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
+      flow: {
+        flow_id: String(f.flow_id || f.flowId || '').trim(),
+        flow_cta: String(f.flow_cta || f.flowCta || 'Abrir').slice(0, 20),
+        ...(f.flow_token || f.flowToken ? { flow_token: String(f.flow_token || f.flowToken) } : {}),
+        ...(f.flow_action || f.flowAction ? { flow_action: String(f.flow_action || f.flowAction) } : {}),
+        ...(f.screen ? { screen: String(f.screen) } : {}),
+        ...(f.mode ? { mode: String(f.mode) } : {}),
+      },
+    };
+  }
+
+  // Producto único del catálogo
+  if (rawType === 'product') {
+    const p = interactive.product || interactive.action || {};
+    return {
+      type: 'product',
+      body: bodyText.slice(0, 1024),
+      ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
+      product: {
+        catalog_id: String(p.catalog_id || p.catalogId || '').trim(),
+        product_retailer_id: String(p.product_retailer_id || p.productRetailerId || '').trim(),
+      },
+    };
+  }
+
+  // Catálogo nativo dentro de WhatsApp
+  if (rawType === 'catalog' || rawType === 'catalog_message') {
+    const c = interactive.catalog || interactive.action?.parameters || {};
+    return {
+      type: 'catalog_message',
+      body: bodyText.slice(0, 1024),
+      ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
+      ...(c.thumbnail_product_retailer_id || c.thumbnailProductRetailerId
+        ? {
+            catalog: {
+              thumbnail_product_retailer_id: String(
+                c.thumbnail_product_retailer_id || c.thumbnailProductRetailerId
+              ).trim(),
+            },
+          }
+        : {}),
+    };
+  }
+
+  // Solicitud de ubicación GPS
+  if (rawType === 'location_request' || rawType === 'location_request_message') {
+    return {
+      type: 'location_request',
+      body: bodyText.slice(0, 1024),
+    };
+  }
+
+  // Otros tipos interactivos nativos de Octuvia (call_permission, etc.)
   return {
     ...interactive,
     ...(bodyText ? { body: bodyText.slice(0, 1024) } : {}),
@@ -485,6 +577,8 @@ async function sendOctuviaPayload(creds, payload) {
     };
   } else if (payload.type === 'location' && payload.location) {
     body.location = payload.location;
+  } else if (payload.type === 'contacts' && payload.contacts) {
+    body.contacts = payload.contacts;
   }
 
   const resp = await fetchOctuvia(
@@ -571,14 +665,16 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
 
   if (interactiveType === 'cta_url' && extra && extra.ctaUrl && /^https?:\/\//i.test(String(extra.ctaUrl).trim())) {
     const cleanUrl = String(extra.ctaUrl).trim();
-    const cleanLabel = String(extra.ctaLabel || '🍕 Abrir Tienda').slice(0, 20);
+    const cleanLabel = String(extra.ctaLabel || 'Ver tienda').slice(0, 20);
     const ctaRes = await sendMetaGraphPayload(creds, {
       to: cleanTo,
       type: 'interactive',
       ...replyPatch,
       interactive: {
         type: 'cta_url',
-        body: { text: String(text).slice(0, 1024) },
+        ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+        body: { text: String(text || 'MI TIENDA').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
         action: {
           name: 'cta_url',
           parameters: {
@@ -595,6 +691,180 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       type: 'text',
       ...replyPatch,
       text: { preview_url: true, body: `${String(text)}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
+    });
+  }
+
+  if (interactiveType === 'carousel' && extra && Array.isArray(extra.carouselCards) && extra.carouselCards.length > 0) {
+    const cards = extra.carouselCards.slice(0, 10);
+    const carRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'carousel',
+        body: { text: String(text || 'Explora nuestras opciones').slice(0, 1024) },
+        carousel: {
+          cards: cards.map((card, idx) => ({
+            card_index: idx,
+            header: { type: 'image', url: String(card.imageUrl || '').trim() },
+            ...(card.bodyText ? { body: String(card.bodyText).slice(0, 160) } : {}),
+            cta_url: {
+              display_text: String(card.buttonText || 'Ver más').slice(0, 20),
+              url: String(card.url || '').trim(),
+            },
+          })),
+        },
+      },
+    });
+    if (carRes && carRes.ok) return carRes;
+    const summaryLines = cards
+      .map((c, i) => `${i + 1}. ${c.bodyText || c.buttonText} — ${c.url}`)
+      .join('\n');
+    return sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'text',
+      ...replyPatch,
+      text: { preview_url: true, body: `${String(text)}\n\n${summaryLines}`.slice(0, 4096) },
+    });
+  }
+
+  if (interactiveType === 'flow' && extra && extra.flowMeta && extra.flowMeta.flowId) {
+    const fm = extra.flowMeta;
+    const flowRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'flow',
+        ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+        body: { text: String(text || 'Completa este formulario').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_id: String(fm.flowId).trim(),
+            flow_cta: String(fm.flowCta || 'Abrir').slice(0, 20),
+            ...(fm.flowToken ? { flow_token: String(fm.flowToken) } : {}),
+            ...(fm.flowAction ? { flow_action: fm.flowAction } : {}),
+            ...(fm.mode ? { mode: fm.mode } : {}),
+            ...(fm.screen ? { flow_action_payload: { screen: fm.screen } } : {}),
+          },
+        },
+      },
+    });
+    if (flowRes && flowRes.ok) return flowRes;
+  }
+
+  if (interactiveType === 'location' && extra) {
+    if (extra.locationMode === 'request') {
+      const reqRes = await sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'interactive',
+        ...replyPatch,
+        interactive: {
+          type: 'location_request_message',
+          body: { text: String(text || 'Compártenos tu ubicación GPS para continuar.').slice(0, 1024) },
+          action: { name: 'send_location' },
+        },
+      });
+      if (reqRes && reqRes.ok) return reqRes;
+    } else if (
+      extra.location &&
+      Number.isFinite(Number(extra.location.lat)) &&
+      Number.isFinite(Number(extra.location.lng))
+    ) {
+      const locRes = await sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'location',
+        ...replyPatch,
+        location: {
+          latitude: Number(extra.location.lat),
+          longitude: Number(extra.location.lng),
+          name: String(extra.location.name || 'Nuestra Ubicación').slice(0, 120),
+          address: String(extra.location.address || '').slice(0, 240),
+        },
+      });
+      if (locRes && locRes.ok) return locRes;
+    }
+  }
+
+  if (interactiveType === 'contacts' && extra && extra.contactCard && extra.contactCard.name) {
+    const cc = extra.contactCard;
+    const contactRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'contacts',
+      ...replyPatch,
+      contacts: [
+        {
+          name: { formatted_name: String(cc.name).slice(0, 120), first_name: String(cc.name).slice(0, 60) },
+          ...(cc.organization ? { org: { company: String(cc.organization).slice(0, 120) } } : {}),
+          ...(cc.phone ? { phones: [{ phone: String(cc.phone).trim(), type: 'WORK' }] } : {}),
+        },
+      ],
+    });
+    if (contactRes && contactRes.ok) return contactRes;
+  }
+
+  if (interactiveType === 'product' && extra && extra.productMeta && extra.productMeta.productRetailerId) {
+    const pm = extra.productMeta;
+    const prodRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'product',
+        body: { text: String(text || pm.productName || 'Mira este producto').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+        action: {
+          catalog_id: String(pm.catalogId || '').trim(),
+          product_retailer_id: String(pm.productRetailerId).trim(),
+        },
+      },
+    });
+    if (prodRes && prodRes.ok) return prodRes;
+  }
+
+  if (interactiveType === 'catalog') {
+    const cm = (extra && extra.catalogMeta) || {};
+    const catRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'catalog_message',
+        body: { text: String(text || 'Explora nuestro catálogo completo dentro de WhatsApp 🛍️').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+        action: {
+          name: 'catalog_message',
+          ...(cm.thumbnailProductRetailerId
+            ? { parameters: { thumbnail_product_retailer_id: String(cm.thumbnailProductRetailerId).trim() } }
+            : {}),
+        },
+      },
+    });
+    if (catRes && catRes.ok) return catRes;
+  }
+
+  if (interactiveType === 'call' && extra && extra.callMeta) {
+    const cm = extra.callMeta;
+    const callRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'call_permission',
+        body: { text: String(text || '¿Podemos llamarte por WhatsApp?').slice(0, 1024) },
+        ...(cm.phoneNumber ? { phone_number: String(cm.phoneNumber).trim() } : {}),
+      },
+    });
+    if (callRes && callRes.ok) return callRes;
+    const telLine = cm.phoneNumber ? `\n\n📞 ${cm.displayText || 'Llamar'}: ${cm.phoneNumber}` : '';
+    return sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'text',
+      ...replyPatch,
+      text: { preview_url: false, body: `${String(text)}${telLine}`.slice(0, 4096) },
     });
   }
 
@@ -1726,22 +1996,123 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (targetNode.type === 'store_link') {
-    const personalizedUrl = buildPersonalizedStoreUrl(conv, storeUrl);
+    const personalizedUrl = buildPersonalizedStoreUrl(conv, targetNode.ctaUrl || storeUrl);
     return {
       text: interpolateNodeText(
         targetNode.messageBody ||
           'Haz tu pedido online con fotos, combos y extras, y paga al instante con Tarjeta o Yape/Plin 🍕🔥:'
       ).replace(storeUrl, personalizedUrl),
-      interactiveType: 'cta_url',
+      interactiveType: targetNode.interactionType === 'catalog' ? 'catalog' : 'cta_url',
+      headerText: targetNode.headerText,
+      footerText: targetNode.footerText,
       ctaUrl: personalizedUrl,
-      ctaLabel: '🍕 Abrir Tienda',
+      ctaLabel: targetNode.ctaLabel || 'Ver tienda',
+      catalogMeta: targetNode.catalogMeta,
+      options: [],
+    };
+  }
+
+  // Nodos enriquecidos por tipo de interacción (CTA URL, Carrusel, Flow, Ubicación, Contacto, Llamada, Producto, Catálogo)
+  const resolvedType = targetNode.interactionType || 'buttons';
+  if (resolvedType === 'cta_url' || targetNode.type === 'cta_url') {
+    const rawCtaUrl = interpolateNodeText(targetNode.ctaUrl || storeUrl);
+    return {
+      text: interpolateNodeText(targetNode.messageBody || 'MI TIENDA'),
+      interactiveType: 'cta_url',
+      headerText: targetNode.headerText,
+      footerText: targetNode.footerText,
+      ctaUrl: rawCtaUrl,
+      ctaLabel: targetNode.ctaLabel || 'Ver tienda',
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'carousel' && Array.isArray(targetNode.carouselCards) && targetNode.carouselCards.length > 0) {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || 'Explora nuestras opciones:'),
+      interactiveType: 'carousel',
+      carouselCards: targetNode.carouselCards.map((c) => ({
+        ...c,
+        url: interpolateNodeText(c.url || storeUrl),
+      })),
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'flow' && targetNode.flowMeta?.flowId) {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || ''),
+      interactiveType: 'flow',
+      headerText: targetNode.headerText,
+      footerText: targetNode.footerText,
+      flowMeta: targetNode.flowMeta,
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'location' || targetNode.type === 'send_location') {
+    const mode = targetNode.locationMode || (targetNode.type === 'request_location' ? 'request' : 'send');
+    return {
+      text: interpolateNodeText(targetNode.messageBody || ''),
+      interactiveType: 'location',
+      locationMode: mode,
+      location:
+        mode === 'send' && Number.isFinite(Number(targetNode.locationLat)) && Number.isFinite(Number(targetNode.locationLng))
+          ? {
+              lat: Number(targetNode.locationLat),
+              lng: Number(targetNode.locationLng),
+              name: targetNode.locationName || brandName,
+              address: targetNode.locationAddress || '',
+            }
+          : undefined,
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'contacts' && targetNode.contactCard?.name) {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || `Contacto: ${targetNode.contactCard.name}`),
+      interactiveType: 'contacts',
+      contactCard: targetNode.contactCard,
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'call') {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || '¿Deseas que te llamemos?'),
+      interactiveType: 'call',
+      callMeta: targetNode.callMeta || { displayText: 'Llamar ahora' },
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'product' && targetNode.productMeta) {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || ''),
+      interactiveType: 'product',
+      footerText: targetNode.footerText,
+      productMeta: targetNode.productMeta,
+      options: [],
+    };
+  }
+
+  if (resolvedType === 'catalog') {
+    return {
+      text: interpolateNodeText(targetNode.messageBody || 'Explora nuestro catálogo dentro de WhatsApp 🛍️'),
+      interactiveType: 'catalog',
+      footerText: targetNode.footerText,
+      catalogMeta: targetNode.catalogMeta || {},
       options: [],
     };
   }
 
   return {
     text: interpolateNodeText(targetNode.messageBody || ''),
-    interactiveType: targetNode.interactionType || 'buttons',
+    interactiveType: resolvedType,
+    headerText: targetNode.headerText,
+    footerText: targetNode.footerText,
+    listButtonText: targetNode.listButtonText,
     options: (targetNode.options || []).map((o) => ({
       id: `node:${o.nextNodeId}`,
       label: o.label,
@@ -2046,7 +2417,22 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
               fromPhone,
               reply.text,
               reply.interactiveType,
-              reply.options
+              reply.options,
+              null,
+              {
+                ctaUrl: reply.ctaUrl,
+                ctaLabel: reply.ctaLabel,
+                headerText: reply.headerText,
+                footerText: reply.footerText,
+                carouselCards: reply.carouselCards,
+                flowMeta: reply.flowMeta,
+                locationMode: reply.locationMode,
+                location: reply.location,
+                contactCard: reply.contactCard,
+                callMeta: reply.callMeta,
+                productMeta: reply.productMeta,
+                catalogMeta: reply.catalogMeta,
+              }
             );
 
             conv.messages.push({
@@ -2056,7 +2442,19 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
               timestamp: new Date().toISOString(),
               status: sendRes.ok ? 'sent' : 'failed',
               interactiveType: reply.interactiveType,
+              headerText: reply.headerText,
+              footerText: reply.footerText,
+              listButtonText: reply.listButtonText,
               buttons: reply.options,
+              ctaUrl: reply.ctaUrl,
+              ctaLabel: reply.ctaLabel,
+              carouselCards: reply.carouselCards,
+              flowMeta: reply.flowMeta,
+              location: reply.location,
+              contactCard: reply.contactCard,
+              callMeta: reply.callMeta,
+              productMeta: reply.productMeta,
+              catalogMeta: reply.catalogMeta,
             });
 
             appendLog({
@@ -3138,7 +3536,20 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           reply.interactiveType,
           reply.options,
           null,
-          { ctaUrl: reply.ctaUrl, ctaLabel: reply.ctaLabel }
+          {
+            ctaUrl: reply.ctaUrl,
+            ctaLabel: reply.ctaLabel,
+            headerText: reply.headerText,
+            footerText: reply.footerText,
+            carouselCards: reply.carouselCards,
+            flowMeta: reply.flowMeta,
+            locationMode: reply.locationMode,
+            location: reply.location,
+            contactCard: reply.contactCard,
+            callMeta: reply.callMeta,
+            productMeta: reply.productMeta,
+            catalogMeta: reply.catalogMeta,
+          }
         );
         conv.messages.push({
           id: sendRes.messageId || `bot_${Date.now()}`,
@@ -3147,7 +3558,19 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           timestamp: new Date().toISOString(),
           status: sendRes.ok ? 'sent' : 'failed',
           interactiveType: reply.interactiveType,
+          headerText: reply.headerText,
+          footerText: reply.footerText,
+          listButtonText: reply.listButtonText,
           buttons: reply.options,
+          ctaUrl: reply.ctaUrl,
+          ctaLabel: reply.ctaLabel,
+          carouselCards: reply.carouselCards,
+          flowMeta: reply.flowMeta,
+          location: reply.location,
+          contactCard: reply.contactCard,
+          callMeta: reply.callMeta,
+          productMeta: reply.productMeta,
+          catalogMeta: reply.catalogMeta,
         });
         if (reply.createdOrder) {
           state.orders = [reply.createdOrder, ...(Array.isArray(state.orders) ? state.orders : [])].slice(0, 120);
@@ -3810,6 +4233,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           ...(mediaType ? { mediaType } : {}),
           ...(mediaUrl ? { mediaUrl } : {}),
           ...(mediaFilename ? { mediaFilename } : {}),
+          ...(location ? { location } : {}),
+          ...(ctaUrl ? { interactiveType: 'cta_url', ctaUrl, ctaLabel: ctaLabel || 'Visitar' } : {}),
         });
         if (matchedConv.messages.length > 200) {
           matchedConv.messages = matchedConv.messages.slice(-200);
