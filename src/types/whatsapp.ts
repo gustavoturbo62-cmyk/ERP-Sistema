@@ -315,7 +315,9 @@ export interface WhatsAppFlowNode {
   carouselCards?: WhatsAppCarouselCard[];
   autoTag?: string;
   pauseBotMinutes?: number;
-  /** Tareas secuenciales para pasos de tipo AI Step (modelo ManyChat) */
+  /** Si es true, este paso usa Google Gemini IA para responder de forma inteligente y natural */
+  aiAssistEnabled?: boolean;
+  /** Tareas secuenciales para pasos con IA activa */
   aiTasks?: string[];
 }
 

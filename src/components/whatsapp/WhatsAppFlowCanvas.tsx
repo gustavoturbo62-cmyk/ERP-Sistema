@@ -230,21 +230,29 @@ const ChatbotNodeComponent: React.FC<NodeProps<ChatbotRFNode>> = ({ data }) => {
             {flowNode.title}
           </div>
         </div>
-        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 shrink-0">
-          {iType === 'cta_url'
-            ? 'CTA URL'
-            : iType === 'carousel'
-              ? 'Carrusel'
-              : iType === 'catalog'
-                ? 'Catálogo'
-                : iType === 'flow'
-                  ? 'Flow'
-                  : iType === 'list'
-                    ? 'Lista'
-                    : iType === 'buttons'
-                      ? 'Botones'
-                      : meta.badge}
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {(flowNode.aiAssistEnabled || flowNode.type === 'ai_agent') && (
+            <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+              <Sparkles className="w-2.5 h-2.5" />
+              IA
+            </span>
+          )}
+          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+            {iType === 'cta_url'
+              ? 'CTA URL'
+              : iType === 'carousel'
+                ? 'Carrusel'
+                : iType === 'catalog'
+                  ? 'Catálogo'
+                  : iType === 'flow'
+                    ? 'Flow'
+                    : iType === 'list'
+                      ? 'Lista'
+                      : iType === 'buttons'
+                        ? 'Botones'
+                        : meta.badge}
+          </span>
+        </div>
       </div>
 
       {/* Burbuja interior gris suave (exacto a ManyChat) */}
@@ -906,6 +914,56 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
 
               {/* Contenido scrollable estilo ManyChat */}
               <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* Switcher IA por paso (Modo Inteligente con Google Gemini) */}
+                <div
+                  className={`p-3 rounded-2xl border transition-all ${
+                    selectedNode.aiAssistEnabled || selectedNode.type === 'ai_agent'
+                      ? 'border-violet-400 dark:border-violet-700 bg-violet-50/80 dark:bg-violet-950/40'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-7 h-7 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-zinc-900 dark:text-white leading-tight">
+                          Modo Inteligente IA
+                        </div>
+                        <div className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-tight mt-0.5">
+                          Gemini responde y da solución en este paso
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(selectedNode.aiAssistEnabled || selectedNode.type === 'ai_agent')}
+                      onClick={() => {
+                        const nextVal = !(selectedNode.aiAssistEnabled || selectedNode.type === 'ai_agent');
+                        onUpdateNode(selectedNode.id, {
+                          aiAssistEnabled: nextVal,
+                          ...(selectedNode.type === 'ai_agent' && !nextVal ? { type: 'custom' } : {}),
+                        });
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                        selectedNode.aiAssistEnabled || selectedNode.type === 'ai_agent'
+                          ? 'bg-violet-600'
+                          : 'bg-zinc-300 dark:bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200 ${
+                          selectedNode.aiAssistEnabled || selectedNode.type === 'ai_agent'
+                            ? 'translate-x-5'
+                            : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
                 {/* Burbuja editable principal + botones adjuntos */}
                 <div className="rounded-2xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/80 overflow-hidden">
                   <div className="p-3 space-y-2">
@@ -989,8 +1047,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                     </div>
                   )}
 
-                  {/* Editor inline para AI Step (Contexto + Tareas Secuenciales estilo ManyChat) */}
-                  {selectedNode.type === 'ai_agent' && (
+                  {/* Editor inline para AI Step / Modo Inteligente IA (Contexto + Tareas Secuenciales) */}
+                  {(selectedNode.type === 'ai_agent' || selectedNode.aiAssistEnabled) && (
                     <div className="px-3 pb-3 space-y-2 border-t border-violet-200/70 dark:border-violet-800/60 pt-2.5 bg-violet-50/50 dark:bg-violet-950/30">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-violet-700 dark:text-violet-300 flex items-center gap-1">

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206162953",
-  "builtAt": "2026-12-06T16:29:53.201Z",
-  "commitSha": "03e8db6",
-  "message": "feat(whatsapp,ai): release v2026.12.06-13 - nuevo constructor visual de flujos con barra lateral, popover Editar boton, disparador Cuando... y entrenamiento IA anti-alucinaciones (Guardrails, Metas, Ejemplos y Tareas)",
+  "buildId": "20261206164726",
+  "builtAt": "2026-12-06T16:47:26.488Z",
+  "commitSha": "41c6fff",
+  "message": "feat(whatsapp): release v2026.12.06-14 - lienzo limpio 100%, panel flotante al hacer clic en un paso y boton circular flotante (+) para agregar pasos",
   "totalFiles": 142,
-  "manifestSha256": "457fc4129da335babda856ce3497db91b34c0a7837f1cdaabe25a1aa2a0faf76"
+  "manifestSha256": "d38d54be2e4a0ee5d287cf6f3fe8f656ae5f210f3fa39074260fbd7bafa635ff"
 }

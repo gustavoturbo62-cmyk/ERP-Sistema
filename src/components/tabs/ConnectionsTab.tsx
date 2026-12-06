@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
+import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { PermissionGate } from '../common/PermissionGate';
+import {
+  loadWhatsAppConfig,
+  syncWhatsAppConfigToServer,
+} from '../../utils/whatsappService';
 import { getMapboxSettings, saveMapboxSettings, MapboxSettings } from '../../utils/mapboxConfig';
 import {
   getFacturaloConfig,
@@ -40,7 +45,9 @@ export const ConnectionsTab: React.FC = () => {
     dispatchToast,
     companyInfo,
     updateCompanyInfo,
+    tenants,
   } = useSettings();
+  const { products, orders } = useOrderCatalog();
   const [showApiKey, setShowApiKey] = useState(false);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [mapboxConfig, setMapboxConfig] = useState<MapboxSettings>(() => getMapboxSettings());
@@ -163,6 +170,49 @@ export const ConnectionsTab: React.FC = () => {
     setIsDiagnosing(false);
   };
 
+  const handleSaveGeminiAndSyncBot = async () => {
+    const cleanKey = String(geminiConfig.apiKey || '').trim();
+    if (cleanKey !== geminiConfig.apiKey) {
+      updateGeminiConfig({ apiKey: cleanKey });
+    }
+    await saveAllSettings();
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const syncRes = await syncWhatsAppConfigToServer({
+        config: waConfig,
+        brandName: customization.appName,
+        geminiConfig: {
+          apiKey: cleanKey,
+          defaultModel: geminiConfig.defaultModel,
+          temperature: geminiConfig.temperature,
+        },
+        products,
+        branches: tenants.map((t) => ({
+          id: t.id,
+          name: t.name,
+          address: t.operations?.address,
+          lat: t.operations?.latitude,
+          lng: t.operations?.longitude,
+          deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+          deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+          polygon: Array.isArray(t.operations?.coveragePolygon)
+            ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
+            : undefined,
+        })),
+        orders,
+      });
+      if (syncRes.ok) {
+        dispatchToast(
+          'Gemini conectado al Bot WhatsApp',
+          'La API Key de Google Gemini quedó guardada y sincronizada automáticamente con el servidor del bot.',
+          'success'
+        );
+      }
+    } catch {
+      // Si el servidor realtime no está activo en local, la clave ya quedó guardada en ERP
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header */}
@@ -190,13 +240,13 @@ export const ConnectionsTab: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={saveAllSettings}
+              onClick={handleSaveGeminiAndSyncBot}
               disabled={isSaving}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl shadow-sm transition-all hover:opacity-95 disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-xl shadow-sm transition-all hover:opacity-95 disabled:opacity-50 whitespace-nowrap shrink-0"
               style={{ backgroundColor: customization.primaryColor }}
             >
               <Save className="h-3.5 w-3.5" />
-              {isSaving ? 'Guardando...' : 'Guardar Motor IA'}
+              {isSaving ? 'Guardando...' : 'Guardar y Conectar al Bot'}
             </button>
           </div>
         </PermissionGate>
@@ -288,10 +338,9 @@ export const ConnectionsTab: React.FC = () => {
                 onChange={e => updateGeminiConfig({ defaultModel: e.target.value as typeof geminiConfig.defaultModel })}
                 className="w-full px-3.5 py-2.5 text-xs rounded-xl saas-input font-semibold"
               >
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Recomendado - Baja latencia)</option>
-                <option value="gemini-3.8-pro">Gemini 3.8 Pro (Máxima capacidad de razonamiento)</option>
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado - Rápido y preciso)</option>
+                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Máxima capacidad de razonamiento)</option>
+                <option value="gemini-2.0-flash">Gemini 2.0 Flash (Estable)</option>
               </select>
             </div>
 

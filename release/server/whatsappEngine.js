@@ -1900,15 +1900,18 @@ function buildBotReply(conv, userInput, buttonId) {
 
   conv.currentNodeId = targetNode.id;
 
-  if (targetNode.type === 'ai_agent') {
+  if (targetNode.type === 'ai_agent' || targetNode.aiAssistEnabled) {
     const tasksText = Array.isArray(targetNode.aiTasks) && targetNode.aiTasks.length > 0
-      ? `\n\nTAREAS SECUENCIALES DE ESTE AI STEP:\n${targetNode.aiTasks
+      ? `\n\nTAREAS SECUENCIALES DE ESTE PASO:\n${targetNode.aiTasks
           .map((t, i) => `Tarea ${i + 1}: ${t}`)
           .join('\n')}`
       : '';
+    const ctaHint = targetNode.ctaUrl
+      ? `\n\nENLACE RECOMENDADO DE ESTE PASO: ${interpolateNodeText(targetNode.ctaUrl)} (${targetNode.ctaLabel || 'Ver tienda'})`
+      : '';
     return {
       useAiAgent: true,
-      nodeInstruction: `${targetNode.messageBody || ''}${tasksText}`.trim(),
+      nodeInstruction: `Paso "${targetNode.title}": ${interpolateNodeText(targetNode.messageBody || '')}${ctaHint}${tasksText}`.trim(),
     };
   }
 
