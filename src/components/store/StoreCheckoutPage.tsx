@@ -2071,14 +2071,19 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={isSubmittingAuth}
-                  className="w-full py-3 px-4 rounded-xl text-white font-black text-xs sm:text-sm shadow-md transition-all whitespace-nowrap shrink-0 hover:opacity-95 disabled:opacity-50"
+                  disabled={
+                    isSubmittingAuth ||
+                    (authModalTab === 'signup' && checkoutOtpState.otpRequired && !checkoutOtpState.verified)
+                  }
+                  className="w-full py-3 px-4 rounded-xl text-white font-black text-xs sm:text-sm shadow-md transition-all whitespace-nowrap shrink-0 hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed"
                   style={{ backgroundColor: accentColor }}
                 >
                   {isSubmittingAuth
                     ? 'Procesando...'
                     : authModalTab === 'signup'
-                    ? 'Crear Cuenta y Continuar Pedido'
+                    ? checkoutOtpState.otpRequired && !checkoutOtpState.verified
+                      ? 'Verifica tu WhatsApp (OTP)'
+                      : 'Crear Cuenta y Continuar Pedido'
                     : 'Ingresar y Continuar Pedido'}
                 </button>
               </div>

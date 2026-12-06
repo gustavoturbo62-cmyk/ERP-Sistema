@@ -875,11 +875,16 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
 
                     <button
                       type="submit"
+                      disabled={signupOtpState.otpRequired && !signupOtpState.verified}
                       data-no-doodle="true"
                       data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-                      className="store-btn-solid w-full py-3.5 px-5 rounded-xl text-sm font-black shadow-sm hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap shrink-0 mt-1"
+                      className="store-btn-solid w-full py-3.5 px-5 rounded-xl text-sm font-black shadow-sm hover:opacity-95 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 whitespace-nowrap shrink-0 mt-1"
                     >
-                      <span>Crear Cuenta</span>
+                      <span>
+                        {signupOtpState.otpRequired && !signupOtpState.verified
+                          ? 'Verifica tu WhatsApp (OTP)'
+                          : 'Crear Cuenta'}
+                      </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </form>

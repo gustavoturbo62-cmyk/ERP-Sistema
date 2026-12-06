@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206174751",
-  "builtAt": "2026-12-06T17:47:51.992Z",
-  "commitSha": "9c2575b",
-  "message": "feat(ai): release v2026.12.06-18 - respaldo automatico multi-modelo en Gemini ante picos 503/429 (3.8-flash -> 2.5-flash -> 2.5-pro)",
+  "buildId": "20261206180828",
+  "builtAt": "2026-12-06T18:08:28.328Z",
+  "commitSha": "133b207",
+  "message": "feat(pos): release v2026.12.06-19 - exigir mesa en Salon, Pagar y Comandar en Llevar y modal Delivery con mapa interactivo, tarifario de sucursal y busqueda de cliente (DNI/nombre/celular)",
   "totalFiles": 142,
-  "manifestSha256": "a76e6ba58d432f21934ec7a3c56ecdf840bc6f46722cde096253f5815b45d359"
+  "manifestSha256": "32fe77b052ef97a9b8dfcafe5feae499396e5586806abb82484cb6f27fd70386"
 }
