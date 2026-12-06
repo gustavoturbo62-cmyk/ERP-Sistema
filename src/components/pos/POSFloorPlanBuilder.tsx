@@ -747,9 +747,9 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
   return (
     <section className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs overflow-hidden">
       {/* Top Architectural Bar: Floors / Zones Manager & View Mode Switcher */}
-      <div className="px-4 py-3 bg-zinc-50/70 dark:bg-zinc-950/60 border-b border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
-        {/* Left: Floor / Zone Tabs + Floor CRUD buttons */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-wrap">
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-zinc-50/70 dark:bg-zinc-950/60 border-b border-zinc-200/80 dark:border-zinc-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+        {/* Left: Floor / Zone Tabs + Floor CRUD buttons (single scrollable row on mobile) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
           {availableZones.map((zone) => {
             const active = effectiveZone === zone && activeZoneFilter !== 'todas';
             const countInZone = branchTables.filter((t) => t.zone === zone).length;
@@ -831,7 +831,7 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
         </div>
 
         {/* Right: View Switcher (Plano 2D vs Cuadrícula), QRs & Builder Mode */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap">
           <div className="inline-flex p-0.5 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-300/60 dark:border-zinc-700">
             <button
               type="button"
@@ -990,23 +990,33 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
 
       {/* MAIN VIEW: 2D ARCHITECTURAL FLOOR PLAN vs COMPACT GRID */}
       {viewMode === 'blueprint' ? (
-        <div className="p-3 sm:p-4 bg-zinc-100/70 dark:bg-zinc-950/80">
+        <div className="p-2.5 sm:p-4 bg-zinc-100/70 dark:bg-zinc-950/80 space-y-2">
+          <p className="md:hidden text-[11px] font-medium text-zinc-500 dark:text-zinc-400 text-center">
+            Desliza horizontalmente para recorrer todo el plano o cambia a Cuadrícula
+          </p>
           <div
-            ref={canvasRef}
-            onClick={() => {
-              if (isBuilderMode) setSelectedEntity(null);
-            }}
             style={{
-              backgroundImage:
-                'radial-gradient(circle, rgba(161, 161, 170, 0.28) 1px, transparent 1px)',
-              backgroundSize: '22px 22px',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: isBuilderMode ? 'pan-x pan-y' : 'pan-x pan-y',
             }}
-            className={`relative w-full h-[540px] sm:h-[600px] rounded-2xl bg-white dark:bg-[#111319] border-2 overflow-hidden select-none shadow-inner transition-colors ${
-              isBuilderMode
-                ? 'border-amber-500/60'
-                : 'border-zinc-300/80 dark:border-zinc-800'
-            }`}
+            className="w-full overflow-x-auto overflow-y-hidden rounded-2xl pb-1"
           >
+            <div
+              ref={canvasRef}
+              onClick={() => {
+                if (isBuilderMode) setSelectedEntity(null);
+              }}
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle, rgba(161, 161, 170, 0.28) 1px, transparent 1px)',
+                backgroundSize: '22px 22px',
+              }}
+              className={`relative min-w-[820px] lg:min-w-full w-full h-[520px] sm:h-[600px] rounded-2xl bg-white dark:bg-[#111319] border-2 overflow-hidden select-none shadow-inner transition-colors ${
+                isBuilderMode
+                  ? 'border-amber-500/60'
+                  : 'border-zinc-300/80 dark:border-zinc-800'
+              }`}
+            >
             {/* Subtle Inner Architectural Wall Frame & Zone Watermark */}
             <div className="pointer-events-none absolute inset-2 rounded-xl border border-dashed border-zinc-200/80 dark:border-zinc-800/80" />
             <div className="pointer-events-none absolute top-3 left-3.5 z-0 flex items-center gap-2">
@@ -1553,6 +1563,7 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
                 </p>
               </div>
             )}
+            </div>
           </div>
 
           {/* INLINE BUILDER INSPECTOR DOCK (when a table or fixture is selected in Builder Mode) */}

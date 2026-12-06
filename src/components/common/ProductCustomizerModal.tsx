@@ -1733,23 +1733,23 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           )}
 
           {/* Footer Actions */}
-          <div className="p-3.5 sm:p-4 border-t border-erp-border bg-erp-subcard/60 flex items-center justify-between gap-3 shrink-0">
+          <div className="p-3 sm:p-4 border-t border-erp-border bg-erp-subcard/60 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
             <div className="flex items-center bg-erp-card border border-erp-border rounded-xl p-1 shrink-0">
               <button
                 type="button"
                 aria-label="Disminuir cantidad"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
-                className="h-11 w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
+                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
               >
                 <Minus className="w-4 h-4" aria-hidden="true" />
               </button>
-              <span className="w-9 text-center font-black text-sm text-erp-text tabular-nums">{quantity}</span>
+              <span className="w-7 sm:w-9 text-center font-black text-sm text-erp-text tabular-nums">{quantity}</span>
               <button
                 type="button"
                 aria-label="Aumentar cantidad"
                 onClick={() => setQuantity((q) => q + 1)}
-                className="h-11 w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
+                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -1759,10 +1759,10 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={handleAdd}
               disabled={!selectionValidation.valid}
-              className="saas-btn-primary flex-1 min-h-[50px] whitespace-nowrap shrink-0 px-5 py-3 rounded-xl font-bold text-sm sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-3"
+              className="saas-btn-primary flex-1 min-w-0 min-h-[48px] sm:min-h-[50px] whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-xl font-bold text-xs sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-2 sm:gap-3"
             >
-              <span>{mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}</span>
-              <span className="font-black tracking-tight tabular-nums">
+              <span className="truncate">{mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}</span>
+              <span className="font-black tracking-tight tabular-nums shrink-0">
                 S/ {totalPrice.toFixed(2)}
               </span>
             </button>

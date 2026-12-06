@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206070658",
-  "builtAt": "2026-12-06T07:06:58.972Z",
-  "commitSha": "dbcbad3",
-  "message": "style(pos): release v2026.12.06-5 - widen ProductCustomizerModal to max-w-5xl with 3-col nested options",
+  "buildId": "20261206074214",
+  "builtAt": "2026-12-06T07:42:14.566Z",
+  "commitSha": "bc84e58",
+  "message": "style(pos): release v2026.12.06-6 - true 1140px modal-pos-customizer width & 2-col options grid",
   "totalFiles": 142,
-  "manifestSha256": "d274c1b4cf7bfc78ea204535ff3c489af4b71246d6851572d9451249770b4769"
+  "manifestSha256": "88896b05b1340fb2c26668fea200e2eefc49f9db8ae238ea04eba0628c4c814c"
 }

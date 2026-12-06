@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.khalessi.inbox',
-  appName: 'Khalessi Bandeja',
+  appName: 'QuipuERP',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

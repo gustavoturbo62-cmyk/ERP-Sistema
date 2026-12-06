@@ -55,10 +55,42 @@ export function setConfiguredServerUrl(rawUrl: string): string {
   return normalized;
 }
 
+export function resolveMediaUrl(pathOrUrl: string): string {
+  if (!pathOrUrl || typeof pathOrUrl !== 'string') return pathOrUrl;
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed) return pathOrUrl;
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:/i.test(trimmed) ||
+    /^blob:/i.test(trimmed) ||
+    /^capacitor:/i.test(trimmed) ||
+    /^file:/i.test(trimmed) ||
+    trimmed.startsWith('//')
+  ) {
+    return pathOrUrl;
+  }
+  // Keep Vite-bundled local static assets local inside the APK
+  if (
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('./assets/') ||
+    trimmed.startsWith('assets/')
+  ) {
+    return pathOrUrl;
+  }
+  const base = getConfiguredServerUrl();
+  if (!base) return pathOrUrl;
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed.replace(/^\.\//, '')}`;
+  return `${base}${normalizedPath}`;
+}
+
 export function resolveApiUrl(pathOrUrl: string): string {
   if (!pathOrUrl) return pathOrUrl;
   if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  if (!pathOrUrl.startsWith('/api/') && !pathOrUrl.startsWith('/realtime/')) {
+  if (
+    !pathOrUrl.startsWith('/api/') &&
+    !pathOrUrl.startsWith('/realtime/') &&
+    !pathOrUrl.startsWith('/uploads/')
+  ) {
     return pathOrUrl;
   }
   const base = getConfiguredServerUrl();
@@ -105,6 +137,42 @@ export function installServerApiBridge(): void {
     }
     return originalFetch(input, init);
   };
+
+  // Rewrite relative media URLs (/uploads/..., /api/..., etc.) on <img>/<audio>/<video>/<source>
+  // so images hosted on the remote server load properly inside the Capacitor APK (https://localhost)
+  if (typeof Element !== 'undefined') {
+    const MEDIA_TAGS = new Set(['IMG', 'AUDIO', 'VIDEO', 'SOURCE']);
+    const originalSetAttribute = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name: string, value: string) {
+      if (
+        name &&
+        name.toLowerCase() === 'src' &&
+        MEDIA_TAGS.has(this.tagName) &&
+        typeof value === 'string' &&
+        getConfiguredServerUrl()
+      ) {
+        const resolved = resolveMediaUrl(value);
+        return originalSetAttribute.call(this, name, resolved);
+      }
+      return originalSetAttribute.call(this, name, value);
+    };
+
+    const imgSrcDescriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    if (imgSrcDescriptor?.set && imgSrcDescriptor?.get) {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        enumerable: imgSrcDescriptor.enumerable,
+        get() {
+          return imgSrcDescriptor.get!.call(this);
+        },
+        set(val: string) {
+          const resolved =
+            typeof val === 'string' && getConfiguredServerUrl() ? resolveMediaUrl(val) : val;
+          imgSrcDescriptor.set!.call(this, resolved);
+        },
+      });
+    }
+  }
 
   if (typeof window.EventSource !== 'undefined') {
     const OriginalEventSource = window.EventSource;
