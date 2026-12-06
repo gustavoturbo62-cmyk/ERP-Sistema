@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206170146",
-  "builtAt": "2026-12-06T17:01:46.662Z",
-  "commitSha": "3e65030",
-  "message": "fix(ai): release v2026.12.06-16 - usar gemini-3.8-flash por defecto y auto-migrar modelos retirados gemini-2.0-flash",
+  "buildId": "20261206171111",
+  "builtAt": "2026-12-06T17:11:11.791Z",
+  "commitSha": "46c8f00",
+  "message": "feat(marketing,whatsapp): release v2026.12.06-17 - mover Cron a Automatizaciones, promover Mapa Visual/Agente IA/Seguimiento a pestanas superiores y unificar Probar Bot + Guardar y Sincronizar en cabecera del lienzo",
   "totalFiles": 142,
-  "manifestSha256": "a4e90ffd3727eb28502157bac814786a8144cf809fd4411bc6b883debb67a88a"
+  "manifestSha256": "0b2ca3f5ba2b3b9c0b65889c48d5d92854ee98b7de430dde473b955b26c186f9"
 }

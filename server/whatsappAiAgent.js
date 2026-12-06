@@ -628,32 +628,51 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
 
 async function callGeminiRest({ apiKey, model, systemInstruction, contents, temperature }) {
   const rawModel = String(model || 'gemini-3.8-flash').trim();
-  const safeModel =
+  const primaryModel =
     !rawModel || /^gemini-(1\.5|2\.0)-/i.test(rawModel)
       ? 'gemini-3.8-flash'
       : rawModel;
-  const url = `${GEMINI_API_BASE}/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-      generationConfig: {
-        temperature: typeof temperature === 'number' ? temperature : 0.35,
-        maxOutputTokens: 700,
-      },
-    }),
-  });
+  // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) de Google Gemini
+  const fallbackModels = Array.from(
+    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-pro'])
+  );
 
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
+  let lastError = null;
+  for (const candidateModel of fallbackModels) {
+    const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+        generationConfig: {
+          temperature: typeof temperature === 'number' ? temperature : 0.2,
+          maxOutputTokens: 700,
+        },
+      }),
+    });
+
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      return data;
+    }
+
     const errMsg = data?.error?.message || `Gemini HTTP ${resp.status}`;
-    throw new Error(errMsg);
+    lastError = new Error(errMsg);
+    const isTransientCapacity =
+      resp.status === 503 ||
+      resp.status === 429 ||
+      resp.status === 404 ||
+      /high demand|overloaded|unavailable|no longer available/i.test(errMsg);
+    if (!isTransientCapacity) {
+      throw lastError;
+    }
   }
-  return data;
+
+  throw lastError || new Error('Gemini no disponible temporalmente');
 }
 
 async function runAiAgentTurn({

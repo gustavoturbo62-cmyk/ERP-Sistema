@@ -172,8 +172,15 @@ export const ConnectionsTab: React.FC = () => {
 
   const handleSaveGeminiAndSyncBot = async () => {
     const cleanKey = String(geminiConfig.apiKey || '').trim();
-    if (cleanKey !== geminiConfig.apiKey) {
-      updateGeminiConfig({ apiKey: cleanKey });
+    const effectiveModel =
+      !geminiConfig.defaultModel || /^gemini-(1\.5|2\.0)-/i.test(String(geminiConfig.defaultModel))
+        ? 'gemini-3.8-flash'
+        : geminiConfig.defaultModel;
+    if (cleanKey !== geminiConfig.apiKey || effectiveModel !== geminiConfig.defaultModel) {
+      updateGeminiConfig({
+        apiKey: cleanKey,
+        defaultModel: effectiveModel as typeof geminiConfig.defaultModel,
+      });
     }
     await saveAllSettings();
     try {
@@ -183,7 +190,7 @@ export const ConnectionsTab: React.FC = () => {
         brandName: customization.appName,
         geminiConfig: {
           apiKey: cleanKey,
-          defaultModel: geminiConfig.defaultModel,
+          defaultModel: effectiveModel,
           temperature: geminiConfig.temperature,
         },
         products,
@@ -282,7 +289,11 @@ export const ConnectionsTab: React.FC = () => {
                 </div>
                 <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
                   Modelo activo:{' '}
-                  <span className="font-mono text-zinc-900 dark:text-amber-300 font-semibold">{geminiConfig.defaultModel}</span>
+                  <span className="font-mono text-zinc-900 dark:text-amber-300 font-semibold">
+                    {/^gemini-(1\.5|2\.0)-/i.test(String(geminiConfig.defaultModel || ''))
+                      ? 'gemini-3.8-flash'
+                      : geminiConfig.defaultModel}
+                  </span>
                   {' '}· Cuota: {geminiConfig.quotaRemaining || 'Verificada'}
                 </p>
               </div>
