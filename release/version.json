@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206065834",
-  "builtAt": "2026-12-06T06:58:34.848Z",
-  "commitSha": "69708bd",
-  "message": "feat(pos): release v2026.12.06-3 - POS touch grid, modal redesign, floating client card & cash-close shift lock",
+  "buildId": "20261206070149",
+  "builtAt": "2026-12-06T07:01:49.001Z",
+  "commitSha": "a8a44d1",
+  "message": "fix(pos): release v2026.12.06-4 - detect all product types, sub-options, conditional logic & extras in POS",
   "totalFiles": 142,
-  "manifestSha256": "7e34e86af1d7a97f01ae388608b01e36a460090bc64c040b9b5d2174b18a263a"
+  "manifestSha256": "3483adcc2813911b5e75b3c286fd4ae9472ffb69a9b17b44e7886d9b20eca37b"
 }
