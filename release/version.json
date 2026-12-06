@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206165222",
-  "builtAt": "2026-12-06T16:52:22.071Z",
-  "commitSha": "a05367f",
-  "message": "feat(ai,whatsapp): release v2026.12.06-15 - conectar Google Gemini API Key automaticamente al Bot WhatsApp, modelos validos 2.5 y switcher Modo Inteligente IA en cada paso del flujo",
+  "buildId": "20261206170146",
+  "builtAt": "2026-12-06T17:01:46.662Z",
+  "commitSha": "3e65030",
+  "message": "fix(ai): release v2026.12.06-16 - usar gemini-3.8-flash por defecto y auto-migrar modelos retirados gemini-2.0-flash",
   "totalFiles": 142,
-  "manifestSha256": "2c54f65660d649ea76021c36749bb7949e235f6d3cd55c6d17e05f22471239d1"
+  "manifestSha256": "a4e90ffd3727eb28502157bac814786a8144cf809fd4411bc6b883debb67a88a"
 }

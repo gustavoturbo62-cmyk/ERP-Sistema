@@ -44,13 +44,20 @@ const TEMPLATE_VARIABLES = [
 
 interface WhatsAppModuleViewProps {
   onOpenInbox?: () => void;
+  /** Cuando está embebido en las pestañas superiores de Marketing */
+  externalSection?: WorkspaceSection;
 }
 
-export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenInbox }) => {
+export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
+  onOpenInbox,
+  externalSection,
+}) => {
   const { activeTenant, tenants, customization, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
   const { products, orders } = useOrderCatalog();
 
-  const [section, setSection] = useState<WorkspaceSection>('canvas');
+  const [internalSection, setInternalSection] = useState<WorkspaceSection>('canvas');
+  const section: WorkspaceSection = externalSection ?? internalSection;
+  const setSection = setInternalSection;
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
@@ -316,9 +323,16 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
   const activeTrackingCount = config.orderNotifications.filter((r) => r.enabled).length;
   const totalTrackingCount = config.orderNotifications.length;
 
+  const handleSaveAndSyncServer = async () => {
+    const persisted = saveWhatsAppConfig(config);
+    setConfig(persisted);
+    await handleSyncServer();
+  };
+
   return (
     <div className="space-y-4 pb-6">
-      {/* Barra Unificada Compacta (Sin cabecera pesada) */}
+      {/* Barra interna solo cuando NO está controlado desde las pestañas superiores de Marketing */}
+      {!externalSection && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Selector unificado: Mapa Visual / IA / Seguimiento */}
         <div className="inline-flex items-center p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
@@ -397,15 +411,42 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
           )}
           <button
             type="button"
-            onClick={handleSyncServer}
+            onClick={handleSaveAndSyncServer}
             disabled={isSyncingServer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 shadow-xs"
+            style={{ backgroundColor: customization.primaryColor }}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
-            {isSyncingServer ? 'Sincronizando...' : 'Sincronizar'}
+            {isSyncingServer ? 'Guardando...' : 'Guardar y Sincronizar'}
           </button>
         </div>
       </div>
+      )}
+
+      {/* Acciones rápidas compactas para Agente IA / Seguimiento cuando se controla desde arriba */}
+      {externalSection && section !== 'canvas' && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setSimulatorOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            style={{ backgroundColor: '#7c3aed' }}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Probar Bot
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveAndSyncServer}
+            disabled={isSyncingServer}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 shadow-xs"
+            style={{ backgroundColor: customization.primaryColor }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
+            {isSyncingServer ? 'Guardando...' : 'Guardar y Sincronizar'}
+          </button>
+        </div>
+      )}
 
       {/* VISTA 1: LIENZO VISUAL ROBUSTO (@xyflow/react) */}
       {section === 'canvas' && (
@@ -422,6 +463,10 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
           onAddNode={handleAddCustomNode}
           onDeleteNode={handleDeleteNode}
           onRestoreDefaults={handleRestoreDefaultFlows}
+          onTestBot={() => setSimulatorOpen(true)}
+          onOpenInbox={onOpenInbox}
+          onSaveAndSync={handleSaveAndSyncServer}
+          isSyncing={isSyncingServer}
         />
       )}
 

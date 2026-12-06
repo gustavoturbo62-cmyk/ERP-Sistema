@@ -27,6 +27,9 @@ import {
   Globe2,
   ChevronDown,
   ChevronUp,
+  GitBranch,
+  BrainCircuit,
+  BellRing,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
@@ -59,7 +62,15 @@ const WhatsAppModuleView = lazy(() =>
   import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
 );
 
-export type MarketingTab = 'clients' | 'campaigns' | 'automations' | 'whatsapp' | 'cron';
+export type MarketingTab =
+  | 'clients'
+  | 'campaigns'
+  | 'automations'
+  | 'wa_canvas'
+  | 'wa_ai'
+  | 'wa_tracking'
+  | 'whatsapp'
+  | 'cron';
 
 export interface MarketingModuleViewProps {
   initialTab?: MarketingTab;
@@ -190,7 +201,12 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
   const { activeTenant, branchScope, customization, dispatchToast, openNoticeModal } = useSettings();
   const { pointsConfig } = useBenefits();
 
-  const [activeTab, setActiveTab] = useState<MarketingTab>(initialTab || 'clients');
+  const normalizeInitialTab = (t?: MarketingTab): MarketingTab => {
+    if (t === 'whatsapp') return 'wa_canvas';
+    if (t === 'cron') return 'automations';
+    return t || 'clients';
+  };
+  const [activeTab, setActiveTab] = useState<MarketingTab>(() => normalizeInitialTab(initialTab));
 
   useEffect(() => {
     if (initialTab) {
@@ -789,8 +805,9 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
           { id: 'clients', label: 'Clientes & Pizza Favorita', icon: Users },
           { id: 'campaigns', label: 'Campañas Web Push & Wallet', icon: Megaphone },
           { id: 'automations', label: 'Automatizaciones', icon: Sparkles },
-          { id: 'whatsapp', label: 'WhatsApp & Bot', icon: MessageCircle },
-          { id: 'cron', label: 'Cron cPanel (PC Apagada)', icon: Server },
+          { id: 'wa_canvas', label: 'Mapa Visual', icon: GitBranch },
+          { id: 'wa_ai', label: 'Agente IA', icon: BrainCircuit },
+          { id: 'wa_tracking', label: 'Seguimiento', icon: BellRing },
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1342,9 +1359,10 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
         </div>
       )}
 
-      {/* TAB 3: AUTOMATIONS */}
+      {/* TAB 3: AUTOMATIONS + CPANEL CRON SETUP */}
       {activeTab === 'automations' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {automations.map(rule => (
             <div key={rule.id} className="saas-card p-5 rounded-2xl flex flex-col justify-between gap-4">
               <div className="space-y-2">
@@ -1394,12 +1412,10 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
               </div>
             </div>
           ))}
-        </div>
-      )}
+          </div>
 
-      {/* TAB 4: CPANEL CRON SETUP */}
-      {activeTab === 'cron' && (
-        <div className="saas-card p-6 rounded-2xl space-y-5 max-w-4xl">
+          {/* CRON JOB EN CPANEL (Integrado dentro de Automatizaciones) */}
+          <div className="saas-card p-6 rounded-2xl space-y-5 max-w-4xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-zinc-900 dark:text-white flex items-center gap-2">
@@ -1480,11 +1496,12 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
               <strong>Compatibilidad Apple iOS / Android / Windows:</strong> En Android y Windows/macOS las notificaciones Web Push funcionan directo desde el navegador. En <strong>iPhone/iPad (iOS 16.4+)</strong>, el cliente solo debe tocar <em>Compartir → Agregar a pantalla de inicio</em> en Safari (nuestro banner de la tienda ya lo guía paso a paso).
             </div>
           </div>
+          </div>
         </div>
       )}
 
-      {/* TAB 5: WHATSAPP CLOUD API, FLUJOS, IA Y OTP */}
-      {activeTab === 'whatsapp' && (
+      {/* TABS 4-6: WHATSAPP MAPA VISUAL, AGENTE IA Y SEGUIMIENTO */}
+      {(activeTab === 'wa_canvas' || activeTab === 'wa_ai' || activeTab === 'wa_tracking' || activeTab === 'whatsapp') && (
         <Suspense
           fallback={
             <div className="saas-card p-10 text-center text-xs text-erp-muted">
@@ -1492,7 +1509,16 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
             </div>
           }
         >
-          <WhatsAppModuleView onOpenInbox={onOpenInbox} />
+          <WhatsAppModuleView
+            onOpenInbox={onOpenInbox}
+            externalSection={
+              activeTab === 'wa_ai'
+                ? 'ai'
+                : activeTab === 'wa_tracking'
+                  ? 'tracking'
+                  : 'canvas'
+            }
+          />
         </Suspense>
       )}
     </div>

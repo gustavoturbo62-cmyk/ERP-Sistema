@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-DnRG4roo.js";

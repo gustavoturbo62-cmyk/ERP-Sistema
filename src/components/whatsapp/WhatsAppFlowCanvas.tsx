@@ -48,6 +48,8 @@ import {
   Eraser,
   MousePointerClick,
   Pencil,
+  Save,
+  RefreshCw,
 } from 'lucide-react';
 import { WhatsAppFlowNode, WhatsAppFlowNodeType } from '../../types/whatsapp';
 
@@ -76,6 +78,10 @@ interface WhatsAppFlowCanvasProps {
   onAddNode: (preset?: WhatsAppNodePresetKey) => void;
   onDeleteNode: (nodeId: string) => void;
   onRestoreDefaults: () => void;
+  onTestBot?: () => void;
+  onOpenInbox?: () => void;
+  onSaveAndSync?: () => void;
+  isSyncing?: boolean;
 }
 
 interface TriggerNodeData extends Record<string, unknown> {
@@ -349,6 +355,10 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
   onAddNode,
   onDeleteNode,
   onRestoreDefaults,
+  onTestBot,
+  onOpenInbox,
+  onSaveAndSync,
+  isSyncing = false,
 }) => {
   const { fitView } = useReactFlow();
   const [sidebarTarget, setSidebarTarget] = useState<'node' | 'trigger'>('node');
@@ -774,6 +784,43 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
             Plantilla
           </button>
+          {onTestBot && (
+            <button
+              type="button"
+              onClick={onTestBot}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-95 whitespace-nowrap shrink-0"
+              style={{ backgroundColor: '#7c3aed' }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Probar Bot
+            </button>
+          )}
+          {onOpenInbox && (
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
+              Bandeja
+            </button>
+          )}
+          {onSaveAndSync && (
+            <button
+              type="button"
+              onClick={onSaveAndSync}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 whitespace-nowrap shrink-0"
+              style={{ backgroundColor: primaryColor }}
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              {isSyncing ? 'Guardando...' : 'Guardar y Sincronizar'}
+            </button>
+          )}
         </div>
       </div>
 
