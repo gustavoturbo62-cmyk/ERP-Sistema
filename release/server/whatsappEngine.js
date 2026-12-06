@@ -4990,7 +4990,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         codeExpirationMinutes = 5,
       } = JSON.parse(rawBuf.toString('utf8') || '{}');
 
-      const fallbackCreds = resolveCredentialsForBranch('central');
+      const resolvedFallback = resolveCredentials('central', null);
+      const fallbackCreds = resolvedFallback ? resolvedFallback.creds : null;
       const cleanKey = String(octuviaApiKey || (fallbackCreds && fallbackCreds.octuviaApiKey) || '').trim();
       const cleanAcc = String(accountId || (fallbackCreds && fallbackCreds.octuviaAccountId) || '').trim();
       const cleanName = String(name)

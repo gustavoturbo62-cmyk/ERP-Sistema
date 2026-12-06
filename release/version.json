@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206184351",
-  "builtAt": "2026-12-06T18:43:51.767Z",
-  "commitSha": "0de9cbb",
-  "message": "feat(store): release v2026.12.06-20 - bloquear boton Crear Cuenta hasta aprobar verificacion OTP de WhatsApp",
+  "buildId": "20261206184812",
+  "builtAt": "2026-12-06T18:48:12.464Z",
+  "commitSha": "e656046",
+  "message": "feat(whatsapp): release v2026.12.06-21 - creacion en 1 clic de plantilla oficial AUTHENTICATION OTP en Octuvia y soporte de envio con boton COPY_CODE",
   "totalFiles": 142,
-  "manifestSha256": "17d32133da532c074dfa67de70ec7b8c47ce210a1386af1ec76a00f71b504d72"
+  "manifestSha256": "41bc1d44819948600e49f594422efff066cabfd9bf6d1f4f3ae2636c17ad5353"
 }
