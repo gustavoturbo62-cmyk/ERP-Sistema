@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206171111",
-  "builtAt": "2026-12-06T17:11:11.791Z",
-  "commitSha": "46c8f00",
-  "message": "feat(marketing,whatsapp): release v2026.12.06-17 - mover Cron a Automatizaciones, promover Mapa Visual/Agente IA/Seguimiento a pestanas superiores y unificar Probar Bot + Guardar y Sincronizar en cabecera del lienzo",
+  "buildId": "20261206174751",
+  "builtAt": "2026-12-06T17:47:51.992Z",
+  "commitSha": "9c2575b",
+  "message": "feat(ai): release v2026.12.06-18 - respaldo automatico multi-modelo en Gemini ante picos 503/429 (3.8-flash -> 2.5-flash -> 2.5-pro)",
   "totalFiles": 142,
-  "manifestSha256": "0b2ca3f5ba2b3b9c0b65889c48d5d92854ee98b7de430dde473b955b26c186f9"
+  "manifestSha256": "a76e6ba58d432f21934ec7a3c56ecdf840bc6f46722cde096253f5815b45d359"
 }

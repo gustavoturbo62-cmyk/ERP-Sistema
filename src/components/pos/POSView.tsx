@@ -32,6 +32,7 @@ import {
   getUpcomingReservationsForTenant,
 } from '../../utils/posOperations';
 import { POSReservationsModal } from './POSReservationsModal';
+import { POSOrderConfirmModal, POSOrderConfirmPayload } from './POSOrderConfirmModal';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { getStoreCategories } from '../store/StorefrontWidgets';
 import { useSettings } from '../../context/SettingsContext';
@@ -529,6 +530,7 @@ export const POSView: React.FC<POSViewProps> = ({
   const [quickDniInput, setQuickDniInput] = useState('');
   const [isLookingUpDni, setIsLookingUpDni] = useState(false);
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [confirmModalMode, setConfirmModalMode] = useState<'takeaway' | 'delivery' | null>(null);
   const [appliedReward, setAppliedReward] = useState<PointReward | null>(null);
   const [customerSearchMatches, setCustomerSearchMatches] = useState<Customer[]>([]);
   const [showCustomerSearchDropdown, setShowCustomerSearchDropdown] = useState(false);
@@ -1528,9 +1530,15 @@ export const POSView: React.FC<POSViewProps> = ({
       return;
     }
 
-    if (channel === 'pos-delivery' && (!selectedCustomer || !selectedCustomer.address.trim())) {
+    if (channel === 'pos-takeaway') {
       setIsMobileCartOpen(false);
-      openCustomerModal(selectedCustomer || undefined, 'Para Delivery, registra o confirma dirección y referencia del cliente.');
+      setConfirmModalMode('takeaway');
+      return;
+    }
+
+    if (channel === 'pos-delivery') {
+      setIsMobileCartOpen(false);
+      setConfirmModalMode('delivery');
       return;
     }
 
@@ -1568,18 +1576,13 @@ export const POSView: React.FC<POSViewProps> = ({
       customerEmail: selectedCustomer?.email || undefined,
       tableId: channel === 'pos-salon' ? selectedTable?.id : undefined,
       tableNumber: channel === 'pos-salon' ? selectedTable?.name : undefined,
-      deliveryAddress: channel === 'pos-delivery' ? selectedCustomer?.address : undefined,
-      deliveryReference: channel === 'pos-delivery' ? selectedCustomer?.reference : undefined,
+      deliveryAddress: undefined,
+      deliveryReference: undefined,
       paymentMethod: payOutcome.primaryMethod,
       paymentSplits: payOutcome.validSplits,
       cashReceived: payOutcome.covered,
       changeAmount: payOutcome.change,
-      paymentStatus:
-        channel === 'pos-salon'
-          ? 'pendiente'
-          : channel === 'pos-delivery' && payOutcome.primaryMethod === 'efectivo'
-          ? 'pendiente'
-          : 'pagado',
+      paymentStatus: channel === 'pos-salon' ? 'pendiente' : 'pagado',
       invoiceType: invoiceDocType,
       invoiceDocument: resolvedDoc,
       invoiceBusinessName: invoiceDocType === 'factura_ruc' ? invoiceBusinessName.trim() : displayCustomerName,
@@ -1590,7 +1593,7 @@ export const POSView: React.FC<POSViewProps> = ({
       discount: rewardDiscount,
       rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
       total,
-      estimatedMinutes: channel === 'pos-delivery' ? 30 : 18,
+      estimatedMinutes: 18,
     });
 
     if (channel !== 'pos-salon' && invoiceDocType !== 'boleta_simple') {
@@ -1634,6 +1637,73 @@ export const POSView: React.FC<POSViewProps> = ({
       { method: 'efectivo', amount: 0 },
     ]);
     setIsMobileCartOpen(false);
+  };
+
+  const handleConfirmOrderFromModal = (payload: POSOrderConfirmPayload) => {
+    const orderChannel: OrderChannel = confirmModalMode === 'delivery' ? 'pos-delivery' : 'pos-takeaway';
+    if (payload.customer) {
+      upsertCustomer(payload.customer, true);
+      setSelectedCustomer(payload.customer);
+    }
+
+    const finalTotal = Math.max(0, subtotal + payload.deliveryFee - rewardDiscount);
+    const displayCustomerName = payload.customer
+      ? payload.customer.fullName
+      : orderChannel === 'pos-delivery'
+        ? 'Cliente Delivery'
+        : 'Cliente Para Llevar';
+
+    const resolvedDoc =
+      invoiceDocType === 'factura_ruc'
+        ? invoiceDocNumber.trim()
+        : invoiceDocType === 'boleta_dni'
+          ? invoiceDocNumber.trim() || payload.customer?.dni || '00000000'
+          : payload.customer?.dni;
+
+    const newOrder = createOrder({
+      channel: orderChannel,
+      tenantId: activeTenant.id,
+      customerId: payload.customer?.id,
+      customerDni: payload.customer?.dni || undefined,
+      customerName: displayCustomerName,
+      customerPhone: payload.customer?.whatsapp || 'POS Mostrador',
+      customerEmail: payload.customer?.email || undefined,
+      deliveryAddress: orderChannel === 'pos-delivery' ? payload.deliveryAddress : undefined,
+      deliveryReference: orderChannel === 'pos-delivery' ? payload.deliveryReference : undefined,
+      paymentMethod: payload.paymentMethod,
+      paymentSplits: [{ method: payload.paymentMethod, amount: finalTotal }],
+      cashReceived: payload.cashReceived,
+      changeAmount: payload.changeAmount,
+      paymentStatus: payload.paymentStatus,
+      invoiceType: invoiceDocType,
+      invoiceDocument: resolvedDoc,
+      invoiceBusinessName:
+        invoiceDocType === 'factura_ruc' ? invoiceBusinessName.trim() : displayCustomerName,
+      invoiceFiscalAddress:
+        invoiceDocType === 'factura_ruc' ? invoiceFiscalAddress.trim() : undefined,
+      items: ticketItems,
+      subtotal,
+      deliveryFee: payload.deliveryFee,
+      discount: rewardDiscount,
+      rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
+      total: finalTotal,
+      estimatedMinutes: orderChannel === 'pos-delivery' ? 30 : 18,
+    });
+
+    if (invoiceDocType !== 'boleta_simple') {
+      void triggerSunatEmission(newOrder, invoiceDocType);
+    }
+
+    setTicketItems([]);
+    setConfirmModalMode(null);
+    setCashReceivedInput('');
+    setIsSplitPayment(false);
+    setIsMobileCartOpen(false);
+    dispatchToast(
+      orderChannel === 'pos-delivery' ? 'Comanda Delivery Enviada' : 'Pedido Pagado y Comandado',
+      `Pedido #${newOrder.orderNumber} enviado a cocina (S/ ${finalTotal.toFixed(2)}).`,
+      'success'
+    );
   };
 
   const handlePayTableOrder = (activeOrder: Order) => {
@@ -2688,12 +2758,20 @@ export const POSView: React.FC<POSViewProps> = ({
             <button
               type="button"
               onClick={handleSendToKitchen}
-              disabled={ticketItems.length === 0}
+              disabled={ticketItems.length === 0 || (channel === 'pos-salon' && !selectedTable)}
               className="saas-btn-primary w-full min-h-[50px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-bold text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between"
             >
               <span className="flex items-center gap-1.5">
                 <Flame className="w-4 h-4" aria-hidden="true" />
-                <span>Comandar a Cocina</span>
+                <span>
+                  {channel === 'pos-salon'
+                    ? !selectedTable && ticketItems.length > 0
+                      ? 'Elige una mesa para comandar'
+                      : 'Comandar a Cocina'
+                    : channel === 'pos-takeaway'
+                      ? 'Pagar y Comandar'
+                      : 'Elegir Destino y Comandar'}
+                </span>
               </span>
               <span className="font-mono tabular-nums">S/ {total.toFixed(2)}</span>
             </button>
@@ -4572,6 +4650,23 @@ export const POSView: React.FC<POSViewProps> = ({
           </div>
         </div>
       )}
+      {/* Modal de Pago / Destino Delivery con Mapa Interactivo, Tarifario y Búsqueda de Cliente */}
+      <POSOrderConfirmModal
+        isOpen={Boolean(confirmModalMode)}
+        mode={confirmModalMode || 'takeaway'}
+        subtotal={subtotal}
+        discount={rewardDiscount}
+        itemsCount={totalUnits}
+        activeTenant={activeTenant}
+        tariff={activeBranchTariff}
+        primaryColor={customization.primaryColor}
+        initialCustomer={selectedCustomer}
+        customers={customers}
+        storeAccounts={accounts}
+        onClose={() => setConfirmModalMode(null)}
+        onConfirm={handleConfirmOrderFromModal}
+      />
+
       {/* Modal de Búsqueda y Gestión Rápida de Reservas (Nombre / DNI) */}
       <POSReservationsModal
         isOpen={isReservationsModalOpen}
