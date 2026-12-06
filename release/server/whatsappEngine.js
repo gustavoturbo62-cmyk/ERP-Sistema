@@ -689,6 +689,15 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         },
       });
       if (ctaRes && ctaRes.ok) return ctaRes;
+      appendLog({
+        direction: 'outbound',
+        channelType: 'cta_url_fallback',
+        branchId: 'central',
+        toPhone: cleanTo,
+        summary: `cta_url rechazado (${ctaRes?.error || 'sin detalle'}), enviando texto con enlace`,
+        status: 'failed',
+        errorMessage: ctaRes?.error || 'cta_url rejected',
+      });
       // Fallback seguro a texto con enlace clickeable si el proveedor rechaza cta_url
       return sendMetaGraphPayload(creds, {
         to: cleanTo,
@@ -2019,7 +2028,11 @@ function buildBotReply(conv, userInput, buttonId) {
 
   // Nodos enriquecidos por tipo de interacción (CTA URL, Carrusel, Flow, Ubicación, Contacto, Llamada, Producto, Catálogo)
   const resolvedType = targetNode.interactionType || 'buttons';
-  if (resolvedType === 'cta_url' || targetNode.type === 'cta_url') {
+  if (
+    resolvedType === 'cta_url' ||
+    targetNode.type === 'cta_url' ||
+    (resolvedType === 'text' && targetNode.ctaUrl && String(targetNode.ctaUrl).trim())
+  ) {
     const rawCtaUrl = interpolateNodeText(targetNode.ctaUrl || storeUrl);
     return {
       text: interpolateNodeText(targetNode.messageBody || 'MI TIENDA'),

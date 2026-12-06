@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206152903",
-  "builtAt": "2026-12-06T15:29:03.799Z",
-  "commitSha": "53f180d",
-  "message": "feat(inbox,settings): release v2026.12.06-10 - fix CTA WhatsApp fallback y errores exactos, modal POS dinamico desde bandeja con customizer completo, y Actualizacion y Backup v2.9.0 - ERP",
+  "buildId": "20261206154152",
+  "builtAt": "2026-12-06T15:41:52.903Z",
+  "commitSha": "259b311",
+  "message": "fix(deploy): release v2026.12.06-11 - reiniciar automaticamente servidor Node.js (server/tmp/restart.txt) al actualizar desde system-update.php",
   "totalFiles": 142,
-  "manifestSha256": "7bf41809408f0099261e3dd2be7d6f5c51fa81668f86cb7514000eb13a09b633"
+  "manifestSha256": "4902b367d8c2259e38e40a680c0b78e59e368d36600ab6bff40efd064fae6b30"
 }

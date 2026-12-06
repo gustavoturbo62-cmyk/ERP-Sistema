@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-CxVn_sR1.js";

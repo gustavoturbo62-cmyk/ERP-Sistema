@@ -734,16 +734,24 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                 />
               </div>
 
-              {/* Simple Segmented Interaction Type */}
+              {/* Selector de Tipo de Mensaje Interactivo (10 tipos + Solo texto) */}
               <div>
                 <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1.5">
-                  ¿Cómo responde el cliente?
+                  Tipo de mensaje WhatsApp
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
                       { id: 'buttons', label: 'Botones' },
                       { id: 'list', label: 'Lista' },
+                      { id: 'cta_url', label: 'CTA URL' },
+                      { id: 'flow', label: 'Flow' },
+                      { id: 'location', label: 'Ubicación' },
+                      { id: 'contacts', label: 'Contacto' },
+                      { id: 'call', label: 'Llamada' },
+                      { id: 'product', label: 'Producto' },
+                      { id: 'catalog', label: 'Catálogo' },
+                      { id: 'carousel', label: 'Carrusel' },
                       { id: 'text', label: 'Solo texto' },
                     ] as const
                   ).map((mode) => (
@@ -751,7 +759,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                       key={mode.id}
                       type="button"
                       onClick={() => onUpdateNode(selectedNode.id, { interactionType: mode.id })}
-                      className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-all ${
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition-all truncate ${
                         selectedNode.interactionType === mode.id
                           ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                           : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800'
@@ -764,7 +772,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
               </div>
 
               {/* Options List */}
-              {selectedNode.interactionType !== 'text' && (
+              {(selectedNode.interactionType === 'buttons' || selectedNode.interactionType === 'list') && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
@@ -844,7 +852,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
               )}
 
               {/* Campos especializados según tipo de nodo (Flujos 2.0 / Octuvia) */}
-              {selectedNode.type === 'send_location' && (
+              {(selectedNode.type === 'send_location' || selectedNode.interactionType === 'location') && (
                 <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/5 space-y-2">
                   <div className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5" /> Pin GPS de la Sucursal
@@ -921,7 +929,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                 </div>
               )}
 
-              {selectedNode.type === 'cta_url' && (
+              {(selectedNode.type === 'cta_url' || selectedNode.interactionType === 'cta_url') && (
                 <div className="p-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 space-y-2">
                   <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
                     <Link2 className="w-3.5 h-3.5" /> Botón Nativo con Enlace (CTA URL)
@@ -931,7 +939,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                     maxLength={20}
                     value={selectedNode.ctaLabel || ''}
                     onChange={(e) => onUpdateNode(selectedNode.id, { ctaLabel: e.target.value })}
-                    placeholder="Texto botón (máx. 20, ej. Ver Carta)"
+                    placeholder="Texto botón (máx. 20, ej. Ver tienda)"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
                   />
                   <input
@@ -941,6 +949,274 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                     placeholder="https://tu-tienda.com"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
                   />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'flow' && (
+                <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
+                  <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    WhatsApp Flow nativo (dentro de WhatsApp)
+                  </div>
+                  <input
+                    type="text"
+                    value={selectedNode.flowMeta?.flowId || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        flowMeta: {
+                          flowCta: selectedNode.flowMeta?.flowCta || 'Abrir tienda',
+                          ...selectedNode.flowMeta,
+                          flowId: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Flow ID (Meta / Octuvia)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={selectedNode.flowMeta?.flowCta || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        flowMeta: {
+                          flowId: selectedNode.flowMeta?.flowId || '',
+                          ...selectedNode.flowMeta,
+                          flowCta: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Texto botón CTA (ej. Abrir tienda)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'catalog' && (
+                <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
+                  <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    Catálogo nativo dentro de WhatsApp
+                  </div>
+                  <input
+                    type="text"
+                    value={selectedNode.catalogMeta?.thumbnailProductRetailerId || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        catalogMeta: {
+                          ...selectedNode.catalogMeta,
+                          thumbnailProductRetailerId: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="SKU de producto portada (opcional)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'product' && (
+                <div className="p-3 rounded-xl border border-orange-500/30 bg-orange-500/5 space-y-2">
+                  <div className="text-[11px] font-bold text-orange-600 dark:text-orange-400">
+                    Producto único de catálogo
+                  </div>
+                  <input
+                    type="text"
+                    value={selectedNode.productMeta?.catalogId || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        productMeta: {
+                          productRetailerId: selectedNode.productMeta?.productRetailerId || '',
+                          ...selectedNode.productMeta,
+                          catalogId: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Catalog ID"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={selectedNode.productMeta?.productRetailerId || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        productMeta: {
+                          catalogId: selectedNode.productMeta?.catalogId || '',
+                          ...selectedNode.productMeta,
+                          productRetailerId: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Product Retailer ID / SKU"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'contacts' && (
+                <div className="p-3 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2">
+                  <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400">Tarjeta de Contacto</div>
+                  <input
+                    type="text"
+                    value={selectedNode.contactCard?.name || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        contactCard: { ...selectedNode.contactCard, name: e.target.value },
+                      })
+                    }
+                    placeholder="Nombre del contacto"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={selectedNode.contactCard?.phone || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        contactCard: {
+                          name: selectedNode.contactCard?.name || '',
+                          ...selectedNode.contactCard,
+                          phone: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Teléfono (+51999888777)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'call' && (
+                <div className="p-3 rounded-xl border border-teal-500/30 bg-teal-500/5 space-y-2">
+                  <div className="text-[11px] font-bold text-teal-600 dark:text-teal-400">Botón de Llamada</div>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={selectedNode.callMeta?.displayText || 'Llamar ahora'}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        callMeta: { ...selectedNode.callMeta, displayText: e.target.value },
+                      })
+                    }
+                    placeholder="Texto del botón"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={selectedNode.callMeta?.phoneNumber || ''}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        callMeta: {
+                          displayText: selectedNode.callMeta?.displayText || 'Llamar ahora',
+                          ...selectedNode.callMeta,
+                          phoneNumber: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="+51999888777"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {selectedNode.interactionType === 'carousel' && (
+                <div className="p-3 rounded-xl border border-violet-500/30 bg-violet-500/5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-violet-600 dark:text-violet-400">
+                      Carrusel ({selectedNode.carouselCards?.length || 0}/10)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateNode(selectedNode.id, {
+                          carouselCards: [
+                            ...(selectedNode.carouselCards || []),
+                            {
+                              id: `card_${Date.now()}`,
+                              imageUrl: '',
+                              bodyText: '',
+                              buttonText: 'Ver tienda',
+                              url: '',
+                            },
+                          ],
+                        })
+                      }
+                      className="text-[11px] font-bold text-violet-600 hover:underline"
+                    >
+                      + Tarjeta
+                    </button>
+                  </div>
+                  {(selectedNode.carouselCards || []).map((card, cIdx) => (
+                    <div key={card.id} className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-zinc-500">
+                        <span>Tarjeta {cIdx + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateNode(selectedNode.id, {
+                              carouselCards: (selectedNode.carouselCards || []).filter((c) => c.id !== card.id),
+                            })
+                          }
+                          className="text-rose-500"
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                      <input
+                        type="url"
+                        value={card.imageUrl}
+                        onChange={(e) =>
+                          onUpdateNode(selectedNode.id, {
+                            carouselCards: (selectedNode.carouselCards || []).map((c) =>
+                              c.id === card.id ? { ...c, imageUrl: e.target.value } : c
+                            ),
+                          })
+                        }
+                        placeholder="URL de imagen*"
+                        className="w-full px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={card.bodyText || ''}
+                        onChange={(e) =>
+                          onUpdateNode(selectedNode.id, {
+                            carouselCards: (selectedNode.carouselCards || []).map((c) =>
+                              c.id === card.id ? { ...c, bodyText: e.target.value } : c
+                            ),
+                          })
+                        }
+                        placeholder="Texto de la tarjeta"
+                        className="w-full px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-[11px]"
+                      />
+                      <div className="grid grid-cols-2 gap-1">
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={card.buttonText}
+                          onChange={(e) =>
+                            onUpdateNode(selectedNode.id, {
+                              carouselCards: (selectedNode.carouselCards || []).map((c) =>
+                                c.id === card.id ? { ...c, buttonText: e.target.value } : c
+                              ),
+                            })
+                          }
+                          placeholder="Botón*"
+                          className="px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-[11px]"
+                        />
+                        <input
+                          type="url"
+                          value={card.url}
+                          onChange={(e) =>
+                            onUpdateNode(selectedNode.id, {
+                              carouselCards: (selectedNode.carouselCards || []).map((c) =>
+                                c.id === card.id ? { ...c, url: e.target.value } : c
+                              ),
+                            })
+                          }
+                          placeholder="URL*"
+                          className="px-2 py-1 rounded border border-zinc-200 dark:border-zinc-700 bg-transparent text-[11px] font-mono"
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -964,7 +1240,7 @@ const FlowCanvasInner: React.FC<WhatsAppFlowCanvasProps> = ({
                   <Eye className="w-3 h-3" /> Vista previa WhatsApp
                 </div>
                 <div className="rounded-xl rounded-tl-none bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-2.5 shadow-xs space-y-2">
-                  {selectedNode.type === 'send_location' && (
+                  {(selectedNode.type === 'send_location' || selectedNode.interactionType === 'location') && (
                     <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 p-2 flex items-center gap-2 text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
                       <MapPin className="w-4 h-4 shrink-0" />
                       <span className="truncate">{selectedNode.locationName || 'Ubicación GPS de Sucursal'}</span>

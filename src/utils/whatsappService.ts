@@ -2283,9 +2283,15 @@ export function runLocalChatbotTurn(params: {
     };
   }
 
+  const effectiveInteractionType: WhatsAppInteractionType =
+    targetNode.type === 'cta_url' ||
+    (targetNode.interactionType === 'text' && Boolean(targetNode.ctaUrl && targetNode.ctaUrl.trim()))
+      ? 'cta_url'
+      : targetNode.interactionType;
+
   return {
     replyText: renderText(targetNode.messageBody),
-    interactiveType: targetNode.interactionType,
+    interactiveType: effectiveInteractionType,
     headerText: targetNode.headerText,
     footerText: targetNode.footerText,
     listButtonText: targetNode.listButtonText,
@@ -2297,7 +2303,7 @@ export function runLocalChatbotTurn(params: {
     productMeta: targetNode.productMeta,
     catalogMeta: targetNode.catalogMeta,
     location:
-      targetNode.interactionType === 'location' &&
+      effectiveInteractionType === 'location' &&
       targetNode.locationMode !== 'request' &&
       Number.isFinite(Number(targetNode.locationLat)) &&
       Number.isFinite(Number(targetNode.locationLng))
@@ -2310,7 +2316,7 @@ export function runLocalChatbotTurn(params: {
         : undefined,
     contactCard: targetNode.contactCard,
     buttons:
-      targetNode.interactionType === 'buttons' || targetNode.interactionType === 'list'
+      effectiveInteractionType === 'buttons' || effectiveInteractionType === 'list'
         ? targetNode.options.map((o) => ({
             id: `node:${o.nextNodeId}`,
             label: o.label,

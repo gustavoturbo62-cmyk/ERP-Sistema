@@ -30,9 +30,8 @@ import {
 } from './WhatsAppFlowCanvas';
 import { WhatsAppAiKnowledgePanel } from './WhatsAppAiKnowledgePanel';
 import { WhatsAppSimulatorDrawer } from './WhatsAppSimulatorDrawer';
-import { WhatsAppFlowStudio } from './WhatsAppFlowStudio';
 
-type WorkspaceSection = 'studio' | 'canvas' | 'ai' | 'tracking';
+type WorkspaceSection = 'canvas' | 'ai' | 'tracking';
 
 const TEMPLATE_VARIABLES = [
   '{{cliente}}',
@@ -51,7 +50,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
   const { activeTenant, tenants, customization, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
   const { products, orders } = useOrderCatalog();
 
-  const [section, setSection] = useState<WorkspaceSection>('studio');
+  const [section, setSection] = useState<WorkspaceSection>('canvas');
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
@@ -142,7 +141,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
         enabled: true,
         triggerKeywords: ['pagar', 'tienda', 'web', 'link'],
         messageBody: '🛒 Haz tu pedido online en segundos con pago seguro y seguimiento en vivo:',
-        interactionType: 'text',
+        interactionType: 'cta_url',
         ctaLabel: 'Abrir Tienda',
         ctaUrl: config.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://'),
         options: [],
@@ -321,22 +320,8 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
     <div className="space-y-4 pb-6">
       {/* Barra Unificada Compacta (Sin cabecera pesada) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Selector unificado: Estudio / Lienzo / IA / Seguimiento */}
+        {/* Selector unificado: Mapa Visual / IA / Seguimiento */}
         <div className="inline-flex items-center p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs">
-          <button
-            type="button"
-            onClick={() => setSection('studio')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
-              section === 'studio'
-                ? 'text-white shadow-xs'
-                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-            style={section === 'studio' ? { backgroundColor: customization.primaryColor } : undefined}
-          >
-            <List className="w-3.5 h-3.5" />
-            Estudio de Flujos
-          </button>
-
           <button
             type="button"
             onClick={() => setSection('canvas')}
@@ -422,30 +407,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
         </div>
       </div>
 
-      {/* VISTA 1: ESTUDIO DE FLUJOS (Constructor intuitivo 10 tipos + Vista Previa + API JSON) */}
-      {section === 'studio' && (
-        <WhatsAppFlowStudio
-          nodes={config.flowNodes}
-          selectedNodeId={selectedNode?.id || 'welcome'}
-          storefrontBaseUrl={config.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')}
-          brandName={customization.appName || activeTenant?.name || 'Nuestra Tienda'}
-          primaryColor={customization.primaryColor}
-          products={products}
-          tenants={tenants}
-          onSelectNode={setSelectedNodeId}
-          onUpdateNode={handleUpdateNode}
-          onAddNode={(newNode) => {
-            updateConfig((prev) => ({ ...prev, flowNodes: [...prev.flowNodes, newNode] }));
-            setSelectedNodeId(newNode.id);
-            dispatchToast('Paso agregado', `Se creó "${newNode.title}" en el flujo.`, 'success');
-          }}
-          onDeleteNode={handleDeleteNode}
-          onRestoreDefaults={handleRestoreDefaultFlows}
-          onCopySuccess={(label) => dispatchToast('Copiado', label, 'success')}
-        />
-      )}
-
-      {/* VISTA 2: LIENZO VISUAL ROBUSTO (@xyflow/react) */}
+      {/* VISTA 1: LIENZO VISUAL ROBUSTO (@xyflow/react) */}
       {section === 'canvas' && (
         <WhatsAppFlowCanvas
           nodes={config.flowNodes}
