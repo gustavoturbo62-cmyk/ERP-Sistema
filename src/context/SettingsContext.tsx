@@ -530,7 +530,7 @@ const DEFAULT_GEMINI_CONFIG: GeminiAiConfig = {
 };
 
 const DEFAULT_SYSTEM_METRICS: SystemMetrics = {
-  version: 'v2.9.0-multisucursal',
+  version: 'v2.9.0 - ERP',
   gitCommit: '9f2c84a',
   gitBranch: 'main',
   environment: 'production',

@@ -9,14 +9,9 @@ import {
   RefreshCw,
   Terminal,
   Database,
-  HardDrive,
-  Cpu,
-  Activity,
   CheckCircle,
   AlertTriangle,
   ArrowUpCircle,
-  ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 
 interface VersionMetadata {
@@ -282,8 +277,10 @@ export const SystemUpdateTab: React.FC = () => {
     }
   };
 
-  const ramPercent = Math.round((systemMetrics.ramUsedGb / systemMetrics.ramTotalGb) * 100);
-  const diskPercent = Math.round((systemMetrics.diskUsedGb / systemMetrics.diskTotalGb) * 100);
+  const displayVersion =
+    !systemMetrics.version || systemMetrics.version === 'v2.9.0-multisucursal'
+      ? 'v2.9.0 - ERP'
+      : systemMetrics.version;
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
@@ -292,7 +289,7 @@ export const SystemUpdateTab: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-zinc-950 dark:text-white flex items-center gap-2">
             <Terminal className="h-5 w-5 text-brand-500 dark:text-brand-400" />
-            DevOps, Estado del Servidor y Actualizaciones
+            Actualización y Backup
           </h2>
           <p className="text-sm text-zinc-600 dark:text-zinc-300 mt-1">
             Sincronización diferencial directa desde GitHub (SHA-256) y auto-migración segura de esquemas MySQL en 1 clic.
@@ -335,7 +332,7 @@ export const SystemUpdateTab: React.FC = () => {
                   Versión Instalada:
                 </span>
                 <span className="text-lg font-extrabold text-zinc-950 dark:text-white font-mono">
-                  {systemMetrics.version}
+                  {displayVersion}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full whitespace-nowrap">
                   <CheckCircle className="h-3 w-3" /> Producción
@@ -397,115 +394,6 @@ export const SystemUpdateTab: React.FC = () => {
               </button>
             </div>
           )}
-        </div>
-
-        {/* Direct Differential Sync & Auto-Migration Card */}
-        <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 shrink-0">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div>
-              <h4 className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-                <span>Motor de Actualización Diferencial Directa (Sin ZIP Manual)</span>
-                <span className="text-[10px] px-2 py-0.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 rounded-full font-semibold">
-                  SHA-256 + Auto-Migración SQL
-                </span>
-              </h4>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Descarga desde GitHub únicamente los archivos modificados sin requerir <code>ZipArchive</code> ni subir paquetes manuales a cPanel, y crea automáticamente nuevas tablas o columnas en MySQL sin tocar tus datos.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-800 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 whitespace-nowrap">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-            <span>Datos y config.local.php blindados</span>
-          </div>
-        </div>
-
-        {/* Server Metrics Grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          {/* CPU */}
-          <div className="saas-card p-5">
-            <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 text-xs mb-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Cpu className="h-4 w-4 text-brand-500 dark:text-brand-400" /> Uso de CPU
-              </span>
-              <span className="font-mono font-bold text-zinc-900 dark:text-white">
-                {systemMetrics.cpuUsagePercent}%
-              </span>
-            </div>
-            <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-brand-500 rounded-full"
-                style={{
-                  width: `${systemMetrics.cpuUsagePercent}%`,
-                  backgroundColor: customization.primaryColor,
-                }}
-              />
-            </div>
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-2">
-              Carga balanceada (8 Cores)
-            </span>
-          </div>
-
-          {/* RAM */}
-          <div className="saas-card p-5">
-            <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 text-xs mb-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Activity className="h-4 w-4 text-brand-500 dark:text-brand-400" /> Memoria RAM
-              </span>
-              <span className="font-mono font-bold text-zinc-900 dark:text-white">
-                {systemMetrics.ramUsedGb} / {systemMetrics.ramTotalGb} GB
-              </span>
-            </div>
-            <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-brand-500 rounded-full"
-                style={{ width: `${ramPercent}%`, backgroundColor: customization.primaryColor }}
-              />
-            </div>
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-2">
-              {ramPercent}% asignado a Node y BD
-            </span>
-          </div>
-
-          {/* Disk */}
-          <div className="saas-card p-5">
-            <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 text-xs mb-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <HardDrive className="h-4 w-4 text-brand-500 dark:text-brand-400" /> Almacenamiento NVMe
-              </span>
-              <span className="font-mono font-bold text-zinc-900 dark:text-white">
-                {systemMetrics.diskUsedGb} / {systemMetrics.diskTotalGb} GB
-              </span>
-            </div>
-            <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-brand-500 rounded-full"
-                style={{ width: `${diskPercent}%`, backgroundColor: customization.primaryColor }}
-              />
-            </div>
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-2">
-              {diskPercent}% en uso - Espacio saludable
-            </span>
-          </div>
-
-          {/* Database */}
-          <div className="saas-card p-5">
-            <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 text-xs mb-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Database className="h-4 w-4 text-brand-500 dark:text-brand-400" /> Base de Datos SQL
-              </span>
-              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">Auto-Migración Activa</span>
-            </div>
-            <div className="text-xs font-medium text-zinc-700 dark:text-zinc-300 mt-2">
-              Tablas y columnas sincronizadas
-            </div>
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-1">
-              Latencia: 1.2ms (Localhost)
-            </span>
-          </div>
         </div>
 
         {/* Live Terminal & Deployment Pipeline */}

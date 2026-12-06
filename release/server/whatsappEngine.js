@@ -663,35 +663,40 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
 
-  if (interactiveType === 'cta_url' && extra && extra.ctaUrl && /^https?:\/\//i.test(String(extra.ctaUrl).trim())) {
-    const cleanUrl = String(extra.ctaUrl).trim();
-    const cleanLabel = String(extra.ctaLabel || 'Ver tienda').slice(0, 20);
-    const ctaRes = await sendMetaGraphPayload(creds, {
-      to: cleanTo,
-      type: 'interactive',
-      ...replyPatch,
-      interactive: {
-        type: 'cta_url',
-        ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
-        body: { text: String(text || 'MI TIENDA').slice(0, 1024) },
-        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
-        action: {
-          name: 'cta_url',
-          parameters: {
-            display_text: cleanLabel,
-            url: cleanUrl,
+  if (interactiveType === 'cta_url' && extra && extra.ctaUrl) {
+    let cleanUrl = String(extra.ctaUrl).trim();
+    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleanUrl)) {
+      cleanUrl = `https://${cleanUrl}`;
+    }
+    if (/^https?:\/\//i.test(cleanUrl)) {
+      const cleanLabel = String(extra.ctaLabel || 'Ver tienda').slice(0, 20);
+      const ctaRes = await sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'interactive',
+        ...replyPatch,
+        interactive: {
+          type: 'cta_url',
+          ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+          body: { text: String(text || 'MI TIENDA').slice(0, 1024) },
+          ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+          action: {
+            name: 'cta_url',
+            parameters: {
+              display_text: cleanLabel,
+              url: cleanUrl,
+            },
           },
         },
-      },
-    });
-    if (ctaRes && ctaRes.ok) return ctaRes;
-    // Fallback seguro a texto con enlace clickeable si el proveedor rechaza cta_url
-    return sendMetaGraphPayload(creds, {
-      to: cleanTo,
-      type: 'text',
-      ...replyPatch,
-      text: { preview_url: true, body: `${String(text)}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
-    });
+      });
+      if (ctaRes && ctaRes.ok) return ctaRes;
+      // Fallback seguro a texto con enlace clickeable si el proveedor rechaza cta_url
+      return sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'text',
+        ...replyPatch,
+        text: { preview_url: true, body: `${String(text)}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
+      });
+    }
   }
 
   if (interactiveType === 'carousel' && extra && Array.isArray(extra.carouselCards) && extra.carouselCards.length > 0) {
@@ -2385,19 +2390,38 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 // Respaldo seguro al nodo bienvenida si Gemini falla o falta API key
                 const fallbackNode =
                   (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
-                reply = fallbackNode
-                  ? {
-                      text: String(fallbackNode.messageBody || '').replace(
-                        /\{\{link_tienda\}\}/g,
-                        state.config?.storefrontBaseUrl || ''
-                      ),
-                      interactiveType: fallbackNode.interactionType || 'buttons',
-                      options: (fallbackNode.options || []).map((o) => ({
-                        id: `node:${o.nextNodeId}`,
-                        label: o.label,
-                      })),
-                    }
-                  : null;
+                const fbStoreUrl = state.config?.storefrontBaseUrl || '';
+                const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
+                const interp = (s) =>
+                  String(s || '')
+                    .replace(/\{\{marca\}\}/gi, fbBrand)
+                    .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
+                    .replace(/\{\{link_tienda\}\}/gi, fbStoreUrl);
+                if (fallbackNode) {
+                  const fbType = fallbackNode.interactionType || 'buttons';
+                  const wantsOptions = fbType === 'buttons' || fbType === 'list';
+                  reply = {
+                    text: interp(fallbackNode.messageBody),
+                    interactiveType: fbType,
+                    headerText: fallbackNode.headerText,
+                    footerText: fallbackNode.footerText,
+                    listButtonText: fallbackNode.listButtonText,
+                    ctaLabel: fallbackNode.ctaLabel || (fbType === 'cta_url' ? 'Ver tienda' : undefined),
+                    ctaUrl: fallbackNode.ctaUrl ? interp(fallbackNode.ctaUrl) : fbType === 'cta_url' ? fbStoreUrl : undefined,
+                    carouselCards: fallbackNode.carouselCards,
+                    flowMeta: fallbackNode.flowMeta,
+                    callMeta: fallbackNode.callMeta,
+                    productMeta: fallbackNode.productMeta,
+                    catalogMeta: fallbackNode.catalogMeta,
+                    options: wantsOptions
+                      ? (fallbackNode.options || []).map((o) => ({
+                          id: `node:${o.nextNodeId}`,
+                          label: o.label,
+                          description: o.description,
+                        }))
+                      : [],
+                  };
+                }
               }
             } else {
               reply = flowReply;
@@ -2441,11 +2465,12 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
               text: reply.text,
               timestamp: new Date().toISOString(),
               status: sendRes.ok ? 'sent' : 'failed',
+              ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
               interactiveType: reply.interactiveType,
               headerText: reply.headerText,
               footerText: reply.footerText,
               listButtonText: reply.listButtonText,
-              buttons: reply.options,
+              buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
               ctaUrl: reply.ctaUrl,
               ctaLabel: reply.ctaLabel,
               carouselCards: reply.carouselCards,
@@ -3505,20 +3530,38 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           if (!reply) {
             const fallbackNode =
               (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+            const fbStoreUrl = state.config?.storefrontBaseUrl || '';
             const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
-            reply = fallbackNode
-              ? {
-                  text: String(fallbackNode.messageBody || '')
-                    .replace(/\{\{marca\}\}/gi, fbBrand)
-                    .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
-                    .replace(/\{\{link_tienda\}\}/gi, state.config?.storefrontBaseUrl || ''),
-                  interactiveType: fallbackNode.interactionType || 'buttons',
-                  options: (fallbackNode.options || []).map((o) => ({
-                    id: `node:${o.nextNodeId}`,
-                    label: o.label,
-                  })),
-                }
-              : null;
+            const interp = (s) =>
+              String(s || '')
+                .replace(/\{\{marca\}\}/gi, fbBrand)
+                .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
+                .replace(/\{\{link_tienda\}\}/gi, fbStoreUrl);
+            if (fallbackNode) {
+              const fbType = fallbackNode.interactionType || 'buttons';
+              const wantsOptions = fbType === 'buttons' || fbType === 'list';
+              reply = {
+                text: interp(fallbackNode.messageBody),
+                interactiveType: fbType,
+                headerText: fallbackNode.headerText,
+                footerText: fallbackNode.footerText,
+                listButtonText: fallbackNode.listButtonText,
+                ctaLabel: fallbackNode.ctaLabel || (fbType === 'cta_url' ? 'Ver tienda' : undefined),
+                ctaUrl: fallbackNode.ctaUrl ? interp(fallbackNode.ctaUrl) : fbType === 'cta_url' ? fbStoreUrl : undefined,
+                carouselCards: fallbackNode.carouselCards,
+                flowMeta: fallbackNode.flowMeta,
+                callMeta: fallbackNode.callMeta,
+                productMeta: fallbackNode.productMeta,
+                catalogMeta: fallbackNode.catalogMeta,
+                options: wantsOptions
+                  ? (fallbackNode.options || []).map((o) => ({
+                      id: `node:${o.nextNodeId}`,
+                      label: o.label,
+                      description: o.description,
+                    }))
+                  : [],
+              };
+            }
           }
         } else if (!reply && flowReply) {
           reply = flowReply;
@@ -3557,11 +3600,12 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           text: reply.text,
           timestamp: new Date().toISOString(),
           status: sendRes.ok ? 'sent' : 'failed',
+          ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
           interactiveType: reply.interactiveType,
           headerText: reply.headerText,
           footerText: reply.footerText,
           listButtonText: reply.listButtonText,
-          buttons: reply.options,
+          buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
           ctaUrl: reply.ctaUrl,
           ctaLabel: reply.ctaLabel,
           carouselCards: reply.carouselCards,
@@ -4230,6 +4274,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           text: String(text || mediaFilename || mediaType || ''),
           timestamp: nowIso,
           status: result.ok ? 'sent' : 'failed',
+          ...(result.ok ? {} : { errorMessage: result.error || 'Error al enviar mensaje por WhatsApp API' }),
           ...(mediaType ? { mediaType } : {}),
           ...(mediaUrl ? { mediaUrl } : {}),
           ...(mediaFilename ? { mediaFilename } : {}),

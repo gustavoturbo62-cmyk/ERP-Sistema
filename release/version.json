@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206145002",
-  "builtAt": "2026-12-06T14:50:02.692Z",
-  "commitSha": "770ff7a",
-  "message": "feat(catalog): release v2026.12.06-8 - add hideInStorefront option (Solo POS / Backend)",
+  "buildId": "20261206151017",
+  "builtAt": "2026-12-06T15:10:17.938Z",
+  "commitSha": "92346e0",
+  "message": "feat(whatsapp): release v2026.12.06-9 - Estudio de Flujos (10 tipos interactivos, CTA Mi Tienda, Catalogo/Flow en WhatsApp) y botones fuera de la burbuja en el chat",
   "totalFiles": 142,
-  "manifestSha256": "aff5915ffdde7885f34f4c06686f5aef3cc93c371a614aad7e382278d4f7be2a"
+  "manifestSha256": "54dc185446f2b282d7c3f2d7cc3bdc927fa7245907e076857120537636b4710a"
 }

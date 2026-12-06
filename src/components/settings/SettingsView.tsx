@@ -96,7 +96,7 @@ export const SETTINGS_TABS: TabItem[] = [
   { id: 'audit', label: 'Auditoría y Salud', category: 'Empresa, Sedes y RBAC', icon: Activity, badge: 'Live', requiredPermission: 'settings:view' },
   { id: 'api-connections', label: 'Conexiones API', category: 'Cloud y DevOps', icon: Plug, badge: 'Meta', requiredPermission: 'settings:manage' },
   { id: 'connections', label: 'Google Gemini AI', category: 'Cloud y DevOps', icon: Bot, badge: 'IA', requiredPermission: 'settings:manage' },
-  { id: 'system-update', label: 'Servidor y DevOps', category: 'Cloud y DevOps', icon: Terminal, badge: 'v2.8', requiredPermission: 'settings:system_update' },
+  { id: 'system-update', label: 'Actualización y Backup', category: 'Cloud y DevOps', icon: Terminal, badge: 'v2.9', requiredPermission: 'settings:system_update' },
 ];
 
 const CATEGORIES: TabItem['category'][] = [

@@ -2309,11 +2309,14 @@ export function runLocalChatbotTurn(params: {
           }
         : undefined,
     contactCard: targetNode.contactCard,
-    buttons: targetNode.options.map((o) => ({
-      id: `node:${o.nextNodeId}`,
-      label: o.label,
-      description: o.description,
-    })),
+    buttons:
+      targetNode.interactionType === 'buttons' || targetNode.interactionType === 'list'
+        ? targetNode.options.map((o) => ({
+            id: `node:${o.nextNodeId}`,
+            label: o.label,
+            description: o.description,
+          }))
+        : [],
     updatedConversation: conv,
   };
 }
