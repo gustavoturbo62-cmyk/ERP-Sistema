@@ -50,6 +50,8 @@ export interface StoreCustomerAccount {
   fullName: string;
   dni: string;
   phone: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: string;
   email: string;
   password: string;
   addresses: SavedCustomerAddress[];

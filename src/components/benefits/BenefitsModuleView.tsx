@@ -414,7 +414,7 @@ export const BenefitsModuleView: React.FC = () => {
       {/* TAB 1: CUPONES PROMOCIONALES */}
       {activeTab === 'coupons' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-erp-card border border-erp-border rounded-2xl p-4">
             <div>
               <h2 className="text-base font-black text-zinc-950 dark:text-white">Gestor de Cupones de Descuento</h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -525,7 +525,7 @@ export const BenefitsModuleView: React.FC = () => {
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Configurador de Reglas de la Tarjeta */}
-            <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-5 space-y-4 shadow-sm">
+            <div className="lg:col-span-7 bg-erp-card border border-erp-border rounded-3xl p-5 space-y-4 shadow-sm">
               <div className="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
                 <div className="flex items-center gap-2.5">
                   <Sliders className="w-5 h-5 text-amber-500" />
@@ -587,7 +587,7 @@ export const BenefitsModuleView: React.FC = () => {
 
                 <div className="space-y-2.5">
                   {/* Switch 1: Puntos por cada nuevo pedido + cantidad configurable */}
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                  <div className="p-2.5 rounded-xl bg-erp-card border border-erp-border space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <span className="text-xs font-bold text-zinc-900 dark:text-white block">
@@ -650,7 +650,7 @@ export const BenefitsModuleView: React.FC = () => {
                   </div>
 
                   {/* Switch 2: Puntos de bienvenida al registrarse + cantidad configurable */}
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                  <div className="p-2.5 rounded-xl bg-erp-card border border-erp-border space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <span className="text-xs font-bold text-zinc-900 dark:text-white block">
@@ -910,7 +910,7 @@ export const BenefitsModuleView: React.FC = () => {
                     ].map(c => (
                       <label
                         key={c.label}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 cursor-pointer"
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-erp-card border border-erp-border cursor-pointer"
                       >
                         <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 truncate">{c.label}</span>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1220,7 +1220,7 @@ export const BenefitsModuleView: React.FC = () => {
       {/* TAB 3: PUNTOS DE CLIENTES & HISTORIAL DE CANJES */}
       {activeTab === 'customers_points' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+          <div className="lg:col-span-7 bg-erp-card border border-erp-border rounded-2xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-black text-zinc-950 dark:text-white">
@@ -1303,7 +1303,7 @@ export const BenefitsModuleView: React.FC = () => {
             )}
           </div>
 
-          <div className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 space-y-4">
+          <div className="lg:col-span-5 bg-erp-card border border-erp-border rounded-2xl p-5 space-y-4">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-amber-500" />
               <h3 className="text-base font-black text-zinc-950 dark:text-white">Últimos Premios Canjeados</h3>
@@ -1344,7 +1344,7 @@ export const BenefitsModuleView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <form
             onSubmit={handleSaveCouponForm}
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg rounded-2xl bg-erp-card border border-erp-border shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
@@ -1485,7 +1485,7 @@ export const BenefitsModuleView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
           <form
             onSubmit={handleSaveRewardForm}
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg rounded-2xl bg-erp-card border border-erp-border shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">

@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { compressImageFile, compressImageDataUrl, estimateDataUrlSizeBytes } from '../utils/imageCompressor';
 
+export interface MediaFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
 export interface MediaItem {
   id: string;
   name: string;
@@ -8,10 +14,18 @@ export interface MediaItem {
   sizeBytes: number;
   width?: number;
   height?: number;
+  folderId?: string;
   createdAt: string;
 }
 
 const STORAGE_KEY = 'kh_media_gallery_v1';
+const FOLDERS_STORAGE_KEY = 'kh_media_folders_v1';
+
+const DEFAULT_FOLDERS: MediaFolder[] = [
+  { id: 'folder-pizzas', name: 'Pizzas y Carta', createdAt: new Date().toISOString() },
+  { id: 'folder-promos', name: 'Promociones', createdAt: new Date().toISOString() },
+  { id: 'folder-banners', name: 'Banners Web', createdAt: new Date().toISOString() },
+];
 
 const SEED_MEDIA: MediaItem[] = [
   {
@@ -72,11 +86,15 @@ const SEED_MEDIA: MediaItem[] = [
 
 interface MediaGalleryContextType {
   mediaItems: MediaItem[];
+  folders: MediaFolder[];
   isProcessing: boolean;
-  uploadFiles: (files: File[]) => Promise<MediaItem[]>;
-  uploadBase64: (dataUrl: string, name?: string) => Promise<MediaItem>;
+  uploadFiles: (files: File[], folderId?: string) => Promise<MediaItem[]>;
+  uploadBase64: (dataUrl: string, name?: string, folderId?: string) => Promise<MediaItem>;
   deleteMediaItems: (ids: string[]) => void;
   clearAllMedia: () => void;
+  createFolder: (name: string) => MediaFolder;
+  deleteFolder: (folderId: string) => void;
+  moveMediaItemsToFolder: (ids: string[], folderId?: string) => void;
 }
 
 const MediaGalleryContext = createContext<MediaGalleryContextType | undefined>(undefined);
@@ -94,6 +112,27 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
     return SEED_MEDIA;
   });
+
+  const [folders, setFolders] = useState<MediaFolder[]>(() => {
+    try {
+      const stored = localStorage.getItem(FOLDERS_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // fallback
+    }
+    return DEFAULT_FOLDERS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folders));
+    } catch {
+      // ignore
+    }
+  }, [folders]);
 
   const [isProcessing, setIsProcessing] = useState(false);
   const hasMountedMediaRef = React.useRef(false);
@@ -136,7 +175,7 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const uploadFiles = useCallback(async (files: File[]): Promise<MediaItem[]> => {
+  const uploadFiles = useCallback(async (files: File[], folderId?: string): Promise<MediaItem[]> => {
     setIsProcessing(true);
     const created: MediaItem[] = [];
 
@@ -156,6 +195,7 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
             sizeBytes: compressed.compressedSizeBytes,
             width: compressed.width,
             height: compressed.height,
+            ...(folderId ? { folderId } : {}),
             createdAt: new Date().toISOString(),
           };
           created.push(item);
@@ -173,7 +213,7 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, []);
 
-  const uploadBase64 = useCallback(async (dataUrl: string, name?: string): Promise<MediaItem> => {
+  const uploadBase64 = useCallback(async (dataUrl: string, name?: string, folderId?: string): Promise<MediaItem> => {
     setIsProcessing(true);
     try {
       const compressed = await compressImageDataUrl(dataUrl, name || 'Captura Pegada', undefined, {
@@ -189,18 +229,19 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         sizeBytes: compressed.compressedSizeBytes,
         width: compressed.width,
         height: compressed.height,
+        ...(folderId ? { folderId } : {}),
         createdAt: new Date().toISOString(),
       };
 
       setMediaItems(prev => [item, ...prev]);
       return item;
     } catch {
-      // Si la compresión falla (por ejemplo imagen de origen externo bloqueado por CORS), guardar tal cual
       const fallbackItem: MediaItem = {
         id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         name: name || `Imagen ${new Date().toLocaleTimeString()}`,
         dataUrl,
         sizeBytes: estimateDataUrlSizeBytes(dataUrl),
+        ...(folderId ? { folderId } : {}),
         createdAt: new Date().toISOString(),
       };
       setMediaItems(prev => [fallbackItem, ...prev]);
@@ -219,15 +260,43 @@ export const MediaGalleryProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setMediaItems([]);
   }, []);
 
+  const createFolder = useCallback((name: string): MediaFolder => {
+    const folder: MediaFolder = {
+      id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name: name.trim() || 'Nueva carpeta',
+      createdAt: new Date().toISOString(),
+    };
+    setFolders((prev) => [...prev, folder]);
+    return folder;
+  }, []);
+
+  const deleteFolder = useCallback((folderId: string) => {
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    setMediaItems((prev) =>
+      prev.map((m) => (m.folderId === folderId ? { ...m, folderId: undefined } : m))
+    );
+  }, []);
+
+  const moveMediaItemsToFolder = useCallback((ids: string[], folderId?: string) => {
+    const idSet = new Set(ids);
+    setMediaItems((prev) =>
+      prev.map((m) => (idSet.has(m.id) ? { ...m, folderId: folderId || undefined } : m))
+    );
+  }, []);
+
   return (
     <MediaGalleryContext.Provider
       value={{
         mediaItems,
+        folders,
         isProcessing,
         uploadFiles,
         uploadBase64,
         deleteMediaItems,
         clearAllMedia,
+        createFolder,
+        deleteFolder,
+        moveMediaItemsToFolder,
       }}
     >
       {children}

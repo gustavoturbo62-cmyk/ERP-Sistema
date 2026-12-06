@@ -218,3 +218,310 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     </div>
   );
 };
+
+// ============================================================================
+// NUEVOS PRIMITIVOS CALM CRAFT (MAYDIN / WALLBOX / SLASHPRO)
+// ============================================================================
+
+export interface StatusDotProps {
+  label: React.ReactNode;
+  tone?: StatusTone;
+  className?: string;
+}
+
+/**
+ * Indicador de estado minimalista ("● Pagado", "● En ruta") sin relleno pesado.
+ * Ideal para tablas de alta densidad y tarjetas móviles.
+ */
+export const StatusDot: React.FC<StatusDotProps> = ({
+  label,
+  tone = 'neutral',
+  className = '',
+}) => {
+  const dotClass = STATUS_TONE_CLASSES[tone].dot;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 text-xs font-medium text-erp-text whitespace-nowrap shrink-0 ${className}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+};
+
+export interface SegmentedOption<T extends string = string> {
+  value: T;
+  label: string;
+  icon?: React.ReactNode;
+  count?: number;
+}
+
+export interface SegmentedViewSwitchProps<T extends string = string> {
+  options: SegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  ariaLabel?: string;
+  className?: string;
+}
+
+/**
+ * Selector segmentado de vistas ("Lista | Tablero | Línea") estilo Maydin.
+ */
+export function SegmentedViewSwitch<T extends string = string>({
+  options,
+  value,
+  onChange,
+  ariaLabel = 'Cambiar vista',
+  className = '',
+}: SegmentedViewSwitchProps<T>) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`inline-flex items-center gap-0.5 p-1 bg-erp-subcard border border-erp-border rounded-xl shrink-0 ${className}`}
+    >
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(opt.value)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-all whitespace-nowrap shrink-0 ${
+              active
+                ? 'bg-erp-card text-erp-text font-semibold border border-erp-border shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                : 'text-erp-muted font-medium hover:text-erp-text border border-transparent'
+            }`}
+          >
+            {opt.icon && <span className="shrink-0 opacity-80">{opt.icon}</span>}
+            <span>{opt.label}</span>
+            {typeof opt.count === 'number' && (
+              <span
+                className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+                  active
+                    ? 'bg-erp-subcard text-erp-text'
+                    : 'bg-black/[0.04] dark:bg-white/[0.06] text-erp-muted'
+                }`}
+              >
+                {opt.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface FilterChipOption<T extends string = string> {
+  value: T;
+  label: string;
+  count?: number;
+  tone?: StatusTone;
+}
+
+export interface ActiveFilterToken {
+  id: string;
+  label: string;
+  onRemove: () => void;
+}
+
+export interface FilterChipBarProps<T extends string = string> {
+  chips: FilterChipOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  activeTokens?: ActiveFilterToken[];
+  onClearAll?: () => void;
+  rightSlot?: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Barra de píldoras con contadores + tokens de filtros activos removibles (estilo Maydin Reports).
+ */
+export function FilterChipBar<T extends string = string>({
+  chips,
+  value,
+  onChange,
+  activeTokens = [],
+  onClearAll,
+  rightSlot,
+  className = '',
+}: FilterChipBarProps<T>) {
+  return (
+    <div className={`space-y-2 ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+          {chips.map((chip) => {
+            const active = chip.value === value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                onClick={() => onChange(chip.value)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border ${
+                  active
+                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 font-semibold shadow-xs'
+                    : 'bg-erp-card text-erp-muted border-erp-border hover:text-erp-text hover:border-erp-border-strong font-medium'
+                }`}
+              >
+                {chip.tone && !active && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${STATUS_TONE_CLASSES[chip.tone].dot}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{chip.label}</span>
+                {typeof chip.count === 'number' && (
+                  <span
+                    className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full ${
+                      active
+                        ? 'bg-white/20 text-white dark:bg-black/15 dark:text-zinc-950'
+                        : 'bg-erp-subcard text-erp-muted'
+                    }`}
+                  >
+                    {chip.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {rightSlot && <div className="flex items-center gap-2 shrink-0">{rightSlot}</div>}
+      </div>
+
+      {activeTokens.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {activeTokens.map((tok) => (
+            <span
+              key={tok.id}
+              className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-erp-subcard border border-erp-border text-[11px] font-medium text-erp-text"
+            >
+              <span>{tok.label}</span>
+              <button
+                type="button"
+                onClick={tok.onRemove}
+                aria-label={`Quitar filtro ${tok.label}`}
+                className="w-4 h-4 rounded hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center text-erp-muted hover:text-erp-text"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {onClearAll && (
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline px-1.5 py-1 whitespace-nowrap shrink-0"
+            >
+              Limpiar todo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface BulkActionItem {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  danger?: boolean;
+  onClick: () => void;
+}
+
+export interface BulkActionPillProps {
+  selectedCount: number;
+  onClearSelection: () => void;
+  actions: BulkActionItem[];
+  className?: string;
+}
+
+/**
+ * Píldora oscura contextual de acciones en lote estilo Slashpro ("15 seleccionados | Acciones").
+ */
+export const BulkActionPill: React.FC<BulkActionPillProps> = ({
+  selectedCount,
+  onClearSelection,
+  actions,
+  className = '',
+}) => {
+  const [open, setOpen] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  if (selectedCount <= 0) return null;
+
+  return (
+    <div ref={containerRef} className={`relative inline-flex items-center ${className}`}>
+      <div className="inline-flex items-center rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 shadow-sm border border-zinc-800 dark:border-zinc-200 overflow-hidden text-xs font-semibold">
+        <button
+          type="button"
+          onClick={onClearSelection}
+          title="Limpiar selección"
+          className="px-2.5 py-1.5 hover:bg-white/10 dark:hover:bg-black/10 transition-colors tabular-nums whitespace-nowrap shrink-0"
+        >
+          {selectedCount} seleccionado{selectedCount === 1 ? '' : 's'} ×
+        </button>
+        <span className="w-px h-4 bg-white/20 dark:bg-black/15" aria-hidden="true" />
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="px-3 py-1.5 hover:bg-white/10 dark:hover:bg-black/10 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+        >
+          <span>Acciones</span>
+          <span className="text-[10px] opacity-75">▾</span>
+        </button>
+      </div>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-1.5 min-w-[200px] rounded-xl bg-erp-elevated border border-erp-border shadow-xl p-1 z-40"
+        >
+          {actions.map((act) => (
+            <button
+              key={act.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                act.onClick();
+              }}
+              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors whitespace-nowrap ${
+                act.danger
+                  ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                  : 'text-erp-text hover:bg-erp-subcard'
+              }`}
+            >
+              {act.icon && <span className="shrink-0 opacity-80">{act.icon}</span>}
+              <span>{act.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

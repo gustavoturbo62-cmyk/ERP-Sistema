@@ -555,13 +555,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 2D. WHATSAPP CLOUD API (Meta / 360dialog / Octuvia Webhooks, Chatbot Engine & Tracking)
+  // 2D. WHATSAPP CLOUD API (Meta / 360dialog / Octuvia Webhooks, Chatbot Engine, OTP & Tracking)
   if (apiPathname.startsWith('/api/whatsapp/')) {
-    const isPublicWebhook =
+    const isPublicRoute =
       apiPathname === '/api/whatsapp/webhook' ||
       apiPathname === '/api/whatsapp/octuvia-webhook' ||
-      (req.method === 'GET' && apiPathname.startsWith('/api/whatsapp/octuvia-media/'));
-    if (!isPublicWebhook && !verifyErpStaffToken(req)) {
+      (req.method === 'GET' && apiPathname.startsWith('/api/whatsapp/octuvia-media/')) ||
+      (req.method === 'GET' && apiPathname === '/api/whatsapp/otp/status') ||
+      (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/request') ||
+      (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/verify');
+    if (!isPublicRoute && !verifyErpStaffToken(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));
       return;
@@ -580,7 +583,12 @@ const server = http.createServer((req, res) => {
         }
       }
     };
-    Promise.resolve(handleWhatsAppRoute(req, res, parsedUrl, apiPathname, MAX_BODY_BYTES, broadcastSseEvent)).catch((err) => {
+    Promise.resolve(
+      handleWhatsAppRoute(req, res, parsedUrl, apiPathname, MAX_BODY_BYTES, broadcastSseEvent, {
+        resolveTokenSecret: resolvePhpTokenSecret,
+        clientIp,
+      })
+    ).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: err?.message || 'WhatsApp route error' }));

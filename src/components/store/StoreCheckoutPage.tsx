@@ -6,6 +6,7 @@ import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useBenefits } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
 import { useSettings } from '../../context/SettingsContext';
+import { WhatsAppPhoneOtpField, WhatsAppOtpFieldState } from './WhatsAppPhoneOtpField';
 import { lookupPersonByDni } from '../../utils/dniLookup';
 import { lookupRucFacturalo, emitInvoiceFacturalo } from '../../utils/facturaloApi';
 import {
@@ -215,6 +216,12 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
   const [authPassword, setAuthPassword] = useState('');
   const [showAuthPwd, setShowAuthPwd] = useState(false);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
+  const [checkoutOtpState, setCheckoutOtpState] = useState<WhatsAppOtpFieldState>({
+    otpRequired: false,
+    verified: false,
+    verificationToken: '',
+    verifiedPhone: '',
+  });
 
   const authDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -405,12 +412,23 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
         setIsSubmittingAuth(false);
         return;
       }
+      if (checkoutOtpState.otpRequired && !checkoutOtpState.verified) {
+        dispatchToast(
+          'Verificación WhatsApp requerida',
+          'Ingresa el código OTP enviado a tu WhatsApp para completar tu registro.',
+          'warning'
+        );
+        setIsSubmittingAuth(false);
+        return;
+      }
       const res = await registerCustomer({
         fullName: authName.trim(),
         phone: authPhone.trim(),
         email: authEmail.trim(),
         dni: authDni.trim() || undefined,
         password: authPassword.trim(),
+        otpVerificationToken: checkoutOtpState.verificationToken || undefined,
+        phoneVerified: checkoutOtpState.verified,
       });
       setIsSubmittingAuth(false);
       if (res.ok) {
@@ -1991,6 +2009,14 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       />
                     </div>
                   </div>
+                  <WhatsAppPhoneOtpField
+                    phone={authPhone}
+                    branchId={activeTenant.id}
+                    brandName={companyInfo.commercialName || companyInfo.legalName}
+                    isLightTheme={true}
+                    accentColor={accentColor}
+                    onStateChange={setCheckoutOtpState}
+                  />
                 </>
               )}
 

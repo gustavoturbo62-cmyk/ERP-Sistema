@@ -113,6 +113,8 @@ interface RegisterPayload {
   phone: string;
   dni?: string;
   password: string;
+  otpVerificationToken?: string;
+  phoneVerified?: boolean;
 }
 
 interface UpdateProfilePayload {
@@ -400,6 +402,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
             dni: (data.dni || '').trim(),
             password: data.password,
             tenantId: activeTenant.id,
+            ...(data.otpVerificationToken ? { otpVerificationToken: data.otpVerificationToken } : {}),
           }),
         });
         if ((res.headers.get('content-type') || '').includes('json')) {
@@ -483,6 +486,8 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
         fullName: data.fullName.trim(),
         dni: (data.dni || '').trim(),
         phone: phoneClean,
+        phoneVerified: Boolean(data.phoneVerified || data.otpVerificationToken),
+        phoneVerifiedAt: data.phoneVerified || data.otpVerificationToken ? now : undefined,
         email: emailClean,
         password: hashedPassword,
         addresses: [],

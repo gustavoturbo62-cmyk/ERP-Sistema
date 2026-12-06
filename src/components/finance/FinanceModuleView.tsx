@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import {
   Wallet,
   Plus,
@@ -16,6 +16,7 @@ import {
   Banknote,
   ChevronDown,
   ChevronUp,
+  FileCheck2,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -37,16 +38,30 @@ import {
   toLocalIsoDate,
 } from '../../utils/financeOperations';
 
-type FinanceTab = 'cuadre' | 'egresos' | 'cierres';
+const BillingModuleView = lazy(() =>
+  import('../billing/BillingModuleView').then((m) => ({ default: m.BillingModuleView }))
+);
+
+export type FinanceTab = 'cuadre' | 'egresos' | 'facturacion' | 'cierres';
 type NewExpenseKind = 'operativo' | 'combustible';
 
-export const FinanceModuleView: React.FC = () => {
+export interface FinanceModuleViewProps {
+  initialTab?: FinanceTab;
+}
+
+export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab }) => {
   const { orders, fuelExpenses, recordFuelExpense } = useOrderCatalog();
-  const { activeTenant, branchScope, tenants, users, customization, openNoticeModal, dispatchToast } = useSettings();
+  const { activeTenant, branchScope, tenants, users, openNoticeModal, dispatchToast } = useSettings();
   const { currentUser } = useRBAC();
   const { profiles } = useHR();
 
-  const [activeTab, setActiveTab] = useState<FinanceTab>('cuadre');
+  const [activeTab, setActiveTab] = useState<FinanceTab>(initialTab || 'cuadre');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalIsoDate());
   const [showKpis, setShowKpis] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'combustible' | ExpenseCategory>('all');
@@ -276,7 +291,7 @@ export const FinanceModuleView: React.FC = () => {
   return (
     <div className="w-full space-y-4">
       {/* Header */}
-      <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-between gap-2">
+      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
             <Wallet className="w-5 h-5" />
@@ -329,7 +344,7 @@ export const FinanceModuleView: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowKpis((v) => !v)}
-          className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-between gap-2 whitespace-nowrap"
+          className="flex-1 min-h-[38px] px-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-between gap-2 whitespace-nowrap"
         >
           <span className="tabular-nums truncate">
             Ingresos: <span className="font-semibold text-emerald-600 dark:text-emerald-400">S/ {summary.totalRevenue.toFixed(2)}</span>
@@ -397,10 +412,11 @@ export const FinanceModuleView: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-erp-border pb-2 overflow-x-auto">
         {[
           { id: 'cuadre' as const, label: 'Cuadre & Cierre de Caja', icon: CheckCircle2 },
           { id: 'egresos' as const, label: `Egresos & Combustible (${unifiedDayOutflows.length})`, icon: Receipt },
+          { id: 'facturacion' as const, label: 'Facturación SUNAT', icon: FileCheck2 },
           { id: 'cierres' as const, label: `Historial de Cierres (${filteredClosings.length})`, icon: Lock },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -412,10 +428,9 @@ export const FinanceModuleView: React.FC = () => {
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 active
-                  ? 'text-white shadow-sm'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
+                  ? 'saas-btn-primary'
+                  : 'text-erp-muted hover:text-erp-text hover:bg-erp-subcard'
               }`}
-              style={active ? { backgroundColor: customization.primaryColor } : undefined}
             >
               <Icon className="w-3.5 h-3.5" />
               {tab.label}
@@ -455,7 +470,7 @@ export const FinanceModuleView: React.FC = () => {
                       <th className="py-2.5 pl-3 font-semibold text-right">Neto a Rendir</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                  <tbody className="divide-y divide-erp-border/80">
                     {summary.driverRows.map((row) => (
                       <tr key={row.driverId} className="text-zinc-800 dark:text-zinc-200">
                         <th scope="row" className="py-2.5 px-3 sm:pl-0 font-bold text-left">{row.driverName}</th>
@@ -519,8 +534,7 @@ export const FinanceModuleView: React.FC = () => {
             <button
               type="button"
               onClick={handleCloseDailyCash}
-              className="w-full py-2.5 px-4 rounded-xl text-white text-xs font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-              style={{ backgroundColor: customization.primaryColor }}
+              className="saas-btn-primary w-full py-2.5 px-4 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               Cerrar Caja del Día
             </button>
@@ -568,7 +582,7 @@ export const FinanceModuleView: React.FC = () => {
                     <th className="py-2.5 pl-3 text-right">Acción</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                <tbody className="divide-y divide-erp-border/80">
                   {unifiedDayOutflows.map((item) => (
                     <tr key={item.id} className="text-zinc-800 dark:text-zinc-200">
                       <th scope="row" className="py-2.5 px-3 sm:pl-0 font-mono text-[11px] text-zinc-500 text-left">
@@ -640,7 +654,7 @@ export const FinanceModuleView: React.FC = () => {
                     <th className="py-2.5 pl-3 font-semibold">Cerrado por</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                <tbody className="divide-y divide-erp-border/80">
                   {filteredClosings.map((c) => (
                     <tr key={c.id} className="text-zinc-800 dark:text-zinc-200">
                       <th scope="row" className="py-2.5 px-3 sm:pl-0 font-bold text-left">{c.date}</th>
@@ -666,10 +680,23 @@ export const FinanceModuleView: React.FC = () => {
         </div>
       )}
 
+      {/* Tab 4: Facturación Electrónica SUNAT */}
+      {activeTab === 'facturacion' && (
+        <Suspense
+          fallback={
+            <div className="saas-card p-10 text-center text-xs text-erp-muted">
+              Cargando módulo de Facturación SUNAT...
+            </div>
+          }
+        >
+          <BillingModuleView />
+        </Suspense>
+      )}
+
       {/* Modal Nuevo Egreso / Combustible */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-5 space-y-4">
+          <div className="w-full max-w-lg rounded-2xl bg-erp-card border border-erp-border shadow-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
                 Registrar Egreso o Combustible
@@ -834,14 +861,13 @@ export const FinanceModuleView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                  className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl text-white text-xs font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-                  style={{ backgroundColor: customization.primaryColor }}
+                  className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
                 >
                   Guardar Registro
                 </button>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   Megaphone,
   Bell,
@@ -55,7 +55,16 @@ import {
 } from '../../utils/webPushClient';
 import { sendGoogleWalletPromo } from '../../utils/googleWallet';
 
-type MarketingTab = 'clients' | 'campaigns' | 'automations' | 'cron';
+const WhatsAppModuleView = lazy(() =>
+  import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
+);
+
+export type MarketingTab = 'clients' | 'campaigns' | 'automations' | 'whatsapp' | 'cron';
+
+export interface MarketingModuleViewProps {
+  initialTab?: MarketingTab;
+  onOpenInbox?: () => void;
+}
 
 interface AutomationRule {
   id: string;
@@ -172,13 +181,22 @@ function getPlatformBadge(platform?: MarketingPlatform) {
   }
 }
 
-export const MarketingModuleView: React.FC = () => {
+export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
+  initialTab,
+  onOpenInbox,
+}) => {
   const { orders, products, customers } = useOrderCatalog();
   const { allCustomerAccounts } = useStoreCustomer();
   const { activeTenant, branchScope, customization, dispatchToast, openNoticeModal } = useSettings();
   const { pointsConfig } = useBenefits();
 
-  const [activeTab, setActiveTab] = useState<MarketingTab>('clients');
+  const [activeTab, setActiveTab] = useState<MarketingTab>(initialTab || 'clients');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [pushStats, setPushStats] = useState<WebPushStatsResponse | null>(null);
   const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
   const [loadingBackend, setLoadingBackend] = useState(false);
@@ -766,7 +784,7 @@ export const MarketingModuleView: React.FC = () => {
   return (
     <div className="w-full space-y-4 pb-10">
       {/* Header */}
-      <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-between gap-2">
+      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
             <Megaphone className="w-5 h-5" />
@@ -793,7 +811,7 @@ export const MarketingModuleView: React.FC = () => {
       <button
         type="button"
         onClick={() => setShowKpis((v) => !v)}
-        className="w-full md:hidden px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 flex items-center justify-between gap-2"
+        className="w-full md:hidden px-3.5 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-200 flex items-center justify-between gap-2"
       >
         <span className="tabular-nums truncate">
           {kpiSummary.totalSubscribers} suscriptores · {kpiSummary.vip} VIP · {campaigns.filter(c => c.status === 'scheduled').length} programadas
@@ -861,11 +879,12 @@ export const MarketingModuleView: React.FC = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-erp-border pb-3">
         {[
           { id: 'clients', label: 'Clientes & Pizza Favorita', icon: Users },
           { id: 'campaigns', label: 'Campañas Web Push & Wallet', icon: Megaphone },
           { id: 'automations', label: 'Automatizaciones', icon: Sparkles },
+          { id: 'whatsapp', label: 'WhatsApp & Bot', icon: MessageCircle },
           { id: 'cron', label: 'Cron cPanel (PC Apagada)', icon: Server },
         ].map(tab => {
           const Icon = tab.icon;
@@ -875,10 +894,10 @@ export const MarketingModuleView: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as MarketingTab)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-sm'
-                  : 'bg-zinc-100 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-800'
+                  ? 'saas-btn-primary'
+                  : 'bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -1557,6 +1576,19 @@ export const MarketingModuleView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB 5: WHATSAPP CLOUD API, FLUJOS, IA Y OTP */}
+      {activeTab === 'whatsapp' && (
+        <Suspense
+          fallback={
+            <div className="saas-card p-10 text-center text-xs text-erp-muted">
+              Cargando módulo de WhatsApp &amp; Bot...
+            </div>
+          }
+        >
+          <WhatsAppModuleView onOpenInbox={onOpenInbox} />
+        </Suspense>
       )}
     </div>
   );

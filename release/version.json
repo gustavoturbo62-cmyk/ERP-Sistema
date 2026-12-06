@@ -1,8 +1,8 @@
 {
-  "buildId": "20261205032144",
-  "builtAt": "2026-12-05T03:21:44.714Z",
-  "commitSha": "be537ba",
-  "message": "feat(whatsapp,store): boton nativo cta_url WebView hacia Tienda Online con sucursal, GPS, telefono y confirmacion Octuvia — release 20261205030159",
-  "totalFiles": 140,
-  "manifestSha256": "8249efac460adf31081866ce9730667b9e0537b27a4c5c6bf5b479a4c217ec5b"
+  "buildId": "20261206060623",
+  "builtAt": "2026-12-06T06:06:23.552Z",
+  "commitSha": "841d312",
+  "message": "fix(whatsapp,orders): detectar pedidos activos por numero automaticamente y evitar confirmar pedidos sin pagar — release 20261205032144",
+  "totalFiles": 142,
+  "manifestSha256": "3c99977aab8704d81591653242ba6dab00ae50c461d1b1e08e0b4188c89a7904"
 }

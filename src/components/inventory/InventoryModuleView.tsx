@@ -503,7 +503,7 @@ export const InventoryModuleView: React.FC = () => {
   return (
     <div className="w-full space-y-4">
       {/* Top Banner / Navigation */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 shadow-sm flex flex-col gap-3">
+      <div className="bg-erp-card border border-erp-border rounded-2xl px-4 py-3 shadow-sm flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-xl shrink-0">
@@ -560,7 +560,7 @@ export const InventoryModuleView: React.FC = () => {
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 isActive
                   ? 'text-white shadow-sm'
-                  : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                  : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800'
               }`}
               style={isActive ? { backgroundColor: customization.primaryColor } : undefined}
             >
@@ -584,14 +584,14 @@ export const InventoryModuleView: React.FC = () => {
                   placeholder="Buscar insumo, SKU o código de barras..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium"
+                  className="w-full pl-9 pr-3 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium"
                 />
               </div>
 
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-36 sm:w-44 px-2.5 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium shrink-0"
+                className="w-36 sm:w-44 px-2.5 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium shrink-0"
               >
                 <option value="all">Todas las categorías</option>
                 <option value="masas">Masas &amp; Harinas</option>
@@ -633,7 +633,7 @@ export const InventoryModuleView: React.FC = () => {
                   className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                      : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                      : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                   }`}
                 >
                   {pill.label}
@@ -643,7 +643,7 @@ export const InventoryModuleView: React.FC = () => {
           </div>
 
           {/* Table */}
-          <div className="erp-table-wrapper bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+          <div className="erp-table-wrapper bg-erp-card border border-erp-border rounded-3xl overflow-hidden shadow-sm">
             <table className="erp-stack-table w-full text-left text-sm">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-200 dark:border-zinc-800">
                 <tr>
@@ -855,7 +855,7 @@ export const InventoryModuleView: React.FC = () => {
                 placeholder="Buscar por código de lote o insumo..."
                 value={lotSearch}
                 onChange={(e) => setLotSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium"
+                className="w-full pl-9 pr-3 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium"
               />
             </div>
             {lotFilter !== 'all' && (
@@ -869,7 +869,7 @@ export const InventoryModuleView: React.FC = () => {
             )}
           </div>
 
-          <div className="erp-table-wrapper bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+          <div className="erp-table-wrapper bg-erp-card border border-erp-border rounded-3xl overflow-hidden shadow-sm">
             <table className="erp-stack-table w-full text-left text-sm">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-200 dark:border-zinc-800">
                 <tr>
@@ -977,14 +977,14 @@ export const InventoryModuleView: React.FC = () => {
                   placeholder="Buscar por insumo, nota o responsable..."
                   value={kardexSearch}
                   onChange={(e) => setKardexSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium"
+                  className="w-full pl-9 pr-3 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium"
                 />
               </div>
 
               <select
                 value={kardexTypeFilter}
                 onChange={(e) => setKardexTypeFilter(e.target.value)}
-                className="w-40 sm:w-48 px-2.5 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium shrink-0"
+                className="w-40 sm:w-48 px-2.5 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium shrink-0"
               >
                 <option value="all">Todos los tipos</option>
                 <option value="ingreso">Ingreso</option>
@@ -1020,7 +1020,7 @@ export const InventoryModuleView: React.FC = () => {
             </div>
           </div>
 
-          <div className="erp-table-wrapper bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+          <div className="erp-table-wrapper bg-erp-card border border-erp-border rounded-3xl overflow-hidden shadow-sm">
             <table className="erp-stack-table w-full text-left text-sm">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-200 dark:border-zinc-800">
                 <tr>
@@ -1110,7 +1110,7 @@ export const InventoryModuleView: React.FC = () => {
       {/* TAB 4: PRODUCCIÓN DE MASAS */}
       {activeTab === 'production' && (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div className="lg:col-span-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-sm space-y-5">
+          <div className="lg:col-span-3 bg-erp-card border border-erp-border rounded-3xl p-6 shadow-sm space-y-5">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-purple-500/10 text-purple-600 dark:text-purple-400 rounded-2xl">
                 <Sparkles className="w-6 h-6" />
@@ -1260,7 +1260,7 @@ export const InventoryModuleView: React.FC = () => {
           </div>
 
           {/* Production History with Edit / Delete / Print */}
-          <div className="lg:col-span-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-sm space-y-4">
+          <div className="lg:col-span-2 bg-erp-card border border-erp-border rounded-3xl p-6 shadow-sm space-y-4">
             <h4 className="text-sm font-black text-zinc-900 dark:text-white flex items-center gap-2">
               <History className="w-4 h-4 text-purple-500" />
               Historial de Tandas Producidas ({productionLots.length})
@@ -1361,7 +1361,7 @@ export const InventoryModuleView: React.FC = () => {
       {/* MODAL: CREAR / EDITAR INSUMO */}
       {isEditingItem && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-erp-card border border-erp-border rounded-3xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-black text-zinc-900 dark:text-white">
                 {editingItemData.id ? 'Editar Insumo' : 'Nuevo Insumo de Cocina'}
@@ -1569,7 +1569,7 @@ export const InventoryModuleView: React.FC = () => {
       {/* MODAL: REGISTRO MANUAL DE MOVIMIENTO (INGRESO / MERMA) */}
       {movementModal.isOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+          <div className="bg-erp-card border border-erp-border rounded-3xl max-w-lg w-full p-6 shadow-2xl">
             <h3 className="text-lg font-black text-zinc-900 dark:text-white mb-1 capitalize">
               {movementModal.type === 'ingreso' ? 'Registrar Ingreso Manual' : 'Registrar Merma / Pérdida'}
             </h3>
@@ -1682,7 +1682,7 @@ export const InventoryModuleView: React.FC = () => {
       {/* MODAL: EDITAR LOTE */}
       {editingLot && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+          <div className="bg-erp-card border border-erp-border rounded-3xl max-w-lg w-full p-6 shadow-2xl">
             <h3 className="text-lg font-black text-zinc-900 dark:text-white mb-1">
               Editar Lote {editingLot.code}
             </h3>
@@ -1762,7 +1762,7 @@ export const InventoryModuleView: React.FC = () => {
       {/* MODAL: EDITAR MOVIMIENTO KARDEX */}
       {editingMovement && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl">
+          <div className="bg-erp-card border border-erp-border rounded-3xl max-w-lg w-full p-6 shadow-2xl">
             <h3 className="text-lg font-black text-zinc-900 dark:text-white mb-1">
               Editar Movimiento de Kardex
             </h3>

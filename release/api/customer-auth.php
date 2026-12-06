@@ -293,9 +293,25 @@ if ($action === 'register') {
     $dniClean = trim((string)($input['dni'] ?? ''));
     $password = (string)($input['password'] ?? '');
     $tenantId = trim((string)($input['tenantId'] ?? 'tenant-1'));
+    $otpToken = trim((string)($input['otpVerificationToken'] ?? ''));
 
     if ($fullName === '' || $emailClean === '' || $phoneClean === '' || $password === '') {
         sendResponse(['ok' => false, 'error' => 'Completa todos los campos obligatorios.'], 400);
+    }
+
+    $phoneVerified = false;
+    $phoneVerifiedAt = null;
+    if ($otpToken !== '') {
+        $otpClaims = verifyToken($otpToken);
+        if (!$otpClaims || ($otpClaims['role'] ?? '') !== 'otp_verified') {
+            sendResponse(['ok' => false, 'error' => 'La verificación de WhatsApp expiró o no es válida. Solicita un nuevo código OTP.'], 400);
+        }
+        $claimPhoneDigits = custNormalizePhone((string)($otpClaims['phone'] ?? ''));
+        if ($claimPhoneDigits === '' || $claimPhoneDigits !== $phoneClean) {
+            sendResponse(['ok' => false, 'error' => 'El número de WhatsApp no coincide con el código OTP verificado.'], 400);
+        }
+        $phoneVerified = true;
+        $phoneVerifiedAt = gmdate('c');
     }
 
     $accounts = custLoadArray($pdo, CUST_ACCOUNTS_KEY);
@@ -335,19 +351,21 @@ if ($action === 'register') {
     ]] : [];
 
     $newAccount = [
-        'id'             => 'cust-acc-' . $nowMs . '-' . bin2hex(random_bytes(2)),
-        'fullName'       => $fullName,
-        'dni'            => $dniClean,
-        'phone'          => $phoneClean,
-        'email'          => $emailClean,
-        'password'       => custHashPassword($password),
-        'addresses'      => [],
-        'paymentMethods' => [],
-        'orderIds'       => [],
-        'points'         => $initialPoints,
-        'pointsHistory'  => $initialHistory,
-        'createdAt'      => $nowIso,
-        'updatedAt'      => $nowIso,
+        'id'              => 'cust-acc-' . $nowMs . '-' . bin2hex(random_bytes(2)),
+        'fullName'        => $fullName,
+        'dni'             => $dniClean,
+        'phone'           => $phoneClean,
+        'phoneVerified'   => $phoneVerified,
+        'phoneVerifiedAt' => $phoneVerifiedAt,
+        'email'           => $emailClean,
+        'password'        => custHashPassword($password),
+        'addresses'       => [],
+        'paymentMethods'  => [],
+        'orderIds'        => [],
+        'points'          => $initialPoints,
+        'pointsHistory'   => $initialHistory,
+        'createdAt'       => $nowIso,
+        'updatedAt'       => $nowIso,
     ];
 
     $newAccount['crmCustomerId'] = custUpsertIntoCrm($pdo, $newAccount, $tenantId);

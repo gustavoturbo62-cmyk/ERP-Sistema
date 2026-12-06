@@ -8,6 +8,8 @@ import {
   findBotPreferencesForCustomer,
   hydrateBotPreferencesFromServer,
 } from '../../utils/orderBotEngine';
+import { FilterChipBar } from '../common/DesignPrimitives';
+import { CustomerQuickInspectorModal } from './CustomerQuickInspectorModal';
 import {
   Users,
   Search,
@@ -34,8 +36,10 @@ export const ClientsCRMView: React.FC = () => {
   const { activeTenant, branchScope, tenants, customization, dispatchToast, openNoticeModal } = useSettings();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [segmentFilter, setSegmentFilter] = useState<'all' | 'active' | 'vip' | 'dni'>('all');
   const [showKpis, setShowKpis] = useState(false);
   const [prefsTick, setPrefsTick] = useState(0);
+  const [inspectedCustomer, setInspectedCustomer] = useState<Customer | null>(null);
 
   useEffect(() => {
     void hydrateBotPreferencesFromServer().then(() => setPrefsTick(t => t + 1));
@@ -103,8 +107,17 @@ export const ClientsCRMView: React.FC = () => {
     return found ? found.name.replace('Gastro - ', '') : tenantId;
   };
 
-  const filteredCustomers = customers.filter((c) => {
+  const branchScopedCustomers = customers.filter((c) => {
     if (branchFilter !== 'all' && c.tenantId && c.tenantId !== branchFilter) return false;
+    return true;
+  });
+
+  const filteredCustomers = branchScopedCustomers.filter((c) => {
+    if (segmentFilter === 'dni' && c.dni.length !== 8) return false;
+    if (segmentFilter === 'vip' && (c.loyaltyPoints || 0) <= 0) return false;
+    if (segmentFilter === 'active' && getCustomerOrders(c).filter((o) => o.status !== 'cancelado').length === 0) {
+      return false;
+    }
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -200,7 +213,7 @@ export const ClientsCRMView: React.FC = () => {
   return (
     <div className="w-full space-y-4 touch-surface">
       {/* Header */}
-      <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-between gap-2">
+      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
         <h2 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-white flex items-center gap-2 min-w-0">
           <Users className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
           <span className="truncate sm:hidden">Clientes CRM</span>
@@ -222,7 +235,7 @@ export const ClientsCRMView: React.FC = () => {
       {/* KPI Strip + Filters */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
         <div className={`lg:col-span-5 ${showKpis ? 'grid' : 'hidden md:grid'} grid-cols-3 gap-2.5`}>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
               Total clientes
             </span>
@@ -230,7 +243,7 @@ export const ClientsCRMView: React.FC = () => {
               {filteredCustomers.length}
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
               Con DNI (8d)
             </span>
@@ -238,7 +251,7 @@ export const ClientsCRMView: React.FC = () => {
               {verifiedDniCount}
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
               Con dirección
             </span>
@@ -257,11 +270,11 @@ export const ClientsCRMView: React.FC = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar DNI, nombre, WhatsApp..."
               aria-label="Buscar cliente"
-              className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
+              className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
             />
           </div>
 
-          <div className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0">
+          <div className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-xl bg-erp-card border border-erp-border shrink-0">
             <Store className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <select
               aria-label="Filtrar por sucursal"
@@ -283,13 +296,61 @@ export const ClientsCRMView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowKpis((v) => !v)}
-            className="md:hidden min-h-[40px] px-2.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="md:hidden min-h-[40px] px-2.5 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <span className="tabular-nums">{filteredCustomers.length}</span>
             {showKpis ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
           </button>
         </div>
       </div>
+
+      {/* Segment Filter Chips (Wallbox style) */}
+      <FilterChipBar
+        value={segmentFilter}
+        onChange={setSegmentFilter}
+        chips={[
+          { value: 'all', label: 'Todos', count: branchScopedCustomers.length },
+          {
+            value: 'active',
+            label: 'Con pedidos',
+            tone: 'success',
+            count: branchScopedCustomers.filter(
+              (c) => getCustomerOrders(c).filter((o) => o.status !== 'cancelado').length > 0
+            ).length,
+          },
+          {
+            value: 'vip',
+            label: 'Con puntos',
+            tone: 'warning',
+            count: branchScopedCustomers.filter((c) => (c.loyaltyPoints || 0) > 0).length,
+          },
+          {
+            value: 'dni',
+            label: 'Con DNI',
+            tone: 'info',
+            count: branchScopedCustomers.filter((c) => c.dni.length === 8).length,
+          },
+        ]}
+        activeTokens={
+          searchQuery.trim()
+            ? [
+                {
+                  id: 'search',
+                  label: `Búsqueda: "${searchQuery.trim()}"`,
+                  onRemove: () => setSearchQuery(''),
+                },
+              ]
+            : []
+        }
+        onClearAll={
+          searchQuery.trim() || segmentFilter !== 'all'
+            ? () => {
+                setSearchQuery('');
+                setSegmentFilter('all');
+              }
+            : undefined
+        }
+      />
 
       {/* Customer Cards Grid (Responsive Touch-Friendly) */}
       {filteredCustomers.length === 0 ? (
@@ -303,7 +364,7 @@ export const ClientsCRMView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="erp-table-wrapper rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
+        <div className="erp-table-wrapper rounded-2xl bg-erp-card border border-erp-border shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="erp-stack-table w-full text-left border-collapse">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-medium text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
@@ -335,7 +396,8 @@ export const ClientsCRMView: React.FC = () => {
                   return (
                     <tr
                       key={customer.id}
-                      className="hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors"
+                      onClick={() => setInspectedCustomer(customer)}
+                      className="erp-row-hover cursor-pointer"
                     >
                       <td data-label="Cliente" className="px-4 py-3 align-top">
                         <div className="font-semibold text-sm text-zinc-950 dark:text-white">
@@ -430,7 +492,11 @@ export const ClientsCRMView: React.FC = () => {
                         </span>
                       </td>
 
-                      <td data-label="Acciones" className="px-4 py-3 align-top text-right whitespace-nowrap">
+                      <td
+                        data-label="Acciones"
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-4 py-3 align-top text-right whitespace-nowrap"
+                      >
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
@@ -483,7 +549,7 @@ export const ClientsCRMView: React.FC = () => {
         {isEditorOpen && (
           <form
             onSubmit={handleSaveCustomer}
-            className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden"
+            className="rounded-3xl bg-erp-card border border-erp-border text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden"
           >
             <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950">
               <div>
@@ -691,7 +757,7 @@ export const ClientsCRMView: React.FC = () => {
         className="backdrop:bg-black/70 backdrop:backdrop-blur-sm bg-transparent p-3 sm:p-4 m-auto w-full max-w-lg"
       >
         {historyCustomer && (
-          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden">
+          <div className="rounded-3xl bg-erp-card border border-erp-border text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden">
             <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950">
               <div>
                 <h3 id={historyTitleId} className="font-black text-base text-zinc-950 dark:text-white">
@@ -754,6 +820,30 @@ export const ClientsCRMView: React.FC = () => {
           </div>
         )}
       </dialog>
+
+      {/* Wallbox-style Quick Customer Inspector Modal */}
+      <CustomerQuickInspectorModal
+        customer={inspectedCustomer}
+        orders={inspectedCustomer ? getCustomerOrders(inspectedCustomer) : []}
+        branchName={inspectedCustomer ? getBranchName(inspectedCustomer.tenantId) : ''}
+        favoriteFlavors={
+          inspectedCustomer
+            ? (() => {
+                const bp = findBotPreferencesForCustomer([
+                  inspectedCustomer.id,
+                  inspectedCustomer.whatsapp,
+                ]);
+                return bp && bp.favoriteFlavors.length > 0
+                  ? bp.favoriteFlavors
+                  : extractTastesFromOrders(getCustomerOrders(inspectedCustomer));
+              })()
+            : []
+        }
+        onClose={() => setInspectedCustomer(null)}
+        onEdit={(c) => openEditCustomerModal(c)}
+        onViewHistory={(c) => setHistoryCustomer(c)}
+        onDelete={(c) => handleDeleteCustomer(c)}
+      />
     </div>
   );
 };

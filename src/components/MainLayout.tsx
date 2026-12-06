@@ -13,6 +13,10 @@ import { SeasonalOverlay } from './common/SeasonalOverlay';
 import { ModuleWorkspaceSkeleton } from './common/AppSurfaceSkeleton';
 import { MediaGalleryModal } from './media/MediaGalleryModal';
 import { compressImageFile } from '../utils/imageCompressor';
+import {
+  loadWhatsAppConversations,
+  WHATSAPP_CONVERSATIONS_KEY,
+} from '../utils/whatsappService';
 
 const loadDashboardView = () =>
   import('./dashboard/DashboardView').then(m => ({ default: m.DashboardView }));
@@ -125,6 +129,8 @@ import {
   Wallet,
   Lock,
   Unlock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 export type MainModuleId =
@@ -246,6 +252,60 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
   const [isProfileMediaPickerOpen, setIsProfileMediaPickerOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [showSalary, setShowSalary] = useState(false);
+  const [isProfileOffcanvasOpen, setIsProfileOffcanvasOpen] = useState(false);
+  const [profileOffcanvasView, setProfileOffcanvasView] = useState<'summary' | 'edit'>('summary');
+  const [marketingInitialTab, setMarketingInitialTab] = useState<'clients' | 'whatsapp' | undefined>(undefined);
+  const [liveInboxUnreadCount, setLiveInboxUnreadCount] = useState<number>(() =>
+    loadWhatsAppConversations().reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0)
+  );
+
+  // Burbuja en tiempo real de mensajes no leídos en Bandeja (SSE + cambios locales + cross-tab)
+  useEffect(() => {
+    const recomputeUnread = () => {
+      const total = loadWhatsAppConversations().reduce(
+        (acc, c) => acc + (Number(c.unreadCount) || 0),
+        0
+      );
+      setLiveInboxUnreadCount(total);
+    };
+
+    const onSseMessage = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail) {
+        recomputeUnread();
+        return;
+      }
+      const msgs = Array.isArray(detail.messages) ? detail.messages : [];
+      const lastMsg = msgs[msgs.length - 1];
+      if (lastMsg && lastMsg.sender === 'customer') {
+        setLiveInboxUnreadCount((prev) => {
+          const fromStorage = loadWhatsAppConversations().reduce(
+            (acc, c) => acc + (Number(c.unreadCount) || 0),
+            0
+          );
+          return Math.max(prev + 1, fromStorage);
+        });
+      } else {
+        recomputeUnread();
+      }
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WHATSAPP_CONVERSATIONS_KEY) {
+        recomputeUnread();
+      }
+    };
+
+    window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
+    window.addEventListener('kh-whatsapp-conversations-updated', recomputeUnread);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
+      window.removeEventListener('kh-whatsapp-conversations-updated', recomputeUnread);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const { currentUser, setCurrentUser, roles, hasPermission, resolvedDefaultModule } = useRBAC();
   const canAccessModule = React.useCallback(
@@ -933,6 +993,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
     );
   }
 
+  const isSidebarCompact = sidebarCollapsed && !mobileMenuOpen;
+
   return (
     <div
       className="w-full h-dvh flex erp-shell-surface text-zinc-900 dark:text-zinc-100 antialiased overflow-hidden"
@@ -946,52 +1008,90 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         />
       )}
 
-      {/* 1. MODERN SAAS SIDEBAR (FLUSH ON INSET SHELL) */}
+      {/* 1. GEMINI-STYLE COLLAPSIBLE SAAS SIDEBAR */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-auto flex flex-col shrink-0 erp-shell-surface transition-[width,transform] duration-200 ease-out ${
           mobileMenuOpen
-            ? 'translate-x-0 w-64 border-r border-zinc-200 dark:border-zinc-800 shadow-2xl'
-            : sidebarCollapsed
+            ? 'translate-x-0 w-64 border-r border-erp-border shadow-2xl'
+            : isSidebarCompact
             ? '-translate-x-full lg:translate-x-0 lg:w-[68px]'
             : '-translate-x-full lg:translate-x-0 lg:w-64'
         }`}
       >
-        {/* Top Multisucursal Switcher + Collapse Button */}
-        <div className="pt-3 px-3 pb-2 flex items-center justify-between gap-1.5" ref={tenantDropdownRef}>
-          <div className="relative flex-1 min-w-0">
+        {/* Top Row: Gemini-style Circular Toggle Button with Floating Pill Tooltip + Modern Branch Card */}
+        <div className="pt-3 px-2.5 pb-2 space-y-2" ref={tenantDropdownRef}>
+          <div className={`flex items-center ${isSidebarCompact ? 'justify-center' : 'justify-between'} px-0.5`}>
+            <div className="relative hidden lg:inline-flex items-center group/toggle">
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-zinc-200/75 dark:bg-white/[0.08] hover:bg-zinc-300/80 dark:hover:bg-white/[0.14] text-erp-text transition-colors active:scale-95"
+                aria-label={sidebarCollapsed ? 'Abrir barra lateral' : 'Contraer barra lateral'}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="h-4 w-4" />
+                ) : (
+                  <PanelLeftClose className="h-4 w-4" />
+                )}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover/toggle:opacity-100 group-focus-within/toggle:opacity-100 transition-opacity duration-150 absolute left-full ml-2.5 z-[70] px-3 py-1.5 rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-xs font-medium whitespace-nowrap shadow-lg"
+              >
+                {sidebarCollapsed ? 'Abrir barra lateral' : 'Contraer barra lateral'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden ml-auto p-1.5 rounded-lg text-erp-muted hover:text-erp-text"
+              aria-label="Cerrar menú"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="relative">
             {isSuperAdminOrManager ? (
               <button
                 type="button"
                 onClick={() => setTenantMenuOpen(!tenantMenuOpen)}
-                className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-zinc-200/70 dark:hover:bg-white/5 transition-colors text-left ${
-                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                className={`w-full flex items-center gap-2.5 rounded-2xl bg-erp-card border border-erp-border hover:border-erp-border-strong shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none transition-all text-left active:scale-[0.99] ${
+                  isSidebarCompact ? 'justify-center p-1.5' : 'p-2'
                 }`}
                 title={`${customization.appName} — ${activeBranchLabel}`}
               >
                 {sidebarBrandIcon ? (
-                  <div className="h-7 w-7 rounded-lg bg-zinc-100 dark:bg-white/10 ring-1 ring-zinc-900/10 dark:ring-white/10 flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+                  <div className="h-8 w-8 rounded-xl bg-erp-subcard border border-erp-border flex items-center justify-center overflow-hidden shrink-0 p-0.5">
                     <img
                       src={sidebarBrandIcon}
                       alt={customization.appName}
-                      className="h-full w-full object-contain rounded-md block"
+                      className="h-full w-full object-contain rounded-lg block"
                     />
                   </div>
                 ) : (
                   <div
-                    className="h-7 w-7 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm"
-                    style={{ backgroundColor: customization.primaryColor }}
+                    className="h-8 w-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-xs"
+                    style={{
+                      backgroundColor: customization.primaryColor,
+                      color: 'var(--brand-foreground, #ffffff)',
+                    }}
                   >
                     {customization.collapsedLogo || '🍕'}
                   </div>
                 )}
 
-                {(!sidebarCollapsed || mobileMenuOpen) && (
+                {!isSidebarCompact && (
                   <>
                     <div className="flex-1 min-w-0">
-                      <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 truncate block leading-tight">
+                      <span className="text-[13px] font-semibold text-erp-text truncate block leading-tight">
                         {customization.appName}
                       </span>
-                      <span className="text-[11px] font-medium truncate flex items-center gap-1 leading-tight mt-0.5" style={{ color: customization.primaryColor }}>
+                      <span
+                        className="text-[11px] font-medium truncate flex items-center gap-1 leading-tight mt-0.5"
+                        style={{ color: customization.primaryColor }}
+                      >
                         {branchScope === 'consolidated' ? (
                           <Globe2 className="h-3 w-3 shrink-0" />
                         ) : (
@@ -1000,40 +1100,43 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                         <span className="truncate">{activeBranchLabel}</span>
                       </span>
                     </div>
-                    <ChevronsUpDown className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                    <ChevronsUpDown className="h-3.5 w-3.5 text-erp-muted shrink-0" />
                   </>
                 )}
               </button>
             ) : (
               /* Non-admin collaborator sees only their fixed brand & assigned branch (no dropdown) */
               <div
-                className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left cursor-default ${
-                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                className={`w-full flex items-center gap-2.5 rounded-2xl bg-erp-card border border-erp-border text-left cursor-default ${
+                  isSidebarCompact ? 'justify-center p-1.5' : 'p-2'
                 }`}
               >
                 {sidebarBrandIcon ? (
-                  <div className="h-7 w-7 rounded-lg bg-zinc-100 dark:bg-white/10 ring-1 ring-zinc-900/10 dark:ring-white/10 flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+                  <div className="h-8 w-8 rounded-xl bg-erp-subcard border border-erp-border flex items-center justify-center overflow-hidden shrink-0 p-0.5">
                     <img
                       src={sidebarBrandIcon}
                       alt={customization.appName}
-                      className="h-full w-full object-contain rounded-md block"
+                      className="h-full w-full object-contain rounded-lg block"
                     />
                   </div>
                 ) : (
                   <div
-                    className="h-7 w-7 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm"
-                    style={{ backgroundColor: customization.primaryColor }}
+                    className="h-8 w-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 shadow-xs"
+                    style={{
+                      backgroundColor: customization.primaryColor,
+                      color: 'var(--brand-foreground, #ffffff)',
+                    }}
                   >
                     {customization.collapsedLogo || '🍕'}
                   </div>
                 )}
 
-                {(!sidebarCollapsed || mobileMenuOpen) && (
+                {!isSidebarCompact && (
                   <div className="flex-1 min-w-0">
-                    <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 truncate block leading-tight">
+                    <span className="text-[13px] font-semibold text-erp-text truncate block leading-tight">
                       {customization.appName}
                     </span>
-                    <span className="text-[11px] font-medium truncate flex items-center gap-1 leading-tight mt-0.5 text-zinc-500 dark:text-zinc-400">
+                    <span className="text-[11px] font-medium truncate flex items-center gap-1 leading-tight mt-0.5 text-erp-muted">
                       <Store className="h-3 w-3 shrink-0" />
                       <span className="truncate">{activeBranchLabel}</span>
                     </span>
@@ -1125,81 +1228,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               </div>
             )}
           </div>
-
-          {(!sidebarCollapsed || mobileMenuOpen) && (
-            <div className="hidden lg:flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsNotificationsOpen(true)}
-                className="relative p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/10 transition-colors shrink-0"
-                title="Centro de notificaciones"
-                aria-label="Abrir centro de notificaciones"
-              >
-                <Bell className="h-4 w-4" />
-                {totalBellBadge > 0 && (
-                  <span
-                    style={{ backgroundColor: customization.primaryColor }}
-                    className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-black text-white flex items-center justify-center tabular-nums leading-none"
-                  >
-                    {totalBellBadge > 99 ? '99+' : totalBellBadge}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(true)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-white/10 transition-colors shrink-0"
-                title="Colapsar barra lateral"
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
-        {sidebarCollapsed && !mobileMenuOpen && (
-          <div className="hidden lg:flex flex-col items-center gap-1 pb-1">
-            <button
-              type="button"
-              onClick={() => setIsNotificationsOpen(true)}
-              className="relative p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/10 transition-colors"
-              title="Centro de notificaciones"
-              aria-label="Abrir centro de notificaciones"
-            >
-              <Bell className="h-4 w-4" />
-              {totalBellBadge > 0 && (
-                <span
-                  style={{ backgroundColor: customization.primaryColor }}
-                  className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full text-[8px] font-black text-white flex items-center justify-center tabular-nums"
-                >
-                  {totalBellBadge > 9 ? '9+' : totalBellBadge}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-white/10 transition-colors"
-              title="Expandir barra lateral"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
         {/* Navigation Modules */}
-        <div className="flex-1 px-2.5 py-3 space-y-5 saas-scroll">
+        <div className="flex-1 px-2.5 py-2 space-y-5 sidebar-scroll">
           {(['dashboard', 'orders', 'inventory', 'clients', 'products', 'hr', 'finance', 'billing', 'media', 'pages', 'marketing', 'inbox', 'whatsapp', 'settings'] as MainModuleId[]).some(canAccessModule) && (
           <div className="space-y-0.5">
-            {(!sidebarCollapsed || mobileMenuOpen) && (
+            {!isSidebarCompact && (
               <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
                 Plataforma
               </span>
@@ -1213,10 +1248,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'dashboard'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Dashboard (Alt+1)"
@@ -1225,7 +1260,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'dashboard' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Dashboard</span>
                   <span className="flex items-center gap-1.5">
@@ -1234,6 +1269,49 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                       ⌥1
                     </kbd>
                   </span>
+                </div>
+              )}
+            </button>
+            )}
+
+            {/* Bandeja Omnicanal de Mensajes (justo debajo de Dashboard con burbuja en tiempo real) */}
+            {canAccessModule('inbox') && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainModule('inbox');
+                setMobileMenuOpen(false);
+              }}
+              className={`group relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                isSidebarCompact ? 'justify-center' : ''
+              } ${
+                activeMainModule === 'inbox'
+                  ? 'erp-nav-item-active rounded-lg'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
+              }`}
+              title="Bandeja Omnicanal (WhatsApp, Messenger, Instagram)"
+            >
+              <span className="relative shrink-0">
+                <Inbox
+                  className="h-4 w-4 transition-colors"
+                  style={activeMainModule === 'inbox' ? { color: customization.primaryColor } : undefined}
+                />
+                {isSidebarCompact && liveInboxUnreadCount > 0 && (
+                  <span
+                    className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-brand-500 text-brand-foreground text-[8px] font-bold flex items-center justify-center tabular-nums leading-none"
+                  >
+                    {liveInboxUnreadCount > 9 ? '9+' : liveInboxUnreadCount}
+                  </span>
+                )}
+              </span>
+              {!isSidebarCompact && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Bandeja</span>
+                  {liveInboxUnreadCount > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-brand-500 text-brand-foreground text-[10px] font-bold flex items-center justify-center tabular-nums leading-none shadow-xs">
+                      {liveInboxUnreadCount > 99 ? '99+' : liveInboxUnreadCount}
+                    </span>
+                  )}
                 </div>
               )}
             </button>
@@ -1248,10 +1326,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'orders'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Central de Pedidos por Sucursal"
@@ -1260,7 +1338,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'orders' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Pedidos</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-bold">
@@ -1280,10 +1358,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   setMobileMenuOpen(false);
                 }}
                 className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                  isSidebarCompact ? 'justify-center' : ''
                 } ${
                   activeMainModule === 'inventory'
-                    ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                    ? 'erp-nav-item-active rounded-lg'
                     : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
                 }`}
                 title="Inventario, Recetas y Etiquetas"
@@ -1292,7 +1370,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   className="h-4 w-4 shrink-0 transition-colors"
                   style={activeMainModule === 'inventory' ? { color: customization.primaryColor } : undefined}
                 />
-                {(!sidebarCollapsed || mobileMenuOpen) && (
+                {!isSidebarCompact && (
                   <div className="flex items-center justify-between flex-1 min-w-0">
                     <span className="truncate">Inventario & Recetas</span>
                   </div>
@@ -1309,10 +1387,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'clients'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Clientes CRM (DNI / Manual)"
@@ -1321,7 +1399,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'clients' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Clientes</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
@@ -1341,10 +1419,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'products'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Productos & Catálogo"
@@ -1353,12 +1431,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'products' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Productos</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                    Menú
-                  </span>
                 </div>
               )}
             </button>
@@ -1373,10 +1448,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'hr'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Recursos Humanos & Biométrico (Alt+3)"
@@ -1385,7 +1460,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'hr' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Recursos Humanos</span>
                   <span className="flex items-center gap-1.5">
@@ -1398,8 +1473,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </button>
             )}
 
-            {/* Finanzas & Caja Button */}
-            {canAccessModule('finance') && (
+            {/* Finanzas, Caja & Facturación SUNAT Button */}
+            {(canAccessModule('finance') || canAccessModule('billing')) && (
             <button
               type="button"
               onClick={() => {
@@ -1407,56 +1482,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
-                activeMainModule === 'finance'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                activeMainModule === 'finance' || activeMainModule === 'billing'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
-              title="Finanzas, Egresos y Cierre de Caja"
+              title="Finanzas, Egresos, Cierre de Caja y Facturación SUNAT"
             >
               <Wallet
                 className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'finance' ? { color: customization.primaryColor } : undefined}
+                style={
+                  activeMainModule === 'finance' || activeMainModule === 'billing'
+                    ? { color: customization.primaryColor }
+                    : undefined
+                }
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Finanzas</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                    Caja
-                  </span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Facturación Electrónica SUNAT Button */}
-            {canAccessModule('billing') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('billing');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'billing'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Facturación Electrónica SUNAT"
-            >
-              <FileCheck2
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'billing' ? { color: customization.primaryColor } : undefined}
-              />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Facturación</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    SUNAT
-                  </span>
                 </div>
               )}
             </button>
@@ -1471,10 +1515,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'media'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Galería de Medios & Fotos"
@@ -1483,12 +1527,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'media' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Galería de Medios</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                    Fotos
-                  </span>
                 </div>
               )}
             </button>
@@ -1503,10 +1544,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'pages'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Páginas Personalizadas & URLs Cortas"
@@ -1515,108 +1556,43 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'pages' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Páginas</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                    /p/
-                  </span>
                 </div>
               )}
             </button>
             )}
 
-            {/* Marketing & Web Push Button */}
-            {canAccessModule('marketing') && (
+            {/* Marketing, Web Push & WhatsApp Bot Button */}
+            {(canAccessModule('marketing') || canAccessModule('whatsapp')) && (
             <button
               type="button"
               onClick={() => {
+                setMarketingInitialTab(undefined);
                 setActiveMainModule('marketing');
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
-                activeMainModule === 'marketing'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                activeMainModule === 'marketing' || activeMainModule === 'whatsapp'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
-              title="Marketing, Web Push & Campañas"
+              title="Marketing, Web Push & WhatsApp Bot"
             >
               <Megaphone
                 className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'marketing' ? { color: customization.primaryColor } : undefined}
+                style={
+                  activeMainModule === 'marketing' || activeMainModule === 'whatsapp'
+                    ? { color: customization.primaryColor }
+                    : undefined
+                }
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Marketing</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
-                    Push
-                  </span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* Bandeja Omnicanal de Mensajes Button */}
-            {canAccessModule('inbox') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('inbox');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'inbox'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="Bandeja Omnicanal (WhatsApp, Messenger, Instagram)"
-            >
-              <Inbox
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'inbox' ? { color: customization.primaryColor } : undefined}
-              />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Bandeja</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 font-bold">
-                    Chat
-                  </span>
-                </div>
-              )}
-            </button>
-            )}
-
-            {/* WhatsApp Cloud API & Chatbot Button */}
-            {canAccessModule('whatsapp') && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMainModule('whatsapp');
-                setMobileMenuOpen(false);
-              }}
-              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
-              } ${
-                activeMainModule === 'whatsapp'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
-              }`}
-              title="WhatsApp Cloud API & Chatbot"
-            >
-              <MessageSquare
-                className="h-4 w-4 shrink-0 transition-colors"
-                style={activeMainModule === 'whatsapp' ? { color: '#25D366' } : undefined}
-              />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">WhatsApp</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
-                    Bot
-                  </span>
                 </div>
               )}
             </button>
@@ -1630,10 +1606,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'settings'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Configuración (Alt+2)"
@@ -1642,21 +1618,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'settings' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Configuración</span>
-                  <div className="flex items-center gap-1.5">
-                    {isDirty && (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full animate-pulse"
-                        style={{ backgroundColor: customization.primaryColor }}
-                        title="Cambios pendientes de punto de control"
-                      />
-                    )}
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                      15
-                    </span>
-                  </div>
+                  {isDirty && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: customization.primaryColor }}
+                      title="Cambios pendientes de punto de control"
+                    />
+                  )}
                 </div>
               )}
             </button>
@@ -1666,7 +1637,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
           {(['pos', 'kiosk', 'kitchen', 'kitchen_station', 'delivery', 'benefits'] as MainModuleId[]).some(canAccessModule) && (
           <div className="space-y-0.5">
-            {(!sidebarCollapsed || mobileMenuOpen) && (
+            {!isSidebarCompact && (
               <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
                 Operaciones & Ventas
               </span>
@@ -1681,10 +1652,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'pos'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Punto de Venta POS & Mesas"
@@ -1693,12 +1664,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'pos' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">POS & Mesas</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold">
-                    Caja
-                  </span>
                 </div>
               )}
             </button>
@@ -1713,10 +1681,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'kiosk'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Kiosco Vertical de Autoservicio (9:16 • Culqi)"
@@ -1725,12 +1693,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'kiosk' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Kiosco 9:16</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">
-                    Culqi
-                  </span>
                 </div>
               )}
             </button>
@@ -1745,10 +1710,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'kitchen'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title={operationsWorkflow.moduleLabel}
@@ -1757,22 +1722,22 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'kitchen' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">{operationsWorkflow.moduleLabel}</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold">
-                    {(() => {
-                      const activeKitchenCount = orders.filter(
-                        (o) =>
-                          o.status === 'recibido' ||
-                          o.status === 'en_cocina' ||
-                          o.status === 'en_horno'
-                      ).length;
-                      return activeKitchenCount > 0
-                        ? `${activeKitchenCount} en cola`
-                        : operationsWorkflow.mobileTabProgress;
-                    })()}
-                  </span>
+                  {(() => {
+                    const activeKitchenCount = orders.filter(
+                      (o) =>
+                        o.status === 'recibido' ||
+                        o.status === 'en_cocina' ||
+                        o.status === 'en_horno'
+                    ).length;
+                    return activeKitchenCount > 0 ? (
+                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold">
+                        {activeKitchenCount}
+                      </span>
+                    ) : null;
+                  })()}
                 </div>
               )}
             </button>
@@ -1787,10 +1752,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'kitchen_station'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title={`${operationsWorkflow.stationLabel} (Preparación, Recetario, Mermas y Turno)`}
@@ -1799,12 +1764,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'kitchen_station' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">{operationsWorkflow.stationLabel}</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-purple-500/15 text-purple-700 dark:text-purple-300 font-bold">
-                    Chef
-                  </span>
                 </div>
               )}
             </button>
@@ -1819,10 +1781,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'delivery'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Central de Delivery & Motorizados"
@@ -1831,7 +1793,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'delivery' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Delivery & Ruta</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
@@ -1851,10 +1813,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 setMobileMenuOpen(false);
               }}
               className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
-                sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
+                isSidebarCompact ? 'justify-center' : ''
               } ${
                 activeMainModule === 'benefits'
-                  ? 'saas-card !rounded-lg text-zinc-950 dark:text-white font-semibold'
+                  ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
               title="Beneficios, Cupones & Tarjetas de Puntos"
@@ -1863,126 +1825,404 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 className="h-4 w-4 shrink-0 transition-colors"
                 style={activeMainModule === 'benefits' ? { color: customization.primaryColor } : undefined}
               />
-              {(!sidebarCollapsed || mobileMenuOpen) && (
+              {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
                   <span className="truncate">Beneficios</span>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold">
-                    Puntos
-                  </span>
                 </div>
               )}
             </button>
             )}
           </div>
           )}
-
-          {onNavigateToStore && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={onNavigateToStore}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold text-xs transition-colors ${
-                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center' : ''
-                }`}
-                title="Abrir Tienda Virtual (Web)"
-              >
-                <Globe2 className="h-4 w-4 shrink-0" />
-                {(!sidebarCollapsed || mobileMenuOpen) && (
-                  <span className="truncate">Ver Tienda Virtual</span>
-                )}
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Bottom SaaS Control Dock */}
-        <div className="p-2.5 space-y-2 border-t border-zinc-200/80 dark:border-zinc-800/80">
-          {(!sidebarCollapsed || mobileMenuOpen) ? (
-            <>
-              {/* EDITABLE USER PROFILE CARD (CARD ELEVADA CON BOTÓN DE EDICIÓN Y ACCESO A BOLETAS) */}
-              <div className="saas-card !rounded-2xl p-2.5 space-y-2.5 border border-zinc-200/90 dark:border-zinc-700/80 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="relative shrink-0">
-                      <img
-                        src={currentUser.avatarUrl}
-                        alt={currentUser.name}
-                        className="h-9 w-9 rounded-xl object-cover ring-1 ring-zinc-300 dark:ring-zinc-700 block"
-                      />
-                      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-xs font-bold text-zinc-950 dark:text-white truncate block leading-tight">
-                        {currentUser.name}
-                      </span>
-                      <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate block leading-tight mt-0.5">
-                        DNI: {currentUser.pin} · {currentUser.roleName}
-                      </span>
+        {/* Bottom Single Clean User Profile Card (Opens Rounded Off-Canvas) */}
+        <div className="p-2.5 border-t border-erp-border">
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOffcanvasView('summary');
+              setIsProfileOffcanvasOpen(true);
+              if (mobileMenuOpen) setMobileMenuOpen(false);
+            }}
+            className={`w-full saas-card !rounded-2xl flex items-center gap-2.5 hover:border-erp-border-strong transition-all text-left active:scale-[0.98] ${
+              isSidebarCompact ? 'justify-center p-1.5' : 'p-2'
+            }`}
+            title={`${currentUser.name} · Abrir panel de perfil`}
+            aria-label="Abrir panel de perfil y preferencias"
+          >
+            <div className="relative shrink-0">
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.name}
+                className="h-8 w-8 rounded-xl object-cover ring-1 ring-erp-border block"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-erp-card" />
+            </div>
+            {!isSidebarCompact && (
+              <>
+                <div className="flex-1 min-w-0">
+                  <span className="text-xs font-semibold text-erp-text truncate block leading-tight">
+                    {currentUser.name}
+                  </span>
+                  <span className="text-[10px] text-erp-muted truncate block leading-tight mt-0.5">
+                    {currentUser.roleName}
+                  </span>
+                </div>
+                <ChevronsUpDown className="h-3.5 w-3.5 text-erp-muted shrink-0" />
+              </>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* ROUNDED PROFILE OFF-CANVAS (Summary + Inline Edit Profile, Boleta, Theme, Role Simulator, Logout) */}
+      {isProfileOffcanvasOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex justify-end bg-black/50 backdrop-blur-xs p-2.5 sm:p-4 animate-in fade-in duration-150"
+          onClick={() => setIsProfileOffcanvasOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Perfil de operador"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm h-full bg-erp-card border border-erp-border rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200"
+          >
+            {/* Header */}
+            <div className="p-5 border-b border-erp-border flex items-center justify-between gap-3 shrink-0">
+              {profileOffcanvasView === 'edit' ? (
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setProfileOffcanvasView('summary')}
+                    className="px-2.5 py-1.5 rounded-xl bg-erp-subcard border border-erp-border text-xs font-semibold text-erp-text hover:bg-erp-canvas transition-colors whitespace-nowrap shrink-0"
+                  >
+                    ← Volver
+                  </button>
+                  <h3 className="text-sm font-bold text-erp-text truncate">Editar perfil</h3>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative shrink-0">
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.name}
+                      className="h-12 w-12 rounded-2xl object-cover border border-erp-border block"
+                    />
+                    <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-erp-card" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-erp-text truncate">{currentUser.name}</h3>
+                    <p className="text-xs text-erp-muted truncate">{currentUser.roleName}</p>
+                  </div>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsProfileOffcanvasOpen(false)}
+                aria-label="Cerrar panel de perfil"
+                className="p-2 rounded-xl text-erp-muted hover:text-erp-text hover:bg-erp-subcard transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {profileOffcanvasView === 'edit' ? (
+              /* INLINE EDIT PROFILE FORM INSIDE OFF-CANVAS */
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  updateUser(currentUser);
+                  dispatchToast('Perfil Actualizado', 'Tus datos personales se guardaron correctamente.', 'success');
+                  setProfileOffcanvasView('summary');
+                }}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                <div className="flex-1 overflow-y-auto p-5 space-y-4 sidebar-scroll">
+                  {/* Avatar Picker / Upload / Paste */}
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-erp-subcard border border-erp-border">
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.name}
+                      className="w-14 h-14 rounded-2xl object-cover border border-erp-border shrink-0"
+                    />
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <span className="text-xs font-semibold text-erp-text block">Foto de perfil</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsProfileMediaPickerOpen(true)}
+                          className="saas-btn-secondary px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          <FileImage className="w-3 h-3" />
+                          <span>Galería</span>
+                        </button>
+                        <label className="saas-btn-secondary px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0">
+                          <Upload className="w-3 h-3" />
+                          <span>Subir</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const comp = await compressImageFile(file, {
+                                  maxWidth: 400,
+                                  maxHeight: 400,
+                                  quality: 0.85,
+                                });
+                                updateUser({ ...currentUser, avatarUrl: comp.dataUrl });
+                                dispatchToast('Foto Actualizada', 'Tu foto de perfil se actualizó.', 'success');
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              if (!navigator.clipboard?.read) return;
+                              const items = await navigator.clipboard.read();
+                              for (const it of items) {
+                                const type = it.types.find((t) => t.startsWith('image/'));
+                                if (type) {
+                                  const blob = await it.getType(type);
+                                  const file = new File([blob], `avatar-${Date.now()}.png`, { type });
+                                  const comp = await compressImageFile(file, {
+                                    maxWidth: 400,
+                                    maxHeight: 400,
+                                    quality: 0.85,
+                                  });
+                                  updateUser({ ...currentUser, avatarUrl: comp.dataUrl });
+                                  dispatchToast('Foto Actualizada', 'Foto pegada desde el portapapeles.', 'success');
+                                  return;
+                                }
+                              }
+                            } catch {
+                              dispatchToast('Portapapeles', 'Copia una imagen para pegarla.', 'info');
+                            }
+                          }}
+                          className="saas-btn-secondary px-2.5 py-1 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          <ClipboardIcon className="w-3 h-3" />
+                          <span>Pegar</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setIsEditProfileModalOpen(true)}
-                      title="Editar mis datos personales"
-                      aria-label="Editar perfil de usuario"
-                      className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      <Edit2 className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={logoutSession}
-                      title="Bloquear turno / Cambiar operador"
-                      aria-label="Cerrar o bloquear turno"
-                      className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                    </button>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                        Nombre Completo
+                      </label>
+                      <input
+                        type="text"
+                        value={currentUser.name}
+                        onChange={(e) => setCurrentUser({ ...currentUser, name: e.target.value })}
+                        className="w-full px-3 py-2 text-xs sm:text-sm saas-input"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                          DNI / Documento
+                        </label>
+                        <input
+                          type="text"
+                          disabled
+                          value={currentUser.pin}
+                          className="w-full px-3 py-2 text-xs font-mono saas-input opacity-65"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                          Rol asignado
+                        </label>
+                        <input
+                          type="text"
+                          disabled
+                          value={currentUser.roleName}
+                          className="w-full px-3 py-2 text-xs saas-input opacity-65"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                        Teléfono Móvil
+                      </label>
+                      <input
+                        type="tel"
+                        value={currentUser.phone}
+                        onChange={(e) => setCurrentUser({ ...currentUser, phone: e.target.value })}
+                        className="w-full px-3 py-2 text-xs sm:text-sm saas-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                        Correo Electrónico
+                      </label>
+                      <input
+                        type="email"
+                        value={currentUser.email}
+                        onChange={(e) => setCurrentUser({ ...currentUser, email: e.target.value })}
+                        className="w-full px-3 py-2 text-xs sm:text-sm saas-input"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-erp-muted mb-1">
+                        Fecha de Cumpleaños
+                      </label>
+                      <input
+                        type="date"
+                        value={getEmployeeProfile(currentUser).birthday || '1994-04-18'}
+                        onChange={(e) => updateEmployeeProfile(currentUser.id, { birthday: e.target.value })}
+                        className="w-full px-3 py-2 text-xs font-mono saas-input"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Direct quick-access button to view my internal voucher */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPersonalVoucherOpen(true);
-                    if (mobileMenuOpen) setMobileMenuOpen(false);
-                  }}
-                  className="w-full py-1.5 px-2.5 rounded-xl saas-subcard text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white flex items-center justify-between transition-colors"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Receipt className="h-3 w-3" style={{ color: customization.primaryColor }} />
-                    <span>Mi Boleta & Pagos</span>
-                  </span>
-                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                    S/ {getEmployeeProfile(currentUser).baseSalarySoles.toLocaleString()}
-                  </span>
-                </button>
-              </div>
-
-              {/* Role simulator & Theme toggle dock */}
-              <div className="saas-card !rounded-xl p-2 space-y-2">
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" style={{ color: customization.primaryColor }} />
-                    {(() => {
-                      const realUser = users.find(u => u.id === currentUser.id);
-                      const canSimulateRoles = realUser?.roleId === 'role-admin';
-                      if (!canSimulateRoles) {
-                        return (
-                          <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 truncate">
-                            {currentUser.roleName}
+                <div className="p-4 border-t border-erp-border bg-erp-subcard/60 flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setProfileOffcanvasView('summary')}
+                    className="saas-btn-secondary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Guardar cambios
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                {/* Body: Summary */}
+                <div className="flex-1 overflow-y-auto p-5 space-y-4 sidebar-scroll">
+                  {/* Primary Profile Actions */}
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setProfileOffcanvasView('edit')}
+                      className="w-full p-3.5 rounded-2xl bg-erp-subcard hover:bg-erp-canvas border border-erp-border flex items-center justify-between gap-3 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-erp-card border border-erp-border flex items-center justify-center text-erp-text shrink-0">
+                          <Edit2 className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-erp-text block">
+                            Editar información del perfil
                           </span>
+                          <span className="text-[11px] text-erp-muted block truncate">
+                            Foto, nombre y datos personales
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-erp-card border border-erp-border flex items-center justify-center shrink-0">
+                            <Receipt className="w-4 h-4" style={{ color: customization.primaryColor }} />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-xs font-semibold text-erp-text block">
+                              Mi Boleta &amp; Pagos
+                            </span>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span className="text-[11px] font-mono tabular-nums text-erp-muted font-semibold">
+                                {showSalary
+                                  ? `S/ ${getEmployeeProfile(currentUser).baseSalarySoles.toLocaleString()}`
+                                  : 'S/ ••••'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setShowSalary((v) => !v)}
+                                aria-label={showSalary ? 'Ocultar salario' : 'Mostrar salario'}
+                                className="p-0.5 rounded text-erp-muted hover:text-erp-text"
+                              >
+                                {showSalary ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsProfileOffcanvasOpen(false);
+                            setIsPersonalVoucherOpen(true);
+                          }}
+                          className="saas-btn-primary px-3 py-1.5 text-xs whitespace-nowrap shrink-0"
+                        >
+                          Ver boleta
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Theme Switcher */}
+                  <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border space-y-2.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-erp-muted block">
+                      Apariencia
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-erp-card border border-erp-border">
+                      {([
+                        { id: 'light', label: 'Claro', icon: Sun },
+                        { id: 'dark', label: 'Oscuro', icon: Moon },
+                        { id: 'system', label: 'Auto', icon: Laptop },
+                      ] as const).map((mode) => {
+                        const Icon = mode.icon;
+                        const active = customization.themePreference === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => updateCustomization({ themePreference: mode.id })}
+                            className={`py-2 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                              active ? 'saas-btn-primary' : 'text-erp-muted hover:text-erp-text'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{mode.label}</span>
+                          </button>
                         );
-                      }
-                      return (
+                      })}
+                    </div>
+                  </div>
+
+                  {/* RBAC Role Simulator (Admin only) */}
+                  {(() => {
+                    const realUser = users.find((u) => u.id === currentUser.id);
+                    if (realUser?.roleId !== 'role-admin') return null;
+                    return (
+                      <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border space-y-2">
+                        <label
+                          htmlFor="profile-role-sim"
+                          className="text-[11px] font-semibold uppercase tracking-wider text-erp-muted flex items-center gap-1.5"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" style={{ color: customization.primaryColor }} />
+                          <span>Simular rol RBAC</span>
+                        </label>
                         <select
-                          aria-label="Simular rol RBAC"
+                          id="profile-role-sim"
                           value={currentUser.roleId}
-                          onChange={e => {
-                            const target = roles.find(r => r.id === e.target.value);
+                          onChange={(e) => {
+                            const target = roles.find((r) => r.id === e.target.value);
                             if (target) {
                               setCurrentUser({
                                 ...currentUser,
@@ -1991,95 +2231,38 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                               });
                             }
                           }}
-                          className="w-full text-[11px] font-semibold bg-transparent text-zinc-800 dark:text-zinc-100 focus:outline-none cursor-pointer truncate"
+                          className="w-full px-3 py-2 rounded-xl saas-input text-xs font-semibold cursor-pointer"
                         >
-                          {roles.map(r => (
-                            <option key={r.id} value={r.id} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">
+                          {roles.map((r) => (
+                            <option key={r.id} value={r.id} className="bg-erp-card text-erp-text">
                               {r.name}
                             </option>
                           ))}
                         </select>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="flex items-center bg-zinc-100 dark:bg-zinc-800/90 p-0.5 rounded-lg shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => updateCustomization({ themePreference: 'light' })}
-                      className={`p-1 rounded-md transition-colors ${
-                        customization.themePreference === 'light'
-                          ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-sm'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                      }`}
-                      title="Modo claro"
-                    >
-                      <Sun className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateCustomization({ themePreference: 'dark' })}
-                      className={`p-1 rounded-md transition-colors ${
-                        customization.themePreference === 'dark'
-                          ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-sm'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                      }`}
-                      title="Modo oscuro"
-                    >
-                      <Moon className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateCustomization({ themePreference: 'system' })}
-                      className={`p-1 rounded-md transition-colors ${
-                        customization.themePreference === 'system'
-                          ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-sm'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                      }`}
-                      title="Automático (Sistema)"
-                    >
-                      <Laptop className="h-3 w-3" />
-                    </button>
-                  </div>
+                      </div>
+                    );
+                  })()}
                 </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-col items-center gap-2.5 py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = isDarkResolved ? 'light' : 'dark';
-                  updateCustomization({ themePreference: next });
-                }}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors"
-                title="Cambiar tema"
-              >
-                {isDarkResolved ? (
-                  <Sun className="h-4 w-4 text-amber-400" />
-                ) : (
-                  <Moon className="h-4 w-4" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={logoutSession}
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
-                title="Bloquear turno / Login numérico"
-                aria-label="Bloquear turno"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-              <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.name}
-                className="h-7 w-7 rounded-full object-cover ring-1 ring-zinc-300 dark:ring-zinc-700 block"
-                title={`${currentUser.name} • ${currentUser.roleName}`}
-              />
-            </div>
-          )}
+
+                {/* Footer: Logout */}
+                <div className="p-4 border-t border-erp-border bg-erp-subcard/60 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProfileOffcanvasOpen(false);
+                      logoutSession();
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Cerrar / Bloquear turno</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </aside>
+      )}
 
       {/* 2. HEADERLESS PC INSET WORKSPACE CANVAS */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden lg:pr-2">
@@ -2150,20 +2333,75 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
         {/* ELEVATED SAAS MAIN SURFACE (1600PX WORKSPACE) */}
         <main
-          className={`flex-1 min-h-0 w-full min-w-0 erp-canvas-surface lg:rounded-2xl lg:border lg:border-zinc-200/90 dark:lg:border-zinc-800 lg:shadow-sm ${
+          className={`flex-1 min-h-0 w-full min-w-0 erp-canvas-surface lg:rounded-2xl lg:border lg:border-erp-border lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:lg:shadow-none flex flex-col ${
             activeMainModule === 'inbox' || activeMainModule === 'delivery'
               ? 'overflow-hidden'
-              : 'saas-scroll'
+              : 'overflow-hidden'
           }`}
         >
+          {/* DESKTOP BREADCRUMB BAR (Maydin / Wallbox clean inset header) */}
+          {activeMainModule !== 'pos' && activeMainModule !== 'kiosk' && activeMainModule !== 'kitchen' && (
+            <div className="hidden lg:flex items-center justify-between h-11 px-5 xl:px-8 border-b border-erp-border shrink-0 bg-erp-canvas/80">
+              <div className="flex items-center gap-2 text-xs min-w-0">
+                <span className="text-erp-muted font-medium truncate max-w-[200px]">
+                  {customization.appName}
+                </span>
+                <span className="text-erp-muted/40 select-none">/</span>
+                <span className="font-semibold text-erp-text truncate">
+                  {MODULE_MOBILE_LABELS[activeMainModule]}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-erp-muted px-2 py-1 rounded-lg bg-erp-subcard border border-erp-border">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>En vivo</span>
+                </span>
+                {onNavigateToStore && (
+                  <button
+                    type="button"
+                    onClick={onNavigateToStore}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-erp-muted hover:text-erp-text bg-erp-subcard hover:bg-erp-card border border-erp-border transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Globe2 className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
+                    <span>Tienda</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsNotificationsOpen(true)}
+                  aria-label="Abrir centro de notificaciones"
+                  className="relative inline-flex items-center justify-center h-7 w-7 rounded-lg text-erp-muted hover:text-erp-text bg-erp-subcard hover:bg-erp-card border border-erp-border transition-colors shrink-0"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  {totalBellBadge > 0 && (
+                    <span
+                      style={{ backgroundColor: customization.primaryColor }}
+                      className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-black text-white flex items-center justify-center tabular-nums leading-none"
+                    >
+                      {totalBellBadge > 99 ? '99+' : totalBellBadge}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`flex-1 min-h-0 w-full ${
+              activeMainModule === 'inbox' || activeMainModule === 'delivery'
+                ? 'overflow-hidden p-0 lg:p-3'
+                : 'saas-scroll'
+            }`}
+          >
           <div
             className={
               activeMainModule === 'inbox' || activeMainModule === 'delivery'
-                ? 'w-full h-full p-0 lg:p-3'
-                : `max-w-[1600px] mx-auto w-full px-3 pt-4 sm:px-5 sm:pt-5 lg:px-5 lg:py-5 xl:px-8 xl:py-7 ${
+                ? 'w-full h-full'
+                : `max-w-[1600px] mx-auto w-full px-3 pt-4 sm:px-5 sm:pt-5 lg:px-5 lg:py-5 xl:px-8 xl:py-6 ${
                     activeMainModule !== 'pos'
-                      ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-5'
-                      : 'pb-24 lg:pb-5'
+                      ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:pb-6'
+                      : 'pb-24 lg:pb-6'
                   }`
             }
           >
@@ -2181,7 +2419,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   </p>
                 </div>
               ) : activeMainModule === 'dashboard' ? (
-                <DashboardView onNavigateToSettings={() => setActiveMainModule('settings')} />
+                <DashboardView
+                  onNavigateToSettings={() => setActiveMainModule('settings')}
+                  onNavigateToModule={(mod) => setActiveMainModule(mod)}
+                />
               ) : activeMainModule === 'hr' ? (
                 <HRModuleView />
               ) : activeMainModule === 'pos' ? (
@@ -2203,16 +2444,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <ClientsCRMView />
               ) : activeMainModule === 'benefits' ? (
                 <BenefitsModuleView />
-              ) : activeMainModule === 'marketing' ? (
-                <MarketingModuleView />
+              ) : activeMainModule === 'marketing' || activeMainModule === 'whatsapp' ? (
+                <MarketingModuleView
+                  initialTab={activeMainModule === 'whatsapp' ? 'whatsapp' : marketingInitialTab}
+                  onOpenInbox={() => setActiveMainModule('inbox')}
+                />
               ) : activeMainModule === 'inbox' ? (
                 <OmnichannelInboxView
-                  onOpenWhatsAppBot={() => setActiveMainModule('whatsapp')}
+                  onOpenWhatsAppBot={() => {
+                    setMarketingInitialTab('whatsapp');
+                    setActiveMainModule('marketing');
+                  }}
                   onMobilePaneChange={setInboxMobilePane}
-                />
-              ) : activeMainModule === 'whatsapp' ? (
-                <WhatsAppModuleView
-                  onOpenInbox={() => setActiveMainModule('inbox')}
                 />
               ) : activeMainModule === 'products' ? (
                 <ProductCatalogView />
@@ -2222,14 +2465,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <PagesModuleView />
               ) : activeMainModule === 'inventory' ? (
                 <InventoryModuleView />
-              ) : activeMainModule === 'finance' ? (
-                <FinanceModuleView />
-              ) : activeMainModule === 'billing' ? (
-                <BillingModuleView />
+              ) : activeMainModule === 'finance' || activeMainModule === 'billing' ? (
+                <FinanceModuleView
+                  initialTab={activeMainModule === 'billing' ? 'facturacion' : undefined}
+                />
               ) : (
                 <SettingsView />
               )}
             </Suspense>
+          </div>
           </div>
         </main>
       </div>
@@ -2256,7 +2500,6 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
           badge?: number;
         }[] = [
           ...(canDashboard ? [{ id: 'dashboard' as MainModuleId, label: 'Inicio', icon: LayoutDashboard }] : []),
-          ...(canPos ? [{ id: 'pos' as MainModuleId, label: 'POS', icon: Pizza }] : []),
           ...(canOrders
             ? [{
                 id: 'orders' as MainModuleId,
@@ -2265,7 +2508,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 badge: pendingOrdersBadge > 0 ? pendingOrdersBadge : undefined,
               }]
             : []),
-          ...(canKitchen
+          ...(canPos
+            ? [{ id: 'pos' as MainModuleId, label: 'POS', icon: Pizza }]
+            : canKitchen
             ? [{ id: 'kitchen' as MainModuleId, label: 'Cocina', icon: Flame }]
             : canDelivery
             ? [{ id: 'delivery' as MainModuleId, label: 'Ruta', icon: Bike }]
@@ -2282,7 +2527,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         return (
           <nav
             aria-label="Navegación rápida móvil"
-            className="lg:hidden fixed bottom-0 inset-x-0 z-30 erp-mobile-safe-bottom bg-erp-card/95 backdrop-blur-xl border-t border-erp-border shadow-[0_-8px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-30 erp-mobile-safe-bottom bg-erp-card/95 backdrop-blur-xl border-t border-erp-border shadow-[0_-4px_20px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.4)]"
           >
             <div className="grid grid-flow-col auto-cols-fr items-center px-2 pt-1.5">
               {navItems.map(item => {
@@ -2299,29 +2544,29 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                         setActiveMainModule(item.id);
                       }
                     }}
-                    className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-2xl text-[10px] transition-all active:scale-95 ${
+                    className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] transition-all active:scale-95 ${
                       isActive
-                        ? 'font-bold text-zinc-950 dark:text-white'
-                        : 'font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                        ? 'font-semibold text-erp-text'
+                        : 'font-medium text-erp-muted hover:text-erp-text'
                     }`}
                   >
                     <span
-                      className={`relative flex items-center justify-center w-9 h-6 rounded-full transition-colors ${
-                        isActive ? 'bg-zinc-900/10 dark:bg-white/15' : ''
+                      className={`relative flex items-center justify-center w-10 h-6 rounded-full transition-colors ${
+                        isActive ? 'bg-erp-subcard border border-erp-border' : ''
                       }`}
                       style={isActive ? { color: customization.primaryColor } : undefined}
                     >
                       <Icon className="w-[18px] h-[18px]" />
                       {typeof item.badge === 'number' && (
                         <span
-                          className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full text-white text-[9px] font-black flex items-center justify-center tabular-nums shadow-xs"
+                          className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full text-white text-[9px] font-bold flex items-center justify-center tabular-nums"
                           style={{ backgroundColor: customization.primaryColor }}
                         >
                           {item.badge > 99 ? '99+' : item.badge}
                         </span>
                       )}
                     </span>
-                    <span className="truncate max-w-[64px]">{item.label}</span>
+                    <span className="truncate max-w-[68px]">{item.label}</span>
                   </button>
                 );
               })}

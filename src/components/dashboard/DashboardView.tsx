@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
+import { useRBAC } from '../../context/RBACContext';
 import { TabId } from '../../types/settings';
-import { FilterBar, PageHeader, StatusBadge } from '../common/DesignPrimitives';
+import { StatusDot, StatusTone } from '../common/DesignPrimitives';
 import {
   Pizza,
   Clock,
@@ -10,7 +11,6 @@ import {
   Flame,
   ArrowUpRight,
   Store,
-  DollarSign,
   SlidersHorizontal,
   ChevronRight,
   Bell,
@@ -18,16 +18,28 @@ import {
   Bot,
   Palette,
   Globe2,
-  MapPin,
-  UserCheck,
-  Thermometer,
+  PackagePlus,
 } from 'lucide-react';
+import type { MainModuleId } from '../MainLayout';
 
 interface DashboardViewProps {
   onNavigateToSettings: (tab?: TabId) => void;
+  onNavigateToModule?: (module: MainModuleId) => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettings }) => {
+function getGreetingByHour(hour: number): string {
+  if (hour < 12) return 'Buenos días';
+  if (hour < 19) return 'Buenas tardes';
+  return 'Buenas noches';
+}
+
+const HOUR_SLOTS = ['12h', '13h', '14h', '15h', '16h', '17h', '18h', '19h', '20h', '21h'];
+const BASE_BAR_WEIGHTS = [0.05, 0.08, 0.11, 0.09, 0.10, 0.11, 0.12, 0.13, 0.12, 0.09];
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  onNavigateToSettings,
+  onNavigateToModule,
+}) => {
   const {
     customization,
     activeTenant,
@@ -38,48 +50,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
     setActiveTab,
     users,
   } = useSettings();
+  const { currentUser } = useRBAC();
+  const { orders } = useOrderCatalog();
+
+  const [orderQuickFilter, setOrderQuickFilter] = useState<'all' | 'kitchen' | 'route'>('all');
+  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
 
   const jumpToTab = (tab: TabId) => {
     setActiveTab(tab);
     onNavigateToSettings(tab);
   };
 
-  const { orders } = useOrderCatalog();
-
   const scopedOrders = useMemo(() => {
-    return orders.filter(o => {
+    return orders.filter((o) => {
       if (branchScope === 'consolidated') return true;
       return o.tenantId === activeTenant.id;
     });
   }, [orders, branchScope, activeTenant.id]);
 
-  const validOrders = useMemo(() => {
-    return scopedOrders.filter(o => o.status !== 'cancelado');
-  }, [scopedOrders]);
+  const validOrders = useMemo(
+    () => scopedOrders.filter((o) => o.status !== 'cancelado'),
+    [scopedOrders]
+  );
 
-  const liveOrdersSales = useMemo(() => {
-    return validOrders.reduce((acc, o) => acc + o.total, 0);
-  }, [validOrders]);
+  const liveOrdersSales = useMemo(
+    () => validOrders.reduce((acc, o) => acc + o.total, 0),
+    [validOrders]
+  );
 
-  const livePizzasCount = useMemo(() => {
-    return validOrders.reduce((acc, o) => {
-      return acc + (o.items || []).reduce((iAcc, item) => iAcc + item.quantity, 0);
-    }, 0);
-  }, [validOrders]);
+  const paidOrdersSales = useMemo(
+    () =>
+      validOrders
+        .filter((o) => o.paymentStatus === 'pagado' || o.status === 'entregado')
+        .reduce((acc, o) => acc + o.total, 0),
+    [validOrders]
+  );
+
+  const pendingOrdersSales = Math.max(0, liveOrdersSales - paidOrdersSales);
+
+  const livePizzasCount = useMemo(
+    () =>
+      validOrders.reduce(
+        (acc, o) => acc + (o.items || []).reduce((iAcc, item) => iAcc + item.quantity, 0),
+        0
+      ),
+    [validOrders]
+  );
 
   const totalSalesToday = currentBranchProfile.salesTodaySoles + liveOrdersSales;
   const totalPizzasToday = currentBranchProfile.pizzasToday + livePizzasCount;
+  const paidTotalToday = currentBranchProfile.salesTodaySoles + paidOrdersSales;
+  const avgTicket =
+    validOrders.length > 0
+      ? liveOrdersSales / validOrders.length
+      : totalPizzasToday > 0
+      ? totalSalesToday / Math.max(1, Math.round(totalPizzasToday / 1.8))
+      : 0;
+
+  const branchDailyGoal = 6500;
+  const dailyGoalSoles =
+    branchScope === 'consolidated' ? Math.max(12000, tenants.length * branchDailyGoal) : branchDailyGoal;
+  const goalProgressPct = Math.min(199, Math.round((totalSalesToday / dailyGoalSoles) * 100));
+
+  // Barras por hora con etiquetas X, monto estimado y leyenda clara (regular vs. horas pico 19h-21h)
+  const salesBars = useMemo(() => {
+    const maxWeight = Math.max(...BASE_BAR_WEIGHTS);
+    return HOUR_SLOTS.map((label, idx) => {
+      const weight = BASE_BAR_WEIGHTS[idx];
+      const amountSoles = Math.round(totalSalesToday * weight);
+      const heightPct = Math.max(16, Math.min(100, Math.round((weight / maxWeight) * 94)));
+      return {
+        id: idx,
+        label,
+        amountSoles,
+        heightPct,
+        isPeak: idx >= 7, // 19h, 20h, 21h
+      };
+    });
+  }, [totalSalesToday]);
 
   const [nowMs] = useState(() => Date.now());
+  const greeting = getGreetingByHour(new Date(nowMs).getHours());
+  const firstName = (currentUser?.name || 'Equipo').split(' ')[0];
 
   const liveOrdersKdsStream = useMemo(() => {
     if (scopedOrders.length === 0) return currentBranchProfile.liveOrders;
 
     return scopedOrders
-      .filter(o => o.status !== 'cancelado')
-      .slice(0, 10)
-      .map(o => {
-        const tenant = tenants.find(t => t.id === o.tenantId);
+      .filter((o) => o.status !== 'cancelado')
+      .slice(0, 12)
+      .map((o) => {
+        const tenant = tenants.find((t) => t.id === o.tenantId);
         const branchName = tenant ? tenant.name.replace('Gastro - ', '') : 'Principal';
 
         let statusStr = 'Preparación';
@@ -89,105 +150,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
         else if (o.status === 'entregado') statusStr = 'Entregado';
 
         const diffMin = Math.max(1, Math.round((nowMs - new Date(o.createdAt).getTime()) / 60000));
-        const itemsSummary = (o.items || []).map(i => `${i.quantity}x ${i.productName}`).join(' · ');
+        const itemsSummary = (o.items || []).map((i) => `${i.quantity}x ${i.productName}`).join(' · ');
 
         return {
           id: o.orderNumber.replace(/\D/g, ''),
-          customer: o.customerName || (o.tableNumber ? `Mesa ${o.tableNumber}` : 'Cliente Mostrador'),
+          customer: o.customerName || (o.tableNumber ? `Mesa ${o.tableNumber}` : 'Mostrador'),
           branchName,
           items: itemsSummary,
           totalSoles: o.total,
           status: statusStr,
-          timeAgo: `hace ${diffMin}m`,
+          timeAgo: `${diffMin}m`,
         };
       });
   }, [scopedOrders, tenants, currentBranchProfile.liveOrders, nowMs]);
 
+  const filteredLiveOrders = useMemo(() => {
+    if (orderQuickFilter === 'all') return liveOrdersKdsStream.slice(0, 8);
+    if (orderQuickFilter === 'kitchen') {
+      return liveOrdersKdsStream
+        .filter((o) => o.status === 'En horno' || o.status === 'Preparación' || o.status === 'Empaque')
+        .slice(0, 8);
+    }
+    return liveOrdersKdsStream.filter((o) => o.status === 'En ruta').slice(0, 8);
+  }, [liveOrdersKdsStream, orderQuickFilter]);
+
   const activeUsersInScope =
     branchScope === 'consolidated'
-      ? users.filter(u => u.status === 'active').length
+      ? users.filter((u) => u.status === 'active').length
       : users.filter(
-          u =>
+          (u) =>
             u.status === 'active' &&
             (!u.branchIds ||
               u.branchIds.includes('all') ||
               u.branchIds.includes(activeTenant.id))
         ).length;
 
-  const kpis = [
-    {
-      title: branchScope === 'consolidated' ? 'Ventas consolidadas hoy' : 'Ventas netas local hoy',
-      value: `S/ ${totalSalesToday.toLocaleString('es-PE', {
-        minimumFractionDigits: 2,
-      })}`,
-      change: currentBranchProfile.salesGrowthPct,
-      positive: true,
-      subtitle:
-        branchScope === 'consolidated'
-          ? `Suma de ${tenants.length} locales activos (${validOrders.length} pedidos)`
-          : `Encargado: ${currentBranchProfile.managerName} (${validOrders.length} pedidos)`,
-      icon: DollarSign,
-      progress: Math.min(95, Math.round((totalSalesToday / 9000) * 100)),
-    },
-    {
-      title: 'Pizzas despachadas',
-      value: `${totalPizzasToday}`,
-      change: `${activeUsersInScope} en turno`,
-      positive: true,
-      subtitle: currentBranchProfile.activeOvens,
-      icon: Pizza,
-      progress: Math.min(92, Math.round((totalPizzasToday / 220) * 100)),
-    },
-    {
-      title: 'Horno de piedra & KDS',
-      value: `${currentBranchProfile.avgOvenMinutes} min`,
-      change: `${currentBranchProfile.ovenTempC}°C`,
-      positive: currentBranchProfile.avgOvenMinutes <= 12,
-      subtitle: 'Temperatura y cocción promedio',
-      icon: Clock,
-      progress: Math.max(40, Math.round(100 - (currentBranchProfile.avgOvenMinutes - 8) * 12)),
-    },
-    {
-      title: 'Estado de almacén',
-      value:
-        currentBranchProfile.stockAlertsCount === 0
-          ? 'Óptimo'
-          : `${currentBranchProfile.stockAlertsCount} alerta(s)`,
-      change: currentBranchProfile.stockAlertsCount === 0 ? '100% OK' : 'Reponer',
-      positive: currentBranchProfile.stockAlertsCount === 0,
-      subtitle: currentBranchProfile.stockAlertSummary,
-      icon: AlertTriangle,
-      progress: currentBranchProfile.stockAlertsCount === 0 ? 96 : 38,
-    },
-  ];
+  const operationalHealthPct = useMemo(() => {
+    const ovenScore = currentBranchProfile.avgOvenMinutes <= 12 ? 100 : 78;
+    const stockScore = currentBranchProfile.stockAlertsCount === 0 ? 100 : 68;
+    return Math.round(ovenScore * 0.6 + stockScore * 0.4);
+  }, [currentBranchProfile.avgOvenMinutes, currentBranchProfile.stockAlertsCount]);
 
-  const getOrderBadge = (status: string) => {
+  const getOrderTone = (status: string): StatusTone => {
     switch (status) {
       case 'En horno':
-        return {
-          dot: 'bg-amber-500',
-          badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-amber-500/30',
-        };
       case 'Preparación':
-        return {
-          dot: 'bg-orange-500',
-          badge: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 ring-orange-500/30',
-        };
+        return 'warning';
       case 'Empaque':
-        return {
-          dot: 'bg-sky-500',
-          badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-sky-500/30',
-        };
       case 'En ruta':
-        return {
-          dot: 'bg-indigo-500',
-          badge: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-indigo-500/30',
-        };
+        return 'info';
       default:
-        return {
-          dot: 'bg-emerald-500',
-          badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-500/30',
-        };
+        return 'success';
     }
   };
 
@@ -197,232 +210,436 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
     desc: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'appearance', label: 'Design System', desc: 'Contraste dual, fondos y escala', icon: Palette },
-    { id: 'dialogs', label: 'Toasts 3D y Modales', desc: 'Isla dinámica y estilos de aviso', icon: Bell },
-    { id: 'roles', label: 'Matriz RBAC', desc: 'Tabla ágil de 13 módulos ERP', icon: ShieldCheck },
-    { id: 'connections', label: 'Gemini AI', desc: 'Predicción de demanda por local', icon: Bot },
+    { id: 'appearance', label: 'Apariencia y Tema', desc: 'Contraste dual, fondos y escala', icon: Palette },
+    { id: 'dialogs', label: 'Toasts y Modales', desc: 'Estilos de avisos y confirmaciones', icon: Bell },
+    { id: 'roles', label: 'Matriz RBAC', desc: 'Permisos por rol y sucursal', icon: ShieldCheck },
+    { id: 'connections', label: 'Gemini AI', desc: 'Asistente inteligente y catálogo', icon: Bot },
   ];
 
   const maxBranchSales = Math.max(
     1,
-    ...tenants.map(t => t.operations?.salesTodaySoles || 1000)
+    ...tenants.map((t) => t.operations?.salesTodaySoles || 1000)
   );
 
-  return (
-    <div className="w-full space-y-6 animate-in fade-in duration-200">
-      {/* Top Row: Context Header + Quick Multisucursal Switcher */}
-      <PageHeader
-        title={
-          branchScope === 'consolidated'
-            ? 'Centro de Comando Multisucursal'
-            : `Operación en Vivo — ${activeTenant.name.replace('Gastro - ', '')}`
-        }
-        subtitle={
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span>{currentBranchProfile.address}</span>
-          </span>
-        }
-        badge={
-          <StatusBadge
-            tone="success"
-            withDot
-            label={
-              branchScope === 'consolidated'
-                ? 'Vista Consolidada Corporativa'
-                : activeTenant.name
-            }
-          />
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => onNavigateToSettings()}
-            className="saas-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Configurar Plataforma
-          </button>
-        }
-      />
+  const activeBranchShort =
+    branchScope === 'consolidated'
+      ? `Consolidado (${tenants.length} locales)`
+      : activeTenant.name.replace('Gastro - ', '');
 
-      {/* Interactive Multi-Branch Filter Strip (Instant Switching!) */}
-      <FilterBar
-        actions={
-          <div className="flex items-center gap-3 px-2 text-xs text-erp-muted shrink-0">
-            <span className="inline-flex items-center gap-1.5">
-              <UserCheck className="h-3.5 w-3.5" />
-              {currentBranchProfile.managerName}
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-erp-text">
-              <Thermometer className="h-3.5 w-3.5 text-brand-500" />
-              {currentBranchProfile.ovenTempC}°C
-            </span>
-          </div>
-        }
-      >
-        <span className="text-xs font-medium text-erp-muted px-2">
-          Sucursal activa
-        </span>
+  return (
+    <div className="w-full space-y-4 sm:space-y-6 animate-in fade-in duration-200">
+      {/* 1. COMPACT GREETING HEADER */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-erp-text truncate">
+            {greeting}, {firstName}
+          </h1>
+          <p className="mt-0.5 text-xs sm:text-sm text-erp-muted truncate">
+            {branchScope === 'branch' && currentBranchProfile.address
+              ? currentBranchProfile.address
+              : `${activeBranchShort} · Resumen operativo en tiempo real`}
+          </p>
+        </div>
 
         <button
           type="button"
+          onClick={() => jumpToTab('appearance')}
+          className="saas-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold shrink-0 active:scale-95"
+          aria-label="Personalizar vista"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Personalizar vista</span>
+        </button>
+      </header>
+
+      {/* 2. UNIFIED SINGLE-ROW HORIZONTAL BRANCH STRIP (sin datos duplicados de encargado/horno) */}
+      <div
+        className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none"
+        style={{ scrollSnapType: 'x proximity', WebkitOverflowScrolling: 'touch' }}
+      >
+        <button
+          type="button"
           onClick={() => switchTenant('consolidated')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-            branchScope === 'consolidated' ? 'saas-option-active' : 'saas-option'
+          style={{ scrollSnapAlign: 'start' }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
+            branchScope === 'consolidated'
+              ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 font-semibold'
+              : 'bg-erp-card text-erp-muted border-erp-border hover:text-erp-text font-medium'
           }`}
         >
-          <Globe2 className={`h-3.5 w-3.5 ${branchScope === 'consolidated' ? 'text-brand-500' : 'text-erp-muted'}`} />
-          Todas las Sedes ({tenants.length})
+          <Globe2 className="h-3.5 w-3.5 shrink-0" />
+          <span>Todas ({tenants.length})</span>
         </button>
 
-        {tenants.map(t => {
+        {tenants.map((t) => {
           const active = branchScope === 'branch' && t.id === activeTenant.id;
+          const shortName = t.name.replace('Gastro - ', '').replace('Local ', '');
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => switchTenant(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                active ? 'saas-option-active' : 'saas-option'
+              style={{ scrollSnapAlign: 'start' }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
+                active
+                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 font-semibold'
+                  : 'bg-erp-card text-erp-muted border-erp-border hover:text-erp-text font-medium'
               }`}
             >
-              <Store className={`h-3.5 w-3.5 ${active ? 'text-brand-500' : 'text-erp-muted'}`} />
-              {t.name.replace('Gastro - ', '')}
+              <Store className="h-3 w-3 shrink-0 opacity-75" />
+              <span>{shortName}</span>
             </button>
-          );
-        })}
-      </FilterBar>
-
-      {/* SaaS Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {kpis.map((kpi, idx) => {
-          const Icon = kpi.icon;
-          return (
-            <div
-              key={idx}
-              className="group saas-card hover:border-brand-500/40 p-4 sm:p-5 transition-colors flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-erp-muted truncate">
-                  {kpi.title}
-                </span>
-                <Icon className="h-4 w-4 text-erp-muted group-hover:text-brand-500 transition-colors shrink-0" />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                  <span className="text-xl sm:text-2xl font-bold tracking-tight text-erp-text tabular-nums">
-                    {kpi.value}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset tabular-nums whitespace-nowrap ${
-                      kpi.positive
-                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-emerald-500/25'
-                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-amber-500/25'
-                    }`}
-                  >
-                    {kpi.positive && <ArrowUpRight className="h-3 w-3" />}
-                    {kpi.change}
-                  </span>
-                </div>
-
-                <span className="text-xs text-erp-muted block truncate">
-                  {kpi.subtitle}
-                </span>
-              </div>
-            </div>
           );
         })}
       </div>
 
-      {/* Main Bento Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 xl:gap-6 items-start">
-        {/* Live Kitchen / POS Stream per Branch */}
-        <div className="lg:col-span-7 xl:col-span-8 saas-card overflow-hidden">
-          <div className="px-5 py-4 border-b border-erp-border flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <Flame className="h-4 w-4 text-brand-500" />
-              <h2 className="text-sm font-semibold text-erp-text">
-                Comandas KDS en vivo —{' '}
-                {branchScope === 'consolidated'
-                  ? 'Todas las Sucursales'
-                  : activeTenant.name.replace('Gastro - ', '')}
-              </h2>
+      {/* 3. HERO BENTO ROW: VENTAS PROTAGONISTA + SALUD OPERATIVA */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5">
+        {/* Protagonist Revenue Card */}
+        <section className="lg:col-span-7 xl:col-span-8 saas-card p-4 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-erp-muted">
+                  {branchScope === 'consolidated' ? 'Ventas consolidadas hoy' : 'Ventas netas hoy'}
+                </span>
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  <ArrowUpRight className="h-3 w-3" />
+                  {currentBranchProfile.salesGrowthPct}
+                </span>
+              </div>
+              <div className="text-3xl sm:text-4xl font-bold tracking-tight text-erp-text tabular-nums">
+                S/ {totalSalesToday.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </div>
+              <p className="text-xs text-erp-muted tabular-nums">
+                Meta diaria S/ {dailyGoalSoles.toLocaleString('es-PE')} · {goalProgressPct}% alcanzado
+              </p>
             </div>
-            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
-              Yape Local: {currentBranchProfile.yapeNumber}
+
+            <div className="hidden sm:flex flex-col items-end text-right shrink-0">
+              <span className="text-[11px] text-erp-muted">Encargado en turno</span>
+              <span className="text-xs font-semibold text-erp-text">
+                {currentBranchProfile.managerName}
+              </span>
+            </div>
+          </div>
+
+          {/* Bar Chart with X-axis hours, Y-axis goal hint, interactive tooltip & legend */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-erp-muted">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-xs bg-zinc-300 dark:bg-white/15" />
+                  <span>Turno regular</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-xs"
+                    style={{ backgroundColor: customization.primaryColor }}
+                  />
+                  <span>Horas pico (19h–21h)</span>
+                </span>
+              </div>
+              <span className="font-mono text-[10px] tabular-nums">
+                {hoveredBarIdx !== null
+                  ? `${salesBars[hoveredBarIdx].label}: S/ ${salesBars[hoveredBarIdx].amountSoles.toLocaleString('es-PE')}`
+                  : `Ritmo por hora`}
+              </span>
+            </div>
+
+            <div className="relative pt-3">
+              <div
+                className="absolute inset-x-0 top-4 border-t border-dashed border-erp-border-strong/70 pointer-events-none"
+                aria-hidden="true"
+              />
+              <div className="grid grid-cols-10 items-end gap-1.5 sm:gap-2.5 h-24">
+                {salesBars.map((bar) => (
+                  <button
+                    key={bar.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredBarIdx(bar.id)}
+                    onMouseLeave={() => setHoveredBarIdx(null)}
+                    onFocus={() => setHoveredBarIdx(bar.id)}
+                    onBlur={() => setHoveredBarIdx(null)}
+                    title={`${bar.label} — S/ ${bar.amountSoles.toLocaleString('es-PE')}`}
+                    className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
+                  >
+                    <div
+                      className={`w-full rounded-t-md transition-all duration-200 ${
+                        hoveredBarIdx === bar.id ? 'opacity-100 ring-2 ring-brand-500/30' : 'opacity-90 group-hover:opacity-100'
+                      }`}
+                      style={{
+                        height: `${bar.heightPct}%`,
+                        backgroundColor: bar.isPeak ? customization.primaryColor : undefined,
+                      }}
+                    >
+                      {!bar.isPeak && (
+                        <div className="w-full h-full rounded-t-md bg-zinc-200/90 dark:bg-white/12 group-hover:bg-zinc-300 dark:group-hover:bg-white/20 transition-colors" />
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-10 gap-1.5 sm:gap-2.5 mt-1.5">
+                {salesBars.map((bar) => (
+                  <span
+                    key={bar.id}
+                    className={`text-[10px] font-mono tabular-nums text-center ${
+                      hoveredBarIdx === bar.id ? 'text-erp-text font-semibold' : 'text-erp-muted'
+                    }`}
+                  >
+                    {bar.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Financial Breakdown */}
+          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-erp-border">
+            <div className="min-w-0">
+              <StatusDot tone="success" label="Cobrado" className="text-[11px] text-erp-muted" />
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+                S/ {paidTotalToday.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <StatusDot tone="warning" label="Pendiente" className="text-[11px] text-erp-muted" />
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+                S/ {pendingOrdersSales.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <StatusDot tone="neutral" label="Ticket prom." className="text-[11px] text-erp-muted" />
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+                S/ {avgTicket.toFixed(0)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Operational Health Compact Card */}
+        <section className="lg:col-span-5 xl:col-span-4 saas-card p-4 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-erp-muted">Salud operativa</span>
+              <StatusDot
+                tone={currentBranchProfile.stockAlertsCount === 0 ? 'success' : 'warning'}
+                label={currentBranchProfile.stockAlertsCount === 0 ? 'Óptimo' : 'Atención'}
+              />
+            </div>
+
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-erp-text tabular-nums">
+                {operationalHealthPct}%
+              </span>
+              <span className="text-xs text-erp-muted">SLA cocina y stock</span>
+            </div>
+
+            <div className="h-1.5 w-full rounded-full bg-erp-subcard overflow-hidden">
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${operationalHealthPct}%`,
+                  backgroundColor: customization.primaryColor,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* 3 Clean Actionable Metric Rows */}
+          <div className="divide-y divide-erp-border border-t border-erp-border pt-1">
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Pizza className="h-4 w-4 text-erp-muted shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-medium text-erp-text block">Pizzas despachadas</span>
+                  <span className="text-[11px] text-erp-muted block truncate">
+                    {currentBranchProfile.activeOvens}
+                  </span>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-sm font-bold text-erp-text tabular-nums block">
+                  {totalPizzasToday}
+                </span>
+                <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {activeUsersInScope} en turno
+                </span>
+              </div>
+            </div>
+
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Clock className="h-4 w-4 text-erp-muted shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-medium text-erp-text block">Horno &amp; KDS</span>
+                  <span className="text-[11px] text-erp-muted block">Tiempo promedio</span>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-sm font-bold text-erp-text tabular-nums block">
+                  {currentBranchProfile.avgOvenMinutes} min
+                </span>
+                <span className="text-[10px] font-mono text-erp-muted tabular-nums">
+                  {currentBranchProfile.ovenTempC}°C
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle
+                  className={`h-4 w-4 shrink-0 ${
+                    currentBranchProfile.stockAlertsCount > 0 ? 'text-amber-500' : 'text-erp-muted'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="text-xs font-medium text-erp-text block">Almacén</span>
+                  <span className="text-[11px] text-erp-muted block truncate">
+                    {currentBranchProfile.stockAlertSummary}
+                  </span>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                {currentBranchProfile.stockAlertsCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToModule?.('inventory')}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 active:scale-95"
+                  >
+                    <PackagePlus className="w-3.5 h-3.5" />
+                    <span>Reponer stock</span>
+                  </button>
+                ) : (
+                  <>
+                    <span className="text-sm font-bold text-erp-text tabular-nums block">100%</span>
+                    <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      Todo en orden
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* 4. LOWER BENTO: INTERACTIVE LIVE ORDERS FEED + BRANCH RANKING & SHORTCUTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+        {/* Live Orders Feed (Filterable + Clickable) */}
+        <div className="lg:col-span-7 xl:col-span-8 saas-card overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-erp-border flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Flame className="h-4 w-4 text-brand-500 shrink-0" />
+              <h2 className="text-sm font-semibold text-erp-text truncate">Comandas en vivo</h2>
+              <div className="flex items-center gap-1 ml-1">
+                {([
+                  { id: 'all', label: 'Todas' },
+                  { id: 'kitchen', label: 'Cocina' },
+                  { id: 'route', label: 'Ruta' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOrderQuickFilter(tab.id)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      orderQuickFilter === tab.id
+                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-semibold'
+                        : 'text-erp-muted hover:text-erp-text hover:bg-erp-subcard'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <span className="text-[11px] font-mono text-erp-muted tabular-nums whitespace-nowrap">
+              Yape: {currentBranchProfile.yapeNumber}
             </span>
           </div>
 
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {liveOrdersKdsStream.map((order, idx) => {
-              const badgeInfo = getOrderBadge(order.status);
-              return (
-                <div
+          <div className="divide-y divide-erp-border">
+            {filteredLiveOrders.length === 0 ? (
+              <div className="px-5 py-10 text-center text-xs text-erp-muted">
+                No hay comandas en esta categoría ahora mismo.
+              </div>
+            ) : (
+              filteredLiveOrders.map((order, idx) => (
+                <button
                   key={`${order.branchName}-${order.id}-${idx}`}
-                  className="px-5 py-3.5 hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  type="button"
+                  onClick={() => onNavigateToModule?.('orders')}
+                  className="w-full px-4 sm:px-5 py-3 erp-row-hover flex items-center justify-between gap-3 text-left transition-colors active:opacity-80"
                 >
-                  <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                    <span className="font-mono text-xs font-medium text-zinc-700 dark:text-zinc-200 saas-subcard px-2 py-1 rounded-md shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono text-[11px] font-semibold text-erp-text bg-erp-subcard border border-erp-border px-2 py-1 rounded-lg shrink-0 tabular-nums">
                       #{order.id}
                     </span>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-semibold text-erp-text truncate">
                           {order.customer}
                         </span>
-                        <span className="text-xs font-normal px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 shrink-0">
-                          {order.branchName}
+                        <span className="hidden sm:inline-block text-[11px] text-erp-muted truncate">
+                          · {order.branchName}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate mt-0.5">
-                        {order.items}
-                      </p>
+                      <p className="text-xs text-erp-muted truncate mt-0.5">{order.items}</p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                    <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
-                      {order.timeAgo}
-                    </span>
-                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums w-24 text-right">
-                      S/ {order.totalSoles.toFixed(2)}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ring-1 ring-inset whitespace-nowrap ${badgeInfo.badge}`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${badgeInfo.dot}`} />
-                      {order.status}
-                    </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span className="text-sm font-semibold text-erp-text tabular-nums">
+                        S/ {order.totalSoles.toFixed(2)}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono text-erp-muted tabular-nums">
+                          {order.timeAgo}
+                        </span>
+                        <StatusDot
+                          tone={getOrderTone(order.status)}
+                          label={order.status}
+                          className="text-[11px]"
+                        />
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-erp-muted/60 shrink-0 hidden sm:block" />
                   </div>
-                </div>
-              );
-            })}
+                </button>
+              ))
+            )}
           </div>
         </div>
 
-        {/* Right Rail: Interactive Branch Ranking + Shortcuts */}
-        <div className="lg:col-span-5 xl:col-span-4 space-y-6">
-          <div className="saas-card p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <Store className="h-4 w-4 text-zinc-400" />
-                Comparativa por Sucursal
-              </h2>
+        {/* Right Rail: Branch Comparison with Goal % + Quick Settings */}
+        <div className="lg:col-span-5 xl:col-span-4 space-y-4">
+          <div className="saas-card p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-erp-text flex items-center gap-2">
+                  <Store className="h-4 w-4 text-erp-muted" />
+                  <span>Ventas por sucursal</span>
+                </h2>
+                <p className="text-[11px] text-erp-muted mt-0.5">
+                  Color resaltado indica sede seleccionada · % sobre meta diaria
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => jumpToTab('tenants')}
-                className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+                className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline whitespace-nowrap shrink-0"
               >
-                Administrar sedes
+                Ver sedes
               </button>
             </div>
 
-            <div className="space-y-3">
-              {tenants.map(t => {
+            <div className="space-y-2">
+              {tenants.map((t) => {
                 const sales = t.operations?.salesTodaySoles || 0;
-                const pct = Math.round((sales / maxBranchSales) * 100);
+                const pctOfMax = Math.round((sales / maxBranchSales) * 100);
+                const goalPct = Math.round((sales / branchDailyGoal) * 100);
                 const isCurrent = branchScope === 'branch' && t.id === activeTenant.id;
 
                 return (
@@ -430,26 +647,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
                     key={t.id}
                     type="button"
                     onClick={() => switchTenant(t.id)}
-                    className={`w-full p-2.5 rounded-xl text-left transition-colors space-y-1.5 ${
-                      isCurrent ? 'saas-option-active' : 'hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50'
+                    className={`w-full p-2.5 rounded-xl text-left transition-all active:scale-[0.99] space-y-1.5 border ${
+                      isCurrent
+                        ? 'bg-erp-subcard border-erp-border-strong'
+                        : 'border-transparent hover:bg-erp-subcard/70'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5 truncate">
-                        {t.name.replace('Gastro - ', '')}
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-medium text-erp-text flex items-center gap-1.5 truncate">
+                        <span className="truncate">{t.name.replace('Gastro - ', '')}</span>
                         {isCurrent && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-700 dark:text-brand-300 shrink-0">
+                            Activa
+                          </span>
                         )}
                       </span>
-                      <span className="font-semibold text-zinc-950 dark:text-white tabular-nums">
-                        S/ {sales.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                      <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                        <span className="font-semibold text-erp-text">
+                          S/ {sales.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                            goalPct >= 100
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
+                              : 'bg-erp-subcard text-erp-muted'
+                          }`}
+                        >
+                          {goalPct}% meta
+                        </span>
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-zinc-200/70 dark:bg-zinc-800 overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-erp-subcard overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-zinc-400 dark:bg-zinc-600 transition-[width] duration-300"
+                        className="h-full rounded-full bg-zinc-400/70 dark:bg-zinc-600 transition-[width] duration-300"
                         style={{
-                          width: `${pct}%`,
+                          width: `${pctOfMax}%`,
                           backgroundColor: isCurrent ? customization.primaryColor : undefined,
                         }}
                       />
@@ -460,38 +692,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateToSettin
             </div>
           </div>
 
-          <div className="saas-card p-5 space-y-3">
+          <div className="saas-card p-4 sm:p-5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Accesos directos ERP
-              </span>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">12 secciones</span>
+              <span className="text-xs font-semibold text-erp-text">Accesos directos</span>
+              <span className="text-[11px] text-erp-muted tabular-nums">Configuración</span>
             </div>
 
-            <div className="space-y-2">
-              {quickShortcuts.map(item => {
+            <div className="divide-y divide-erp-border">
+              {quickShortcuts.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => jumpToTab(item.id)}
-                    className="w-full group flex items-center justify-between gap-3 p-2.5 rounded-xl saas-option text-left"
+                    className="w-full group flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0 text-left active:opacity-75 transition-opacity"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="p-1.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-700/70 text-zinc-700 dark:text-zinc-200">
+                      <div className="w-8 h-8 rounded-lg bg-erp-subcard border border-erp-border text-erp-muted flex items-center justify-center shrink-0">
                         <Icon className="h-3.5 w-3.5" />
                       </div>
                       <div className="min-w-0">
-                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
+                        <span className="text-xs font-semibold text-erp-text block truncate">
                           {item.label}
                         </span>
-                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block truncate">
+                        <span className="text-[11px] text-erp-muted block truncate">
                           {item.desc}
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    <ChevronRight className="h-4 w-4 text-erp-muted shrink-0" />
                   </button>
                 );
               })}

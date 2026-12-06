@@ -250,9 +250,9 @@ export const BillingModuleView: React.FC = () => {
   return (
     <div className="w-full max-w-[1500px] mx-auto space-y-5">
       {/* Header */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-brand-500/10 border border-brand-500/25 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
             <FileCheck2 className="w-5 h-5" />
           </div>
           <div>
@@ -272,7 +272,7 @@ export const BillingModuleView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsConfigOpen(true)}
-            className="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="saas-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Series & API</span>
@@ -280,7 +280,7 @@ export const BillingModuleView: React.FC = () => {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="saas-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Exportar CSV</span>
@@ -288,7 +288,7 @@ export const BillingModuleView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsManualModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm"
+            className="saas-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Emitir Comprobante</span>
@@ -298,25 +298,25 @@ export const BillingModuleView: React.FC = () => {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Total Facturado</span>
           <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
             S/ {metrics.totalBilled.toFixed(2)}
           </p>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">IGV (18%)</span>
           <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">
             S/ {metrics.totalIgv.toFixed(2)}
           </p>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Boletas / Facturas</span>
           <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
             {metrics.boletasCount} / {metrics.facturasCount}
           </p>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Pendientes / Contingencia</span>
           <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1">
             {metrics.pendingCount}
@@ -325,7 +325,7 @@ export const BillingModuleView: React.FC = () => {
       </div>
 
       {/* Filters + Table */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-4">
+      <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
         <div className="flex flex-col md:flex-row gap-3 justify-between">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -334,7 +334,7 @@ export const BillingModuleView: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por serie, RUC, DNI o cliente..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
             />
           </div>
 
@@ -342,7 +342,7 @@ export const BillingModuleView: React.FC = () => {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'all' | '01' | '03' | '07')}
-              className="px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-300"
+              className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
             >
               <option value="all">Todos los tipos</option>
               <option value="03">Boletas (03)</option>
@@ -352,7 +352,7 @@ export const BillingModuleView: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | SunatInvoiceRecord['status'])}
-              className="px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-300"
+              className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
             >
               <option value="all">Todos los estados</option>
               <option value="aceptado">Aceptados</option>
@@ -385,7 +385,7 @@ export const BillingModuleView: React.FC = () => {
                   <th className="py-2.5 px-3 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              <tbody className="divide-y divide-erp-border/80">
                 {scopedInvoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/30">
                     <td className="py-3 px-3 font-black text-zinc-900 dark:text-white">
@@ -467,7 +467,7 @@ export const BillingModuleView: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
                 Emitir Comprobante Manual
@@ -489,8 +489,8 @@ export const BillingModuleView: React.FC = () => {
                   onClick={() => setManualType(t)}
                   className={`py-2 rounded-xl border text-xs font-black uppercase ${
                     manualType === t
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-500'
+                      ? 'saas-option-active font-bold'
+                      : 'saas-option font-semibold text-erp-muted'
                   }`}
                 >
                   {t === 'factura' ? 'Factura (RUC)' : 'Boleta (DNI)'}
@@ -506,13 +506,13 @@ export const BillingModuleView: React.FC = () => {
                   value={manualDoc}
                   onChange={(e) => setManualDoc(e.target.value.replace(/\D/g, ''))}
                   placeholder={manualType === 'factura' ? 'RUC (11 dígitos)' : 'DNI (8 dígitos)'}
-                  className="flex-1 px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+                  className="flex-1 px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
                 />
                 <button
                   type="button"
                   onClick={() => void handleLookupManualDoc()}
                   disabled={isLookingUp}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 text-zinc-950 text-xs font-black whitespace-nowrap shrink-0 flex items-center gap-1"
+                  className="saas-btn-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
                 >
                   {isLookingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Consultar'}
                 </button>
@@ -522,21 +522,21 @@ export const BillingModuleView: React.FC = () => {
                 value={manualName}
                 onChange={(e) => setManualName(e.target.value)}
                 placeholder={manualType === 'factura' ? 'Razón Social' : 'Nombre completo'}
-                className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
               <input
                 type="text"
                 value={manualAddress}
                 onChange={(e) => setManualAddress(e.target.value)}
                 placeholder="Dirección fiscal (opcional)"
-                className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
               <input
                 type="text"
                 value={manualConcept}
                 onChange={(e) => setManualConcept(e.target.value)}
                 placeholder="Concepto / Glosa"
-                className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
               <input
                 type="number"
@@ -545,7 +545,7 @@ export const BillingModuleView: React.FC = () => {
                 value={manualTotal}
                 onChange={(e) => setManualTotal(e.target.value)}
                 placeholder="Importe Total con IGV (S/)"
-                className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white"
+                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-900 dark:text-white"
               />
             </div>
 
@@ -553,7 +553,7 @@ export const BillingModuleView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsManualModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0"
+                className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 Cancelar
               </button>
@@ -561,7 +561,7 @@ export const BillingModuleView: React.FC = () => {
                 type="button"
                 disabled={isEmitting}
                 onClick={() => void handleEmitManual()}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
               >
                 {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Emitir a SUNAT</span>
@@ -578,7 +578,7 @@ export const BillingModuleView: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
                 Configuración SUNAT (Factúralo PRO)
@@ -603,7 +603,7 @@ export const BillingModuleView: React.FC = () => {
                       environment: e.target.value as 'demo' | 'production',
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-bold"
+                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
                 >
                   <option value="demo">Demo / Sandbox (Pruebas)</option>
                   <option value="production">Producción SUNAT</option>
@@ -620,7 +620,7 @@ export const BillingModuleView: React.FC = () => {
                     onChange={(e) =>
                       setFactConfig((prev) => ({ ...prev, defaultSeriesBoleta: e.target.value.toUpperCase() }))
                     }
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-bold"
+                    className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
                   />
                 </div>
                 <div>
@@ -633,7 +633,7 @@ export const BillingModuleView: React.FC = () => {
                     onChange={(e) =>
                       setFactConfig((prev) => ({ ...prev, defaultSeriesFactura: e.target.value.toUpperCase() }))
                     }
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 font-bold"
+                    className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
                   />
                 </div>
               </div>
@@ -657,7 +657,7 @@ export const BillingModuleView: React.FC = () => {
                     );
                   }}
                   placeholder="sk_test_... / sk_live_..."
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border"
                 />
               </div>
             </div>
@@ -666,7 +666,7 @@ export const BillingModuleView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsConfigOpen(false)}
-                className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0"
+                className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 Cancelar
               </button>
@@ -677,7 +677,7 @@ export const BillingModuleView: React.FC = () => {
                   setIsConfigOpen(false);
                   dispatchToast('Configuración Guardada', 'Series y credenciales SUNAT actualizadas.', 'success');
                 }}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black whitespace-nowrap shrink-0"
+                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 Guardar Cambios
               </button>

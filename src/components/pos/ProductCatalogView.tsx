@@ -1485,7 +1485,7 @@ export const ProductCatalogView: React.FC = () => {
       {!(isEditModalOpen && tempProduct) ? (
         <>
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-erp-card border border-erp-border rounded-2xl shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <h2 className="text-base sm:text-lg font-semibold text-zinc-900 dark:text-white flex items-center gap-2 min-w-0">
             <Package className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
@@ -1530,7 +1530,7 @@ export const ProductCatalogView: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar producto..."
-              className="w-full pl-8 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
+              className="w-full pl-8 pr-3 py-2 bg-erp-subcard border border-erp-border rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
             />
           </div>
 
@@ -1567,31 +1567,31 @@ export const ProductCatalogView: React.FC = () => {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Buscar producto..."
-          className="w-full min-h-[40px] pl-10 pr-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
+          className="w-full min-h-[40px] pl-10 pr-3 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
         />
       </div>
 
       {/* Quiet Operational Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Total productos</span>
           <span className="text-xl font-semibold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.total}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">En venta</span>
           <span className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5 block">
             {catalogMetrics.available}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Pausados</span>
           <span className="text-xl font-semibold tabular-nums text-zinc-700 dark:text-zinc-300 mt-0.5 block">
             {catalogMetrics.paused}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Ajustes por sede</span>
           <span className="text-xl font-semibold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.branchCustomized}
@@ -1608,7 +1608,7 @@ export const ProductCatalogView: React.FC = () => {
             className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
               activeTab === 'todos'
                 ? 'text-white shadow-xs font-semibold'
-                : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
             }`}
             style={activeTab === 'todos' ? { backgroundColor: customization.primaryColor } : undefined}
           >
@@ -1627,7 +1627,7 @@ export const ProductCatalogView: React.FC = () => {
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-medium capitalize transition-colors whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
                   isSelected
                     ? 'text-white shadow-xs font-semibold'
-                    : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                    : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                 }`}
                 style={isSelected ? { backgroundColor: customization.primaryColor } : undefined}
               >
@@ -1645,7 +1645,7 @@ export const ProductCatalogView: React.FC = () => {
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as 'all' | ProductType)}
             aria-label="Filtrar por tipo de producto"
-            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
+            className="px-2.5 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
           >
             <option value="all">Todos los tipos</option>
             <option value="standard">Producto Extra</option>
@@ -1657,7 +1657,7 @@ export const ProductCatalogView: React.FC = () => {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'available' | 'paused')}
             aria-label="Filtrar por estado"
-            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
+            className="px-2.5 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
           >
             <option value="all">Todos los estados</option>
             <option value="available">En venta</option>
@@ -1876,7 +1876,7 @@ export const ProductCatalogView: React.FC = () => {
                 <th className="py-3 px-4 text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80 text-xs">
+            <tbody className="divide-y divide-erp-border/80 text-xs">
               {filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center">
@@ -2419,7 +2419,7 @@ export const ProductCatalogView: React.FC = () => {
             {/* LEFT COLUMN: Compact Media + Identity + Pricing (Sticky while scrolling right options) */}
             <div className="xl:col-span-5 space-y-4 xl:sticky xl:top-20 xl:self-start xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:pr-1">
               {/* Media Dropzone Card */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs space-y-3">
+              <div className="p-4 sm:p-5 rounded-2xl bg-erp-card border border-erp-border shadow-xs space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                     Fotografía del producto
@@ -2460,7 +2460,7 @@ export const ProductCatalogView: React.FC = () => {
                     </>
                   ) : (
                     <div className="text-center px-4 space-y-1.5">
-                      <div className="w-10 h-10 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center mx-auto text-zinc-400">
+                      <div className="w-10 h-10 rounded-xl bg-erp-card border border-erp-border flex items-center justify-center mx-auto text-zinc-400">
                         <ImageIcon className="w-5 h-5" />
                       </div>
                       <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
@@ -2525,7 +2525,7 @@ export const ProductCatalogView: React.FC = () => {
               </div>
 
               {/* Essential Details & Pricing Card */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs space-y-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-erp-card border border-erp-border shadow-xs space-y-4">
                 <div className="space-y-3.5">
                   <div>
                     <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block mb-1.5">
@@ -2852,7 +2852,7 @@ export const ProductCatalogView: React.FC = () => {
               ) : (
                 <>
                   {/* Right Column Segmented Tabs + Compact Templates Popover */}
-                  <div className="p-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-xs space-y-3">
+                  <div className="p-3 bg-erp-card border border-erp-border rounded-2xl shadow-xs space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-scrollbar">
                         {tempProduct.hasSizes && (
@@ -3453,7 +3453,7 @@ export const ProductCatalogView: React.FC = () => {
                         </div>
 
                         {/* Group Settings Bar (matching Image 2) */}
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 p-3 rounded-xl bg-erp-subcard border border-erp-border text-xs">
                           {/* Max Selection */}
                           <div className="flex items-center gap-1.5">
                             <span className="font-bold text-zinc-600 dark:text-zinc-400"># Máx. selección</span>
@@ -4250,7 +4250,7 @@ export const ProductCatalogView: React.FC = () => {
                     </div>
 
                     {newExtraHasCond && (
-                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 grid grid-cols-2 gap-3">
+                      <div className="p-3 rounded-xl bg-erp-subcard border border-erp-border grid grid-cols-2 gap-3">
                         <div>
                           <label className="text-[10px] font-bold block mb-0.5">Desde qué cantidad:</label>
                           <input
@@ -4476,7 +4476,7 @@ export const ProductCatalogView: React.FC = () => {
           </div>
 
           {/* Bottom Action Bar */}
-          <div className="p-4 sm:p-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="p-4 sm:p-5 bg-erp-card border border-erp-border rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-xs">
             {!isCreatingProduct && (
               <button
                 type="button"
@@ -4520,7 +4520,7 @@ export const ProductCatalogView: React.FC = () => {
       {/* Category Creation & Management Modal */}
       {isCategoryModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-zinc-900 dark:text-zinc-100">
+          <div className="w-full max-w-lg bg-erp-card border border-erp-border rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-zinc-900 dark:text-zinc-100">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950 shrink-0">
               <div className="flex items-center gap-3">
@@ -4553,7 +4553,7 @@ export const ProductCatalogView: React.FC = () => {
             {/* Scrollable Body */}
             <div className="p-4 sm:p-5 space-y-5 overflow-y-auto custom-scrollbar flex-1">
               {/* Form */}
-              <form onSubmit={handleSaveCategory} className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 space-y-3.5">
+              <form onSubmit={handleSaveCategory} className="p-4 rounded-2xl bg-erp-subcard border border-erp-border space-y-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black uppercase tracking-wider text-brand-600 dark:text-brand-400">
                     {editingCategoryId ? '✏️ Modificar Categoría' : '✨ Nueva Categoría'}
@@ -4631,7 +4631,7 @@ export const ProductCatalogView: React.FC = () => {
                   </div>
 
                   {/* Live Preview + Upload Controls */}
-                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-erp-card border border-erp-border">
                     <CategoryIconBadge
                       category={{
                         iconType:
@@ -4669,7 +4669,7 @@ export const ProductCatalogView: React.FC = () => {
                             value={catFormIconSvg}
                             onChange={(e) => setCatFormIconSvg(e.target.value)}
                             placeholder="O pega código <svg>...</svg> aquí"
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-mono text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
+                            className="w-full px-2.5 py-1.5 bg-erp-subcard border border-erp-border rounded-lg text-[11px] font-mono text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
                           />
                         </>
                       ) : (
@@ -4704,7 +4704,7 @@ export const ProductCatalogView: React.FC = () => {
                             value={catFormIconImageUrl}
                             onChange={(e) => setCatFormIconImageUrl(e.target.value)}
                             placeholder="https://... (URL de icono PNG o imagen)"
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-[11px] font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
+                            className="w-full px-2.5 py-1.5 bg-erp-subcard border border-erp-border rounded-lg text-[11px] font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-brand-500"
                           />
                         </>
                       )}
@@ -4714,7 +4714,7 @@ export const ProductCatalogView: React.FC = () => {
                   {/* Color Pickers: Icon Color (for SVG) + Background Color (for SVG & PNG) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {catFormIconType === 'svg' && (
-                      <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                      <div className="p-2.5 rounded-xl bg-erp-card border border-erp-border space-y-1.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400">
                             Color del icono
@@ -4751,7 +4751,7 @@ export const ProductCatalogView: React.FC = () => {
                     )}
 
                     <div
-                      className={`p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5 ${
+                      className={`p-2.5 rounded-xl bg-erp-card border border-erp-border space-y-1.5 ${
                         catFormIconType === 'image' ? 'sm:col-span-2' : ''
                       }`}
                     >
@@ -4910,7 +4910,7 @@ export const ProductCatalogView: React.FC = () => {
                               category={c}
                               alt={c.name}
                               size="md"
-                              className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
+                              className="bg-erp-card border border-erp-border"
                             />
                           )}
 

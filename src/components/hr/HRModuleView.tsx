@@ -589,7 +589,7 @@ export const HRModuleView: React.FC = () => {
   return (
     <div className="w-full space-y-4 animate-in fade-in duration-200">
       {/* 1. HEADER & MULTISUCURSAL FILTER PILLS */}
-      <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-between gap-2">
+      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
             <Users className="w-5 h-5" />
@@ -633,7 +633,7 @@ export const HRModuleView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowMobileSummary(v => !v)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <span className="tabular-nums">{kpis.clockedInCount}/{kpis.totalStaff}</span>
             {showMobileSummary ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
@@ -2467,7 +2467,7 @@ export const HRModuleView: React.FC = () => {
         className="modal-wide backdrop:bg-zinc-950/65 backdrop:backdrop-blur-xs bg-transparent p-2.5 sm:p-4 m-auto"
       >
         {boletaUser && (
-          <div className="rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col max-w-[1040px] mx-auto w-full">
+          <div className="rounded-2xl bg-erp-subcard border border-erp-border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col max-w-[1040px] mx-auto w-full">
             <div className="px-5 py-3.5 border-b border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Receipt className="w-4 h-4 text-zinc-500 shrink-0" />

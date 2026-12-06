@@ -227,6 +227,16 @@ export interface WhatsAppFlowNode {
   pauseBotMinutes?: number;
 }
 
+export interface WhatsAppOtpConfig {
+  enabled: boolean;
+  expiryMinutes: number;
+  resendCooldownSeconds: number;
+  useMetaTemplate: boolean;
+  templateName: string;
+  templateLanguage: string;
+  messageTemplate: string;
+}
+
 export interface WhatsAppModuleConfig {
   numberMode: WhatsAppNumberMode;
   salesMode: WhatsAppSalesMode;
@@ -241,6 +251,7 @@ export interface WhatsAppModuleConfig {
   orderNotifications: WhatsAppOrderNotificationRule[];
   flowNodes: WhatsAppFlowNode[];
   aiAgent?: WhatsAppAiAgentConfig;
+  otpConfig?: WhatsAppOtpConfig;
   updatedAt: string;
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Upload,
   Clipboard,
@@ -8,25 +8,52 @@ import {
   Search,
   Check,
   Maximize2,
-  Sparkles,
   Loader2,
   FileImage,
   X,
   HardDrive,
+  Folder,
+  FolderPlus,
+  FolderOpen,
+  LayoutGrid,
+  List,
+  ArrowRight,
 } from 'lucide-react';
 import { useMediaGallery, MediaItem } from '../../context/MediaGalleryContext';
 import { useSettings } from '../../context/SettingsContext';
 import { formatBytes } from '../../utils/imageCompressor';
+import { BulkActionItem, BulkActionPill, SegmentedViewSwitch } from '../common/DesignPrimitives';
 
 export const MediaGalleryView: React.FC = () => {
-  const { mediaItems, isProcessing, uploadFiles, uploadBase64, deleteMediaItems } = useMediaGallery();
-  const { customization, openNoticeModal, dispatchToast } = useSettings();
+  const {
+    mediaItems,
+    folders,
+    isProcessing,
+    uploadFiles,
+    deleteMediaItems,
+    createFolder,
+    deleteFolder,
+    moveMediaItemsToFolder,
+  } = useMediaGallery();
+  const { openNoticeModal, dispatchToast } = useSettings();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeFolderId, setActiveFolderId] = useState<string>('all'); // 'all' | 'unassigned' | folder.id
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [previewItem, setPreviewItem] = useState<MediaItem | null>(null);
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [lastMovedFeedback, setLastMovedFeedback] = useState<{
+    count: number;
+    folderId: string;
+    folderName: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const targetUploadFolderId =
+    activeFolderId !== 'all' && activeFolderId !== 'unassigned' ? activeFolderId : undefined;
 
   // Escuchar pegar imagen con Ctrl+V mientras se visualiza la galería
   useEffect(() => {
@@ -41,7 +68,7 @@ export const MediaGalleryView: React.FC = () => {
           if (file) {
             e.preventDefault();
             dispatchToast('Optimizando Imagen', 'Comprimiendo imagen pegada desde el portapapeles...', 'info');
-            const created = await uploadFiles([file]);
+            const created = await uploadFiles([file], targetUploadFolderId);
             if (created.length > 0) {
               dispatchToast('Imagen Agregada', 'La imagen comprimida se guardó en la galería.', 'success');
             }
@@ -53,7 +80,7 @@ export const MediaGalleryView: React.FC = () => {
 
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [uploadFiles, dispatchToast]);
+  }, [uploadFiles, dispatchToast, targetUploadFolderId]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -80,10 +107,10 @@ export const MediaGalleryView: React.FC = () => {
       }
 
       dispatchToast('Comprimiendo Imágenes', `Optimizando ${files.length} imagen(es)...`, 'info');
-      const created = await uploadFiles(files);
+      const created = await uploadFiles(files, targetUploadFolderId);
       dispatchToast('Galería Actualizada', `Se agregaron ${created.length} foto(s) comprimida(s).`, 'success');
     },
-    [uploadFiles, dispatchToast]
+    [uploadFiles, dispatchToast, targetUploadFolderId]
   );
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -91,7 +118,7 @@ export const MediaGalleryView: React.FC = () => {
     if (files.length === 0) return;
 
     dispatchToast('Comprimiendo', `Optimizando ${files.length} imagen(es)...`, 'info');
-    const created = await uploadFiles(files);
+    const created = await uploadFiles(files, targetUploadFolderId);
     dispatchToast('Carga Completa', `Se agregaron ${created.length} foto(s) a la galería.`, 'success');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -109,7 +136,7 @@ export const MediaGalleryView: React.FC = () => {
           const blob = await item.getType(imageType);
           const file = new File([blob], `captura-${Date.now()}.png`, { type: imageType });
           dispatchToast('Comprimiendo', 'Optimizando foto desde el portapapeles...', 'info');
-          const created = await uploadFiles([file]);
+          const created = await uploadFiles([file], targetUploadFolderId);
           if (created.length > 0) {
             dispatchToast('Imagen Guardada', 'Se optimizó y guardó en la galería.', 'success');
           }
@@ -122,14 +149,31 @@ export const MediaGalleryView: React.FC = () => {
     }
   };
 
-  const filteredMedia = mediaItems.filter((item) =>
-    item.name.toLowerCase().includes(searchQuery.toLowerCase().trim())
-  );
+  const folderCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of mediaItems) {
+      const key = item.folderId || 'unassigned';
+      map[key] = (map[key] || 0) + 1;
+    }
+    return map;
+  }, [mediaItems]);
+
+  const filteredMedia = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return mediaItems.filter((item) => {
+      if (activeFolderId === 'unassigned' && item.folderId) return false;
+      if (activeFolderId !== 'all' && activeFolderId !== 'unassigned' && item.folderId !== activeFolderId) {
+        return false;
+      }
+      if (!q) return true;
+      return item.name.toLowerCase().includes(q);
+    });
+  }, [mediaItems, activeFolderId, searchQuery]);
 
   const totalBytes = mediaItems.reduce((acc, m) => acc + (m.sizeBytes || 0), 0);
 
   const handleToggleSelectAll = () => {
-    if (selectedIds.length === filteredMedia.length) {
+    if (selectedIds.length === filteredMedia.length && filteredMedia.length > 0) {
       setSelectedIds([]);
     } else {
       setSelectedIds(filteredMedia.map((m) => m.id));
@@ -157,58 +201,77 @@ export const MediaGalleryView: React.FC = () => {
     });
   };
 
+  const handleCreateFolderSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    const created = createFolder(newFolderName.trim());
+    setNewFolderName('');
+    setIsCreatingFolder(false);
+    setActiveFolderId(created.id);
+    dispatchToast('Carpeta creada', `"${created.name}" lista para organizar tus archivos.`, 'success');
+  };
+
+  const handleMoveSelectedToFolder = (folderId: string | undefined, folderName: string) => {
+    if (selectedIds.length === 0) return;
+    const count = selectedIds.length;
+    moveMediaItemsToFolder(selectedIds, folderId);
+    setSelectedIds([]);
+    if (folderId) {
+      setLastMovedFeedback({ count, folderId, folderName });
+    }
+    dispatchToast('Archivos movidos', `${count} archivo(s) movidos a "${folderName}".`, 'success');
+  };
+
+  const bulkActions: BulkActionItem[] = useMemo(
+    () => [
+      ...folders.map((folder) => ({
+        id: `move-${folder.id}`,
+        label: `Mover a ${folder.name}`,
+        icon: <Folder className="w-3.5 h-3.5" />,
+        onClick: () => handleMoveSelectedToFolder(folder.id, folder.name),
+      })),
+      {
+        id: 'move-unassigned',
+        label: 'Quitar de carpeta',
+        icon: <FolderOpen className="w-3.5 h-3.5" />,
+        onClick: () => handleMoveSelectedToFolder(undefined, 'Sin carpeta'),
+      },
+      {
+        id: 'delete-selected',
+        label: 'Eliminar selección',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        danger: true,
+        onClick: handleDeleteSelected,
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [folders, selectedIds]
+  );
+
+  const getFolderName = (folderId?: string) => {
+    if (!folderId) return 'Sin carpeta';
+    return folders.find((f) => f.id === folderId)?.name || 'Sin carpeta';
+  };
+
   return (
     <div
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="w-full space-y-5 text-zinc-900 dark:text-zinc-100"
+      className="w-full space-y-4 text-erp-text"
     >
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-            <FileImage className="w-5 h-5" />
-          </div>
-          <h1 className="text-lg sm:text-xl font-semibold text-zinc-950 dark:text-white">
+      {/* Header Bar (Slashpro Digital Assets style) */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-erp-text">
             Galería de Medios
           </h1>
+          <p className="text-xs sm:text-sm text-erp-muted tabular-nums mt-0.5">
+            {mediaItems.length} archivos · {formatBytes(totalBytes)} en uso · {folders.length} carpetas
+          </p>
         </div>
 
-        {/* Global Statistics Badges */}
-        <div className="flex items-center gap-2.5">
-          <div className="px-3 py-1.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
-              {mediaItems.length} Archivos
-            </span>
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
-            <HardDrive className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
-              {formatBytes(totalBytes)} en Uso
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Drag & Drop Visual Drop Zone Notice */}
-      <div
-        className={`p-6 rounded-3xl border-2 border-dashed transition-all flex flex-col items-center justify-center text-center ${
-          isDraggingOver
-            ? 'border-amber-500 bg-amber-500/10 ring-4 ring-amber-500/20 scale-[1.01]'
-            : 'border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-900/60'
-        }`}
-      >
-        <Upload className="w-8 h-8 text-amber-500 mb-2 animate-bounce" />
-        <h3 className="font-black text-sm sm:text-base text-zinc-900 dark:text-white">
-          Arrastra y suelta fotos aquí para subirlas
-        </h3>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 mb-3.5">
-          También puedes pegar capturas directamente con <kbd className="px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 rounded font-mono text-[10px]">Ctrl + V</kbd> o presionar el botón de selección.
-        </p>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <input
             type="file"
             ref={fileInputRef}
@@ -217,40 +280,176 @@ export const MediaGalleryView: React.FC = () => {
             accept="image/*"
             className="hidden"
           />
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isProcessing}
-            className="px-4 py-2 rounded-xl text-white text-xs font-semibold flex items-center gap-2 transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 shadow-sm"
-            style={{ backgroundColor: customization.primaryColor }}
-          >
-            {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-            <span>Seleccionar Archivos</span>
-          </button>
-
           <button
             type="button"
             onClick={handleManualPasteButton}
             disabled={isProcessing}
-            className="px-4 py-2 rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            className="saas-btn-secondary px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Clipboard className="w-4 h-4" />
-            <span>Pegar Foto (Ctrl+V)</span>
+            <Clipboard className="w-3.5 h-3.5" />
+            <span>Pegar (Ctrl+V)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isProcessing}
+            className="saas-btn-primary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            {isProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+            <span>Subir archivos</span>
           </button>
         </div>
+      </header>
+
+      {/* Drop Zone Indicator when actively dragging files */}
+      {isDraggingOver && (
+        <div className="p-6 rounded-2xl border-2 border-dashed border-brand-500 bg-brand-500/10 text-center">
+          <p className="text-sm font-semibold text-erp-text">
+            Suelta tus imágenes aquí para subirlas
+            {targetUploadFolderId ? ` a "${getFolderName(targetUploadFolderId)}"` : ''}
+          </p>
+        </div>
+      )}
+
+      {/* Folder Strip (Slashpro style horizontal folder cards) */}
+      <div className="flex items-center gap-2.5 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveFolderId('all');
+            setSelectedIds([]);
+            setLastMovedFeedback(null);
+          }}
+          className={`min-w-[148px] p-3 rounded-2xl border text-left transition-all shrink-0 flex items-center gap-3 active:scale-[0.99] ${
+            activeFolderId === 'all'
+              ? 'bg-erp-card border-brand-500 ring-1 ring-brand-500/25 shadow-xs'
+              : 'bg-erp-card border-erp-border hover:border-erp-border-strong'
+          }`}
+        >
+          <div className="w-9 h-9 rounded-xl bg-erp-subcard border border-erp-border flex items-center justify-center text-erp-muted shrink-0">
+            <HardDrive className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-erp-text block truncate">Todos</span>
+            <span className="text-[11px] text-erp-muted tabular-nums block">
+              {mediaItems.length} ítems
+            </span>
+          </div>
+        </button>
+
+        {folders.map((folder) => {
+          const isActive = activeFolderId === folder.id;
+          const count = folderCounts[folder.id] || 0;
+          const cover = mediaItems.find((m) => m.folderId === folder.id)?.dataUrl;
+          return (
+            <div
+              key={folder.id}
+              onClick={() => {
+                setActiveFolderId(folder.id);
+                setSelectedIds([]);
+                setLastMovedFeedback(null);
+              }}
+              className={`group min-w-[168px] p-3 rounded-2xl border text-left transition-all shrink-0 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] ${
+                isActive
+                  ? 'bg-erp-card border-brand-500 ring-1 ring-brand-500/25 shadow-xs'
+                  : 'bg-erp-card border-erp-border hover:border-erp-border-strong'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-erp-subcard border border-erp-border flex items-center justify-center overflow-hidden shrink-0">
+                  {cover ? (
+                    <img src={cover} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <Folder className="w-4 h-4 text-erp-muted" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-erp-text block truncate">
+                    {folder.name}
+                  </span>
+                  <span className="text-[11px] text-erp-muted tabular-nums block">
+                    {count} {count === 1 ? 'ítem' : 'ítems'}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label={`Eliminar carpeta ${folder.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openNoticeModal({
+                    title: `¿Eliminar carpeta "${folder.name}"?`,
+                    message: 'Las imágenes dentro de esta carpeta no se borrarán; quedarán en "Todos".',
+                    tone: 'warning',
+                    confirmLabel: 'Eliminar carpeta',
+                    cancelLabel: 'Cancelar',
+                    onConfirm: () => {
+                      deleteFolder(folder.id);
+                      if (activeFolderId === folder.id) setActiveFolderId('all');
+                    },
+                  });
+                }}
+                className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-erp-muted hover:text-rose-500 transition-opacity shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })}
+
+        {isCreatingFolder ? (
+          <form
+            onSubmit={handleCreateFolderSubmit}
+            className="min-w-[220px] p-2 rounded-2xl border border-erp-border-strong bg-erp-card flex items-center gap-1.5 shrink-0"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Nombre de carpeta..."
+              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-erp-subcard text-xs text-erp-text focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="saas-btn-primary px-2.5 py-1.5 text-[11px] whitespace-nowrap shrink-0"
+            >
+              Crear
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsCreatingFolder(false);
+                setNewFolderName('');
+              }}
+              className="p-1.5 rounded-lg text-erp-muted hover:text-erp-text"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsCreatingFolder(true)}
+            className="min-w-[140px] p-3 rounded-2xl border border-dashed border-erp-border-strong hover:border-brand-500 text-erp-muted hover:text-erp-text transition-colors shrink-0 flex items-center gap-2 text-xs font-semibold"
+          >
+            <FolderPlus className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Nueva carpeta</span>
+          </button>
+        )}
       </div>
 
-      {/* Toolbar: Search, Filter, Batch Selection, Batch Deletion */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+      {/* Toolbar: Search, Select All, BulkActionPill (Slashpro), Grid/List Switch */}
+      <div className="saas-card p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-erp-muted" />
           <input
-            type="text"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por nombre de foto..."
-            className="w-full pl-9 pr-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-2xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+            placeholder="Buscar por nombre de archivo..."
+            className="w-full pl-9 pr-3 py-1.5 saas-input text-xs sm:text-sm"
           />
         </div>
 
@@ -259,80 +458,158 @@ export const MediaGalleryView: React.FC = () => {
             <button
               type="button"
               onClick={handleToggleSelectAll}
-              className="px-3 py-2 rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="saas-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               {selectedIds.length === filteredMedia.length ? (
-                <CheckSquare className="w-4 h-4 text-amber-500" />
+                <CheckSquare className="w-3.5 h-3.5 text-brand-500" />
               ) : (
-                <Square className="w-4 h-4" />
+                <Square className="w-3.5 h-3.5 text-erp-muted" />
               )}
               <span>
-                {selectedIds.length === filteredMedia.length ? 'Deseleccionar Todo' : 'Seleccionar Todo'}
+                {selectedIds.length === filteredMedia.length ? 'Deseleccionar' : 'Seleccionar todo'}
               </span>
             </button>
           )}
 
-          {selectedIds.length > 0 && (
-            <button
-              type="button"
-              onClick={handleDeleteSelected}
-              className="px-3.5 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-xs"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Eliminar Selección ({selectedIds.length})</span>
-            </button>
-          )}
+          <BulkActionPill
+            selectedCount={selectedIds.length}
+            onClearSelection={() => setSelectedIds([])}
+            actions={bulkActions}
+          />
+
+          <SegmentedViewSwitch
+            value={viewMode}
+            onChange={setViewMode}
+            ariaLabel="Vista de galería"
+            options={[
+              { value: 'grid', label: 'Cuadrícula', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+              { value: 'list', label: 'Lista', icon: <List className="w-3.5 h-3.5" /> },
+            ]}
+          />
         </div>
       </div>
 
-      {/* Grid of Images */}
+      {/* Assets Grid OR List */}
       {filteredMedia.length === 0 ? (
-        <div className="p-12 text-center border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-3xl bg-white dark:bg-zinc-900/60">
-          <FileImage className="w-12 h-12 text-zinc-300 dark:text-zinc-700 mx-auto mb-3" />
-          <h3 className="font-black text-base text-zinc-800 dark:text-zinc-200">
-            {searchQuery ? 'No hay resultados coincidentes' : 'Aún no tienes fotos en la galería'}
+        <div className="saas-card p-12 text-center space-y-2.5">
+          <FileImage className="w-10 h-10 text-erp-muted mx-auto opacity-60" strokeWidth={1.5} />
+          <h3 className="font-semibold text-sm sm:text-base text-erp-text">
+            {lastMovedFeedback
+              ? 'Nada más por aquí'
+              : searchQuery
+              ? 'No hay resultados coincidentes'
+              : 'Esta vista está vacía'}
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-sm mx-auto">
-            Sube o pega imágenes de pizzas, bebidas o complementos para usarlas en cualquier producto.
+          <p className="text-xs text-erp-muted max-w-sm mx-auto">
+            {lastMovedFeedback
+              ? `${lastMovedFeedback.count} archivo(s) movidos a "${lastMovedFeedback.folderName}".`
+              : 'Arrastra fotos aquí, pega con Ctrl+V o sube imágenes para tu carta y promociones.'}
           </p>
+          {lastMovedFeedback && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFolderId(lastMovedFeedback.folderId);
+                setLastMovedFeedback(null);
+              }}
+              className="mt-1 saas-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <span>Abrir carpeta "{lastMovedFeedback.folderName}"</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+      ) : viewMode === 'list' ? (
+        /* LIST VIEW (Slashpro table rows) */
+        <div className="saas-card overflow-hidden divide-y divide-erp-border">
           {filteredMedia.map((item) => {
             const isSelected = selectedIds.includes(item.id);
             return (
               <div
                 key={item.id}
                 onClick={() => setPreviewItem(item)}
-                className={`group relative rounded-3xl border-2 overflow-hidden bg-zinc-100 dark:bg-zinc-800/80 cursor-pointer transition-all aspect-square flex flex-col justify-between shadow-xs ${
+                className={`px-3.5 py-2.5 erp-row-hover flex items-center justify-between gap-3 cursor-pointer ${
+                  isSelected ? 'bg-brand-500/5' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    aria-label={`Seleccionar ${item.name}`}
+                    onClick={(e) => handleToggleSelectItem(item.id, e)}
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                      isSelected
+                        ? 'bg-brand-500 border-brand-500 text-brand-foreground'
+                        : 'border-erp-border-strong bg-erp-card'
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                  </button>
+                  <img
+                    src={item.dataUrl}
+                    alt={item.name}
+                    className="w-10 h-10 rounded-lg object-cover border border-erp-border shrink-0"
+                    loading="lazy"
+                  />
+                  <div className="min-w-0">
+                    <span className="text-xs sm:text-sm font-semibold text-erp-text block truncate">
+                      {item.name}
+                    </span>
+                    <span className="text-[11px] text-erp-muted block truncate">
+                      {getFolderName(item.folderId)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0 text-xs text-erp-muted tabular-nums">
+                  {item.width && item.height && (
+                    <span className="hidden sm:inline font-mono text-[11px]">
+                      {item.width}×{item.height}
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px]">{formatBytes(item.sizeBytes)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* GRID VIEW */
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5">
+          {filteredMedia.map((item) => {
+            const isSelected = selectedIds.includes(item.id);
+            return (
+              <div
+                key={item.id}
+                onClick={() => setPreviewItem(item)}
+                className={`group relative rounded-2xl border overflow-hidden bg-erp-subcard cursor-pointer transition-all aspect-square flex flex-col justify-between ${
                   isSelected
-                    ? 'border-amber-500 ring-2 ring-amber-500/30'
-                    : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
+                    ? 'border-brand-500 ring-2 ring-brand-500/30'
+                    : 'border-erp-border hover:border-erp-border-strong'
                 }`}
               >
                 <img
                   src={item.dataUrl}
                   alt={item.name}
-                  className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                   loading="lazy"
                 />
 
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25 pointer-events-none" />
 
-                {/* Selection Checkbox */}
                 <button
                   type="button"
+                  aria-label={`Seleccionar ${item.name}`}
                   onClick={(e) => handleToggleSelectItem(item.id, e)}
-                  className={`absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
+                  className={`absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-lg border flex items-center justify-center transition-all ${
                     isSelected
-                      ? 'border-amber-500 bg-amber-500 text-neutral-950'
+                      ? 'border-brand-500 bg-brand-500 text-brand-foreground'
                       : 'border-white/70 bg-black/40 text-white hover:bg-black/60'
                   }`}
                 >
                   {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                 </button>
 
-                {/* Visor / Lightbox Trigger */}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -345,14 +622,13 @@ export const MediaGalleryView: React.FC = () => {
                   <Maximize2 className="w-3.5 h-3.5" />
                 </button>
 
-                {/* Footer caption */}
-                <div className="absolute bottom-0 inset-x-0 p-3 text-white z-10 pointer-events-none">
-                  <span className="text-xs font-bold block truncate leading-tight">
+                <div className="absolute bottom-0 inset-x-0 p-2.5 text-white z-10 pointer-events-none">
+                  <span className="text-xs font-semibold block truncate leading-tight">
                     {item.name}
                   </span>
-                  <span className="text-[10px] text-zinc-300 font-medium block mt-0.5">
+                  <span className="text-[10px] text-zinc-300 font-mono tabular-nums block mt-0.5">
                     {formatBytes(item.sizeBytes)}
-                    {item.width && item.height ? ` • ${item.width}x${item.height}` : ''}
+                    {item.folderId ? ` · ${getFolderName(item.folderId)}` : ''}
                   </span>
                 </div>
               </div>
@@ -364,35 +640,37 @@ export const MediaGalleryView: React.FC = () => {
       {/* VISOR LIGHTBOX */}
       {previewItem && (
         <div
-          className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md"
+          className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-sm"
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="relative max-w-4xl max-h-[90vh] bg-zinc-900 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+            className="relative max-w-4xl max-h-[90vh] bg-erp-card border border-erp-border rounded-2xl overflow-hidden shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950 shrink-0">
+            <div className="px-4 py-3 border-b border-erp-border flex items-center justify-between shrink-0">
               <div className="min-w-0 pr-4">
-                <h4 className="text-sm sm:text-base font-black text-white truncate">{previewItem.name}</h4>
-                <p className="text-xs text-zinc-400">
+                <h4 className="text-sm font-semibold text-erp-text truncate">{previewItem.name}</h4>
+                <p className="text-xs text-erp-muted tabular-nums">
                   {formatBytes(previewItem.sizeBytes)}
-                  {previewItem.width && previewItem.height ? ` • ${previewItem.width}x${previewItem.height} px` : ''}
+                  {previewItem.width && previewItem.height ? ` · ${previewItem.width}×${previewItem.height} px` : ''}
+                  {previewItem.folderId ? ` · ${getFolderName(previewItem.folderId)}` : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
-                className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+                aria-label="Cerrar visor"
+                className="p-2 rounded-lg text-erp-muted hover:text-erp-text hover:bg-erp-subcard transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 flex items-center justify-center p-3 sm:p-6 bg-zinc-950/60 overflow-hidden">
+            <div className="flex-1 flex items-center justify-center p-3 sm:p-6 bg-black/40 overflow-hidden">
               <img
                 src={previewItem.dataUrl}
                 alt={previewItem.name}
-                className="max-w-full max-h-[75vh] object-contain rounded-2xl"
+                className="max-w-full max-h-[75vh] object-contain rounded-xl"
               />
             </div>
           </div>

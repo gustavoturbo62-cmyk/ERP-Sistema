@@ -21,6 +21,7 @@ import {
   WhatsAppMetaCredentials,
   WhatsAppModuleConfig,
   WhatsAppOrderNotificationRule,
+  WhatsAppOtpConfig,
   WhatsAppScheduleMode,
 } from '../types/whatsapp';
 
@@ -372,6 +373,19 @@ export function createDefaultAiAgentConfig(): WhatsAppAiAgentConfig {
   };
 }
 
+export function createDefaultOtpConfig(): WhatsAppOtpConfig {
+  return {
+    enabled: true,
+    expiryMinutes: 5,
+    resendCooldownSeconds: 60,
+    useMetaTemplate: false,
+    templateName: 'codigo_verificacion_otp',
+    templateLanguage: 'es',
+    messageTemplate:
+      '🔐 Tu código de verificación para *{{marca}}* es: *{{codigo}}*\n\nVálido por {{minutos}} minutos. No compartas este código con nadie.',
+  };
+}
+
 export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://tu-dominio.com';
   const realtimeBase = `${origin.replace(/\/+$/, '')}/realtime`;
@@ -398,6 +412,7 @@ export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
     orderNotifications: DEFAULT_ORDER_NOTIFICATION_RULES,
     flowNodes: DEFAULT_CHATBOT_FLOW_NODES,
     aiAgent: createDefaultAiAgentConfig(),
+    otpConfig: createDefaultOtpConfig(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -444,6 +459,10 @@ export function loadWhatsAppConfig(): WhatsAppModuleConfig {
         Array.isArray(parsed.flowNodes) && parsed.flowNodes.length > 0
           ? parsed.flowNodes
           : defaults.flowNodes,
+      otpConfig: {
+        ...createDefaultOtpConfig(),
+        ...(parsed.otpConfig || {}),
+      },
     };
   } catch {
     return createDefaultWhatsAppConfig();
@@ -541,6 +560,9 @@ export function saveInboxNotes(notes: InboxNoteItem[]): void {
 export function saveWhatsAppConversations(conversations: WhatsAppConversation[]): void {
   try {
     localStorage.setItem(WHATSAPP_CONVERSATIONS_KEY, JSON.stringify(conversations.slice(0, 60)));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kh-whatsapp-conversations-updated'));
+    }
   } catch {
     // ignore
   }
@@ -2261,4 +2283,155 @@ export function runLocalChatbotTurn(params: {
     })),
     updatedConversation: conv,
   };
+}
+
+// ============================================================================
+// VERIFICACIÓN OTP POR WHATSAPP (REGISTRO DE CLIENTES)
+// ============================================================================
+
+function resolvePublicOtpBaseUrl(): string {
+  try {
+    const raw = localStorage.getItem(WHATSAPP_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WhatsAppModuleConfig>;
+      if (parsed.realtimeServerUrl && parsed.realtimeServerUrl.trim()) {
+        return parsed.realtimeServerUrl.trim();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '/realtime';
+}
+
+export interface WhatsAppOtpStatusResponse {
+  ok: boolean;
+  enabled: boolean;
+  configured: boolean;
+  provider?: string;
+  expiryMinutes: number;
+  resendCooldownSeconds: number;
+}
+
+export async function fetchWhatsAppOtpStatus(
+  branchId?: string
+): Promise<WhatsAppOtpStatusResponse> {
+  const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+  const endpoint = buildWhatsAppEndpoint(resolvePublicOtpBaseUrl(), `/api/whatsapp/otp/status${qs}`);
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!(resp.headers.get('content-type') || '').includes('json')) {
+      return { ok: false, enabled: false, configured: false, expiryMinutes: 5, resendCooldownSeconds: 60 };
+    }
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, enabled: false, configured: false, expiryMinutes: 5, resendCooldownSeconds: 60 };
+    }
+    return {
+      ok: true,
+      enabled: Boolean(data.enabled),
+      configured: Boolean(data.configured),
+      provider: typeof data.provider === 'string' ? data.provider : undefined,
+      expiryMinutes: Number(data.expiryMinutes) || 5,
+      resendCooldownSeconds: Number(data.resendCooldownSeconds) || 60,
+    };
+  } catch {
+    return { ok: false, enabled: false, configured: false, expiryMinutes: 5, resendCooldownSeconds: 60 };
+  }
+}
+
+export interface WhatsAppOtpRequestResult {
+  ok: boolean;
+  expiresInSeconds?: number;
+  resendAfterSeconds?: number;
+  maskedPhone?: string;
+  retryAfterSeconds?: number;
+  error?: string;
+}
+
+export async function requestWhatsAppOtp(params: {
+  phone: string;
+  branchId?: string;
+  brandName?: string;
+}): Promise<WhatsAppOtpRequestResult> {
+  const endpoint = buildWhatsAppEndpoint(resolvePublicOtpBaseUrl(), '/api/whatsapp/otp/request');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        phone: params.phone,
+        branchId: params.branchId,
+        brandName: params.brandName,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        retryAfterSeconds: typeof data?.retryAfterSeconds === 'number' ? data.retryAfterSeconds : undefined,
+        error: data?.error || `No se pudo enviar el código OTP (HTTP ${resp.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      expiresInSeconds: Number(data.expiresInSeconds) || 300,
+      resendAfterSeconds: Number(data.resendAfterSeconds) || 60,
+      maskedPhone: typeof data.maskedPhone === 'string' ? data.maskedPhone : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'No se pudo conectar con el servidor de WhatsApp.',
+    };
+  }
+}
+
+export interface WhatsAppOtpVerifyResult {
+  ok: boolean;
+  verificationToken?: string;
+  phone?: string;
+  remainingAttempts?: number;
+  error?: string;
+}
+
+export async function verifyWhatsAppOtp(params: {
+  phone: string;
+  code: string;
+}): Promise<WhatsAppOtpVerifyResult> {
+  const endpoint = buildWhatsAppEndpoint(resolvePublicOtpBaseUrl(), '/api/whatsapp/otp/verify');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        phone: params.phone,
+        code: params.code.replace(/\D/g, ''),
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        remainingAttempts: typeof data?.remainingAttempts === 'number' ? data.remainingAttempts : undefined,
+        error: data?.error || 'Código incorrecto o expirado.',
+      };
+    }
+    return {
+      ok: true,
+      verificationToken: typeof data.verificationToken === 'string' ? data.verificationToken : undefined,
+      phone: typeof data.phone === 'string' ? data.phone : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'No se pudo verificar el código OTP.',
+    };
+  }
 }

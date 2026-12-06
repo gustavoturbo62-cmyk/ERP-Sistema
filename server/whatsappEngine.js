@@ -17,6 +17,91 @@ const D360_CLOUD_BASE = 'https://waba-v2.360dialog.io';
 const OCTUVIA_API_BASE = 'https://api.octuvia.com/v1';
 const simulatorSessions = {};
 
+// ============================================================================
+// OTP DE REGISTRO DE CLIENTES POR WHATSAPP
+// ============================================================================
+const otpStore = new Map(); // normalizedPhone -> { codeHash, salt, expiresAt, lastSentAt, attempts, maxAttempts }
+const otpIpLimiter = new Map(); // ip -> { count, resetAt }
+const OTP_IP_WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const OTP_IP_MAX_REQUESTS = 10;
+const OTP_MAX_VERIFY_ATTEMPTS = 5;
+const OTP_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutos para completar el registro
+
+function getEffectiveOtpConfig() {
+  const raw = (state.config && state.config.otpConfig) || {};
+  return {
+    enabled: raw.enabled !== false,
+    expiryMinutes: Math.max(2, Math.min(15, Number(raw.expiryMinutes) || 5)),
+    resendCooldownSeconds: Math.max(20, Math.min(180, Number(raw.resendCooldownSeconds) || 60)),
+    useMetaTemplate: Boolean(raw.useMetaTemplate),
+    templateName: String(raw.templateName || 'codigo_verificacion_otp').trim(),
+    templateLanguage: String(raw.templateLanguage || 'es').trim() || 'es',
+    messageTemplate:
+      String(raw.messageTemplate || '').trim() ||
+      '🔐 Tu código de verificación para *{{marca}}* es: *{{codigo}}*\n\nVálido por {{minutos}} minutos. No compartas este código con nadie.',
+  };
+}
+
+function pruneExpiredOtps() {
+  const now = Date.now();
+  for (const [phone, entry] of otpStore.entries()) {
+    if (!entry || now > entry.expiresAt + 60_000) {
+      otpStore.delete(phone);
+    }
+  }
+  for (const [ip, entry] of otpIpLimiter.entries()) {
+    if (!entry || now >= entry.resetAt) {
+      otpIpLimiter.delete(ip);
+    }
+  }
+}
+
+function isOtpIpRateLimited(ip) {
+  if (!ip || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return false;
+  const now = Date.now();
+  const entry = otpIpLimiter.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    otpIpLimiter.set(ip, { count: 1, resetAt: now + OTP_IP_WINDOW_MS });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > OTP_IP_MAX_REQUESTS;
+}
+
+function hashOtpCode(code, salt) {
+  return crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
+}
+
+function maskPhoneForDisplay(cleanPhone) {
+  const str = String(cleanPhone || '');
+  if (str.length <= 5) return `+${str}`;
+  return `+${str.slice(0, 4)}***${str.slice(-3)}`;
+}
+
+function signOtpVerificationToken(cleanPhone, secret) {
+  if (!secret) return '';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payloadJson = JSON.stringify({
+    role: 'otp_verified',
+    phone: cleanPhone,
+    iat: nowSec,
+    exp: nowSec + OTP_TOKEN_TTL_SECONDS,
+  });
+  const payloadB64 = Buffer.from(payloadJson, 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  const sigB64 = crypto
+    .createHmac('sha256', secret)
+    .update(payloadB64)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  return `${payloadB64}.${sigB64}`;
+}
+
 async function fetchOctuvia(url, options = {}, timeoutMs = 15000) {
   try {
     return await fetch(url, {
@@ -3212,7 +3297,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   }
 }
 
-async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, broadcastSseEvent) {
+async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, broadcastSseEvent, routeContext = {}) {
   // 1. Verificación oficial de Webhook Meta (GET)
   if (pathname === '/api/whatsapp/webhook' && req.method === 'GET') {
     const mode = String(parsedUrl.query['hub.mode'] || '');
@@ -5072,6 +5157,260 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         logs: state.logs,
       })
     );
+    return true;
+  }
+
+  // 8A. Estado público de verificación OTP por WhatsApp (sin exponer credenciales)
+  if (pathname === '/api/whatsapp/otp/status' && req.method === 'GET') {
+    const branchId = String((parsedUrl && parsedUrl.query && parsedUrl.query.branchId) || '').trim() || undefined;
+    const resolved = resolveCredentials(branchId, null);
+    const creds = resolved ? resolved.creds : null;
+    const configured = hasValidCredentials(creds);
+    const otpCfg = getEffectiveOtpConfig();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        enabled: Boolean(otpCfg.enabled && configured),
+        configured,
+        provider: configured ? (isOctuvia(creds) ? 'octuvia' : is360Dialog(creds) ? '360dialog' : 'meta_cloud') : 'none',
+        expiryMinutes: otpCfg.expiryMinutes,
+        resendCooldownSeconds: otpCfg.resendCooldownSeconds,
+      })
+    );
+    return true;
+  }
+
+  // 8B. Solicitar envío de código OTP por WhatsApp para registro de cliente
+  if (pathname === '/api/whatsapp/otp/request' && req.method === 'POST') {
+    try {
+      pruneExpiredOtps();
+      const clientIp = routeContext.clientIp || String(req.socket?.remoteAddress || 'unknown');
+      if (isOtpIpRateLimited(clientIp)) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '900' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'Demasiadas solicitudes de código. Espera unos minutos antes de volver a intentarlo.',
+          })
+        );
+        return true;
+      }
+
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const body = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanPhone = normalizePhone(body.phone || '');
+      const branchId = String(body.branchId || '').trim() || undefined;
+      const brandName = String(body.brandName || state.brandName || 'Gastro').trim() || 'Gastro';
+
+      if (!cleanPhone || cleanPhone.length < 9 || cleanPhone.length > 15) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Ingresa un número de WhatsApp válido (9 dígitos).' }));
+        return true;
+      }
+
+      const otpCfg = getEffectiveOtpConfig();
+      const resolved = resolveCredentials(branchId, null);
+      const creds = resolved ? resolved.creds : null;
+      if (!otpCfg.enabled || !hasValidCredentials(creds)) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'La verificación OTP por WhatsApp no está activa en este momento.',
+          })
+        );
+        return true;
+      }
+
+      const now = Date.now();
+      const existing = otpStore.get(cleanPhone);
+      if (existing && now - existing.lastSentAt < otpCfg.resendCooldownSeconds * 1000) {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((otpCfg.resendCooldownSeconds * 1000 - (now - existing.lastSentAt)) / 1000)
+        );
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(retryAfterSeconds) });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            retryAfterSeconds,
+            error: `Espera ${retryAfterSeconds} segundos antes de solicitar otro código.`,
+          })
+        );
+        return true;
+      }
+
+      const code = String(crypto.randomInt(100000, 1000000));
+      const salt = crypto.randomBytes(12).toString('hex');
+      const codeHash = hashOtpCode(code, salt);
+      const expiresAt = now + otpCfg.expiryMinutes * 60_000;
+
+      const renderedMessage = otpCfg.messageTemplate
+        .replace(/\{\{codigo\}\}/g, code)
+        .replace(/\{\{marca\}\}/g, brandName)
+        .replace(/\{\{minutos\}\}/g, String(otpCfg.expiryMinutes));
+
+      let sendRes;
+      if (otpCfg.useMetaTemplate && otpCfg.templateName) {
+        sendRes = await sendMetaGraphPayload(creds, {
+          to: cleanPhone,
+          type: 'template',
+          template: {
+            name: otpCfg.templateName,
+            language: { code: otpCfg.templateLanguage },
+            components: [
+              {
+                type: 'body',
+                parameters: [{ type: 'text', text: code }],
+              },
+            ],
+          },
+        });
+        if (!sendRes.ok && renderedMessage) {
+          const fallbackRes = await sendInteractiveOrText(creds, cleanPhone, renderedMessage, 'text', []);
+          if (fallbackRes.ok) {
+            sendRes = fallbackRes;
+          }
+        }
+      } else {
+        sendRes = await sendInteractiveOrText(creds, cleanPhone, renderedMessage, 'text', []);
+      }
+
+      appendLog({
+        direction: 'outbound',
+        channelType: 'otp_verification',
+        branchId: branchId || 'central',
+        toPhone: cleanPhone,
+        summary: `Código OTP enviado a ${maskPhoneForDisplay(cleanPhone)} (******)`,
+        status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+        errorMessage: sendRes.ok ? undefined : sendRes.error,
+      });
+      persistState();
+
+      if (!sendRes.ok) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error:
+              sendRes.error ||
+              'No se pudo enviar el mensaje de WhatsApp. Verifica que el número tenga WhatsApp activo.',
+          })
+        );
+        return true;
+      }
+
+      otpStore.set(cleanPhone, {
+        codeHash,
+        salt,
+        expiresAt,
+        lastSentAt: now,
+        attempts: 0,
+        maxAttempts: OTP_MAX_VERIFY_ATTEMPTS,
+      });
+
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          expiresInSeconds: otpCfg.expiryMinutes * 60,
+          resendAfterSeconds: otpCfg.resendCooldownSeconds,
+          maskedPhone: maskPhoneForDisplay(cleanPhone),
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Error enviando código OTP.' }));
+    }
+    return true;
+  }
+
+  // 8C. Verificar código OTP y emitir token firmado de verificación de teléfono
+  if (pathname === '/api/whatsapp/otp/verify' && req.method === 'POST') {
+    try {
+      pruneExpiredOtps();
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const body = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanPhone = normalizePhone(body.phone || '');
+      const rawCode = String(body.code || '').replace(/\D/g, '');
+
+      if (!cleanPhone || rawCode.length !== 6) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Ingresa el código de 6 dígitos enviado a tu WhatsApp.' }));
+        return true;
+      }
+
+      const entry = otpStore.get(cleanPhone);
+      if (!entry) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'No hay un código activo para este número. Solicita uno nuevo.' }));
+        return true;
+      }
+
+      if (Date.now() > entry.expiresAt) {
+        otpStore.delete(cleanPhone);
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'El código ha expirado. Solicita un código nuevo.' }));
+        return true;
+      }
+
+      if (entry.attempts >= entry.maxAttempts) {
+        otpStore.delete(cleanPhone);
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'Superaste el máximo de intentos. Solicita un nuevo código por WhatsApp.',
+          })
+        );
+        return true;
+      }
+
+      const candidateHash = hashOtpCode(rawCode, entry.salt);
+      const a = Buffer.from(candidateHash, 'utf8');
+      const b = Buffer.from(entry.codeHash, 'utf8');
+      const isMatch = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+      if (!isMatch) {
+        entry.attempts += 1;
+        const remainingAttempts = Math.max(0, entry.maxAttempts - entry.attempts);
+        if (remainingAttempts === 0) {
+          otpStore.delete(cleanPhone);
+        }
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            remainingAttempts,
+            error:
+              remainingAttempts > 0
+                ? `Código incorrecto. Te quedan ${remainingAttempts} intento(s).`
+                : 'Código incorrecto. Solicita un nuevo código por WhatsApp.',
+          })
+        );
+        return true;
+      }
+
+      otpStore.delete(cleanPhone);
+      const secret =
+        typeof routeContext.resolveTokenSecret === 'function'
+          ? routeContext.resolveTokenSecret()
+          : String(process.env.TOKEN_SECRET || '').trim();
+      const verificationToken = signOtpVerificationToken(cleanPhone, secret);
+
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          phone: cleanPhone,
+          verificationToken,
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Error verificando código OTP.' }));
+    }
     return true;
   }
 

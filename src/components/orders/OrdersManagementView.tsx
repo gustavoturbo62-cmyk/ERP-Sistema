@@ -9,6 +9,13 @@ import { printThermalTicket } from '../../utils/thermalPrinter';
 import { OrderDeleteTotpModal } from './OrderDeleteTotpModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import {
+  ActiveFilterToken,
+  FilterChipBar,
+  SegmentedViewSwitch,
+  StatusDot,
+  StatusTone,
+} from '../common/DesignPrimitives';
+import {
   ClipboardList,
   Search,
   Store,
@@ -39,6 +46,9 @@ import {
   Mail,
   Receipt,
   CreditCard,
+  List,
+  Columns3,
+  ArrowRight,
 } from 'lucide-react';
 
 const STATUS_OPTIONS: { value: OrderStatus; label: string; dotClass: string }[] = [
@@ -166,6 +176,9 @@ export const OrdersManagementView: React.FC = () => {
   const [isThermalModalOpen, setIsThermalModalOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'board'>('list');
+  const [draggingOrderId, setDraggingOrderId] = useState<string | null>(null);
+  const [dragOverColumn, setDragOverColumn] = useState<OrderStatus | null>(null);
 
   const [lightboxState, setLightboxState] = useState<{
     isOpen: boolean;
@@ -571,6 +584,16 @@ export const OrdersManagementView: React.FC = () => {
             )}
           </button>
 
+          <SegmentedViewSwitch
+            value={viewMode}
+            onChange={setViewMode}
+            ariaLabel="Modo de vista de pedidos"
+            options={[
+              { value: 'list', label: 'Lista', icon: <List className="w-3.5 h-3.5" /> },
+              { value: 'board', label: 'Tablero', icon: <Columns3 className="w-3.5 h-3.5" /> },
+            ]}
+          />
+
           <button
             type="button"
             onClick={() => setIsThermalModalOpen(true)}
@@ -761,50 +784,88 @@ export const OrdersManagementView: React.FC = () => {
           </div>
         </div>
 
-        {/* Row 3: Quick Status Tabs — no visible scrollbar track */}
-        <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
-          {statusTabs.map((tab) => {
-            const isActive = statusTab === tab.id;
+        {/* Row 3: Quick Status Filter Chips + Active Filter Tokens (Maydin Reports style) */}
+        <div className="pt-2 border-t border-erp-border">
+          {(() => {
+            const activeTokens: ActiveFilterToken[] = [];
+            if (selectedBranch !== 'all' && branchScope === 'consolidated') {
+              activeTokens.push({
+                id: 'branch',
+                label: `Sede: ${getBranchName(selectedBranch)}`,
+                onRemove: () => setSelectedBranch('all'),
+              });
+            }
+            if (channelFilter !== 'all') {
+              activeTokens.push({
+                id: 'channel',
+                label: `Canal: ${channelFilter.replace('_', ' ')}`,
+                onRemove: () => setChannelFilter('all'),
+              });
+            }
+            if (datePreset !== 'all') {
+              activeTokens.push({
+                id: 'date',
+                label: `Fecha: ${datePreset === 'custom' ? `${startDate || '...'} → ${endDate || '...'}` : datePreset}`,
+                onRemove: () => {
+                  setDatePreset('all');
+                  setStartDate('');
+                  setEndDate('');
+                },
+              });
+            }
+            if (driverFilter !== 'all') {
+              activeTokens.push({
+                id: 'driver',
+                label: `Repartidor: ${driverFilter}`,
+                onRemove: () => setDriverFilter('all'),
+              });
+            }
+            if (searchQuery.trim()) {
+              activeTokens.push({
+                id: 'search',
+                label: `Búsqueda: "${searchQuery.trim()}"`,
+                onRemove: () => setSearchQuery(''),
+              });
+            }
+
+            const tabToneMap: Record<StatusTab, StatusTone | undefined> = {
+              all: undefined,
+              active: 'warning',
+              ready: 'info',
+              delivered: 'success',
+              cancelled: 'neutral',
+            };
+
             return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setStatusTab(tab.id);
+              <FilterChipBar
+                value={statusTab}
+                onChange={(next) => {
+                  setStatusTab(next);
                   if (statusFilter !== 'all') setStatusFilter('all');
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition-colors ${
-                  isActive
-                    ? 'text-white border-transparent'
-                    : 'bg-transparent border-transparent text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 hover:text-zinc-900 dark:hover:text-zinc-100'
-                }`}
-                style={isActive ? { backgroundColor: customization.primaryColor } : undefined}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
-                    isActive
-                      ? 'bg-black/20 text-white'
-                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              </button>
+                chips={statusTabs.map((tab) => ({
+                  value: tab.id,
+                  label: tab.label,
+                  count: tab.count,
+                  tone: tabToneMap[tab.id],
+                }))}
+                activeTokens={activeTokens}
+                onClearAll={activeTokens.length > 0 ? resetAllFilters : undefined}
+              />
             );
-          })}
+          })()}
         </div>
       </div>
 
-      {/* Orders List */}
+      {/* Orders List OR Kanban Board */}
       {filteredOrders.length === 0 ? (
-        <div className="p-12 text-center rounded-2xl bg-white dark:bg-zinc-900 border border-dashed border-zinc-300 dark:border-zinc-800 space-y-3">
-          <ClipboardList className="w-9 h-9 text-zinc-400 mx-auto" strokeWidth={1.5} />
+        <div className="p-12 text-center rounded-2xl bg-erp-card border border-dashed border-erp-border-strong space-y-3">
+          <ClipboardList className="w-9 h-9 text-erp-muted mx-auto" strokeWidth={1.5} />
           <div className="space-y-1">
-            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+            <p className="text-sm font-semibold text-erp-text">
               No se encontraron pedidos en este rango
             </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-erp-muted">
               Ajusta las fechas seleccionadas o limpia los filtros activos para ver el historial.
             </p>
           </div>
@@ -812,15 +873,175 @@ export const OrdersManagementView: React.FC = () => {
             <button
               type="button"
               onClick={resetAllFilters}
-              className="mt-1 px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+              className="mt-1 saas-btn-secondary px-4 py-2 text-xs font-medium inline-flex items-center gap-1.5"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Ver todos los pedidos</span>
             </button>
           )}
         </div>
+      ) : viewMode === 'board' ? (
+        /* KANBAN BOARD VIEW (Maydin Projects style + 1-tap touch advance) */
+        (() => {
+          const boardColumns: {
+            status: OrderStatus;
+            title: string;
+            tone: StatusTone;
+            matches: OrderStatus[];
+            nextStatus?: OrderStatus;
+            nextLabel?: string;
+          }[] = [
+            {
+              status: 'recibido',
+              title: 'Recibido',
+              tone: 'info',
+              matches: ['recibido'],
+              nextStatus: 'en_cocina',
+              nextLabel: 'A cocina',
+            },
+            {
+              status: 'en_cocina',
+              title: 'En cocina / Horno',
+              tone: 'warning',
+              matches: ['en_cocina', 'en_horno'],
+              nextStatus: 'listo',
+              nextLabel: 'Marcar listo',
+            },
+            {
+              status: 'listo',
+              title: 'Listo para despacho',
+              tone: 'brand',
+              matches: ['listo'],
+              nextStatus: 'en_ruta',
+              nextLabel: 'Enviar a ruta',
+            },
+            {
+              status: 'en_ruta',
+              title: 'En ruta / Entregado',
+              tone: 'success',
+              matches: ['en_ruta', 'entregado'],
+              nextStatus: 'entregado',
+              nextLabel: 'Entregado',
+            },
+          ];
+
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+              {boardColumns.map((col) => {
+                const colOrders = filteredOrders.filter((o) => col.matches.includes(o.status));
+                const isDropTarget = dragOverColumn === col.status;
+
+                return (
+                  <div
+                    key={col.status}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverColumn !== col.status) setDragOverColumn(col.status);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverColumn === col.status) setDragOverColumn(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverColumn(null);
+                      const droppedId = e.dataTransfer.getData('text/plain') || draggingOrderId;
+                      setDraggingOrderId(null);
+                      if (droppedId) {
+                        updateOrderStatus(droppedId, col.status);
+                        dispatchToast('Estado actualizado', `Pedido movido a ${col.title}.`, 'success');
+                      }
+                    }}
+                    className={`rounded-2xl bg-erp-subcard border p-2.5 space-y-2.5 min-h-[220px] transition-colors ${
+                      isDropTarget
+                        ? 'border-brand-500 ring-2 ring-brand-500/20'
+                        : 'border-erp-border'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between px-1.5 py-1">
+                      <StatusDot tone={col.tone} label={col.title} className="font-semibold" />
+                      <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-erp-card border border-erp-border text-erp-muted">
+                        {colOrders.length}
+                      </span>
+                    </div>
+
+                    {colOrders.length === 0 ? (
+                      <div className="py-10 text-center text-[11px] text-erp-muted border border-dashed border-erp-border rounded-xl">
+                        Sin pedidos en esta etapa
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {colOrders.map((o) => {
+                          const isDragging = draggingOrderId === o.id;
+                          const canAdvance = Boolean(col.nextStatus && o.status !== 'entregado');
+                          return (
+                            <article
+                              key={o.id}
+                              draggable
+                              onDragStart={(e) => {
+                                setDraggingOrderId(o.id);
+                                e.dataTransfer.setData('text/plain', o.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
+                              onDragEnd={() => {
+                                setDraggingOrderId(null);
+                                setDragOverColumn(null);
+                              }}
+                              onClick={() => setInspectedOrderId(o.id)}
+                              className={`saas-card p-3 space-y-2 cursor-pointer transition-all hover:border-erp-border-strong ${
+                                isDragging ? 'erp-drag-card opacity-80' : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-xs font-bold text-erp-text tabular-nums">
+                                  {o.orderNumber}
+                                </span>
+                                <span className="text-[11px] font-mono text-erp-muted tabular-nums">
+                                  {formatOrderTimestamp(o.createdAt)}
+                                </span>
+                              </div>
+
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-erp-text truncate">
+                                  {o.customerName || (o.tableNumber ? `Mesa ${o.tableNumber}` : 'Mostrador')}
+                                </p>
+                                <p className="text-[11px] text-erp-muted line-clamp-2 mt-0.5">
+                                  {(o.items || []).map((i) => `${i.quantity}x ${i.productName}`).join(' · ')}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-erp-border">
+                                <span className="text-xs font-bold text-erp-text tabular-nums">
+                                  S/ {o.total.toFixed(2)}
+                                </span>
+                                {canAdvance && col.nextStatus ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      updateOrderStatus(o.id, col.nextStatus!);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-erp-subcard hover:bg-brand-500 hover:text-white border border-erp-border text-[11px] font-semibold text-erp-text inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                                  >
+                                    <span>{col.nextLabel}</span>
+                                    <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                ) : (
+                                  <StatusDot tone="success" label="Entregado" className="text-[11px]" />
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()
       ) : (
-        <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800/80 overflow-hidden">
+        <div className="rounded-2xl bg-erp-card border border-erp-border divide-y divide-erp-border overflow-hidden">
           {filteredOrders.map((liveOrder) => {
             const isCancelled = liveOrder.status === 'cancelado';
             const canCancel = liveOrder.status !== 'cancelado' && liveOrder.status !== 'entregado';

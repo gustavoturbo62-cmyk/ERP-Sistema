@@ -18,6 +18,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { WhatsAppFlowNode, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   DEFAULT_CHATBOT_FLOW_NODES,
+  createDefaultOtpConfig,
   loadWhatsAppConfig,
   saveWhatsAppConfig,
   syncWhatsAppConfigToServer,
@@ -740,9 +741,141 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({ onOpenIn
         />
       )}
 
-      {/* VISTA 3: SEGUIMIENTO DE PEDIDOS UNIFICADO */}
+      {/* VISTA 3: SEGUIMIENTO DE PEDIDOS UNIFICADO Y OTP DE REGISTRO */}
       {section === 'tracking' && (
         <div className="space-y-4">
+          {/* TARJETA DE VERIFICACIÓN OTP POR WHATSAPP */}
+          {(() => {
+            const otpCfg = config.otpConfig || createDefaultOtpConfig();
+            const updateOtp = (patch: Partial<typeof otpCfg>) =>
+              updateConfig((prev) => ({
+                ...prev,
+                otpConfig: {
+                  ...(prev.otpConfig || createDefaultOtpConfig()),
+                  ...patch,
+                },
+              }));
+            return (
+              <div className="saas-card p-4 space-y-3 border-emerald-200/80 dark:border-emerald-500/25">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          otpCfg.enabled ? 'bg-emerald-500' : 'bg-zinc-400'
+                        }`}
+                      />
+                      <h3 className="font-bold text-sm text-zinc-900 dark:text-white">
+                        Verificación OTP al Registrar Cliente (WhatsApp)
+                      </h3>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                        6 dígitos
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Envía un código OTP de 6 dígitos por WhatsApp cuando un cliente nuevo registra su número en la Tienda Virtual o Checkout.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={otpCfg.enabled}
+                      onChange={(e) => updateOtp({ enabled: e.target.checked })}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    {otpCfg.enabled ? 'Activo' : 'Inactivo'}
+                  </label>
+                </div>
+
+                {otpCfg.enabled && (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-500 mb-1">
+                          Expiración (minutos)
+                        </label>
+                        <input
+                          type="number"
+                          min={2}
+                          max={15}
+                          value={otpCfg.expiryMinutes}
+                          onChange={(e) =>
+                            updateOtp({ expiryMinutes: Math.max(2, Math.min(15, Number(e.target.value) || 5)) })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-500 mb-1">
+                          Espera entre reenvíos (seg)
+                        </label>
+                        <input
+                          type="number"
+                          min={20}
+                          max={180}
+                          value={otpCfg.resendCooldownSeconds}
+                          onChange={(e) =>
+                            updateOtp({
+                              resendCooldownSeconds: Math.max(20, Math.min(180, Number(e.target.value) || 60)),
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-500 mb-1">
+                          Plantilla Meta (Opcional)
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={otpCfg.templateName}
+                            onChange={(e) => updateOtp({ templateName: e.target.value })}
+                            placeholder="codigo_verificacion_otp"
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
+                          />
+                          <label className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300 cursor-pointer shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={otpCfg.useMetaTemplate}
+                              onChange={(e) => updateOtp({ useMetaTemplate: e.target.checked })}
+                              className="accent-emerald-600"
+                            />
+                            Template
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                        <label className="text-[11px] font-semibold text-zinc-500">
+                          Mensaje OTP (texto libre o respaldo si la plantilla Meta no está aprobada)
+                        </label>
+                        <div className="flex items-center gap-1">
+                          {['{{codigo}}', '{{marca}}', '{{minutos}}'].map((v) => (
+                            <span
+                              key={v}
+                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
+                            >
+                              {v}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={otpCfg.messageTemplate}
+                        onChange={(e) => updateOtp({ messageTemplate: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs leading-relaxed"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Mensajes automáticos que se envían por WhatsApp cuando Cocina KDS, POS o Delivery cambia el estado del pedido.

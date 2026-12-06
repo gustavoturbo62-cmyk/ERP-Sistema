@@ -40,6 +40,7 @@ import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { AddToGoogleWalletButton } from '../benefits/AddToGoogleWalletButton';
 import { WebPushOptInBanner } from '../marketing/WebPushOptInBanner';
 import { useBottomSheetSwipe } from '../../utils/useBottomSheetSwipe';
+import { WhatsAppPhoneOtpField, WhatsAppOtpFieldState } from './WhatsAppPhoneOtpField';
 
 interface StoreCustomerProfileDrawerProps {
   isOpen: boolean;
@@ -113,6 +114,12 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
   const [signupDni, setSignupDni] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [showSignupPwd, setShowSignupPwd] = useState(false);
+  const [signupOtpState, setSignupOtpState] = useState<WhatsAppOtpFieldState>({
+    otpRequired: false,
+    verified: false,
+    verificationToken: '',
+    verifiedPhone: '',
+  });
 
   // Edit personal data form state
   const [editName, setEditName] = useState('');
@@ -185,12 +192,18 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    if (signupOtpState.otpRequired && !signupOtpState.verified) {
+      setAuthError('Verifica tu número de WhatsApp con el código OTP antes de crear tu cuenta.');
+      return;
+    }
     const res = await registerCustomer({
       fullName: signupName,
       email: signupEmail,
       phone: signupPhone,
       dni: signupDni,
       password: signupPassword,
+      otpVerificationToken: signupOtpState.verificationToken || undefined,
+      phoneVerified: signupOtpState.verified,
     });
     if (!res.ok) {
       setAuthError(res.error || 'No se pudo registrar la cuenta.');
@@ -758,6 +771,14 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
                           }`}
                         />
                       </div>
+                      <WhatsAppPhoneOtpField
+                        phone={signupPhone}
+                        branchId={activeTenant?.id}
+                        brandName={companyInfo.commercialName || companyInfo.legalName}
+                        isLightTheme={isLightTheme}
+                        accentColor={accentColor}
+                        onStateChange={setSignupOtpState}
+                      />
                     </div>
 
                     <div>

@@ -16,26 +16,26 @@
   --brand-900-rgb: 124 45 18;
   --brand-950-rgb: 67 20 7;
 
-  /* Dynamic Light/Dark Surface Tokens */
-  --erp-shell-light: #f4f4f5;
+  /* Dynamic Light/Dark Surface Tokens (Maydin Light + Wallbox Obsidian Dark) */
+  --erp-shell-light: #f6f6f7;
   --erp-canvas-light: #ffffff;
   --erp-card-light: #ffffff;
-  --erp-subcard-light: #f8fafc;
+  --erp-subcard-light: #f9fafb;
   --erp-elevated-light: #ffffff;
 
-  --erp-shell-dark: #09090b;
-  --erp-canvas-dark: #111114;
-  --erp-card-dark: #18181c;
-  --erp-subcard-dark: #202026;
-  --erp-elevated-dark: #27272f;
+  --erp-shell-dark: #0a0a0c;
+  --erp-canvas-dark: #111113;
+  --erp-card-dark: #161619;
+  --erp-subcard-dark: #1d1d22;
+  --erp-elevated-dark: #25252b;
 
   --erp-shell-bg: var(--erp-shell-light);
   --erp-canvas-bg: var(--erp-canvas-light);
   --erp-card-bg: var(--erp-card-light);
   --erp-subcard-bg: var(--erp-subcard-light);
   --erp-elevated-bg: var(--erp-elevated-light);
-  --erp-border-subtle: rgba(228, 228, 231, 0.9);
-  --erp-border-strong: rgba(212, 212, 216, 1);
+  --erp-border-subtle: rgba(228, 228, 231, 0.78);
+  --erp-border-strong: rgba(212, 212, 216, 0.95);
   --erp-text-primary: #09090b;
   --erp-text-muted: #52525b;
   --erp-border-alpha: 1;
@@ -67,8 +67,8 @@
   --erp-card-bg: var(--erp-card-dark);
   --erp-subcard-bg: var(--erp-subcard-dark);
   --erp-elevated-bg: var(--erp-elevated-dark);
-  --erp-border-subtle: rgba(63, 63, 70, 0.75);
-  --erp-border-strong: rgba(82, 82, 91, 0.9);
+  --erp-border-subtle: rgba(255, 255, 255, 0.08);
+  --erp-border-strong: rgba(255, 255, 255, 0.14);
   --erp-text-primary: #fafafa;
   --erp-text-muted: #a1a1aa;
   --scrollbar-thumb: rgba(161, 161, 170, 0.35);
@@ -339,8 +339,9 @@ dialog::backdrop {
   .saas-btn-secondary {
     background-color: var(--erp-subcard-bg);
     border-color: var(--erp-border-strong);
+    color: var(--erp-text-primary);
     border-radius: var(--erp-radius-control);
-    @apply border text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-500 active:scale-[0.97] transition-all duration-100 ease-out whitespace-nowrap;
+    @apply border hover:bg-zinc-100 dark:hover:bg-white/[0.06] active:scale-[0.97] transition-all duration-100 ease-out whitespace-nowrap;
   }
 
   .saas-btn-primary {
@@ -348,6 +349,62 @@ dialog::backdrop {
     color: var(--brand-foreground, #ffffff);
     border-radius: var(--erp-radius-control);
     @apply font-semibold shadow-sm transition-all duration-100 ease-out hover:opacity-95 active:scale-[0.97] disabled:opacity-50 whitespace-nowrap;
+  }
+
+  .erp-hairline {
+    border-color: var(--erp-border-subtle);
+  }
+
+  .erp-row-hover {
+    @apply transition-colors duration-100 hover:bg-zinc-50/90 dark:hover:bg-white/[0.03];
+  }
+
+  .erp-nav-item-active {
+    background-color: var(--erp-card-bg);
+    border-color: var(--erp-border-subtle);
+    @apply border shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-none text-zinc-950 dark:text-white font-semibold;
+  }
+
+  .erp-drag-card {
+    @apply shadow-xl ring-1 ring-black/10 dark:ring-white/15;
+  }
+}
+
+/* Modern ultra-slim auto-hiding vertical scrollbar for Sidebar */
+.sidebar-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.sidebar-scroll:hover {
+  scrollbar-color: rgba(113, 113, 122, 0.28) transparent;
+}
+:root.dark .sidebar-scroll:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+.sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.3);
+}
+:root.dark .sidebar-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .erp-drag-card {
+    transform: rotate(1.5deg) scale(1.015);
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
   }
 }
 
