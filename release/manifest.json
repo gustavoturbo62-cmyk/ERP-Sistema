@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206164726",
-  "builtAt": "2026-12-06T16:47:26.488Z",
-  "commitSha": "41c6fff",
-  "message": "feat(whatsapp): release v2026.12.06-14 - lienzo limpio 100%, panel flotante al hacer clic en un paso y boton circular flotante (+) para agregar pasos",
+  "buildId": "20261206165222",
+  "builtAt": "2026-12-06T16:52:22.071Z",
+  "commitSha": "a05367f",
+  "message": "feat(ai,whatsapp): release v2026.12.06-15 - conectar Google Gemini API Key automaticamente al Bot WhatsApp, modelos validos 2.5 y switcher Modo Inteligente IA en cada paso del flujo",
   "totalFiles": 142,
   "files": [
     {
@@ -146,8 +146,8 @@
       "size": 2036
     },
     {
-      "path": "assets/ApiConnectionsTab-C0jDWNsa.js",
-      "sha256": "4cf74d9b9f7719d257dacc5b9e4be4ec759f9ba5f44e70f93831d4ea6852e60a",
+      "path": "assets/ApiConnectionsTab-CRm2keR6.js",
+      "sha256": "17df5a1ab30b1b08998a6b081e244e1cb2d517278cb7eea8be3f6312560970d3",
       "size": 51419
     },
     {
@@ -161,8 +161,8 @@
       "size": 11664
     },
     {
-      "path": "assets/BenefitsModuleView-CIaZWxWx.js",
-      "sha256": "3f1cfabdc7169d5d8f63d2b5a21645bc4d9f8f3b3bc7e331579a521ed589e41b",
+      "path": "assets/BenefitsModuleView-ZHxv8PK5.js",
+      "sha256": "04fa504a046a81245dfaceda02cf2cd5f56ee227f56325e744df96bdb21bbded",
       "size": 90636
     },
     {
@@ -176,8 +176,8 @@
       "size": 2574
     },
     {
-      "path": "assets/ClientsCRMView-dwMqgt6n.js",
-      "sha256": "97a9a0614004a9627fd9fdf3c44dcf8749cfb7c159c4bff706e2d327ede8a68d",
+      "path": "assets/ClientsCRMView-D1FJbVca.js",
+      "sha256": "9153c8b5147035d10a15328a7440ec1ba794129cad3235eb55ea559b171a49d9",
       "size": 30985
     },
     {
@@ -186,9 +186,9 @@
       "size": 66270
     },
     {
-      "path": "assets/ConnectionsTab-8K4RWozs.js",
-      "sha256": "f0fbebe71ba9bfb7613d3981ee67046e0b46cd75d9f2248b52a5044f4b03c867",
-      "size": 38484
+      "path": "assets/ConnectionsTab-Da6TtxBj.js",
+      "sha256": "e3e7ef258e29ff73b196fccecf9ed78438865a246b8c88d87adcf31cff38705e",
+      "size": 38541
     },
     {
       "path": "assets/culqiCheckout-Cz0TTF1X.js",
@@ -196,13 +196,13 @@
       "size": 12471
     },
     {
-      "path": "assets/CustomPagePublicView-35v9iZmS.js",
-      "sha256": "7fa2ec24605e52a4b0171d584be14ad83232bbca841e82807e820abb3376fdec",
+      "path": "assets/CustomPagePublicView-B51CbY4h.js",
+      "sha256": "462bf274aa5c75efcbf27b497cd155eb34b4ba8ddd28fe81aa2c75ad5d6718eb",
       "size": 7300
     },
     {
-      "path": "assets/DashboardView-CH45Eod0.js",
-      "sha256": "732bf62c2a65626bcd3efba4d393d690abe7a17fd5bb1480f5d614fae724703a",
+      "path": "assets/DashboardView-C7Qmw045.js",
+      "sha256": "5e7eac92cb7f4b97f74c80f75d88e42fa20def5f302427dbb991104ee8530a87",
       "size": 21038
     },
     {
@@ -211,8 +211,8 @@
       "size": 2388
     },
     {
-      "path": "assets/DeliveryView-BnAha_h3.js",
-      "sha256": "cbbdfb2f096810896ee259619cf1336d9efe32cf0bf5f724a22f3e4ca515e19b",
+      "path": "assets/DeliveryView-Do8lBg4z.js",
+      "sha256": "bdc0d483c39bca78533dfbd7f71ea18a26940ed9d17d6a02470fa4a29f350393",
       "size": 73247
     },
     {
@@ -231,18 +231,18 @@
       "size": 2626
     },
     {
-      "path": "assets/DynamicStorefrontFooter-IZFERfTD.js",
-      "sha256": "df930b92f245136ac76ad1f9554d308751f1a8ab551b9bb7df26f15ab0485c65",
+      "path": "assets/DynamicStorefrontFooter-DwY6OOyd.js",
+      "sha256": "f627eb981fa9d47cff5386e98c33467294ae2ca4744a17f1149ed962edde0940",
       "size": 47174
     },
     {
-      "path": "assets/ElementorBuilderSidebar-CahaPuOB.js",
-      "sha256": "f8e67ac0972af8c25d2152a80e4a6496a69d0ba0c1ed2d25e5d063f91faa657c",
+      "path": "assets/ElementorBuilderSidebar-BZjMbOd0.js",
+      "sha256": "bf8f700723eac0892255eecf93788c87820bd5ed8171f57eb2c3381bcd0aad2d",
       "size": 224843
     },
     {
-      "path": "assets/emojis-VTEL5M5C-DtyjpbX2.js",
-      "sha256": "16c489323dd014ba4208bda7bdd94052aafb4c52c367495432f41399668f72cb",
+      "path": "assets/emojis-VTEL5M5C-f3BWKtoo.js",
+      "sha256": "c70afd06e76287adf194af254c45a2d7628daa18525612fc047b8280daef2a20",
       "size": 61
     },
     {
@@ -251,13 +251,13 @@
       "size": 10658
     },
     {
-      "path": "assets/FinanceModuleView-CBFYjKXa.js",
-      "sha256": "e209d82a370f6f0180a14fa54910b8622d8d70a06ee5019de43d5df19f9eda13",
+      "path": "assets/FinanceModuleView-D0c-xsas.js",
+      "sha256": "17030d92aa4e6cb6d1fa621f344fb1ad4aeee9e8738de8e3ff292723e673614c",
       "size": 29526
     },
     {
-      "path": "assets/financeOperations-DYTeMSJs.js",
-      "sha256": "e2fc6b38392709659357604281ff56f838f715b8bfb2ca6b28a19d5f56960d5d",
+      "path": "assets/financeOperations-BEiQ0JBn.js",
+      "sha256": "ac105df7ac16e754f3e9b25d6f80be81126300a0315193ad82cafc4f9249f2be",
       "size": 4014
     },
     {
@@ -271,8 +271,8 @@
       "size": 295
     },
     {
-      "path": "assets/HeaderFooterCustomizerPanel-CA8c-TOn.js",
-      "sha256": "e516317d9c780ada81bbb2e19dd2096eb424260e6d1edacc9d388eb33fb80eb8",
+      "path": "assets/HeaderFooterCustomizerPanel-ByJKtyK_.js",
+      "sha256": "9ddc115f07c78fb7acb545ee5ce7e8d93b775fd884f817945e74f8544410d434",
       "size": 21871
     },
     {
@@ -301,18 +301,18 @@
       "size": 387014
     },
     {
-      "path": "assets/InboxAppView-C_ou484-.js",
-      "sha256": "68e99a4f35924d629cbd3b9f0992594c958e5f341f3cfd91cd01ebda5f478c2c",
+      "path": "assets/InboxAppView-eoKjbZO5.js",
+      "sha256": "d48c649b8cd29a0ea203d1fdc9e53b286cb4f0120899201226772bce11e02e13",
       "size": 16441
     },
     {
-      "path": "assets/inboxNativeBridge-DBKE1JGc.js",
-      "sha256": "d03ed7239088c05472070ccc2804b5bb8b2404246ed27a319186136e3b565fca",
+      "path": "assets/inboxNativeBridge-CShTok8G.js",
+      "sha256": "f02f0db9b52535f046f2a0c0a4c96609b0479b24d54db39e2dfd1aac5be8af1b",
       "size": 8882
     },
     {
-      "path": "assets/index-CYv-rq38.js",
-      "sha256": "dda237898c926d9b5f3a94c994b200c9f73b88f8e756d16b59067c0cb34d3d40",
+      "path": "assets/index-BvV4LJ6E.js",
+      "sha256": "e1fabb69d8e30eee0e925d15806b0a948ce950b2a94b4227f1150cd94660ffcc",
       "size": 333261
     },
     {
@@ -321,13 +321,13 @@
       "size": 282514
     },
     {
-      "path": "assets/InstallerWizardView-CSeuxsOx.js",
-      "sha256": "1c61116f2f4d3c0726a1bf226c60b64396bb2b426a9ff2f2e98622ac603d09c9",
+      "path": "assets/InstallerWizardView-eXhjyPPt.js",
+      "sha256": "9cf3d77b68b546befcd347af82b1f95caf98fb375f60152a275aa3608bf421e6",
       "size": 31850
     },
     {
-      "path": "assets/InventoryModuleView-BUhI5UN4.js",
-      "sha256": "57dc9618eea94d4a8ee0ec002f0abf5cf7ba4e0099f0b82114556e61608458f3",
+      "path": "assets/InventoryModuleView-DTtcVne-.js",
+      "sha256": "faf2d4662717a15a077de1a930b0d23b9ffc75c21ba3b088ef905461bcc99b12",
       "size": 126649
     },
     {
@@ -336,23 +336,23 @@
       "size": 11691
     },
     {
-      "path": "assets/KioskSelfServiceView-Bbram8OG.js",
-      "sha256": "604460194cf3dd037f4f6a259aa4913bf3912b9ceebd088ec7962f8947a417fb",
+      "path": "assets/KioskSelfServiceView-C2rKsBH3.js",
+      "sha256": "d33c38c27d88650c8ab9f2d9a19b7bd1be7f03cbd3e65882b0279427afca8863",
       "size": 48151
     },
     {
-      "path": "assets/KitchenKDSView-B5OOTwj5.js",
-      "sha256": "db11b2b06b5be31285f59fd9898cabc325b3d65a96c7ee822822326cb03ac014",
+      "path": "assets/KitchenKDSView-Ca3lPCsB.js",
+      "sha256": "c4146d995985172d1e7843d21e72f37ad986349e23601f0e2248c2625c2e9d95",
       "size": 18033
     },
     {
-      "path": "assets/KitchenStationView-CkRXw4pg.js",
-      "sha256": "dff4b62ca21615873565d6f3171f34d4098ad4ab27c4a949160aa88c410e26ac",
+      "path": "assets/KitchenStationView-ttao1qZ9.js",
+      "sha256": "402224fc9a9cbc3d192df2052b31ec80d075eb50d55eefa82a492d619c22d3bb",
       "size": 45519
     },
     {
-      "path": "assets/LabelDesigner-DuNtLEq_.js",
-      "sha256": "de2b818e221ba5dbbdce33743ee65e3e05fefc5b21858642524886ccb4aef4ec",
+      "path": "assets/LabelDesigner-Coat2QdY.js",
+      "sha256": "33452aba0ca3bf29c0f319796bdf5b544187fdc392f087b7a852ecfd894b1b15",
       "size": 15710
     },
     {
@@ -361,8 +361,8 @@
       "size": 35362
     },
     {
-      "path": "assets/LoginTab-Cz03TSWO.js",
-      "sha256": "8695e80804dde842a07a143a85e8c59f3411b7a5e354a9f85c4a678f42ca603d",
+      "path": "assets/LoginTab-BqXnHUEy.js",
+      "sha256": "e6d91c0a4ceaf8c1f2a8f2d3296e9d2bc7fbde118a7eeb8563e9afcf6b58ebb3",
       "size": 15763
     },
     {
@@ -371,8 +371,8 @@
       "size": 6635
     },
     {
-      "path": "assets/MainLayout-CMoRpnDP.js",
-      "sha256": "6b7fb7759b1daa141703cee110c3b85ebd4566b5e7f1b522c91b5be0e942462f",
+      "path": "assets/MainLayout-f7JrVq5P.js",
+      "sha256": "19192c4f66ced338a020527bfdb8c9911d1bff2054899cc5aa4fb1136999a97c",
       "size": 87802
     },
     {
@@ -381,28 +381,28 @@
       "size": 730
     },
     {
-      "path": "assets/MarketingModuleView-ChfCAthH.js",
-      "sha256": "06255a320aa08771b6abec70096a3ac3d4436bacc11cb70497ad81133039f7bf",
+      "path": "assets/MarketingModuleView-DHfcTpFE.js",
+      "sha256": "5eaebbb71dfad9c7be55959185b0978edbde9a7ee333ddf68df63f243f85e6d1",
       "size": 39112
     },
     {
-      "path": "assets/MediaGalleryModal-CcRYCVrp.js",
-      "sha256": "d1c4c974c88b170cee9d29623e0b9ea7c1ab9531409ae6e9ddba19c6c8d6d2db",
+      "path": "assets/MediaGalleryModal-DRVzlkvn.js",
+      "sha256": "8b4475bc57c73433392a39f9468503645cfd6a5d91eff822e15d33f9c3778a7e",
       "size": 13779
     },
     {
-      "path": "assets/MediaGalleryView-DtWGQt4H.js",
-      "sha256": "5e677639a3f572419de013b27df6a9d0bda2d65ca622d28e85eab1095ab7cab7",
+      "path": "assets/MediaGalleryView-BaU1YHbI.js",
+      "sha256": "29da99e2c4935fcc7cbf6add69f2c2de694419f91f7b72a6fe01a305d73bee49",
       "size": 16593
     },
     {
-      "path": "assets/OfflineStatusBadge-Ss82sWBs.js",
-      "sha256": "c12b1ec56ef260b81510bd135d5af45b67b7c7ec1dee505e169e4a96fc9eefde",
+      "path": "assets/OfflineStatusBadge-ClyV_xnB.js",
+      "sha256": "8625d6c68d9118b5901c32db5d7a4c4ba2ad1d9caa5f79ee4b0460e7cbb2a2c2",
       "size": 1867
     },
     {
-      "path": "assets/OmnichannelInboxView-Db7a98Kl.js",
-      "sha256": "284c320494db1ea4eb4808d10243ebdf06ce79d78ac6b8986db740b27b273942",
+      "path": "assets/OmnichannelInboxView-Dqf3GtT8.js",
+      "sha256": "6876272df9d95a00fa0bcefa3eea945190dd5754f7e70ab6763e8087f0e2fdfb",
       "size": 517567
     },
     {
@@ -411,18 +411,18 @@
       "size": 14533
     },
     {
-      "path": "assets/OrderPaymentPage-C8SjQwrz.js",
-      "sha256": "5eef5013db6d9ec544ec43a76186b3da4e3f682ccb015199199b803c4433cd83",
+      "path": "assets/OrderPaymentPage-DldSybsh.js",
+      "sha256": "7b0ab73bacd36ae1eeb754db295a08df2575c427af810e4a4ade2391ca2fb465",
       "size": 12513
     },
     {
-      "path": "assets/OrdersManagementView-BfZobPHa.js",
-      "sha256": "bc7fa4064b66cb8bfa22e6426e8355294e46ab56a06a084a974c8ee615dd09ff",
+      "path": "assets/OrdersManagementView-DgZv8_47.js",
+      "sha256": "815a6b4c36fd086cf4a31bd35aaa78f34bed9cf5ff998c60db0db28836ff94e2",
       "size": 64095
     },
     {
-      "path": "assets/PagesModuleView-9_VfrGVN.js",
-      "sha256": "8848ca96c136ed5ba66ece64f03511166ea4f918a1273cea501aa23a4ec7371c",
+      "path": "assets/PagesModuleView-Db71e3Hi.js",
+      "sha256": "55985a3ac06f968f44f7fc52b0552ba8c5a55d8678fde57946d18d535a61082e",
       "size": 36822
     },
     {
@@ -441,18 +441,18 @@
       "size": 2937
     },
     {
-      "path": "assets/POSView-WYIHl-V3.js",
-      "sha256": "f0a1e7b8a518783efacdedcc6b614ed93aef81f77499cfe1e0feddc6c794a592",
+      "path": "assets/POSView-CV-4GPFV.js",
+      "sha256": "431400cd431ebd231e96286163357765c0499dd2173064363997c071fec9d830",
       "size": 174171
     },
     {
-      "path": "assets/ProductCatalogView-B4Ci3tnH.js",
-      "sha256": "c250ce963f2dd7d7abd5bbc6c19b98ae7835856d9f89f4ba7e521b13929e4740",
+      "path": "assets/ProductCatalogView-Dd2iiEVf.js",
+      "sha256": "8ff0f7b1e5ac9819d39b46f9cac0ed5574eea53fa31aa87eabc50b4eb31d19a9",
       "size": 215337
     },
     {
-      "path": "assets/ProductCustomizerModal-vciCIKVb.js",
-      "sha256": "766e55ca62e4ddea09ef2b8886ab1e41a690c29a9db6be58029e68aeae4ce365",
+      "path": "assets/ProductCustomizerModal-C4JFPqRo.js",
+      "sha256": "38b0f0c4c75ab811aa4f8890aeadc327bdbb356f0a55379a488f4aec6983e32a",
       "size": 39595
     },
     {
@@ -466,8 +466,8 @@
       "size": 25329
     },
     {
-      "path": "assets/ReservationsLandingView-CS2IGLIB.js",
-      "sha256": "c52bd9663176317a0735a2c76b3978923cb4226a000a5c586acfdc67e0cb8208",
+      "path": "assets/ReservationsLandingView-BvvFeqp6.js",
+      "sha256": "f7a1e480d586ec50778bf38740f4beca23cebc3ffab8cb462e020deb953c6481",
       "size": 32920
     },
     {
@@ -491,8 +491,8 @@
       "size": 22535
     },
     {
-      "path": "assets/SeoTab-CjA3ZLyn.js",
-      "sha256": "6515c1e51a2974b0ce6df8512afdc4baa400d32cfdca5684400f3047b1683c77",
+      "path": "assets/SeoTab-BjKdkVk_.js",
+      "sha256": "0c24c034739d97b08f853b0b2f92ade1c41cac57098c255fe464f85a6899a6a4",
       "size": 19438
     },
     {
@@ -501,18 +501,18 @@
       "size": 111911
     },
     {
-      "path": "assets/SettingsView-CTvnGfKL.js",
-      "sha256": "ddf05d78524997f75fedba640670cadc06126c7aa4224f5cd9737d125b940a5e",
+      "path": "assets/SettingsView-CbSQ8o-t.js",
+      "sha256": "fd13082a52dbcd9574d6e85dbf3ead31ee23a578e2040a918df93608bad85de2",
       "size": 10579
     },
     {
-      "path": "assets/StoreBenefitsDrawer-h1IAb8WX.js",
-      "sha256": "ca131c4372a2faf1b027b1b60d220e6807e719504382e464f2633e20a828cb12",
+      "path": "assets/StoreBenefitsDrawer-D7TArBjx.js",
+      "sha256": "01660ebc343b875860681ee0ddbb5906c349e6532961971b3198eaca4ac5938d",
       "size": 21057
     },
     {
-      "path": "assets/StoreCheckoutPage-CpW1gV8E.js",
-      "sha256": "1dee3c0e6d4dab0055a32f59322eb7b60438317e388998bf72a7f23bc94e1898",
+      "path": "assets/StoreCheckoutPage-kXbDnObI.js",
+      "sha256": "90f029b32de89aa15826abe054e3ecd332e17b901ff755439906cce6518a29db",
       "size": 58691
     },
     {
@@ -521,28 +521,28 @@
       "size": 8608
     },
     {
-      "path": "assets/StoreCustomerOrdersDrawer-CT6g1m2K.js",
-      "sha256": "cfecf16b779e3d8904a7450313a1b0fb6dec2d2c1bc7cd627f7259651c16dfc3",
+      "path": "assets/StoreCustomerOrdersDrawer-DG-jwtdq.js",
+      "sha256": "ee3ccfa78f6cf52499f8f2f369bd32d14f0bba47affffeb0f5d6dc815c86e7fd",
       "size": 27459
     },
     {
-      "path": "assets/StoreCustomerProfileDrawer-BD2vSFsg.js",
-      "sha256": "56e5203699b45dae55f98fb03288c2db2463c1ae2557381f3812b2bc441fc7d0",
+      "path": "assets/StoreCustomerProfileDrawer-D03qSF1w.js",
+      "sha256": "64d6865e59411edb22e90b5053fa91a0c1d2aef3f7b62650f79d688e6672dc63",
       "size": 54514
     },
     {
-      "path": "assets/StoreDesignTab-G8FCBgNd.js",
-      "sha256": "ed751602e6789a2eba0810f8831bd19d31730fe2f91b7a546538cfeeda089dce",
+      "path": "assets/StoreDesignTab-otW8Ygox.js",
+      "sha256": "a17573a98a9b3a862a879a747936a11de4027b9b2f54bf8d4b5a830b620fb515",
       "size": 17836
     },
     {
-      "path": "assets/StorefrontFooter-1GbCLtgv.js",
-      "sha256": "0a7d8aff8285650fb7108830bee9d08a6585a90a9afac2cfff617814b365f311",
+      "path": "assets/StorefrontFooter-BNOIUeaS.js",
+      "sha256": "d60605a176ba1d0a58899e46685c8948c0128f7e94c21cebab5a5f1e64e9c03d",
       "size": 51035
     },
     {
-      "path": "assets/StorefrontView-nuiK7EQ4.js",
-      "sha256": "3c88ba5b273acf199f96f25c70cd7b5cf4d6dd869dfec6ed72e976593c90c6f8",
+      "path": "assets/StorefrontView-BmTKHYpC.js",
+      "sha256": "9a51f1a95c591cae4de36c9f688a640e27827dabd97931be7b753a023810c729",
       "size": 182039
     },
     {
@@ -561,8 +561,8 @@
       "size": 39411
     },
     {
-      "path": "assets/StoreProductDetailPage-C6a2BUpS.js",
-      "sha256": "29793044727626d7c979cfd0fc021fa7e852cd4e61d29c6fb8cc32ea648753a0",
+      "path": "assets/StoreProductDetailPage-oOasC3A8.js",
+      "sha256": "3c23ab30d6ffe81527a6fdb4c159a55586265e5f9b28602bcee322ed30c817f3",
       "size": 55804
     },
     {
@@ -611,8 +611,8 @@
       "size": 986
     },
     {
-      "path": "assets/UsersTab-DfG9q2hG.js",
-      "sha256": "1f99a545fc8d7765f7ff5d904f7ef6dd1f6ba3c7d4b3f1e873239e600f6d60f5",
+      "path": "assets/UsersTab-CPdoy1Xy.js",
+      "sha256": "2c74ce15e3c43eadec7638580b1ec3af45ffcc4b4af87515d03d6f673ac538b4",
       "size": 27982
     },
     {
@@ -641,13 +641,13 @@
       "size": 3847
     },
     {
-      "path": "assets/WebPushOptInBanner-CFJhYdti.js",
-      "sha256": "f233fdc916a3c3139c990612eee0656e8a49824115d250c00d71023cb0a8bce8",
+      "path": "assets/WebPushOptInBanner-C9nDN4v9.js",
+      "sha256": "886e9384f172e1233b152b48ce761b2c36df9538008063d3c74232b841539b7e",
       "size": 5248
     },
     {
-      "path": "assets/WhatsAppModuleView-7ipNLPpo.js",
-      "sha256": "27360863d608d458c18713923aa38dc4a03c12081e5dcf57928f1fb45f9356e8",
+      "path": "assets/WhatsAppModuleView-BKjgJ0u4.js",
+      "sha256": "ed9be64de98d9a48aad6019b35c5658925699c7f8ad65544af7514bf50b448c0",
       "size": 331893
     },
     {
@@ -656,13 +656,13 @@
       "size": 15990
     },
     {
-      "path": "assets/WhatsAppPhoneOtpField-wpFL9k2U.js",
-      "sha256": "5423c30c2ecb3189190aa549d175e2397a92ba86074c7089113455c68f3e7b14",
+      "path": "assets/WhatsAppPhoneOtpField-PtuvmYp3.js",
+      "sha256": "283fd34b91abd3bdbdea3a8089151a3bf8af2cbba78fd1367688ac97a82399e8",
       "size": 6306
     },
     {
-      "path": "assets/WhatsAppSchedulePanel-6rvQPKCf.js",
-      "sha256": "ef9a09bacaf4d30c8cea6b94ea9acb3f2a462e42a4eb2c9b1bb67d58afb629e7",
+      "path": "assets/WhatsAppSchedulePanel-B8elDQ66.js",
+      "sha256": "aa3e51937c13fe7c59575fbd92cfe71ec4920c0ef466ba7fe19d58d9d54b0c80",
       "size": 8406
     },
     {
@@ -682,7 +682,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "8e48c4f6a4f4d49524f1c02aef05d38eb219be6a58979a7adb5702a2da9b10ae",
+      "sha256": "dc26cbae83d3a1508430bc2a79ff87f2b9df2d042c066e04bef3314491fc4295",
       "size": 14354
     },
     {
@@ -702,8 +702,8 @@
     },
     {
       "path": "server/whatsappAiAgent.js",
-      "sha256": "147387b036c276c0e455f43637af9b2c07ea6dee0b14fa450036b5ebd8495f95",
-      "size": 31510
+      "sha256": "8be4725bb577c798e018264471290fcd4e50961dcf76779001ffee343f1e0c2d",
+      "size": 31441
     },
     {
       "path": "server/whatsappEngine.js",

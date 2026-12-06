@@ -627,13 +627,11 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
 }
 
 async function callGeminiRest({ apiKey, model, systemInstruction, contents, temperature }) {
-  const rawModel = String(model || 'gemini-2.5-flash').trim();
+  const rawModel = String(model || 'gemini-3.8-flash').trim();
   const safeModel =
-    rawModel === 'gemini-3.8-flash'
-      ? 'gemini-2.5-flash'
-      : rawModel === 'gemini-3.8-pro'
-        ? 'gemini-2.5-pro'
-        : rawModel || 'gemini-2.5-flash';
+    !rawModel || /^gemini-(1\.5|2\.0)-/i.test(rawModel)
+      ? 'gemini-3.8-flash'
+      : rawModel;
   const url = `${GEMINI_API_BASE}/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const resp = await fetch(url, {
@@ -737,7 +735,7 @@ async function runAiAgentTurn({
   for (let step = 0; step < 5; step++) {
     const data = await callGeminiRest({
       apiKey,
-      model: geminiCfg.defaultModel || 'gemini-2.5-flash',
+      model: geminiCfg.defaultModel || 'gemini-3.8-flash',
       systemInstruction,
       contents,
       temperature: effectiveTemperature,

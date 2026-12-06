@@ -338,9 +338,10 @@ export const ConnectionsTab: React.FC = () => {
                 onChange={e => updateGeminiConfig({ defaultModel: e.target.value as typeof geminiConfig.defaultModel })}
                 className="w-full px-3.5 py-2.5 text-xs rounded-xl saas-input font-semibold"
               >
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado - Rápido y preciso)</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Máxima capacidad de razonamiento)</option>
-                <option value="gemini-2.0-flash">Gemini 2.0 Flash (Estable)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Recomendado - Baja latencia)</option>
+                <option value="gemini-3.8-pro">Gemini 3.8 Pro (Máxima capacidad de razonamiento)</option>
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
               </select>
             </div>
 

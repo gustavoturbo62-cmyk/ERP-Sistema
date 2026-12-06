@@ -1,1 +1,0 @@
-export{t as default}from"./OmnichannelInboxView-Db7a98Kl.js";
