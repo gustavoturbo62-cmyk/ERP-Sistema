@@ -1407,13 +1407,14 @@ export async function fetchOctuviaTemplates(params: {
 }
 
 export async function createOctuviaTemplate(params: {
-  octuviaApiKey: string;
-  accountId: string;
+  octuviaApiKey?: string;
+  accountId?: string;
   name: string;
   language?: string;
   category?: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
-  bodyText: string;
+  bodyText?: string;
   exampleValues?: string[];
+  codeExpirationMinutes?: number;
   serverBaseUrl?: string;
 }): Promise<{ ok: boolean; template?: OctuviaTemplateItem; error?: string }> {
   const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/templates/create');
@@ -1423,13 +1424,14 @@ export async function createOctuviaTemplate(params: {
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
-        octuviaApiKey: params.octuviaApiKey,
-        accountId: params.accountId,
+        octuviaApiKey: params.octuviaApiKey || '',
+        accountId: params.accountId || '',
         name: params.name,
         language: params.language || 'es',
         category: params.category || 'UTILITY',
-        bodyText: params.bodyText,
+        bodyText: params.bodyText || '',
         exampleValues: params.exampleValues || [],
+        codeExpirationMinutes: params.codeExpirationMinutes || 5,
       }),
     });
     const data = await resp.json().catch(() => ({}));

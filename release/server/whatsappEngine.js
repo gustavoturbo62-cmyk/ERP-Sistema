@@ -563,9 +563,22 @@ async function sendOctuviaPayload(creds, payload) {
         }
       }
     }
+    const buttonParams = [];
+    if (Array.isArray(tpl.button_parameters)) {
+      buttonParams.push(...tpl.button_parameters.map((v) => String(v)));
+    } else if (Array.isArray(tpl.components)) {
+      const btnComp = tpl.components.find((c) => c && c.type === 'button');
+      if (btnComp && Array.isArray(btnComp.parameters)) {
+        for (const p of btnComp.parameters) {
+          buttonParams.push(String(p?.text ?? p?.coupon_code ?? p ?? ''));
+        }
+      }
+    }
     body.template = {
       ...(tpl.id ? { id: tpl.id } : { name: tpl.name, language: typeof tpl.language === 'string' ? tpl.language : tpl.language?.code || 'es' }),
       ...(bodyParams.length > 0 ? { body_parameters: bodyParams } : {}),
+      ...(buttonParams.length > 0 ? { button_parameters: buttonParams } : {}),
+      ...(tpl.includeRawComponents && Array.isArray(tpl.components) ? { components: tpl.components } : {}),
     };
   } else if (['image', 'video', 'audio', 'document', 'sticker'].includes(payload.type) && payload[payload.type]) {
     const m = payload[payload.type];
@@ -4974,37 +4987,71 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         category = 'UTILITY',
         bodyText = '',
         exampleValues = [],
+        codeExpirationMinutes = 5,
       } = JSON.parse(rawBuf.toString('utf8') || '{}');
 
-      const cleanKey = String(octuviaApiKey).trim();
-      const cleanAcc = String(accountId).trim();
+      const fallbackCreds = resolveCredentialsForBranch('central');
+      const cleanKey = String(octuviaApiKey || (fallbackCreds && fallbackCreds.octuviaApiKey) || '').trim();
+      const cleanAcc = String(accountId || (fallbackCreds && fallbackCreds.octuviaAccountId) || '').trim();
       const cleanName = String(name)
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9_]+/g, '_')
         .replace(/^_+|_+$/g, '');
+      const normalizedCategory = ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(String(category).toUpperCase())
+        ? String(category).toUpperCase()
+        : 'UTILITY';
       const cleanBody = String(bodyText).trim();
-      if (!cleanKey || !cleanAcc || !cleanName || !cleanBody) {
+      if (!cleanKey || !cleanAcc || !cleanName || (normalizedCategory !== 'AUTHENTICATION' && !cleanBody)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             ok: false,
-            error: 'API Key, Account ID, nombre (snake_case) y texto del cuerpo son obligatorios',
+            error:
+              normalizedCategory === 'AUTHENTICATION'
+                ? 'API Key de Octuvia, Account ID y nombre de plantilla (snake_case) son obligatorios'
+                : 'API Key, Account ID, nombre (snake_case) y texto del cuerpo son obligatorios',
           })
         );
         return true;
       }
 
-      const bodyComponent = {
-        type: 'BODY',
-        text: cleanBody,
-      };
-      const matches = cleanBody.match(/\{\{\d+\}\}/g) || [];
-      if (matches.length > 0) {
-        const samples = matches.map((_, idx) =>
-          String((Array.isArray(exampleValues) && exampleValues[idx]) || `ejemplo_${idx + 1}`)
-        );
-        bodyComponent.example = { body_text: [samples] };
+      let components;
+      if (normalizedCategory === 'AUTHENTICATION') {
+        const expMin = Math.max(1, Math.min(90, Number(codeExpirationMinutes) || 5));
+        components = [
+          {
+            type: 'BODY',
+            add_security_recommendation: true,
+          },
+          {
+            type: 'FOOTER',
+            code_expiration_minutes: expMin,
+          },
+          {
+            type: 'BUTTONS',
+            buttons: [
+              {
+                type: 'OTP',
+                otp_type: 'COPY_CODE',
+                text: 'Copiar código',
+              },
+            ],
+          },
+        ];
+      } else {
+        const bodyComponent = {
+          type: 'BODY',
+          text: cleanBody,
+        };
+        const matches = cleanBody.match(/\{\{\d+\}\}/g) || [];
+        if (matches.length > 0) {
+          const samples = matches.map((_, idx) =>
+            String((Array.isArray(exampleValues) && exampleValues[idx]) || `ejemplo_${idx + 1}`)
+          );
+          bodyComponent.example = { body_text: [samples] };
+        }
+        components = [bodyComponent];
       }
 
       const resp = await fetchOctuvia(
@@ -5019,10 +5066,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           body: JSON.stringify({
             name: cleanName,
             language: String(language || 'es').trim(),
-            category: ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(String(category).toUpperCase())
-              ? String(category).toUpperCase()
-              : 'UTILITY',
-            components: [bodyComponent],
+            category: normalizedCategory,
+            components,
           }),
         },
         15000
@@ -5755,9 +5800,35 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 type: 'body',
                 parameters: [{ type: 'text', text: code }],
               },
+              {
+                type: 'button',
+                sub_type: 'url',
+                index: '0',
+                parameters: [{ type: 'text', text: code }],
+              },
             ],
           },
         });
+        // Si la plantilla no tiene botón COPY_CODE/URL (o Octuvia rechaza button_parameters), reintentar solo con body
+        if (!sendRes.ok && /button|parameter|132000|132012|unexpected/i.test(String(sendRes.error || ''))) {
+          const bodyOnlyRes = await sendMetaGraphPayload(creds, {
+            to: cleanPhone,
+            type: 'template',
+            template: {
+              name: otpCfg.templateName,
+              language: { code: otpCfg.templateLanguage },
+              components: [
+                {
+                  type: 'body',
+                  parameters: [{ type: 'text', text: code }],
+                },
+              ],
+            },
+          });
+          if (bodyOnlyRes.ok) {
+            sendRes = bodyOnlyRes;
+          }
+        }
         if (!sendRes.ok && renderedMessage) {
           const fallbackRes = await sendInteractiveOrText(creds, cleanPhone, renderedMessage, 'text', []);
           if (fallbackRes.ok) {

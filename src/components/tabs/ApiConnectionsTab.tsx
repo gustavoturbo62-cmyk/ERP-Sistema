@@ -761,10 +761,13 @@ export const ApiConnectionsTab: React.FC = () => {
       });
       return;
     }
-    if (!newTplName.trim() || !newTplBody.trim()) {
+    if (!newTplName.trim() || (newTplCategory !== 'AUTHENTICATION' && !newTplBody.trim())) {
       openNoticeModal({
         title: 'Completa la plantilla',
-        message: 'El nombre (snake_case) y el texto del cuerpo son obligatorios.',
+        message:
+          newTplCategory === 'AUTHENTICATION'
+            ? 'Ingresa un nombre en snake_case (ej. codigo_otp_auth). Meta genera el texto oficial de Autenticación automáticamente.'
+            : 'El nombre (snake_case) y el texto del cuerpo son obligatorios.',
         tone: 'warning',
         confirmLabel: 'Entendido',
         hideCancel: true,

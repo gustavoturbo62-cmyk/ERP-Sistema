@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206180828",
-  "builtAt": "2026-12-06T18:08:28.328Z",
-  "commitSha": "133b207",
-  "message": "feat(pos): release v2026.12.06-19 - exigir mesa en Salon, Pagar y Comandar en Llevar y modal Delivery con mapa interactivo, tarifario de sucursal y busqueda de cliente (DNI/nombre/celular)",
+  "buildId": "20261206184351",
+  "builtAt": "2026-12-06T18:43:51.767Z",
+  "commitSha": "0de9cbb",
+  "message": "feat(store): release v2026.12.06-20 - bloquear boton Crear Cuenta hasta aprobar verificacion OTP de WhatsApp",
   "totalFiles": 142,
-  "manifestSha256": "32fe77b052ef97a9b8dfcafe5feae499396e5586806abb82484cb6f27fd70386"
+  "manifestSha256": "17d32133da532c074dfa67de70ec7b8c47ce210a1386af1ec76a00f71b504d72"
 }

@@ -19,7 +19,9 @@ import { WhatsAppFlowNode, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   DEFAULT_CHATBOT_FLOW_NODES,
   createDefaultOtpConfig,
+  createOctuviaTemplate,
   loadWhatsAppConfig,
+  resolveActiveCredentials,
   saveWhatsAppConfig,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
@@ -65,6 +67,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
   );
   const [expandedTrackingAdvanced, setExpandedTrackingAdvanced] = useState<Record<string, boolean>>({});
   const [isSyncingServer, setIsSyncingServer] = useState(false);
+  const [isCreatingOtpTemplate, setIsCreatingOtpTemplate] = useState(false);
 
   const isDark = useMemo(() => {
     if (customization.themePreference === 'dark') return true;
@@ -279,10 +282,10 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
     });
   };
 
-  const handleSyncServer = async () => {
+  const handleSyncServer = async (overrideConfig?: WhatsAppModuleConfig) => {
     setIsSyncingServer(true);
     const res = await syncWhatsAppConfigToServer({
-      config,
+      config: overrideConfig ?? config,
       products,
       brandName: customization.appName,
       geminiConfig: {
@@ -855,14 +858,14 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-zinc-500 mb-1">
-                          Plantilla Meta (Opcional)
+                          Plantilla Meta (Autenticación OTP)
                         </label>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
                             value={otpCfg.templateName}
                             onChange={(e) => updateOtp({ templateName: e.target.value })}
-                            placeholder="codigo_verificacion_otp"
+                            placeholder="codigo_otp_auth"
                             className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono"
                           />
                           <label className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300 cursor-pointer shrink-0">
@@ -874,6 +877,70 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
                             />
                             Template
                           </label>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-zinc-400">
+                            Usa un nombre nuevo si el anterior fue rechazado.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isCreatingOtpTemplate}
+                            onClick={async () => {
+                              const rawName = (otpCfg.templateName || '').trim().toLowerCase();
+                              const targetName =
+                                !rawName || rawName === 'codigo_verificacion_otp'
+                                  ? 'codigo_otp_auth'
+                                  : rawName;
+                              const activeCreds = resolveActiveCredentials(
+                                config,
+                                activeTenant?.id || 'central'
+                              );
+                              setIsCreatingOtpTemplate(true);
+                              const res = await createOctuviaTemplate({
+                                octuviaApiKey: activeCreds?.octuviaApiKey || '',
+                                accountId: activeCreds?.octuviaAccountId || '',
+                                name: targetName,
+                                language: otpCfg.templateLanguage || 'es',
+                                category: 'AUTHENTICATION',
+                                codeExpirationMinutes: otpCfg.expiryMinutes || 5,
+                                serverBaseUrl: config.realtimeServerUrl,
+                              });
+                              setIsCreatingOtpTemplate(false);
+                              if (res.ok && res.template) {
+                                const createdName = res.template.name || targetName;
+                                const nextConfig: WhatsAppModuleConfig = {
+                                  ...config,
+                                  otpConfig: {
+                                    ...otpCfg,
+                                    templateName: createdName,
+                                    useMetaTemplate: true,
+                                  },
+                                };
+                                setConfig(nextConfig);
+                                saveWhatsAppConfig(nextConfig);
+                                void handleSyncServer(nextConfig);
+                                dispatchToast(
+                                  'Plantilla OTP oficial creada',
+                                  `"${createdName}" (${res.template.status}) fue enviada a Meta como Autenticación y sincronizada.`,
+                                  'success'
+                                );
+                              } else {
+                                openNoticeModal({
+                                  title: 'No se pudo crear la plantilla OTP',
+                                  message:
+                                    res.error ||
+                                    'Verifica tu API Key / Account ID de Octuvia o intenta con otro nombre en snake_case.',
+                                  tone: 'warning',
+                                  confirmLabel: 'Entendido',
+                                  hideCancel: true,
+                                });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            {isCreatingOtpTemplate ? 'Creando...' : 'Crear OTP oficial'}
+                          </button>
                         </div>
                       </div>
                     </div>
