@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206161229",
-  "builtAt": "2026-12-06T16:12:29.016Z",
-  "commitSha": "2b9f0c5",
-  "message": "feat(marketing,whatsapp): release v2026.12.06-12 - limpiar cabecera/KPIs de Marketing, unificar 10 tipos interactivos en Mapa Visual y corregir envio CTA URL",
+  "buildId": "20261206162953",
+  "builtAt": "2026-12-06T16:29:53.201Z",
+  "commitSha": "03e8db6",
+  "message": "feat(whatsapp,ai): release v2026.12.06-13 - nuevo constructor visual de flujos con barra lateral, popover Editar boton, disparador Cuando... y entrenamiento IA anti-alucinaciones (Guardrails, Metas, Ejemplos y Tareas)",
   "totalFiles": 142,
-  "manifestSha256": "a9d267c1a2305dccb13ddf1a53cd3dbbaa0cefafa5d2fddb39d394ea83780e5b"
+  "manifestSha256": "457fc4129da335babda856ce3497db91b34c0a7837f1cdaabe25a1aa2a0faf76"
 }

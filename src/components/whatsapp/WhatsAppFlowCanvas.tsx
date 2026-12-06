@@ -344,6 +344,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
 }) => {
   const { fitView } = useReactFlow();
   const [sidebarTarget, setSidebarTarget] = useState<'node' | 'trigger'>('node');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
   const [editingButton, setEditingButton] = useState<{ nodeId: string; optionId: string } | null>(null);
   const [newKeywordInput, setNewKeywordInput] = useState('');
 
@@ -363,6 +365,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
     (nodeId: string) => {
       onSelectNode(nodeId);
       setSidebarTarget('node');
+      setInspectorOpen(true);
+      setFabMenuOpen(false);
       setEditingButton(null);
     },
     [onSelectNode]
@@ -372,6 +376,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
     (nodeId: string, optionId: string) => {
       onSelectNode(nodeId);
       setSidebarTarget('node');
+      setInspectorOpen(true);
+      setFabMenuOpen(false);
       setEditingButton({ nodeId, optionId });
     },
     [onSelectNode]
@@ -379,6 +385,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
 
   const handleSelectTrigger = useCallback(() => {
     setSidebarTarget('trigger');
+    setInspectorOpen(true);
+    setFabMenuOpen(false);
     setEditingButton(null);
   }, []);
 
@@ -758,22 +766,14 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
             Plantilla
           </button>
-          <button
-            type="button"
-            onClick={() => onAddNode('custom')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-xs whitespace-nowrap shrink-0"
-            style={{ backgroundColor: primaryColor }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Nuevo paso
-          </button>
         </div>
       </div>
 
-      {/* Cuerpo: Barra lateral izquierda (ManyChat) + Popover Editar Botón + Lienzo */}
-      <div className="relative flex flex-col lg:flex-row h-[680px]">
-        {/* BARRA LATERAL IZQUIERDA ESTILO MANYCHAT */}
-        <div className="w-full lg:w-[335px] shrink-0 border-b lg:border-b-0 lg:border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col overflow-hidden z-20">
+      {/* Cuerpo: Lienzo 100% limpio + Panel flotante al hacer clic + Botón circular (+) */}
+      <div className="relative flex h-[680px]">
+        {/* PANEL FLOTANTE DE CONFIGURACIÓN (Solo se abre al hacer clic en un paso o disparador) */}
+        {inspectorOpen && (
+        <div className="absolute left-3 top-3 bottom-3 w-[335px] max-w-[calc(100%-24px)] rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden z-20">
           {sidebarTarget === 'trigger' && welcomeNode ? (
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
@@ -783,10 +783,11 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSidebarTarget('node')}
-                  className="text-xs font-semibold text-blue-600 hover:underline"
+                  onClick={() => setInspectorOpen(false)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  title="Cerrar configuración"
                 >
-                  Listo
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
@@ -880,6 +881,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                       type="button"
                       onClick={() => {
                         setEditingButton(null);
+                        setInspectorOpen(false);
                         onDeleteNode(selectedNode.id);
                       }}
                       title="Eliminar paso"
@@ -888,6 +890,17 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingButton(null);
+                      setInspectorOpen(false);
+                    }}
+                    title="Cerrar configuración"
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
@@ -1438,10 +1451,11 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
             </>
           ) : null}
         </div>
+        )}
 
-        {/* POPOVER FLOTANTE "EDITAR BOTÓN" (Exacto a la Imagen 1 de ManyChat) */}
-        {activeButtonObj && (
-          <div className="absolute left-3 lg:left-[347px] top-3 bottom-3 w-[290px] max-w-[calc(100%-24px)] z-30 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden">
+        {/* POPOVER FLOTANTE "EDITAR BOTÓN" */}
+        {inspectorOpen && activeButtonObj && (
+          <div className="absolute left-3 lg:left-[358px] top-3 bottom-3 w-[290px] max-w-[calc(100%-24px)] z-30 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden">
             <div className="px-4 py-3 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
               <span className="text-sm font-extrabold text-zinc-900 dark:text-white">Editar botón</span>
               <button
@@ -1569,7 +1583,57 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
           style={{ backgroundColor: isDark ? '#09090b' : '#f8fafc' }}
         >
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-zinc-200/80 dark:bg-zinc-800/80 backdrop-blur-xs text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
-            👆 Edita el paso en la barra lateral o arrastra desde un punto ○
+            👆 Haz clic en cualquier paso para configurarlo o arrastra desde un punto ○
+          </div>
+
+          {/* BOTÓN CIRCULAR FLOTANTE (+) PARA AGREGAR NUEVOS PASOS */}
+          <div className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => setFabMenuOpen((v) => !v)}
+              title="Agregar nuevo paso al flujo"
+              className="w-12 h-12 rounded-full text-white shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+              style={{ backgroundColor: primaryColor }}
+            >
+              <Plus className={`w-6 h-6 transition-transform duration-200 ${fabMenuOpen ? 'rotate-45' : ''}`} />
+            </button>
+
+            {fabMenuOpen && (
+              <div className="w-56 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl p-2 space-y-1">
+                <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                  Agregar paso
+                </div>
+                {(
+                  [
+                    { preset: 'custom' as const, label: 'Mensaje / Botones', icon: MessageSquare, color: 'text-emerald-600' },
+                    { preset: 'cta_url' as const, label: 'Botón Tienda (CTA URL)', icon: Link2, color: 'text-indigo-600' },
+                    { preset: 'ai_agent' as const, label: 'Paso IA (Gemini)', icon: Sparkles, color: 'text-violet-600' },
+                    { preset: 'send_location' as const, label: 'Enviar Ubicación GPS', icon: MapPin, color: 'text-rose-500' },
+                    { preset: 'request_location' as const, label: 'Pedir GPS Delivery', icon: Navigation, color: 'text-sky-600' },
+                    { preset: 'order_status' as const, label: 'Seguimiento Pedido', icon: Search, color: 'text-blue-600' },
+                    { preset: 'handoff' as const, label: 'Derivar a Asesor', icon: UserCheck, color: 'text-amber-600' },
+                  ] as const
+                ).map((item) => {
+                  const ItemIcon = item.icon;
+                  return (
+                    <button
+                      key={item.preset}
+                      type="button"
+                      onClick={() => {
+                        onAddNode(item.preset);
+                        setFabMenuOpen(false);
+                        setInspectorOpen(true);
+                        setSidebarTarget('node');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 transition-colors text-left cursor-pointer"
+                    >
+                      <ItemIcon className={`w-4 h-4 shrink-0 ${item.color}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <ReactFlow
@@ -1579,7 +1643,11 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
             onConnect={onConnect}
-            onPaneClick={() => setEditingButton(null)}
+            onPaneClick={() => {
+              setEditingButton(null);
+              setInspectorOpen(false);
+              setFabMenuOpen(false);
+            }}
             fitView
             fitViewOptions={{ padding: 0.25 }}
             minZoom={0.35}
