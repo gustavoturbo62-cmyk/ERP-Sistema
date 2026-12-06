@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206154152",
-  "builtAt": "2026-12-06T15:41:52.903Z",
-  "commitSha": "259b311",
-  "message": "fix(deploy): release v2026.12.06-11 - reiniciar automaticamente servidor Node.js (server/tmp/restart.txt) al actualizar desde system-update.php",
+  "buildId": "20261206161229",
+  "builtAt": "2026-12-06T16:12:29.016Z",
+  "commitSha": "2b9f0c5",
+  "message": "feat(marketing,whatsapp): release v2026.12.06-12 - limpiar cabecera/KPIs de Marketing, unificar 10 tipos interactivos en Mapa Visual y corregir envio CTA URL",
   "totalFiles": 142,
-  "manifestSha256": "4902b367d8c2259e38e40a680c0b78e59e368d36600ab6bff40efd064fae6b30"
+  "manifestSha256": "a9d267c1a2305dccb13ddf1a53cd3dbbaa0cefafa5d2fddb39d394ea83780e5b"
 }

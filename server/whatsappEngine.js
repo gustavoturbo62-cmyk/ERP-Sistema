@@ -1901,9 +1901,14 @@ function buildBotReply(conv, userInput, buttonId) {
   conv.currentNodeId = targetNode.id;
 
   if (targetNode.type === 'ai_agent') {
+    const tasksText = Array.isArray(targetNode.aiTasks) && targetNode.aiTasks.length > 0
+      ? `\n\nTAREAS SECUENCIALES DE ESTE AI STEP:\n${targetNode.aiTasks
+          .map((t, i) => `Tarea ${i + 1}: ${t}`)
+          .join('\n')}`
+      : '';
     return {
       useAiAgent: true,
-      nodeInstruction: targetNode.messageBody || '',
+      nodeInstruction: `${targetNode.messageBody || ''}${tasksText}`.trim(),
     };
   }
 

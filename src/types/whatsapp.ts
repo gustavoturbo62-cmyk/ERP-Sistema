@@ -67,6 +67,29 @@ export interface WhatsAppKnowledgeEntry {
 
 export type WhatsAppAiTone = 'cercano' | 'profesional' | 'juvenil';
 
+export type WhatsAppAiGoalType =
+  | 'share_store_link'
+  | 'take_order'
+  | 'capture_lead'
+  | 'track_order'
+  | 'handoff_vip';
+
+export interface WhatsAppAiGoal {
+  id: string;
+  type: WhatsAppAiGoalType;
+  label: string;
+  instruction: string;
+  enabled: boolean;
+}
+
+export interface WhatsAppAiTrainingExample {
+  id: string;
+  userMessage: string;
+  idealReply: string;
+}
+
+export type WhatsAppAiUnknownPolicy = 'ask_clarify' | 'handoff_human' | 'share_store_link';
+
 export interface WhatsAppAiAgentConfig {
   enabled: boolean;
   /** Si es true, la IA responde automáticamente cuando el cliente escribe algo que no coincide con un botón o palabra clave de flujo */
@@ -74,6 +97,16 @@ export interface WhatsAppAiAgentConfig {
   botPersonaName: string;
   tone: WhatsAppAiTone;
   customInstructions: string;
+  /** Modo estricto anti-alucinación (temperatura baja 0.18 + verificación obligatoria de catálogo/KB) */
+  strictAntiHallucination?: boolean;
+  /** Política cuando la IA no encuentra un dato en la Base de Conocimiento ni en el catálogo */
+  unknownFallbackPolicy?: WhatsAppAiUnknownPolicy;
+  /** Guardrails / Reglas de lo que la IA NUNCA debe hacer (modelo ManyChat) */
+  guardrails?: string[];
+  /** Metas priorizadas de la IA (modelo ManyChat AI Goals) */
+  aiGoals?: WhatsAppAiGoal[];
+  /** Ejemplos reales de conversación (Few-Shot) para tono natural humano */
+  trainingExamples?: WhatsAppAiTrainingExample[];
   allowOrderCreation: boolean;
   allowOrderTracking: boolean;
   allowUpselling: boolean;
@@ -282,6 +315,8 @@ export interface WhatsAppFlowNode {
   carouselCards?: WhatsAppCarouselCard[];
   autoTag?: string;
   pauseBotMinutes?: number;
+  /** Tareas secuenciales para pasos de tipo AI Step (modelo ManyChat) */
+  aiTasks?: string[];
 }
 
 export interface WhatsAppOtpConfig {

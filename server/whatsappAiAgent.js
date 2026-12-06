@@ -546,7 +546,7 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
   const storeUrl = (state.config && state.config.storefrontBaseUrl) || '';
   const persona = (aiConfig && aiConfig.botPersonaName) || 'Asistente Virtual';
   const toneMap = {
-    cercano: 'amable, cálido y conversacional (usa emojis con moderación)',
+    cercano: 'amable, cálido, natural y conversacional (usa emojis con moderación, sin sonar robótico)',
     profesional: 'claro, cordial, preciso y ejecutivo',
     juvenil: 'entusiasta, ágil y cercano',
   };
@@ -566,26 +566,61 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
       ? state.branches.map((b) => `- ${b.name}${b.address ? ` (${b.address})` : ''}`).join('\n')
       : '- Sede Principal';
 
+  const guardrailsList = Array.isArray(aiConfig && aiConfig.guardrails)
+    ? aiConfig.guardrails.map((g) => String(g || '').trim()).filter(Boolean)
+    : [];
+
+  const activeGoals = Array.isArray(aiConfig && aiConfig.aiGoals)
+    ? aiConfig.aiGoals.filter((g) => g && g.enabled && (g.label || g.instruction))
+    : [];
+
+  const examplesList = Array.isArray(aiConfig && aiConfig.trainingExamples)
+    ? aiConfig.trainingExamples.filter((ex) => ex && ex.userMessage && ex.idealReply)
+    : [];
+
+  const unknownPolicy = (aiConfig && aiConfig.unknownFallbackPolicy) || 'handoff_human';
+  const unknownPolicyRule =
+    unknownPolicy === 'share_store_link' && storeUrl
+      ? `Si el cliente pregunta algo que NO está en tu Base de Conocimiento ni en buscar_productos, dilo con honestidad en 1 frase y compártele el enlace de la tienda (${storeUrl}) o ofrece pasar con un asesor.`
+      : unknownPolicy === 'ask_clarify'
+        ? `Si el cliente pregunta algo que NO está en tu Base de Conocimiento ni en buscar_productos, dilo con honestidad sin adivinar y haz 1 pregunta breve para aclarar qué necesita.`
+        : `Si el cliente pregunta algo que NO está en tu Base de Conocimiento ni en buscar_productos, NUNCA adivines ni inventes: dilo con honestidad y ofrece conectarlo con un asesor humano (usa derivar_a_asesor si acepta o insiste).`;
+
   const parts = [
     `Eres ${persona}, asistente de ventas y atención por WhatsApp de *${brand}*.`,
-    `Tono de comunicación: ${toneDesc}.`,
+    `Tono y personalidad: ${toneDesc}.`,
     `Sucursales activas:\n${branchesSection}`,
     storeUrl ? `Enlace de tienda online: ${storeUrl}` : '',
     `Cliente actual: ${conv.customerName || 'Cliente'} (+${conv.customerPhone || ''}).`,
-    `REGLAS CRÍTICAS DE OPERACIÓN (CUMPLIMIENTO ESTRICTO):`,
-    `1. CERO ALUCINACIONES: Nunca inventes productos, sabores, tamaños, extras ni precios. Llama SIEMPRE a buscar_productos para consultar el catálogo real antes de responder.`,
-    `2. STOCK REAL: Si un producto tiene disponible=false, informa con cortesía que hoy está agotado y sugiere alternativas reales disponibles.`,
-    `3. CONFIRMACIÓN DE PEDIDO: Nunca llames a crear_pedido_erp sin haber mostrado antes el resumen con precios reales y total, y sin recibir confirmación explícita del cliente.`,
+    `REGLAS CRÍTICAS ANTI-ALUCINACIÓN (CUMPLIMIENTO OBLIGATORIO):`,
+    `1. CERO ALUCINACIONES: Tu ÚNICA fuente de verdad son las herramientas del ERP (buscar_productos, consultar_estado_pedido, verificar_cobertura_delivery) y la BASE DE CONOCIMIENTO de abajo. Nunca inventes productos, sabores, tamaños, extras, precios, descuentos ni tiempos de entrega.`,
+    `2. VERIFICACIÓN OBLIGATORIA: Antes de mencionar CUALQUIER producto o precio, llama SIEMPRE a buscar_productos. Si disponible=false, informa con cortesía que está agotado y sugiere solo alternativas reales disponibles.`,
+    `3. POLÍTICA ANTE DUDAS: ${unknownPolicyRule}`,
+    `4. NATURALIDAD HUMANA: No repitas palabra por palabra lo que dijo el cliente. Responde directo, breve (máx. 3-4 líneas por mensaje salvo resúmenes de pedido), con *negritas* y viñetas simples. Moneda: S/ (Soles).`,
+    `5. CONFIRMACIÓN DE PEDIDO: Nunca llames a crear_pedido_erp sin haber mostrado antes el resumen con precios reales y total, y sin recibir confirmación explícita del cliente.`,
     aiConfig && aiConfig.allowUpselling
-      ? `4. UPSELLING NATURAL: Cuando el cliente arme un pedido sin bebida o complemento, ofrece brevemente 1 acompañamiento real disponible.`
+      ? `6. UPSELLING NATURAL: Cuando el cliente arme un pedido sin bebida o complemento, ofrece brevemente 1 acompañamiento real disponible.`
       : '',
     aiConfig && aiConfig.autoHandoffOnComplaint
-      ? `5. RECLAMOS: Si el cliente expresa molestia grave o un reclamo complejo, usa derivar_a_asesor para pausar el bot y avisar al equipo.`
+      ? `7. RECLAMOS: Si el cliente expresa molestia grave o un reclamo complejo, usa derivar_a_asesor para pausar el bot y avisar al equipo.`
       : '',
-    `6. FORMATO WHATSAPP: Respuestas breves, escaneables, usando *negritas* y viñetas simples. Moneda: S/ (Soles).`,
-    `BASE DE CONOCIMIENTO DEL NEGOCIO:\n${kbSection}`,
+    guardrailsList.length > 0
+      ? `GUARDRAILS / LÍMITES ESTRICTOS (NUNCA HACER):\n${guardrailsList.map((g, i) => `${i + 1}. ${g}`).join('\n')}`
+      : '',
+    activeGoals.length > 0
+      ? `METAS PRIORIZADAS DE CONVERSACIÓN (después de responder al cliente, guía naturalmente hacia la meta más relevante):\n${activeGoals
+          .map((g, i) => `${i + 1}. [${g.label}]: ${g.instruction}`)
+          .join('\n')}`
+      : '',
+    `BASE DE CONOCIMIENTO DEL NEGOCIO (FUENTE ÚNICA DE VERDAD):\n${kbSection}`,
+    examplesList.length > 0
+      ? `EJEMPLOS DE ESTILO NATURAL (imita este tono y brevedad):\n${examplesList
+          .slice(0, 6)
+          .map((ex, i) => `Ejemplo ${i + 1}:\nCliente: "${ex.userMessage}"\nTú: "${ex.idealReply}"`)
+          .join('\n\n')}`
+      : '',
     aiConfig && aiConfig.customInstructions ? `INSTRUCCIONES DEL DUEÑO:\n${aiConfig.customInstructions}` : '',
-    nodeInstruction ? `OBJETIVO ESPECÍFICO DE ESTE PASO DEL FLUJO:\n${nodeInstruction}` : '',
+    nodeInstruction ? `INSTRUCCIONES Y TAREAS DE ESTE PASO DEL FLUJO (AI STEP):\n${nodeInstruction}` : '',
   ];
 
   return parts.filter(Boolean).join('\n\n');
@@ -686,13 +721,20 @@ async function runAiAgentTurn({
   let createdOrder = null;
   let handoffTriggered = false;
 
+  const strictMode = aiConfig.strictAntiHallucination !== false;
+  const effectiveTemperature = strictMode
+    ? 0.18
+    : typeof geminiCfg.temperature === 'number'
+      ? Math.min(0.45, Math.max(0.1, geminiCfg.temperature))
+      : 0.3;
+
   for (let step = 0; step < 5; step++) {
     const data = await callGeminiRest({
       apiKey,
       model: geminiCfg.defaultModel || 'gemini-2.5-flash',
       systemInstruction,
       contents,
-      temperature: geminiCfg.temperature,
+      temperature: effectiveTemperature,
     });
 
     const candidate = data?.candidates?.[0];
