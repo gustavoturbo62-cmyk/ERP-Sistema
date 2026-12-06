@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206184812",
-  "builtAt": "2026-12-06T18:48:12.464Z",
-  "commitSha": "e656046",
-  "message": "feat(whatsapp): release v2026.12.06-21 - creacion en 1 clic de plantilla oficial AUTHENTICATION OTP en Octuvia y soporte de envio con boton COPY_CODE",
+  "buildId": "20261206185226",
+  "builtAt": "2026-12-06T18:52:26.681Z",
+  "commitSha": "70552f9",
+  "message": "fix(whatsapp): release v2026.12.06-22 - usar resolveCredentials al crear plantilla OTP en Octuvia",
   "totalFiles": 142,
-  "manifestSha256": "41bc1d44819948600e49f594422efff066cabfd9bf6d1f4f3ae2636c17ad5353"
+  "manifestSha256": "bd9b6a8517bb81dd4139ed5eb05bb24ff3f9695730a5757720cc85b5581baa85"
 }

@@ -5055,31 +5055,78 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         components = [bodyComponent];
       }
 
-      const resp = await fetchOctuvia(
-        `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAcc)}/templates`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cleanKey}`,
-            'Idempotency-Key': crypto.randomUUID(),
+      const templatePayload = {
+        name: cleanName,
+        language: String(language || 'es').trim(),
+        category: normalizedCategory,
+        components,
+      };
+
+      const callCreateTemplate = async (targetAccountId) => {
+        const r = await fetchOctuvia(
+          `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(targetAccountId)}/templates`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cleanKey}`,
+              'Idempotency-Key': crypto.randomUUID(),
+            },
+            body: JSON.stringify(templatePayload),
           },
-          body: JSON.stringify({
-            name: cleanName,
-            language: String(language || 'es').trim(),
-            category: normalizedCategory,
-            components,
-          }),
-        },
-        15000
-      );
-      const data = await resp.json().catch(() => ({}));
+          15000
+        );
+        const rawText = await r.text().catch(() => '');
+        let parsed = {};
+        try {
+          parsed = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          parsed = {};
+        }
+        return { resp: r, data: parsed, rawText };
+      };
+
+      let usedAcc = cleanAcc;
+      let result = await callCreateTemplate(usedAcc);
+
+      // Si Octuvia devuelve 404 (p.ej. account_id desactualizado en caché), descubrir el account_id activo y reintentar
+      if (!result.resp.ok && result.resp.status === 404) {
+        try {
+          const accResp = await fetchOctuvia(
+            `${OCTUVIA_API_BASE}/accounts?platform=whatsapp`,
+            {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${cleanKey}` },
+            },
+            10000
+          );
+          if (accResp.ok) {
+            const accData = await accResp.json().catch(() => ({}));
+            const list = Array.isArray(accData?.data) ? accData.data : Array.isArray(accData) ? accData : [];
+            const activeAcc = list.find((a) => a && a.id && a.status === 'connected') || list.find((a) => a && a.id);
+            if (activeAcc && String(activeAcc.id) !== usedAcc) {
+              usedAcc = String(activeAcc.id);
+              result = await callCreateTemplate(usedAcc);
+            }
+          }
+        } catch {
+          // continuar con el error original
+        }
+      }
+
+      const { resp, data, rawText } = result;
       if (!resp.ok) {
+        const errMsg =
+          (typeof data?.error === 'string' && data.error) ||
+          data?.error?.message ||
+          data?.message ||
+          (rawText && rawText.trim().slice(0, 260)) ||
+          `Octuvia HTTP ${resp.status}`;
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             ok: false,
-            error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+            error: `${errMsg} (HTTP ${resp.status}, cuenta: ${usedAcc.slice(0, 10)}…)`,
           })
         );
         return true;
