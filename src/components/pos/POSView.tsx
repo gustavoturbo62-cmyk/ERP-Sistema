@@ -829,14 +829,32 @@ export const POSView: React.FC<POSViewProps> = ({
     );
   };
 
-  // Direct 1-tap add for products without required sub-options (or when a specific size pill is tapped)
+  // Detect whether a product has ANY configurable type, options, sub-options, conditional logic, or extras
+  const productRequiresCustomizer = (product: Product): boolean => {
+    if (product.productType === 'half_and_half' || product.productType === 'apparel') {
+      return true;
+    }
+    const hasActiveSubOptions =
+      Array.isArray(product.subOptions) &&
+      product.subOptions.some(
+        (g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0
+      );
+    if (hasActiveSubOptions) return true;
+
+    const hasActiveExtras =
+      Array.isArray(product.allowedExtras) &&
+      product.allowedExtras.some((e) => e.enabled !== false);
+    if (hasActiveExtras) return true;
+
+    return false;
+  };
+
+  // Direct 1-tap add ONLY for simple products with no configurable type, sub-options, conditional logic, or extras
   const handleQuickAddProduct = (
     product: Product,
     chosenSize?: Product['sizes'][number]
   ) => {
-    const hasRequiredSubOptions =
-      Array.isArray(product.subOptions) && product.subOptions.some((g) => g.required);
-    if (hasRequiredSubOptions || product.productType === 'apparel') {
+    if (productRequiresCustomizer(product)) {
       setSelectedProduct(product);
       return;
     }
@@ -2765,50 +2783,8 @@ export const POSView: React.FC<POSViewProps> = ({
             </button>
           </div>
 
-          {/* Right: Quick Reservas + Quick Gasto + Offline Badge + User Popover */}
+          {/* Right: Offline Badge + User Popover (Reservas & Gasto are next to the search bar) */}
           <div className="flex items-center gap-2 justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                setReservationQuickSearch('');
-                setIsReservationsModalOpen(true);
-              }}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors active:scale-[0.97] ${
-                upcomingReservations.length > 0
-                  ? 'border-brand-500 bg-brand-500/15 text-amber-800 dark:text-brand-300'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 hover:border-brand-500/50 text-zinc-700 dark:text-zinc-200'
-              }`}
-              title="Buscar reserva por nombre o DNI"
-            >
-              {upcomingReservations.length > 0 ? (
-                <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse" />
-              ) : (
-                <CalendarClock className="w-3.5 h-3.5 text-brand-500" />
-              )}
-              <span className="hidden sm:inline">Reservas</span>
-              {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
-                <span
-                  className={`px-1.5 py-0.2 rounded-md text-[10px] font-black ${
-                    upcomingReservations.length > 0
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                  }`}
-                >
-                  {upcomingReservations.length > 0
-                    ? upcomingReservations.length
-                    : todayActiveReservationsCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenExpenseModal}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 hover:border-rose-500/50 text-zinc-700 dark:text-zinc-200 text-xs font-semibold hidden sm:flex items-center gap-1.5 transition-colors active:scale-[0.97]"
-              title="Registrar gasto rápido de caja chica"
-            >
-              <Wallet className="w-3.5 h-3.5 text-rose-500" />
-              <span>Gasto</span>
-            </button>
             <OfflineStatusBadge />
             <div className="relative" ref={userMenuRef}>
               <button
@@ -3258,12 +3234,8 @@ export const POSView: React.FC<POSViewProps> = ({
                           )
                         : resolveProductBasePrice(p, activeTenant.id);
                     const inTicket = ticketQtyByProductId[p.id];
-                    const hasRequiredSubOptions =
-                      Array.isArray(p.subOptions) && p.subOptions.some((g) => g.required);
-                    const canQuickAddSingle =
-                      enabledSizes.length <= 1 &&
-                      !hasRequiredSubOptions &&
-                      p.productType !== 'apparel';
+                    const requiresCustomizer = productRequiresCustomizer(p);
+                    const canQuickAddSingle = enabledSizes.length <= 1 && !requiresCustomizer;
 
                     return (
                       <div
@@ -3356,8 +3328,8 @@ export const POSView: React.FC<POSViewProps> = ({
                           </h4>
                         </div>
 
-                        {/* Bottom Action Area: Either Direct 1-Tap Size Pills OR Single Price + Quick Add */}
-                        {enabledSizes.length > 1 && !hasRequiredSubOptions ? (
+                        {/* Bottom Action Area: Either Direct 1-Tap Size Pills (only if no options/extras) OR Single Price + Quick Add / Elegir */}
+                        {enabledSizes.length > 1 && !requiresCustomizer ? (
                           <div
                             onClick={(e) => e.stopPropagation()}
                             className="mt-2 pt-2 border-t border-erp-border grid grid-cols-2 gap-1"

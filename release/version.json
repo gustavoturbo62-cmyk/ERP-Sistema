@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206065003",
-  "builtAt": "2026-12-06T06:50:03.224Z",
-  "commitSha": "5069deb",
-  "message": "feat(ui): desplegable Operaciones en cabecera desktop/movil y Off-Canvas gemelos — release 20261206061909",
+  "buildId": "20261206065834",
+  "builtAt": "2026-12-06T06:58:34.848Z",
+  "commitSha": "69708bd",
+  "message": "feat(pos): release v2026.12.06-3 - POS touch grid, modal redesign, floating client card & cash-close shift lock",
   "totalFiles": 142,
-  "manifestSha256": "be109be8b1b7b961c105ff0b66323569d5033df79bfcdc9a0b6c91b488c7384f"
+  "manifestSha256": "7e34e86af1d7a97f01ae388608b01e36a460090bc64c040b9b5d2174b18a263a"
 }

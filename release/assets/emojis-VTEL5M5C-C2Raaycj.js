@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-Dh-QK2H7.js";

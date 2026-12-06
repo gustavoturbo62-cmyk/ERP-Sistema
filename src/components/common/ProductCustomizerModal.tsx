@@ -151,7 +151,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           .map((c) => c.id);
         if (defaults.length > 0) initialMulti[group.id] = defaults;
       } else if (!hasMultipleChoice) {
-        const def = group.choices.find((c) => c.isDefault || c.isIncluded) || group.choices[0];
+        const def =
+          group.choices.find((c) => c.isDefault || c.isIncluded) ||
+          (group.required ? group.choices[0] : undefined);
         if (def) initialSingle[group.id] = def.id;
       }
     });
@@ -462,10 +464,20 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       return;
     }
 
-    setSelectedSubOptions((prev) => ({
-      ...prev,
-      [group.id]: choiceId,
-    }));
+    setSelectedSubOptions((prev) => {
+      if (!group.required && prev[group.id] === choiceId) {
+        const targetChoice = (group.choices || []).find((c) => c.id === choiceId);
+        if (!targetChoice?.isIncluded) {
+          const next = { ...prev };
+          delete next[group.id];
+          return next;
+        }
+      }
+      return {
+        ...prev,
+        [group.id]: choiceId,
+      };
+    });
   };
 
   const handleUpdateChoiceQty = (group: SubOptionGroup, choice: SubOptionChoice, delta: number) => {
