@@ -172,6 +172,7 @@ export interface Product {
   badge?: string;
   compareAtPrice?: number;
   dineInOnly?: boolean;
+  hideInStorefront?: boolean;
   hideBasePriceCard?: boolean;
   isAvailable: boolean;
   hasSizes: boolean;

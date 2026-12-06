@@ -343,6 +343,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // Public storefront catalog (excludes products marked as hideInStorefront / Solo POS)
+  const publicProducts = useMemo(
+    () => products.filter(p => !p.hideInStorefront),
+    [products]
+  );
+
   // Apply configured SEO, AI Search (JSON-LD) & Open Graph tags to Storefront <head>
   useEffect(() => {
     if (!customization.seoConfig) return;
@@ -352,7 +358,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       phone: activeTenant.operations?.phone || companyInfo.phone,
       address: activeTenant.operations?.address || companyInfo.address,
       logoUrl: customization.storeHeaderLogo || customization.logoLight || customization.logoDark,
-      topProducts: products
+      topProducts: publicProducts
         .filter(p => p.isAvailable)
         .slice(0, 12)
         .map(p => ({
@@ -371,7 +377,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     companyInfo.address,
     activeTenant.operations?.phone,
     activeTenant.operations?.address,
-    products,
+    publicProducts,
   ]);
 
   const effectiveViewport: BuilderViewport = isBuilderOpen ? previewViewport : windowViewport;
@@ -1219,7 +1225,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
   // 1-Tap Cart Upselling Suggestions (Complementary items not yet in cart)
   const upsellSuggestions = useMemo(() => {
     const inCartProductIds = new Set(cartItems.map(i => i.productId));
-    return products
+    return publicProducts
       .filter(
         p =>
           resolveProductAvailability(p, activeTenant.id) &&
@@ -1227,7 +1233,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           (p.category === 'bebidas' || p.category === 'entradas' || p.category === 'postres')
       )
       .slice(0, 4);
-  }, [cartItems, products, activeTenant.id]);
+  }, [cartItems, publicProducts, activeTenant.id]);
 
   const handleQuickAddUpsell = (prod: Product) => {
     const defaultSize =
@@ -1597,7 +1603,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       themeMode={activeTemplate.themeMode}
       accentColor={accentColor}
       autoButtonContrast={autoButtonContrast}
-      products={products}
+      products={publicProducts}
       activeCategory={activeCategory}
       searchQuery={searchQuery}
       onSelectCategory={catId => navigateToCategory(catId)}
@@ -1686,7 +1692,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       <QRTableOrderingView
         qrTableContext={qrTableContext}
         activeTenant={activeTenant}
-        products={products}
+        products={publicProducts}
         cartItems={cartItems}
         cartSubtotal={cartSubtotal}
         totalCartUnits={totalCartUnits}
@@ -2245,7 +2251,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           {!isBuilderOpen && activeCategory !== 'todos' ? (
             <StoreCategoryView
               activeCategory={activeCategory}
-              products={products}
+              products={publicProducts}
               cartItems={cartItems}
               isLightTheme={isLightTheme}
               accentColor={accentColor}
@@ -4477,7 +4483,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           <StoreSearchDrawer
             isOpen={isSearchOpen}
             onClose={() => setIsSearchOpen(false)}
-            products={products}
+            products={publicProducts}
             searchQuery={searchQuery}
             onChangeSearch={q => setSearchQuery(q)}
             onSelectProduct={prod => navigateToProductSlug(prod)}
@@ -4983,7 +4989,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
         {(customization.enableOrderBot ?? true) && !isBuilderOpen && !qrTableContext && (
           <Suspense fallback={null}>
             <StoreOrderBotDrawer
-              products={products}
+              products={publicProducts}
               categories={getStoreCategories().map(c => ({ id: c.id, name: c.label }))}
               storeName={companyInfo.commercialName || customization.appName}
               branchName={activeTenant.name}

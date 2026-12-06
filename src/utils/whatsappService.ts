@@ -666,7 +666,7 @@ export async function syncWhatsAppConfigToServer(params: {
             }
           : undefined,
         branches: params.branches,
-        catalog: params.products.slice(0, 200).map((p) => ({
+        catalog: params.products.filter((p) => !p.hideInStorefront).slice(0, 200).map((p) => ({
           id: p.id,
           name: p.name,
           description: p.description || '',
@@ -798,7 +798,7 @@ export async function simulateWhatsAppAiTurn(params: {
         config: params.config,
         geminiConfig: params.geminiConfig,
         branches: params.branches,
-        catalog: params.products.slice(0, 200).map((p) => ({
+        catalog: params.products.filter((p) => !p.hideInStorefront).slice(0, 200).map((p) => ({
           id: p.id,
           name: p.name,
           description: p.description || '',

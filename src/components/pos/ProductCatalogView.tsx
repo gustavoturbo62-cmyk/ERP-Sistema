@@ -1785,9 +1785,19 @@ export const ProductCatalogView: React.FC = () => {
                   <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
-                          {getCategoryName(prod.category)}
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                            {getCategoryName(prod.category)}
+                          </span>
+                          {prod.hideInStorefront && (
+                            <span
+                              title="Oculto en la tienda pública (visible solo en POS y backend)"
+                              className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold whitespace-nowrap shrink-0"
+                            >
+                              Solo POS
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() => toggleProductAvailability(prod.id)}
@@ -2362,6 +2372,30 @@ export const ProductCatalogView: React.FC = () => {
                 <span>{tempProduct.isAvailable ? 'En venta' : 'Pausado'}</span>
               </button>
 
+              {/* Public Storefront Visibility Quick Toggle */}
+              <button
+                type="button"
+                onClick={() =>
+                  setTempProduct({
+                    ...tempProduct,
+                    hideInStorefront: !tempProduct.hideInStorefront,
+                  })
+                }
+                title="Ocultar en la tienda pública manteniendo el producto activo en el POS y backend"
+                className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors active:scale-[0.97] ${
+                  tempProduct.hideInStorefront
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+                    : 'bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    tempProduct.hideInStorefront ? 'bg-amber-500' : 'bg-sky-500'
+                  }`}
+                />
+                <span>{tempProduct.hideInStorefront ? 'Solo POS (oculto web)' : 'Visible en tienda'}</span>
+              </button>
+
               {/* Live 100% Real Preview Button */}
               <button
                 type="button"
@@ -2776,7 +2810,41 @@ export const ProductCatalogView: React.FC = () => {
                     </div>
                   </div>
 
-                  <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+                  {/* Ocultar en tienda pública (Solo Backend / POS) */}
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <div>
+                      <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 block">
+                        Ocultar en tienda pública (Solo POS / Backend)
+                      </span>
+                      <span className="text-[11px] text-zinc-500">
+                        No aparece en la tienda web, QR ni catálogo del bot, pero sigue disponible en el POS y panel admin.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!!tempProduct.hideInStorefront}
+                      onClick={() =>
+                        setTempProduct({
+                          ...tempProduct,
+                          hideInStorefront: !tempProduct.hideInStorefront,
+                        })
+                      }
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                        tempProduct.hideInStorefront
+                          ? 'bg-brand-500'
+                          : 'bg-zinc-300 dark:bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          tempProduct.hideInStorefront ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800/80 cursor-pointer">
                     <div>
                       <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 block">
                         Solo consumo en salón

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261206074214",
-  "builtAt": "2026-12-06T07:42:14.566Z",
-  "commitSha": "bc84e58",
-  "message": "style(pos): release v2026.12.06-6 - true 1140px modal-pos-customizer width & 2-col options grid",
+  "buildId": "20261206075217",
+  "builtAt": "2026-12-06T07:52:17.556Z",
+  "commitSha": "1440d65",
+  "message": "feat(mobile-pos): release v2026.12.06-7 - QuipuERP APK branding/icons, APK image URL bridge, scrollable mobile 2D floor plan, sticky expense footer & empty-table reset",
   "totalFiles": 142,
-  "manifestSha256": "88896b05b1340fb2c26668fea200e2eefc49f9db8ae238ea04eba0628c4c814c"
+  "manifestSha256": "6ff3a59d67bc85fe094c461e3def0d6122c1cb593f54c3580bbf4ed54982733c"
 }
