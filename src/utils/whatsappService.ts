@@ -552,7 +552,25 @@ function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePath: str
     .trim()
     .replace(/\/api\/whatsapp\/.*$/i, '')
     .replace(/\/+$/, '');
-  return cleaned ? `${cleaned}${routePath}` : routePath;
+  if (!cleaned) return routePath;
+  // En desarrollo local (localhost / 127.0.0.1), si la URL configurada apunta a otro puerto localhost
+  // con /realtime (ej. http://localhost:5173/realtime cuando Vite corre en 5175), usar el proxy local
+  if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+    try {
+      const parsed = new URL(cleaned);
+      if (
+        /^(localhost|127\.0\.0\.1)$/i.test(parsed.hostname) &&
+        parsed.port &&
+        parsed.port !== window.location.port &&
+        parsed.port !== '3000'
+      ) {
+        return routePath;
+      }
+    } catch {
+      // fallback a cleaned normal
+    }
+  }
+  return `${cleaned}${routePath}`;
 }
 
 export function buildWhatsAppCompanyProfile(
@@ -936,7 +954,7 @@ export async function runWhatsAppAiCoachTurn(params: {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(60000),
       body: JSON.stringify({
         trainerMessage: params.trainerMessage,
         coachHistory: params.coachHistory.slice(-12).map((m) => ({
@@ -965,10 +983,13 @@ export async function runWhatsAppAiCoachTurn(params: {
       error: data?.error || `HTTP ${resp.status}`,
     };
   } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError' || /timed out|aborted/i.test(err.message));
     return {
       ok: false,
-      replyText:
-        'No se pudo conectar con el servidor Node.js para ejecutar el Coach IA. Verifica que el servidor esté activo en Configuración → Conexiones API.',
+      replyText: isTimeout
+        ? 'Google Gemini tardó demasiado en responder (timeout). Intenta nuevamente con una instrucción más breve.'
+        : 'No se pudo conectar con el servidor Node.js para ejecutar el Coach IA. Verifica que el servidor esté activo en Configuración → Conexiones API.',
       proposals: [],
       error: err instanceof Error ? err.message : 'Servidor no disponible',
     };

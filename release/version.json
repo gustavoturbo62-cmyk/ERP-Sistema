@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207155234",
-  "builtAt": "2026-12-07T15:52:34.155Z",
-  "commitSha": "342d212",
-  "message": "feat(whatsapp-ai): release 20261207154805 - chat entrenador conversacional, detalle de sub-opciones, info de empresa y correccion en vivo",
+  "buildId": "20261207155958",
+  "builtAt": "2026-12-07T15:59:58.232Z",
+  "commitSha": "61046bb",
+  "message": "fix(whatsapp-ai): release 20261207155234 - quitar gemini-2.5-pro obsoleto y agregar auto-descubrimiento de modelos Gemini activos",
   "totalFiles": 142,
-  "manifestSha256": "1f1e5d7d9372795788032a0bdc96012136f52b6bce96413d51770738dd6a96a1"
+  "manifestSha256": "5ea491d3c388d0d3c262ff876abe4232b694700ec976b054412d7f8a03e0b6bc"
 }

@@ -1235,6 +1235,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,
       },
+      '/realtime/api/whatsapp': {
+        target: 'http://127.0.0.1:3000',
+        changeOrigin: true,
+      },
     },
     watch: {
       ignored: ['**/data/**', '**/data/storage/**', '**/*.json'],

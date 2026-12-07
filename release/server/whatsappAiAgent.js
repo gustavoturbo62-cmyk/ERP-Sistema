@@ -1118,6 +1118,7 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
     const resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(18000),
       body: JSON.stringify(bodyObj),
     });
 
