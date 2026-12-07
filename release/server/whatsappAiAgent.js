@@ -1483,11 +1483,34 @@ function executeErpTool(toolName, args, ctx) {
       items: conv.cart.map((item, idx) => ({
         itemId: `wa_it_${Date.now()}_${idx}`,
         productId: item.productId,
-        productName: item.productName,
+        productName: item.baseProductName || item.productName,
+        productImage: '',
         unitPrice: Number(item.unitPrice),
         quantity: Number(item.quantity),
         totalPrice: Number((Number(item.unitPrice) * Number(item.quantity)).toFixed(2)),
-        ...(item.sizeName ? { sizeName: item.sizeName } : {}),
+        subOptions: Array.isArray(item.subOptions)
+          ? item.subOptions.map((so, sIdx) => ({
+              groupId: `wa_grp_${sIdx}`,
+              groupName: so.groupName || 'Opción',
+              choiceId: `wa_ch_${sIdx}`,
+              choiceName:
+                so.choiceName +
+                (Array.isArray(so.subExtras) && so.subExtras.length > 0
+                  ? ` → ${so.subExtras.map((se) => `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}`).join(', ')}`
+                  : ''),
+              priceDelta: Number(so.priceDelta || 0),
+              quantity: Number(so.quantity || 1),
+            }))
+          : [],
+        extras: Array.isArray(item.extras)
+          ? item.extras.map((ex, eIdx) => ({
+              id: `wa_ext_${eIdx}`,
+              name: ex.name,
+              price: Number(ex.unitPrice || 0),
+              quantity: Number(ex.quantity || 1),
+            }))
+          : [],
+        ...(item.sizeName ? { size: { id: item.sizeName.toLowerCase(), name: item.sizeName, slices: 0, price: Number(item.unitPrice) } } : {}),
         ...(item.notes ? { notes: item.notes } : {}),
       })),
       createdAt: new Date().toISOString(),

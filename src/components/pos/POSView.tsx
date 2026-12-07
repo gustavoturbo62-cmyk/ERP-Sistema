@@ -2266,13 +2266,13 @@ export const POSView: React.FC<POSViewProps> = ({
                       )}
                     </div>
 
-                    {item.subOptions.length > 0 && (
+                    {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
                       <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
                         {item.subOptions.map((s) => s.choiceName).join(' · ')}
                       </div>
                     )}
 
-                    {item.extras.length > 0 && (
+                    {Array.isArray(item.extras) && item.extras.length > 0 && (
                       <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
                         + {item.extras.map((e) => (e.quantity > 1 ? `${e.quantity}x ${e.name}` : e.name)).join(', ')}
                       </div>

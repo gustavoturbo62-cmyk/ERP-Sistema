@@ -885,10 +885,10 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
                                 Tamaño: {item.size.name}
                               </span>
                             )}
-                            {item.subOptions.length > 0 && (
+                            {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
                               <div className="mt-1.5 flex flex-wrap gap-1">
                                 {item.subOptions.map((s, idx) => {
-                                  const cleanGroup = s.groupName.replace(/:+\s*$/, '').trim();
+                                  const cleanGroup = String(s.groupName || '').replace(/:+\s*$/, '').trim();
                                   return (
                                     <span
                                       key={idx}
@@ -905,7 +905,7 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
                                 })}
                               </div>
                             )}
-                            {item.extras.length > 0 && (
+                            {Array.isArray(item.extras) && item.extras.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">
                                 {item.extras.map((e, idx) => (
                                   <span

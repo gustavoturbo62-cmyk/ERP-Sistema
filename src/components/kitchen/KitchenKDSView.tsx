@@ -273,14 +273,14 @@ export const KitchenKDSView: React.FC = () => {
               )}
 
               {/* Sub-options */}
-              {item.subOptions.length > 0 && (
+              {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
                 <div className="text-[11px] text-zinc-600 dark:text-zinc-400 pl-8">
                   {item.subOptions.map((s) => s.choiceName).join(' • ')}
                 </div>
               )}
 
               {/* Extras Highlighted (Crucial for pizza prep!) */}
-              {item.extras.length > 0 && (
+              {Array.isArray(item.extras) && item.extras.length > 0 && (
                 <div className="pl-8 pt-0.5 flex flex-wrap gap-1">
                   {item.extras.map((extra) => (
                     <span

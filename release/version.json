@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207234537",
-  "builtAt": "2026-12-07T23:45:37.518Z",
-  "commitSha": "d5973e8",
-  "message": "fix(whatsapp-cta): release 20261207233408 - ocultar URL suelta en cuerpo de mensajes CTA del flujo y vincular wa_phone a /carta",
+  "buildId": "20261207234844",
+  "builtAt": "2026-12-07T23:48:44.227Z",
+  "commitSha": "15762f0",
+  "message": "fix(carta-webview): release 20261207234537 - blindar lecturas .length en choices/subOptions/extras/addresses",
   "totalFiles": 143,
-  "manifestSha256": "82e8567d2ff5c730862153fcde76d00838962b94c15ce4cee126cd8d654eb27e"
+  "manifestSha256": "d49359cb9fddd5c970dc99ae1a0cd136570f7d37f0bc54d55c536292035c938b"
 }

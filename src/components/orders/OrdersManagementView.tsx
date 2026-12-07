@@ -1815,12 +1815,12 @@ export const OrdersManagementView: React.FC = () => {
                               {it.halfAndHalf.secondHalfName}
                             </p>
                           )}
-                          {it.subOptions.length > 0 && (
+                          {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
                             <p className="text-[11px] text-zinc-500 mt-0.5">
                               {it.subOptions.map((s) => s.choiceName).join(' · ')}
                             </p>
                           )}
-                          {it.extras.length > 0 && (
+                          {Array.isArray(it.extras) && it.extras.length > 0 && (
                             <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
                               + {it.extras.map((e) => e.name).join(', ')}
                             </p>
