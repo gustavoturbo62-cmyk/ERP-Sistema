@@ -532,7 +532,13 @@ export function resolveActiveCredentials(
 }
 
 export function normalizeWhatsAppPhone(raw?: string): string {
-  const digits = String(raw || '').replace(/\D/g, '');
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918)
+  if (/^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
   if (digits.length === 9 && digits.startsWith('9')) {
     return `51${digits}`;

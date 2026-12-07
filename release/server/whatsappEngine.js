@@ -124,9 +124,16 @@ function isOctuvia(creds) {
   return Boolean(creds && creds.provider === 'octuvia');
 }
 
+function isWhatsAppUserId(raw) {
+  return /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(String(raw || '').trim());
+}
+
 function toE164(raw) {
-  const digits = normalizePhone(raw);
-  return digits ? `+${digits}` : '';
+  const normalized = normalizePhone(raw);
+  if (!normalized) return '';
+  // Preservar user_id / BSUID de WhatsApp (p. ej. PE.13491208655302741918) sin prefijo '+'
+  if (isWhatsAppUserId(normalized)) return normalized;
+  return `+${normalized}`;
 }
 
 function hasValidCredentials(creds) {
@@ -218,7 +225,13 @@ function appendLog(entry) {
 }
 
 function normalizePhone(raw) {
-  const digits = String(raw || '').replace(/\D/g, '');
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918)
+  if (isWhatsAppUserId(trimmed)) {
+    return trimmed;
+  }
+  const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
   if (digits.length === 9 && digits.startsWith('9')) {
     return `51${digits}`;
@@ -3088,7 +3101,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   if (eventType === 'conversation.created' || eventType === 'conversation.attribution_added') {
     const obj = event.data?.object || {};
     const contactPhone = normalizePhone(
-      obj.contact?.whatsapp?.wa_id || obj.contact?.id || obj.from || ''
+      obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.from || obj.contact?.id || ''
     );
     if (contactPhone) {
       const nowIso = obj.last_message_at || obj.created_at || new Date().toISOString();
@@ -3234,7 +3247,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     const obj = event.data?.object || {};
     const src = String(obj.source || '').toLowerCase();
     if (src !== 'api') {
-      const toPhone = normalizePhone(obj.to || obj.contact?.whatsapp?.wa_id || obj.contact?.id);
+      const toPhone = normalizePhone(
+        obj.to || obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.contact?.id
+      );
       if (!toPhone) return;
       const nowIso = obj.created_at || new Date().toISOString();
       const convKey = `${branchId}:${toPhone}`;
@@ -3298,7 +3313,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   // Mensaje entrante de cliente
   if (eventType === 'message.received') {
     const obj = event.data?.object || {};
-    const fromPhone = normalizePhone(obj.from || obj.contact?.whatsapp?.wa_id || obj.contact?.id);
+    const fromPhone = normalizePhone(
+      obj.from || obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.contact?.id
+    );
     if (!fromPhone) return;
 
     const profileName = String(obj.contact?.name || `+${fromPhone}`).trim();
@@ -4318,7 +4335,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           }
         } else {
           const convPhone = normalizePhone(conv.customerPhone);
-          if (convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9)) {
+          const sameTarget = isWhatsAppUserId(cleanTo)
+            ? convPhone === cleanTo
+            : Boolean(convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9));
+          if (sameTarget) {
             if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
               matchedConv = conv;
               break;
@@ -5762,7 +5782,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       let importedCount = 0;
 
       for (const rc of rawConvs) {
-        const phone = normalizePhone(rc?.contact?.whatsapp?.wa_id || rc?.contact?.id || '');
+        const phone = normalizePhone(
+          rc?.contact?.whatsapp?.wa_id || rc?.contact?.whatsapp?.user_id || rc?.contact?.id || ''
+        );
         if (!phone) continue;
         const convKey = `${defaultBranch}:${phone}`;
         const existing = state.conversations[convKey];

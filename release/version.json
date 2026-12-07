@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207190702",
-  "builtAt": "2026-12-07T19:07:02.778Z",
-  "commitSha": "0f9d2ba",
-  "message": "fix(whatsapp): release 20261207185449 - corregir HTTP 400 en conversations/sync y sincronizar config en Bandeja",
+  "buildId": "20261207200416",
+  "builtAt": "2026-12-07T20:04:16.747Z",
+  "commitSha": "5f54b0a",
+  "message": "fix(whatsapp): release 20261207190702 - respaldo via GET /events cuando Octuvia devuelve 404 en /conversations",
   "totalFiles": 142,
-  "manifestSha256": "c99559be8a6dd6568f1df0a20b73ec02a376cd4850aac1bd109c13c4861a60a4"
+  "manifestSha256": "b59d396be76367301b94cceaaca4b4c0bd1892412b9e130bfa15b298f011effe"
 }
