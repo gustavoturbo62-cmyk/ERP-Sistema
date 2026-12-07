@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207185449",
-  "builtAt": "2026-12-07T18:54:49.573Z",
-  "commitSha": "dfb09b9",
-  "message": "fix(whatsapp): release 20261207184444 - eliminar cache local de cuentas Octuvia y sincronizar config entre navegadores",
+  "buildId": "20261207190702",
+  "builtAt": "2026-12-07T19:07:02.778Z",
+  "commitSha": "0f9d2ba",
+  "message": "fix(whatsapp): release 20261207185449 - corregir HTTP 400 en conversations/sync y sincronizar config en Bandeja",
   "totalFiles": 142,
-  "manifestSha256": "60adf31946717ed3f6970deb502c8211f5efa4e7512cfac7fd7404d11bf2ffbb"
+  "manifestSha256": "c99559be8a6dd6568f1df0a20b73ec02a376cd4850aac1bd109c13c4861a60a4"
 }

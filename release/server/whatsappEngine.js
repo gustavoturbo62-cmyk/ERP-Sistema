@@ -5675,13 +5675,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
       const safeLimit = String(Math.min(50, Math.max(1, Number(limit) || 20)));
-      const fetchConvList = async (accFilter) => {
-        const query = new URLSearchParams({
-          limit: safeLimit,
-          ...(accFilter ? { account_id: accFilter } : {}),
-        });
+      const fetchOctuviaJson = async (url) => {
         const resp = await fetchOctuvia(
-          `${OCTUVIA_API_BASE}/conversations?${query.toString()}`,
+          url,
           {
             method: 'GET',
             headers: { Authorization: `Bearer ${cleanKey}` },
@@ -5692,13 +5688,65 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return { resp, data };
       };
 
+      const fetchConvList = async (accFilter) => {
+        const query = new URLSearchParams({
+          limit: safeLimit,
+          ...(accFilter ? { account_id: accFilter } : {}),
+        });
+        return fetchOctuviaJson(`${OCTUVIA_API_BASE}/conversations?${query.toString()}`);
+      };
+
       let { resp: listResp, data: listData } = await fetchConvList(cleanAcc);
-      // Si Octuvia rechaza el filtro account_id (ej. cuenta reemplazada o parámetro no soportado), reintentar sin filtro
+      // Si Octuvia devuelve 404/400/422, intentar variante por cuenta (/accounts/:id/conversations) y sin filtro
       if (!listResp.ok && cleanAcc && (listResp.status === 400 || listResp.status === 404 || listResp.status === 422)) {
-        const fallbackRes = await fetchConvList('');
-        listResp = fallbackRes.resp;
-        listData = fallbackRes.data;
+        const accScoped = await fetchOctuviaJson(
+          `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAcc)}/conversations?limit=${safeLimit}`
+        );
+        if (accScoped.resp.ok) {
+          listResp = accScoped.resp;
+          listData = accScoped.data;
+        } else {
+          const fallbackRes = await fetchConvList('');
+          listResp = fallbackRes.resp;
+          listData = fallbackRes.data;
+        }
       }
+
+      // Si /conversations no existe en esta versión de Octuvia API (HTTP 404), reconciliar vía GET /events
+      if (!listResp.ok && listResp.status === 404) {
+        const evtQuery = new URLSearchParams({
+          limit: '100',
+          ...(cleanAcc ? { account_id: cleanAcc } : {}),
+        });
+        let evtRes = await fetchOctuviaJson(`${OCTUVIA_API_BASE}/events?${evtQuery.toString()}`);
+        if (!evtRes.resp.ok && cleanAcc) {
+          evtRes = await fetchOctuviaJson(`${OCTUVIA_API_BASE}/events?limit=100`);
+        }
+        if (evtRes.resp.ok) {
+          const eventsList = Array.isArray(evtRes.data?.data) ? [...evtRes.data.data].reverse() : [];
+          let replayed = 0;
+          for (const evt of eventsList) {
+            const evtId = String(evt?.id || '').trim();
+            if (evtId && processedOctuviaEvents.has(evtId)) continue;
+            await processOctuviaWebhookEvent(evt, broadcastSseEvent, { skipBotReply: true });
+            replayed += 1;
+          }
+          if (replayed > 0) {
+            persistState();
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              imported: replayed,
+              source: 'events',
+              conversations: Object.values(state.conversations),
+            })
+          );
+          return true;
+        }
+      }
+
       if (!listResp.ok) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(
