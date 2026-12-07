@@ -1104,23 +1104,36 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
   const tryCandidate = async (candidateModel) => {
     attempted.add(candidateModel);
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const genCfg = {
+      temperature: typeof temperature === 'number' ? temperature : 0.2,
+      maxOutputTokens: typeof maxOutputTokens === 'number' ? maxOutputTokens : 700,
+    };
+    // Desactivar thinking pesado en modelos 2.5-flash para respuestas en ~1-3s en lugar de 20s+
+    if (/gemini-2\.5-flash/i.test(candidateModel)) {
+      genCfg.thinkingConfig = { thinkingBudget: 0 };
+    }
     const bodyObj = {
       systemInstruction: { parts: [{ text: systemInstruction }] },
       contents,
-      generationConfig: {
-        temperature: typeof temperature === 'number' ? temperature : 0.2,
-        maxOutputTokens: typeof maxOutputTokens === 'number' ? maxOutputTokens : 700,
-      },
+      generationConfig: genCfg,
     };
     if (activeTools.length > 0) {
       bodyObj.tools = [{ functionDeclarations: activeTools }];
     }
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(18000),
-      body: JSON.stringify(bodyObj),
-    });
+
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(45000),
+        body: JSON.stringify(bodyObj),
+      });
+    } catch (fetchErr) {
+      const msg = fetchErr && fetchErr.message ? fetchErr.message : 'Timeout conectando con Gemini';
+      attemptErrors.push(`[${candidateModel}] ${msg}`);
+      return { ok: false, error: new Error(msg), retryable: true };
+    }
 
     const data = await resp.json().catch(() => ({}));
     if (resp.ok) {
@@ -1450,7 +1463,7 @@ async function runAiCoachTurn({
   ]);
   const validKbCats = new Set(['politicas', 'faq', 'promociones', 'alergenos', 'otro']);
 
-  for (let step = 0; step < 3; step++) {
+  for (let step = 0; step < 2; step++) {
     const data = await callGeminiRest({
       apiKey,
       model: (geminiConfig && geminiConfig.defaultModel) || 'gemini-3.8-flash',

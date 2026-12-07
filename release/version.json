@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207155958",
-  "builtAt": "2026-12-07T15:59:58.232Z",
-  "commitSha": "61046bb",
-  "message": "fix(whatsapp-ai): release 20261207155234 - quitar gemini-2.5-pro obsoleto y agregar auto-descubrimiento de modelos Gemini activos",
+  "buildId": "20261207172319",
+  "builtAt": "2026-12-07T17:23:19.982Z",
+  "commitSha": "e75ec8c",
+  "message": "fix(whatsapp-ai): release 20261207155958 - timeout 60s en Coach IA, 18s por intento Gemini y proxy local inteligente",
   "totalFiles": 142,
-  "manifestSha256": "5ea491d3c388d0d3c262ff876abe4232b694700ec976b054412d7f8a03e0b6bc"
+  "manifestSha256": "baba86a1010f6175613d0f151e411fba9550f8034d6e605c522f5353f34bccf4"
 }

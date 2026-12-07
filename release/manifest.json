@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207155958",
-  "builtAt": "2026-12-07T15:59:58.232Z",
-  "commitSha": "61046bb",
-  "message": "fix(whatsapp-ai): release 20261207155234 - quitar gemini-2.5-pro obsoleto y agregar auto-descubrimiento de modelos Gemini activos",
+  "buildId": "20261207172319",
+  "builtAt": "2026-12-07T17:23:19.982Z",
+  "commitSha": "e75ec8c",
+  "message": "fix(whatsapp-ai): release 20261207155958 - timeout 60s en Coach IA, 18s por intento Gemini y proxy local inteligente",
   "totalFiles": 142,
   "files": [
     {
@@ -702,8 +702,8 @@
     },
     {
       "path": "server/whatsappAiAgent.js",
-      "sha256": "68635597a6ff35c5969eb081668f7c543fa86e4cde45ae537286ac0b07ebdeb0",
-      "size": 65297
+      "sha256": "c9d4e7b2991a28ad532df978033b6cda7fe36d61f94080b306b97eeb229bcaa2",
+      "size": 65814
     },
     {
       "path": "server/whatsappEngine.js",
