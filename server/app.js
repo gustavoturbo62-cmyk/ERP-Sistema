@@ -191,7 +191,7 @@ function verifyErpStaffToken(req) {
   }
 }
 
-// Heartbeat cada 20 segundos y limpieza de ventanas de rate limit expiradas
+// Heartbeat cada 15 segundos y limpieza de ventanas de rate limit expiradas
 const heartbeatTimer = setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of ipRateWindows.entries()) {
@@ -207,7 +207,7 @@ const heartbeatTimer = setInterval(() => {
       clients.delete(clientId);
     }
   }
-}, 20000);
+}, 15000);
 heartbeatTimer.unref();
 
 const server = http.createServer((req, res) => {
@@ -283,12 +283,22 @@ const server = http.createServer((req, res) => {
       clients.delete(clientId);
     }
 
+    try {
+      req.socket?.setTimeout?.(0);
+      req.socket?.setKeepAlive?.(true, 15000);
+    } catch {
+      // ignore
+    }
+
+    // No enviar 'Connection: keep-alive' (prohibido en HTTP/2 RFC 7540 y provoca ERR_HTTP2_PROTOCOL_ERROR)
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no', // Vital para evitar buffering en Nginx/LiteSpeed cPanel
     });
+    if (typeof res.flushHeaders === 'function') {
+      res.flushHeaders();
+    }
 
     // Enviar frame de conexión
     res.write(`data: ${JSON.stringify({ action: 'connected', clientId, connectedAt: new Date().toISOString() })}\n\n`);

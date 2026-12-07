@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207204140",
-  "builtAt": "2026-12-07T20:41:40.529Z",
-  "commitSha": "b5660ab",
-  "message": "fix(whatsapp): release 20261207202040 - auto-sincronizar flujos al servidor, try/catch y diagnostico de omisiones",
+  "buildId": "20261207213704",
+  "builtAt": "2026-12-07T21:37:04.927Z",
+  "commitSha": "b6d3e96",
+  "message": "fix(whatsapp): release 20261207204140 - cargar logs reales de Node.js y detalle de errores en Conexiones API",
   "totalFiles": 142,
-  "manifestSha256": "5147510271168bdb528748feaa978c89444cc7f1a6a5bd9fdc449fb77c84851b"
+  "manifestSha256": "6dae22aa3ff68f383725880b5ce35e46048d8e2314337f55bb4b6bde19cf2a03"
 }

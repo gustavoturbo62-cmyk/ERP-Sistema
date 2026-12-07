@@ -7,6 +7,9 @@
  *   DELETE /api/storage/{key}      -> elimina (requiere token válido)
  */
 
+@ini_set('memory_limit', '256M');
+@set_time_limit(30);
+
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/storage-lib.php';
 
@@ -219,7 +222,13 @@ if ($method === 'GET') {
         if (!empty($revs)) {
             $out['__revs'] = $revs;
         }
-        $body = json_encode($out === [] ? new stdClass() : $out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $body = json_encode(
+            $out === [] ? new stdClass() : $out,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+        if ($body === false) {
+            $body = '{}';
+        }
         if (isset($_GET['h']) && hash_equals($hash, (string)$_GET['h'])) {
             echo json_encode(['unchanged' => true]);
             exit();

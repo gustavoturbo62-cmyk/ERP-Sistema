@@ -205,7 +205,11 @@ export const ApiConnectionsTab: React.FC = () => {
     options?: { silent?: boolean; successTitle?: string; successMessage?: string }
   ) => {
     const savedConfig = saveWhatsAppConfig(targetConfig);
-    await forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(savedConfig));
+    // Persistir en PHP MySQL con límite de 8s para que un corte HTTP/2 jamás bloquee la sincronización con Node.js
+    await Promise.race([
+      forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(savedConfig)).catch(() => null),
+      new Promise((resolve) => window.setTimeout(resolve, 8000)),
+    ]);
     const res = await syncWhatsAppConfigToServer({
       config: savedConfig,
       products,
@@ -941,8 +945,11 @@ export const ApiConnectionsTab: React.FC = () => {
 
   const handleSyncServer = async () => {
     setIsSyncingServer(true);
-    await syncConfigToServer(config);
-    setIsSyncingServer(false);
+    try {
+      await syncConfigToServer(config);
+    } finally {
+      setIsSyncingServer(false);
+    }
   };
 
   const handleCopyText = (val: string, label: string) => {
