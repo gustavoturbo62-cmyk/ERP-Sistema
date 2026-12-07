@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207202040",
-  "builtAt": "2026-12-07T20:20:40.550Z",
-  "commitSha": "99f8cca",
-  "message": "fix(whatsapp): release 20261207200416 - soportar user_id (BSUID) de WhatsApp en envios y recepcion Octuvia",
+  "buildId": "20261207204140",
+  "builtAt": "2026-12-07T20:41:40.529Z",
+  "commitSha": "b5660ab",
+  "message": "fix(whatsapp): release 20261207202040 - auto-sincronizar flujos al servidor, try/catch y diagnostico de omisiones",
   "totalFiles": 142,
-  "manifestSha256": "b1300d5503b9e3df099883865e138e3a6626b7b9e6ccc339ca62773e2bc6c3bb"
+  "manifestSha256": "5147510271168bdb528748feaa978c89444cc7f1a6a5bd9fdc449fb77c84851b"
 }

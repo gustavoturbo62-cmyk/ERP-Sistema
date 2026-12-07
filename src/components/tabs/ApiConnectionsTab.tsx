@@ -33,6 +33,7 @@ import {
   createOctuviaTemplate,
   fetchOctuviaTemplates,
   fetchOctuviaWhatsAppProfile,
+  fetchWhatsAppServerState,
   getOctuviaConnectLinkStatus,
   getScheduleStatus,
   loadWhatsAppConfig,
@@ -117,6 +118,30 @@ export const ApiConnectionsTab: React.FC = () => {
   useEffect(() => {
     setCredsBranchId(activeTenant.id);
   }, [activeTenant.id]);
+
+  const refreshMergedLogs = async (serverBaseUrl?: string) => {
+    const localLogs = loadWhatsAppLogs();
+    const srv = await fetchWhatsAppServerState(serverBaseUrl ?? config.realtimeServerUrl).catch(() => ({
+      ok: false,
+      logs: [] as WhatsAppDeliveryLog[],
+    }));
+    const serverLogs = srv.ok && Array.isArray(srv.logs) ? srv.logs : [];
+    const byId = new Map<string, WhatsAppDeliveryLog>();
+    for (const item of [...serverLogs, ...localLogs]) {
+      if (item && item.id && !byId.has(item.id)) {
+        byId.set(item.id, item);
+      }
+    }
+    const merged = Array.from(byId.values()).sort(
+      (a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || '')
+    );
+    setLogs(merged.slice(0, 100));
+  };
+
+  useEffect(() => {
+    void refreshMergedLogs(config.realtimeServerUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.realtimeServerUrl]);
 
   // Mantener sincronizado el estado local cuando otro navegador o el servidor actualiza kh_whatsapp_config_v1
   useEffect(() => {
@@ -1953,7 +1978,7 @@ export const ApiConnectionsTab: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setLogs(loadWhatsAppLogs())}
+            onClick={() => void refreshMergedLogs()}
             className="text-xs font-semibold text-emerald-600 hover:underline"
           >
             Actualizar
@@ -1989,22 +2014,37 @@ export const ApiConnectionsTab: React.FC = () => {
                           ? 'Asesor'
                           : 'Chatbot'}
                     </td>
-                    <td className="py-2 pr-3 font-mono whitespace-nowrap">+{log.toPhone}</td>
-                    <td className="py-2 pr-3 max-w-xs truncate text-zinc-600 dark:text-zinc-300">
-                      {log.summary}
+                    <td className="py-2 pr-3 font-mono whitespace-nowrap">
+                      {/^[A-Z]{2}\./i.test(String(log.toPhone || '')) ? log.toPhone : `+${log.toPhone}`}
+                    </td>
+                    <td className="py-2 pr-3 max-w-sm text-zinc-600 dark:text-zinc-300">
+                      <div className="truncate" title={log.summary}>{log.summary}</div>
+                      {log.errorMessage && (
+                        <div className="text-[10px] text-rose-600 dark:text-rose-400 truncate" title={log.errorMessage}>
+                          {log.errorMessage}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           log.status === 'sent'
                             ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : log.status === 'simulated'
-                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            : log.status === 'received'
+                              ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                              : log.status === 'simulated'
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                         }`}
                       >
                         {log.status === 'failed' && <AlertCircle className="w-3 h-3" />}
-                        {log.status === 'sent' ? 'Enviado' : log.status === 'simulated' ? 'Simulado' : 'Error'}
+                        {log.status === 'sent'
+                          ? 'Enviado'
+                          : log.status === 'received'
+                            ? 'Recibido'
+                            : log.status === 'simulated'
+                              ? 'Simulado'
+                              : 'Error'}
                       </span>
                     </td>
                   </tr>

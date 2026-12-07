@@ -593,6 +593,6 @@ export interface WhatsAppDeliveryLog {
   summary: string;
   templateName?: string;
   orderNumber?: string;
-  status: 'sent' | 'simulated' | 'failed';
+  status: 'sent' | 'simulated' | 'failed' | 'received';
   errorMessage?: string;
 }
