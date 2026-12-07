@@ -2467,9 +2467,11 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 console.warn('[WhatsAppAiAgent] Fallback por error Gemini:', aiErr.message);
               }
               if (!reply) {
-                // Respaldo seguro al nodo bienvenida si Gemini falla o falta API key
+                // Respaldo seguro al nodo bienvenida (o primer nodo activo) si Gemini falla o falta API key
                 const fallbackNode =
-                  (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+                  (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) ||
+                  (state.config?.flowNodes || []).find((n) => n.enabled) ||
+                  null;
                 const fbStoreUrl = state.config?.storefrontBaseUrl || '';
                 const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
                 const interp = (s) =>
@@ -2516,28 +2518,33 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           }
 
           if (reply) {
-            const sendRes = await sendInteractiveOrText(
-              creds,
-              fromPhone,
-              reply.text,
-              reply.interactiveType,
-              reply.options,
-              null,
-              {
-                ctaUrl: reply.ctaUrl,
-                ctaLabel: reply.ctaLabel,
-                headerText: reply.headerText,
-                footerText: reply.footerText,
-                carouselCards: reply.carouselCards,
-                flowMeta: reply.flowMeta,
-                locationMode: reply.locationMode,
-                location: reply.location,
-                contactCard: reply.contactCard,
-                callMeta: reply.callMeta,
-                productMeta: reply.productMeta,
-                catalogMeta: reply.catalogMeta,
-              }
-            );
+            let sendRes;
+            try {
+              sendRes = await sendInteractiveOrText(
+                creds,
+                fromPhone,
+                reply.text,
+                reply.interactiveType,
+                reply.options,
+                null,
+                {
+                  ctaUrl: reply.ctaUrl,
+                  ctaLabel: reply.ctaLabel,
+                  headerText: reply.headerText,
+                  footerText: reply.footerText,
+                  carouselCards: reply.carouselCards,
+                  flowMeta: reply.flowMeta,
+                  locationMode: reply.locationMode,
+                  location: reply.location,
+                  contactCard: reply.contactCard,
+                  callMeta: reply.callMeta,
+                  productMeta: reply.productMeta,
+                  catalogMeta: reply.catalogMeta,
+                }
+              );
+            } catch (sendErr) {
+              sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta del flujo' };
+            }
 
             conv.messages.push({
               id: sendRes.messageId || `bot_${Date.now()}`,
@@ -3628,7 +3635,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           }
           if (!reply) {
             const fallbackNode =
-              (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) || null;
+              (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) ||
+              (state.config?.flowNodes || []).find((n) => n.enabled) ||
+              null;
             const fbStoreUrl = state.config?.storefrontBaseUrl || '';
             const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
             const interp = (s) =>
@@ -3668,31 +3677,45 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       } else if (decision.action === 'away_reply') {
         conv.lastOffHoursReplyAt = decision.stampIso;
         reply = { text: decision.replyText, interactiveType: 'text', options: [] };
+      } else if (decision.action === 'skip') {
+        appendLog({
+          direction: 'inbound',
+          channelType: 'chatbot_flow',
+          branchId: conv.branchId || branchId,
+          toPhone: fromPhone,
+          summary: `Flujo omitido (${decision.reason || 'auto_reply_disabled'}) — revisa Bot 24/7 y Sincronizar con servidor`,
+          status: 'received',
+        });
       }
 
       if (reply) {
-        const sendRes = await sendInteractiveOrText(
-          creds,
-          fromPhone,
-          reply.text,
-          reply.interactiveType,
-          reply.options,
-          null,
-          {
-            ctaUrl: reply.ctaUrl,
-            ctaLabel: reply.ctaLabel,
-            headerText: reply.headerText,
-            footerText: reply.footerText,
-            carouselCards: reply.carouselCards,
-            flowMeta: reply.flowMeta,
-            locationMode: reply.locationMode,
-            location: reply.location,
-            contactCard: reply.contactCard,
-            callMeta: reply.callMeta,
-            productMeta: reply.productMeta,
-            catalogMeta: reply.catalogMeta,
-          }
-        );
+        let sendRes;
+        try {
+          sendRes = await sendInteractiveOrText(
+            creds,
+            fromPhone,
+            reply.text,
+            reply.interactiveType,
+            reply.options,
+            null,
+            {
+              ctaUrl: reply.ctaUrl,
+              ctaLabel: reply.ctaLabel,
+              headerText: reply.headerText,
+              footerText: reply.footerText,
+              carouselCards: reply.carouselCards,
+              flowMeta: reply.flowMeta,
+              locationMode: reply.locationMode,
+              location: reply.location,
+              contactCard: reply.contactCard,
+              callMeta: reply.callMeta,
+              productMeta: reply.productMeta,
+              catalogMeta: reply.catalogMeta,
+            }
+          );
+        } catch (sendErr) {
+          sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta por Octuvia' };
+        }
         conv.messages.push({
           id: sendRes.messageId || `bot_${Date.now()}`,
           sender: 'bot',
@@ -3736,6 +3759,15 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           errorMessage: sendRes.ok ? undefined : sendRes.error,
         });
       }
+    } else if (!options.skipBotReply && conv.controlMode !== 'bot') {
+      appendLog({
+        direction: 'inbound',
+        channelType: 'chatbot_flow',
+        branchId: conv.branchId || branchId,
+        toPhone: fromPhone,
+        summary: `Flujo en pausa: chat en modo asesor humano (${conv.pausedUntil ? `hasta ${conv.pausedUntil}` : 'manual — pulsa Reactivar Bot'})`,
+        status: 'received',
+      });
     }
 
     persistState();

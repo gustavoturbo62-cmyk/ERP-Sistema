@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   BrainCircuit,
@@ -95,8 +95,39 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
     return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   }, [customization.themePreference]);
 
+  const autoSyncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+    };
+  }, []);
+
   const updateConfig = (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => {
-    setConfig((prev) => saveWhatsAppConfig(updater(prev)));
+    setConfig((prev) => {
+      const next = saveWhatsAppConfig(updater(prev));
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+      autoSyncTimerRef.current = window.setTimeout(() => {
+        void syncWhatsAppConfigToServer({
+          config: next,
+          products,
+          brandName: customization.appName,
+          companyProfile: buildWhatsAppCompanyProfile(companyInfo, customization),
+          geminiConfig: {
+            apiKey: geminiConfig.apiKey,
+            defaultModel: geminiConfig.defaultModel,
+            temperature: geminiConfig.temperature,
+          },
+          branches: serializeBranchesForWhatsAppAi(tenants),
+          orders,
+        });
+      }, 1200);
+      return next;
+    });
   };
 
   const selectedNode = useMemo(
