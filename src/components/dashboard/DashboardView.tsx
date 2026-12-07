@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
+import { useInventory } from '../../context/InventoryContext';
 import { useRBAC } from '../../context/RBACContext';
 import { TabId } from '../../types/settings';
 import { StatusDot, StatusTone } from '../common/DesignPrimitives';
@@ -33,8 +34,17 @@ function getGreetingByHour(hour: number): string {
   return 'Buenas noches';
 }
 
-const HOUR_SLOTS = ['12h', '13h', '14h', '15h', '16h', '17h', '18h', '19h', '20h', '21h'];
-const BASE_BAR_WEIGHTS = [0.05, 0.08, 0.11, 0.09, 0.10, 0.11, 0.12, 0.13, 0.12, 0.09];
+const HOUR_SLOTS = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+
+function isSameLocalDay(isoOrDate: string | Date, ref: Date): boolean {
+  const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(d.getTime())) return false;
+  return (
+    d.getFullYear() === ref.getFullYear() &&
+    d.getMonth() === ref.getMonth() &&
+    d.getDate() === ref.getDate()
+  );
+}
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateToSettings,
@@ -52,9 +62,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   } = useSettings();
   const { currentUser } = useRBAC();
   const { orders } = useOrderCatalog();
+  const { items: inventoryItems, getItemStock } = useInventory();
 
   const [orderQuickFilter, setOrderQuickFilter] = useState<'all' | 'kitchen' | 'route'>('all');
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [nowMs] = useState(() => Date.now());
+  const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
+  const yesterdayDate = useMemo(() => {
+    const d = new Date(nowMs);
+    d.setDate(d.getDate() - 1);
+    return d;
+  }, [nowMs]);
 
   const jumpToTab = (tab: TabId) => {
     setActiveTab(tab);
@@ -73,71 +91,96 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [scopedOrders]
   );
 
-  const liveOrdersSales = useMemo(
-    () => validOrders.reduce((acc, o) => acc + o.total, 0),
-    [validOrders]
+  // Pedidos reales del día actual y del día anterior (sin sumar cifras simuladas)
+  const todayOrders = useMemo(
+    () => validOrders.filter((o) => isSameLocalDay(o.createdAt, todayDate)),
+    [validOrders, todayDate]
   );
 
-  const paidOrdersSales = useMemo(
+  const yesterdaySales = useMemo(
     () =>
       validOrders
-        .filter((o) => o.paymentStatus === 'pagado' || o.status === 'entregado')
-        .reduce((acc, o) => acc + o.total, 0),
-    [validOrders]
+        .filter((o) => isSameLocalDay(o.createdAt, yesterdayDate))
+        .reduce((acc, o) => acc + (Number(o.total) || 0), 0),
+    [validOrders, yesterdayDate]
   );
 
-  const pendingOrdersSales = Math.max(0, liveOrdersSales - paidOrdersSales);
+  const totalSalesToday = useMemo(
+    () => todayOrders.reduce((acc, o) => acc + (Number(o.total) || 0), 0),
+    [todayOrders]
+  );
 
-  const livePizzasCount = useMemo(
+  const paidTotalToday = useMemo(
     () =>
-      validOrders.reduce(
-        (acc, o) => acc + (o.items || []).reduce((iAcc, item) => iAcc + item.quantity, 0),
+      todayOrders
+        .filter((o) => o.paymentStatus === 'pagado' || o.status === 'entregado')
+        .reduce((acc, o) => acc + (Number(o.total) || 0), 0),
+    [todayOrders]
+  );
+
+  const pendingOrdersSales = Math.max(0, totalSalesToday - paidTotalToday);
+
+  const totalPizzasToday = useMemo(
+    () =>
+      todayOrders.reduce(
+        (acc, o) => acc + (o.items || []).reduce((iAcc, item) => iAcc + (Number(item.quantity) || 0), 0),
         0
       ),
-    [validOrders]
+    [todayOrders]
   );
 
-  const totalSalesToday = currentBranchProfile.salesTodaySoles + liveOrdersSales;
-  const totalPizzasToday = currentBranchProfile.pizzasToday + livePizzasCount;
-  const paidTotalToday = currentBranchProfile.salesTodaySoles + paidOrdersSales;
-  const avgTicket =
-    validOrders.length > 0
-      ? liveOrdersSales / validOrders.length
-      : totalPizzasToday > 0
-      ? totalSalesToday / Math.max(1, Math.round(totalPizzasToday / 1.8))
-      : 0;
+  const avgTicket = todayOrders.length > 0 ? totalSalesToday / todayOrders.length : 0;
+
+  const salesGrowthLabel = useMemo(() => {
+    if (yesterdaySales <= 0) {
+      return todayOrders.length > 0 ? `${todayOrders.length} ped. hoy` : 'Sin pedidos hoy';
+    }
+    const pct = Math.round(((totalSalesToday - yesterdaySales) / yesterdaySales) * 100);
+    return `${pct >= 0 ? '+' : ''}${pct}% vs ayer`;
+  }, [totalSalesToday, yesterdaySales, todayOrders.length]);
 
   const branchDailyGoal = 6500;
   const dailyGoalSoles =
     branchScope === 'consolidated' ? Math.max(12000, tenants.length * branchDailyGoal) : branchDailyGoal;
-  const goalProgressPct = Math.min(199, Math.round((totalSalesToday / dailyGoalSoles) * 100));
+  const goalProgressPct = dailyGoalSoles > 0 ? Math.min(199, Math.round((totalSalesToday / dailyGoalSoles) * 100)) : 0;
 
-  // Barras por hora con etiquetas X, monto estimado y leyenda clara (regular vs. horas pico 19h-21h)
+  // Barras por hora reales agrupadas por hora local de cada pedido de hoy
   const salesBars = useMemo(() => {
-    const maxWeight = Math.max(...BASE_BAR_WEIGHTS);
-    return HOUR_SLOTS.map((label, idx) => {
-      const weight = BASE_BAR_WEIGHTS[idx];
-      const amountSoles = Math.round(totalSalesToday * weight);
-      const heightPct = Math.max(16, Math.min(100, Math.round((weight / maxWeight) * 94)));
+    const hourlyTotals = new Array<number>(HOUR_SLOTS.length).fill(0);
+    for (const o of todayOrders) {
+      const h = new Date(o.createdAt).getHours();
+      const clampedHour = Math.max(HOUR_SLOTS[0], Math.min(HOUR_SLOTS[HOUR_SLOTS.length - 1], h));
+      const idx = HOUR_SLOTS.indexOf(clampedHour);
+      if (idx >= 0) {
+        hourlyTotals[idx] += Number(o.total) || 0;
+      }
+    }
+    const maxVal = Math.max(...hourlyTotals, 0);
+    return HOUR_SLOTS.map((hour, idx) => {
+      const amountSoles = Math.round(hourlyTotals[idx] * 100) / 100;
+      const heightPct =
+        maxVal > 0
+          ? amountSoles > 0
+            ? Math.max(14, Math.min(100, Math.round((amountSoles / maxVal) * 94)))
+            : 6
+          : 6;
       return {
         id: idx,
-        label,
+        label: `${hour}h`,
         amountSoles,
         heightPct,
-        isPeak: idx >= 7, // 19h, 20h, 21h
+        isPeak: hour >= 19, // 19h, 20h, 21h
       };
     });
-  }, [totalSalesToday]);
+  }, [todayOrders]);
 
-  const [nowMs] = useState(() => Date.now());
-  const greeting = getGreetingByHour(new Date(nowMs).getHours());
+  const greeting = getGreetingByHour(todayDate.getHours());
   const firstName = (currentUser?.name || 'Equipo').split(' ')[0];
 
+  // Comandas reales del sistema (nunca muestra comandas ficticias de ejemplo)
   const liveOrdersKdsStream = useMemo(() => {
-    if (scopedOrders.length === 0) return currentBranchProfile.liveOrders;
-
-    return scopedOrders
-      .filter((o) => o.status !== 'cancelado')
+    return [...validOrders]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 12)
       .map((o) => {
         const tenant = tenants.find((t) => t.id === o.tenantId);
@@ -153,16 +196,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const itemsSummary = (o.items || []).map((i) => `${i.quantity}x ${i.productName}`).join(' · ');
 
         return {
-          id: o.orderNumber.replace(/\D/g, ''),
+          id: o.orderNumber.replace(/\D/g, '') || o.id.slice(-4),
           customer: o.customerName || (o.tableNumber ? `Mesa ${o.tableNumber}` : 'Mostrador'),
           branchName,
-          items: itemsSummary,
-          totalSoles: o.total,
+          items: itemsSummary || 'Sin detalle',
+          totalSoles: Number(o.total) || 0,
           status: statusStr,
-          timeAgo: `${diffMin}m`,
+          timeAgo: diffMin >= 60 ? `${Math.floor(diffMin / 60)}h ${diffMin % 60}m` : `${diffMin}m`,
         };
       });
-  }, [scopedOrders, tenants, currentBranchProfile.liveOrders, nowMs]);
+  }, [validOrders, tenants, nowMs]);
 
   const filteredLiveOrders = useMemo(() => {
     if (orderQuickFilter === 'all') return liveOrdersKdsStream.slice(0, 8);
@@ -185,11 +228,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               u.branchIds.includes(activeTenant.id))
         ).length;
 
+  // Tiempo promedio real en cocina/atención de pedidos de hoy
+  const avgKitchenMinutes = useMemo(() => {
+    const durations: number[] = [];
+    for (const o of todayOrders) {
+      const start = new Date(o.createdAt).getTime();
+      const end = o.updatedAt ? new Date(o.updatedAt).getTime() : start;
+      if (!Number.isNaN(start) && !Number.isNaN(end) && end > start) {
+        const mins = Math.round((end - start) / 60000);
+        if (mins >= 1 && mins <= 180) durations.push(mins);
+      }
+    }
+    if (durations.length === 0) return null;
+    return Math.round(durations.reduce((a, b) => a + b, 0) / durations.length);
+  }, [todayOrders]);
+
+  // Alertas reales de stock desde InventoryContext
+  const lowStockInfo = useMemo(() => {
+    const enabledItems = inventoryItems.filter((it) => it.enabled !== false);
+    const lowItems: string[] = [];
+    const targetTenants = branchScope === 'consolidated' ? tenants : [activeTenant];
+    for (const it of enabledItems) {
+      const isLow = targetTenants.some((t) => getItemStock(it.id, t.id) <= (it.minStock ?? 0));
+      if (isLow) lowItems.push(it.name);
+    }
+    const count = lowItems.length;
+    const summary =
+      count === 0
+        ? `${enabledItems.length} insumos con stock saludable`
+        : `${count} bajo mínimo: ${lowItems.slice(0, 2).join(', ')}${count > 2 ? ` (+${count - 2})` : ''}`;
+    return { count, summary, totalEnabled: enabledItems.length };
+  }, [inventoryItems, branchScope, tenants, activeTenant, getItemStock]);
+
   const operationalHealthPct = useMemo(() => {
-    const ovenScore = currentBranchProfile.avgOvenMinutes <= 12 ? 100 : 78;
-    const stockScore = currentBranchProfile.stockAlertsCount === 0 ? 100 : 68;
-    return Math.round(ovenScore * 0.6 + stockScore * 0.4);
-  }, [currentBranchProfile.avgOvenMinutes, currentBranchProfile.stockAlertsCount]);
+    const ovenScore = avgKitchenMinutes === null || avgKitchenMinutes <= 18 ? 100 : 78;
+    const stockScore =
+      lowStockInfo.totalEnabled === 0 || lowStockInfo.count === 0
+        ? 100
+        : Math.max(40, Math.round(((lowStockInfo.totalEnabled - lowStockInfo.count) / lowStockInfo.totalEnabled) * 100));
+    return Math.round(ovenScore * 0.5 + stockScore * 0.5);
+  }, [avgKitchenMinutes, lowStockInfo]);
+
+  // Ventas reales de hoy por cada sucursal
+  const branchSalesTodayMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of tenants) map.set(t.id, 0);
+    for (const o of orders) {
+      if (o.status === 'cancelado') continue;
+      if (!isSameLocalDay(o.createdAt, todayDate)) continue;
+      map.set(o.tenantId, (map.get(o.tenantId) || 0) + (Number(o.total) || 0));
+    }
+    return map;
+  }, [orders, tenants, todayDate]);
+
+  const maxBranchSales = Math.max(1, ...Array.from(branchSalesTodayMap.values()));
 
   const getOrderTone = (status: string): StatusTone => {
     switch (status) {
@@ -215,11 +307,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     { id: 'roles', label: 'Matriz RBAC', desc: 'Permisos por rol y sucursal', icon: ShieldCheck },
     { id: 'connections', label: 'Gemini AI', desc: 'Asistente inteligente y catálogo', icon: Bot },
   ];
-
-  const maxBranchSales = Math.max(
-    1,
-    ...tenants.map((t) => t.operations?.salesTodaySoles || 1000)
-  );
 
   const activeBranchShort =
     branchScope === 'consolidated'
@@ -305,7 +392,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 tabular-nums">
                   <ArrowUpRight className="h-3 w-3" />
-                  {currentBranchProfile.salesGrowthPct}
+                  {salesGrowthLabel}
                 </span>
               </div>
               <div className="text-3xl sm:text-4xl font-bold tracking-tight text-erp-text tabular-nums">
@@ -424,8 +511,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-erp-muted">Salud operativa</span>
               <StatusDot
-                tone={currentBranchProfile.stockAlertsCount === 0 ? 'success' : 'warning'}
-                label={currentBranchProfile.stockAlertsCount === 0 ? 'Óptimo' : 'Atención'}
+                tone={lowStockInfo.count === 0 ? 'success' : 'warning'}
+                label={lowStockInfo.count === 0 ? 'Óptimo' : 'Atención'}
               />
             </div>
 
@@ -453,9 +540,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <Pizza className="h-4 w-4 text-erp-muted shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-xs font-medium text-erp-text block">Pizzas despachadas</span>
+                  <span className="text-xs font-medium text-erp-text block">Unidades despachadas</span>
                   <span className="text-[11px] text-erp-muted block truncate">
-                    {currentBranchProfile.activeOvens}
+                    {todayOrders.length} {todayOrders.length === 1 ? 'pedido hoy' : 'pedidos hoy'}
                   </span>
                 </div>
               </div>
@@ -479,10 +566,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="text-right shrink-0">
                 <span className="text-sm font-bold text-erp-text tabular-nums block">
-                  {currentBranchProfile.avgOvenMinutes} min
+                  {avgKitchenMinutes !== null ? `${avgKitchenMinutes} min` : '—'}
                 </span>
                 <span className="text-[10px] font-mono text-erp-muted tabular-nums">
-                  {currentBranchProfile.ovenTempC}°C
+                  {avgKitchenMinutes !== null ? 'Ciclo real hoy' : 'Sin cierres hoy'}
                 </span>
               </div>
             </div>
@@ -491,18 +578,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <AlertTriangle
                   className={`h-4 w-4 shrink-0 ${
-                    currentBranchProfile.stockAlertsCount > 0 ? 'text-amber-500' : 'text-erp-muted'
+                    lowStockInfo.count > 0 ? 'text-amber-500' : 'text-erp-muted'
                   }`}
                 />
                 <div className="min-w-0">
                   <span className="text-xs font-medium text-erp-text block">Almacén</span>
                   <span className="text-[11px] text-erp-muted block truncate">
-                    {currentBranchProfile.stockAlertSummary}
+                    {lowStockInfo.summary}
                   </span>
                 </div>
               </div>
               <div className="text-right shrink-0">
-                {currentBranchProfile.stockAlertsCount > 0 ? (
+                {lowStockInfo.count > 0 ? (
                   <button
                     type="button"
                     onClick={() => onNavigateToModule?.('inventory')}
@@ -637,9 +724,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="space-y-2">
               {tenants.map((t) => {
-                const sales = t.operations?.salesTodaySoles || 0;
-                const pctOfMax = Math.round((sales / maxBranchSales) * 100);
-                const goalPct = Math.round((sales / branchDailyGoal) * 100);
+                const sales = branchSalesTodayMap.get(t.id) || 0;
+                const pctOfMax = sales > 0 ? Math.max(4, Math.round((sales / maxBranchSales) * 100)) : 0;
+                const goalPct = branchDailyGoal > 0 ? Math.round((sales / branchDailyGoal) * 100) : 0;
                 const isCurrent = branchScope === 'branch' && t.id === activeTenant.id;
 
                 return (
