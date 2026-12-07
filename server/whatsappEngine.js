@@ -5035,7 +5035,6 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               {
                 type: 'OTP',
                 otp_type: 'COPY_CODE',
-                text: 'Copiar código',
               },
             ],
           },

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207020518",
-  "builtAt": "2026-12-07T02:05:18.596Z",
-  "commitSha": "0051e94",
+  "buildId": "20261207024453",
+  "builtAt": "2026-12-07T02:44:53.977Z",
+  "commitSha": "5ba019f",
   "message": "fix(dashboard): release v2026.12.06-25 - conectar Dashboard a datos 100% reales de pedidos, ventas por hora, sucursales e inventario",
   "totalFiles": 142,
-  "manifestSha256": "10e118b54aac3fa43abcfbb2582eb245a7e12cbacf7cc1cb4648444779c75413"
+  "manifestSha256": "9b2cfab3d593e0a502baa2969a640213ca800369047a9f98ece91b64ca152725"
 }

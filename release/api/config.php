@@ -12,18 +12,27 @@ if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
 
-// CORS restrictivo: usa CORS_ALLOWED_ORIGIN (lista separada por comas) o únicamente mismo origen por defecto
+// CORS restrictivo: usa CORS_ALLOWED_ORIGIN (lista separada por comas), orígenes nativos Capacitor APK o mismo origen
 $rawAllowedOrigin = trim((string)(getenv('CORS_ALLOWED_ORIGIN') ?: ''));
 $requestOrigin = isset($_SERVER['HTTP_ORIGIN']) ? trim((string)$_SERVER['HTTP_ORIGIN']) : '';
 $resolvedCorsOrigin = '';
+
+$nativeCapacitorOrigins = [
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'ionic://localhost',
+];
 
 if ($rawAllowedOrigin !== '') {
     $allowedList = array_values(array_filter(array_map('trim', explode(',', $rawAllowedOrigin))));
     if (in_array('*', $allowedList, true)) {
         $resolvedCorsOrigin = '*';
-    } elseif ($requestOrigin !== '' && in_array($requestOrigin, $allowedList, true)) {
+    } elseif ($requestOrigin !== '' && (in_array($requestOrigin, $allowedList, true) || in_array($requestOrigin, $nativeCapacitorOrigins, true))) {
         $resolvedCorsOrigin = $requestOrigin;
     }
+} elseif ($requestOrigin !== '' && in_array($requestOrigin, $nativeCapacitorOrigins, true)) {
+    $resolvedCorsOrigin = $requestOrigin;
 } elseif ($requestOrigin !== '' && !empty($_SERVER['HTTP_HOST'])) {
     $originHost = parse_url($requestOrigin, PHP_URL_HOST);
     $originPort = parse_url($requestOrigin, PHP_URL_PORT);
@@ -41,6 +50,7 @@ if ($resolvedCorsOrigin !== '') {
     }
     header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
     header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-ERP-Token, X-Customer-Token, X-Client-Id");
+    header("Access-Control-Expose-Headers: X-Content-Hash, Retry-After");
 }
 header("Content-Type: application/json; charset=UTF-8");
 

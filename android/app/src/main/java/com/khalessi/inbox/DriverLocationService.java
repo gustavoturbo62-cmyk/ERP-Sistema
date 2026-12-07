@@ -139,6 +139,7 @@ public class DriverLocationService extends Service implements LocationListener {
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 if (authToken != null && !authToken.isEmpty()) {
                     conn.setRequestProperty("Authorization", "Bearer " + authToken);
+                    conn.setRequestProperty("X-ERP-Token", authToken);
                 }
 
                 SimpleDateFormat isoFmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);

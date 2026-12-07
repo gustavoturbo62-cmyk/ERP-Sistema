@@ -75,10 +75,20 @@ function countClientsForIp(ip) {
   return count;
 }
 
+const NATIVE_CAPACITOR_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+]);
+
 function resolveAllowedCorsOrigin(req) {
   const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
   if (ALLOWED_ORIGINS.includes('*')) {
     return '*';
+  }
+  if (reqOrigin && NATIVE_CAPACITOR_ORIGINS.has(reqOrigin)) {
+    return reqOrigin;
   }
   if (ALLOWED_ORIGINS.length > 0) {
     return reqOrigin && ALLOWED_ORIGINS.includes(reqOrigin) ? reqOrigin : '';

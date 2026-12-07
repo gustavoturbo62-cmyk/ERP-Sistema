@@ -141,7 +141,8 @@ public class InboxRealtimeService extends Service {
 
                 HttpURLConnection conn = null;
                 try {
-                    URL url = new URL(serverUrl + "/api/storage/stream?clientId=" + clientId);
+                    String cleanBase = serverUrl.replaceAll("/+$", "");
+                    URL url = new URL(cleanBase + "/realtime/stream?clientId=" + clientId);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setRequestMethod("GET");
                     conn.setConnectTimeout(15000);
@@ -161,7 +162,7 @@ public class InboxRealtimeService extends Service {
                         while (running.get() && (line = reader.readLine()) != null) {
                             if (line.startsWith("data:")) {
                                 String json = line.substring(5).trim();
-                                if (json.contains("khalessi_whatsapp_conversations_v1")) {
+                                if (json.contains("kh_whatsapp_conversations_v1") || json.contains("whatsapp_message")) {
                                     fetchAndCheckConversations(serverUrl, token, clientId);
                                 }
                             }
@@ -197,7 +198,8 @@ public class InboxRealtimeService extends Service {
     private synchronized void fetchAndCheckConversations(String serverUrl, String token, String clientId) {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(serverUrl + "/api/storage/khalessi_whatsapp_conversations_v1?t=" + System.currentTimeMillis());
+            String cleanBase = serverUrl.replaceAll("/+$", "");
+            URL url = new URL(cleanBase + "/api/storage/kh_whatsapp_conversations_v1?t=" + System.currentTimeMillis());
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10000);
@@ -217,7 +219,7 @@ public class InboxRealtimeService extends Service {
             while ((line = reader.readLine()) != null) sb.append(line);
 
             JSONObject wrapper = new JSONObject(sb.toString());
-            Object rawVal = wrapper.opt("value");
+            Object rawVal = wrapper.has("data") ? wrapper.opt("data") : wrapper.opt("value");
             JSONArray conversations;
             if (rawVal instanceof String) {
                 conversations = new JSONArray((String) rawVal);

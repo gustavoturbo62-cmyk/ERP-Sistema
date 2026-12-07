@@ -6,6 +6,46 @@ import {
   initOfflineQueueListeners,
   saveOfflineSnapshot,
 } from './offlineQueue';
+import { isInboxAppMode, isNativeCapacitor } from './serverUrl';
+
+export type RealtimeConnectionMode = 'sse' | 'polling' | 'connecting' | 'offline';
+export interface RealtimeStatusSnapshot {
+  mode: RealtimeConnectionMode;
+  lastSyncAt: number;
+  lastOk: boolean;
+}
+
+const realtimeStatus: RealtimeStatusSnapshot = {
+  mode: 'connecting',
+  lastSyncAt: 0,
+  lastOk: false,
+};
+
+function publishRealtimeStatus(patch: Partial<RealtimeStatusSnapshot>): void {
+  let changed = false;
+  if (patch.mode !== undefined && patch.mode !== realtimeStatus.mode) {
+    realtimeStatus.mode = patch.mode;
+    changed = true;
+  }
+  if (patch.lastSyncAt !== undefined && patch.lastSyncAt !== realtimeStatus.lastSyncAt) {
+    realtimeStatus.lastSyncAt = patch.lastSyncAt;
+    changed = true;
+  }
+  if (patch.lastOk !== undefined && patch.lastOk !== realtimeStatus.lastOk) {
+    realtimeStatus.lastOk = patch.lastOk;
+    changed = true;
+  }
+  if (changed && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kh:realtime-status', { detail: { ...realtimeStatus } }));
+  }
+}
+
+export function getRealtimeStatusSnapshot(): RealtimeStatusSnapshot {
+  return { ...realtimeStatus };
+}
+
+let reconcileNowHandler: ((forceFull?: boolean) => Promise<boolean>) | null = null;
+let reconnectStreamHandler: (() => void) | null = null;
 
 const CLIENT_ID = `cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -151,6 +191,7 @@ let onServerAuthenticated: (() => void) | null = null;
 
 function isErpAdminSurface(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isInboxAppMode() || isNativeCapacitor()) return true;
   if (window.location.pathname.startsWith('/admin')) return true;
   try {
     const mod = localStorage.getItem('kh_active_main_module');
@@ -1077,6 +1118,33 @@ export async function forcePersistKeyToServer(
   return result;
 }
 
+export async function syncStorageNow(forceFull = false): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (!persistenceStarted) {
+    await initDiskPersistence();
+  }
+  if (reconcileNowHandler) {
+    return reconcileNowHandler(forceFull);
+  }
+  return realtimeStatus.lastOk;
+}
+
+/**
+ * Reconecta la persistencia y el stream SSE tras configurar o cambiar la URL del servidor ERP
+ * (especialmente en la APK nativa Capacitor). Fuerza una hidratación completa inmediata.
+ */
+export async function reconnectServerPersistence(): Promise<{ ok: boolean }> {
+  if (typeof window === 'undefined') return { ok: false };
+  authBackoffUntil = 0;
+  rejectedPins.clear();
+  if (!persistenceStarted) {
+    await initDiskPersistence();
+  }
+  reconnectStreamHandler?.();
+  const ok = reconcileNowHandler ? await reconcileNowHandler(true) : false;
+  return { ok };
+}
+
 export async function initDiskPersistence(): Promise<void> {
   if (typeof window === 'undefined' || persistenceStarted) return;
   persistenceStarted = true;
@@ -1110,7 +1178,14 @@ export async function initDiskPersistence(): Promise<void> {
 
   let lastHash = '';
 
-  const reconcileFromServer = async (emitEvents: boolean, forceKeys?: Set<string>) => {
+  const reconcileFromServer = async (
+    emitEvents: boolean,
+    forceKeys?: Set<string>,
+    resetHash = false
+  ): Promise<boolean> => {
+    if (resetHash) {
+      lastHash = '';
+    }
     if (initialReconcileCompleted && failedSyncValues.size > 0) {
       for (const [key, pendingOp] of Array.from(failedSyncValues.entries())) {
         if (key === SETTINGS_KEY && settingsHasUnhydratedSensitiveFields) continue;
@@ -1124,10 +1199,21 @@ export async function initDiskPersistence(): Promise<void> {
     try {
       const url = lastHash ? `/api/storage?h=${encodeURIComponent(lastHash)}` : '/api/storage';
       const res = await fetch(url, { cache: 'no-store', headers: getAuthHeaders() });
-      if (!res.ok) return;
-      if (!(res.headers.get('content-type') || '').includes('json')) return;
+      if (!res.ok) {
+        publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+        return false;
+      }
+      if (!(res.headers.get('content-type') || '').includes('json')) {
+        publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+        return false;
+      }
       const records: Record<string, unknown> = await res.json();
-      if (records.unchanged === true) return;
+      publishRealtimeStatus({
+        lastOk: true,
+        lastSyncAt: Date.now(),
+        mode: realtimeStatus.mode === 'sse' ? 'sse' : 'polling',
+      });
+      if (records.unchanged === true) return true;
       lastHash = res.headers.get('x-content-hash') || '';
       recordServerRevs(records.__revs);
 
@@ -1142,6 +1228,7 @@ export async function initDiskPersistence(): Promise<void> {
         if (
           initialReconcileCompleted &&
           !isForced &&
+          !resetHash &&
           (key === 'kh_orders_list'
             ? lastWriteTs >= fetchStartedAt
             : lastWriteTs >= fetchStartedAt - 2500)
@@ -1165,8 +1252,10 @@ export async function initDiskPersistence(): Promise<void> {
           }
         }
       }
+      return true;
     } catch {
-      // Fallback fluido a caché local
+      publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+      return false;
     } finally {
       const wasCompleted = initialReconcileCompleted;
       initialReconcileCompleted = true;
@@ -1175,6 +1264,8 @@ export async function initDiskPersistence(): Promise<void> {
       }
     }
   };
+
+  reconcileNowHandler = (forceFull = false) => reconcileFromServer(true, undefined, forceFull);
 
   const fetchSingleKeyFromServer = async (key: string) => {
     if (!getServerToken() && !PUBLIC_READ_KEYS.has(key)) return;
@@ -1274,22 +1365,61 @@ export async function initDiskPersistence(): Promise<void> {
   // 3. Suscripción SSE en tiempo real (/realtime/stream) para PC, Tablet, Cocina KDS, Delivery y Celulares
   let eventSource: EventSource | null = null;
   let hasOpenedOnce = false;
+  let sseRetryTimer: number | null = null;
+  let sseRetryDelayMs = 5000;
+  let ssePhpFallbackDetected = false;
+
+  const closeCurrentStream = () => {
+    if (sseRetryTimer !== null) {
+      window.clearTimeout(sseRetryTimer);
+      sseRetryTimer = null;
+    }
+    if (eventSource) {
+      try {
+        eventSource.close();
+      } catch {
+        // ignore
+      }
+      eventSource = null;
+    }
+  };
+
+  const scheduleSseReconnect = () => {
+    if (ssePhpFallbackDetected || sseRetryTimer !== null) return;
+    const delay = sseRetryDelayMs;
+    sseRetryDelayMs = Math.min(30000, Math.round(sseRetryDelayMs * 1.6));
+    sseRetryTimer = window.setTimeout(() => {
+      sseRetryTimer = null;
+      if (document.visibilityState === 'visible') {
+        connectRealtimeStream();
+      }
+    }, delay);
+  };
 
   const connectRealtimeStream = () => {
     if (typeof EventSource === 'undefined') return;
+    closeCurrentStream();
     try {
       const streamUrl = `/realtime/stream?clientId=${encodeURIComponent(CLIENT_ID)}`;
       const es = new EventSource(streamUrl);
       eventSource = es;
 
       es.onerror = () => {
+        if (es !== eventSource) return;
         if (es.readyState === EventSource.CLOSED || !hasOpenedOnce) {
           es.close();
           eventSource = null;
+          publishRealtimeStatus({ mode: realtimeStatus.lastOk ? 'polling' : 'offline' });
+          scheduleSseReconnect();
         }
       };
 
       es.onopen = () => {
+        if (es !== eventSource) return;
+        sseRetryDelayMs = 5000;
+        if (!ssePhpFallbackDetected) {
+          publishRealtimeStatus({ mode: 'sse', lastOk: true, lastSyncAt: Date.now() });
+        }
         if (hasOpenedOnce) {
           lastHash = '';
           void reconcileFromServer(true);
@@ -1301,6 +1431,18 @@ export async function initDiskPersistence(): Promise<void> {
         if (!ev.data) return;
         try {
           const rawParsed = JSON.parse(ev.data);
+          if (rawParsed?.action === 'connected') {
+            if (rawParsed?.mode === 'php_fallback') {
+              // Apache sirvió stream.php (sin Node SSE): cerrar SSE limpiamente y operar con latido ETag
+              ssePhpFallbackDetected = true;
+              closeCurrentStream();
+              publishRealtimeStatus({ mode: realtimeStatus.lastOk ? 'polling' : 'connecting' });
+            } else {
+              ssePhpFallbackDetected = false;
+              publishRealtimeStatus({ mode: 'sse', lastOk: true, lastSyncAt: Date.now() });
+            }
+            return;
+          }
           if (rawParsed?.type === 'driver_location_update' && rawParsed?.ping?.driverId) {
             window.dispatchEvent(
               new CustomEvent('kh-sse-driver-location', { detail: rawParsed.ping })
@@ -1361,17 +1503,26 @@ export async function initDiskPersistence(): Promise<void> {
       };
     } catch {
       // El latido ligero ETag cubre cualquier entorno sin EventSource
+      publishRealtimeStatus({ mode: realtimeStatus.lastOk ? 'polling' : 'offline' });
     }
+  };
+
+  reconnectStreamHandler = () => {
+    ssePhpFallbackDetected = false;
+    sseRetryDelayMs = 5000;
+    hasOpenedOnce = false;
+    lastHash = '';
+    connectRealtimeStream();
   };
 
   connectRealtimeStream();
 
   // 4. Reconciliación inmediata al volver a la pestaña + latido ETag ligero (18 bytes cuando no hay cambios)
-  // cada 4s incluso con SSE abierto, garantizando 0% pérdida de sincronización entre todos los apartados
+  // cada 3.5s incluso con SSE abierto, garantizando 0% pérdida de sincronización entre todos los apartados
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       void reconcileFromServer(true);
-      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+      if (!ssePhpFallbackDetected && (!eventSource || eventSource.readyState === EventSource.CLOSED)) {
         connectRealtimeStream();
       }
     }
@@ -1383,5 +1534,5 @@ export async function initDiskPersistence(): Promise<void> {
 
   window.setInterval(() => {
     void reconcileFromServer(true);
-  }, 4000);
+  }, 3500);
 }

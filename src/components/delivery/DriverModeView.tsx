@@ -25,13 +25,21 @@ import {
   setDriverAvailabilityStatus,
 } from '../../utils/driverTracking';
 import {
+  fetchWhatsAppServerState,
   loadWhatsAppConfig,
   loadWhatsAppConversations,
   normalizeWhatsAppPhone,
   saveWhatsAppConversations,
   sendAgentWhatsAppReply,
+  WHATSAPP_CONVERSATIONS_KEY,
 } from '../../utils/whatsappService';
 import {
+  getRealtimeStatusSnapshot,
+  RealtimeStatusSnapshot,
+  syncStorageNow,
+} from '../../utils/diskPersistence';
+import {
+  AlertCircle,
   Bike,
   Coffee,
   LogOut,
@@ -55,6 +63,8 @@ import {
   ChevronUp,
   Store,
   Check,
+  CheckCheck,
+  RefreshCw,
 } from 'lucide-react';
 
 type DriverHomeTab = 'activos' | 'listos' | 'cocina' | 'entregados';
@@ -251,21 +261,181 @@ export const DriverModeView: React.FC = () => {
   const [homeTab, setHomeTab] = useState<DriverHomeTab>('activos');
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
 
-  // In-app WhatsApp chat state for active order
+  // Estado real de sincronización en tiempo real (SSE / polling) + sincronización inmediata al entrar
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatusSnapshot>(() =>
+    getRealtimeStatusSnapshot()
+  );
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+
+  useEffect(() => {
+    const onRealtimeStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeStatusSnapshot>).detail;
+      if (detail) setRealtimeStatus(detail);
+    };
+    window.addEventListener('kh:realtime-status', onRealtimeStatus);
+    void syncStorageNow(false);
+    return () => window.removeEventListener('kh:realtime-status', onRealtimeStatus);
+  }, []);
+
+  const handleManualSync = useCallback(async () => {
+    if (isManualSyncing) return;
+    setIsManualSyncing(true);
+    const ok = await syncStorageNow(true);
+    setIsManualSyncing(false);
+    if (!ok) {
+      dispatchToast('Sin conexión al servidor', 'Revisa tu señal o la configuración del servidor.', 'warning');
+    }
+  }, [isManualSyncing, dispatchToast]);
+
+  // In-app WhatsApp chat state for active order (conectado en vivo a Bandeja Omnicanal)
   const [chatExpanded, setChatExpanded] = useState(false);
   const [chatDraft, setChatDraft] = useState('');
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [inboxConversations, setInboxConversations] = useState<WhatsAppConversation[]>(() =>
     loadWhatsAppConversations()
   );
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const lastCustomerMsgIdRef = useRef<string | null>(null);
 
-  // Refresh inbox conversations when active order changes or storage updates
+  const mergeServerConversations = useCallback(
+    (incomingList: WhatsAppConversation[]) => {
+      if (!Array.isArray(incomingList) || incomingList.length === 0) return;
+      setInboxConversations((prev) => {
+        const next = [...prev];
+        let changed = false;
+        for (const srv of incomingList) {
+          if (!srv || !srv.id) continue;
+          const srvChannel = srv.channel || 'whatsapp';
+          const srvTail = normalizeWhatsAppPhone(srv.customerPhone).slice(-9);
+          const idx = next.findIndex(
+            (c) =>
+              c.id === srv.id ||
+              (c.channel === srvChannel &&
+                srvTail &&
+                normalizeWhatsAppPhone(c.customerPhone).slice(-9) === srvTail)
+          );
+          if (idx === -1) {
+            next.unshift({
+              ...srv,
+              channel: srvChannel,
+              branchId: srv.branchId || activeTenant.id,
+              tags: Array.isArray(srv.tags) ? srv.tags : [],
+              cart: Array.isArray(srv.cart) ? srv.cart : [],
+              messages: Array.isArray(srv.messages) ? srv.messages : [],
+            });
+            changed = true;
+            continue;
+          }
+          const existing = next[idx];
+          const srvMsgMap = new Map((srv.messages || []).map((m) => [m.id, m]));
+          let mutated = false;
+          const updatedMsgs = existing.messages.map((m) => {
+            const remote = srvMsgMap.get(m.id);
+            if (!remote) return m;
+            if (m.text !== remote.text || (remote.status && m.status !== remote.status)) {
+              mutated = true;
+              return { ...m, ...remote };
+            }
+            return m;
+          });
+          const existingIds = new Set(existing.messages.map((m) => m.id));
+          const newMsgs = (srv.messages || []).filter((m) => !existingIds.has(m.id));
+          if (newMsgs.length === 0 && !mutated) continue;
+          const mergedMsgs = [...updatedMsgs, ...newMsgs].sort(
+            (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+          );
+          const newCustomerCount = newMsgs.filter((m) => m.sender === 'customer').length;
+          next[idx] = {
+            ...existing,
+            customerName: srv.customerName || existing.customerName,
+            lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+            unreadCount: (existing.unreadCount || 0) + newCustomerCount,
+            messages: mergedMsgs,
+          };
+          changed = true;
+        }
+        if (changed) {
+          saveWhatsAppConversations(next);
+          return next;
+        }
+        return prev;
+      });
+    },
+    [activeTenant.id]
+  );
+
+  // Sincronizar conversaciones en tiempo real: storage + SSE (kh-sse-whatsapp-message / status) + polling servidor
   useEffect(() => {
-    const syncConvs = () => setInboxConversations(loadWhatsAppConversations());
-    window.addEventListener('storage', syncConvs);
-    syncConvs();
-    return () => window.removeEventListener('storage', syncConvs);
-  }, [myActiveOrder?.id]);
+    const syncLocalConvs = (ev?: StorageEvent) => {
+      if (ev && ev.key && ev.key !== WHATSAPP_CONVERSATIONS_KEY) return;
+      setInboxConversations(loadWhatsAppConversations());
+    };
+    const onSseMessage = (ev: Event) => {
+      const srv = (ev as CustomEvent<WhatsAppConversation>).detail;
+      if (srv?.id) mergeServerConversations([srv]);
+    };
+    const onSseStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        conversationId?: string;
+        messageId?: string;
+        status?: 'sent' | 'delivered' | 'read' | 'failed';
+      }>).detail;
+      if (!detail?.messageId || !detail?.status) return;
+      setInboxConversations((prev) => {
+        let changed = false;
+        const next = prev.map((c) => {
+          if (detail.conversationId && c.id !== detail.conversationId) return c;
+          if (!c.messages.some((m) => m.id === detail.messageId)) return c;
+          changed = true;
+          return {
+            ...c,
+            messages: c.messages.map((m) =>
+              m.id === detail.messageId ? { ...m, status: detail.status } : m
+            ),
+          };
+        });
+        if (changed) {
+          saveWhatsAppConversations(next);
+          return next;
+        }
+        return prev;
+      });
+    };
+
+    window.addEventListener('storage', syncLocalConvs);
+    window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
+    window.addEventListener('kh-sse-whatsapp-status', onSseStatus);
+    syncLocalConvs();
+
+    return () => {
+      window.removeEventListener('storage', syncLocalConvs);
+      window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
+      window.removeEventListener('kh-sse-whatsapp-status', onSseStatus);
+    };
+  }, [myActiveOrder?.id, mergeServerConversations]);
+
+  // Consultar al servidor WhatsApp en vivo mientras el motorizado lleva un pedido activo
+  useEffect(() => {
+    if (!myActiveOrder?.customerPhone) return;
+    let cancelled = false;
+    const pullFromWhatsAppServer = async () => {
+      const cfg = loadWhatsAppConfig();
+      const state = await fetchWhatsAppServerState(cfg.realtimeServerUrl);
+      if (!cancelled && state.ok && state.conversations.length > 0) {
+        mergeServerConversations(state.conversations);
+      }
+    };
+    void pullFromWhatsAppServer();
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullFromWhatsAppServer();
+      }
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+    };
+  }, [myActiveOrder?.id, myActiveOrder?.customerPhone, mergeServerConversations]);
 
   const activeOrderConversation = useMemo(() => {
     if (!myActiveOrder?.customerPhone) return null;
@@ -277,9 +447,67 @@ export const DriverModeView: React.FC = () => {
         (c) =>
           c.channel === 'whatsapp' &&
           normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail
-      ) || null
+      ) ||
+      inboxConversations.find(
+        (c) => normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail
+      ) ||
+      null
     );
   }, [inboxConversations, myActiveOrder?.customerPhone]);
+
+  // Notificar al motorizado en vivo cuando el cliente responde durante la entrega
+  useEffect(() => {
+    if (!myActiveOrder || !activeOrderConversation) {
+      lastCustomerMsgIdRef.current = null;
+      return;
+    }
+    const customerMsgs = activeOrderConversation.messages.filter((m) => m.sender === 'customer');
+    const latestCustomerMsg = customerMsgs[customerMsgs.length - 1];
+    if (!latestCustomerMsg) return;
+
+    if (lastCustomerMsgIdRef.current === null) {
+      lastCustomerMsgIdRef.current = latestCustomerMsg.id;
+      return;
+    }
+    if (lastCustomerMsgIdRef.current !== latestCustomerMsg.id) {
+      lastCustomerMsgIdRef.current = latestCustomerMsg.id;
+      soundSynth.play('chime');
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([100, 60, 100]);
+        }
+      } catch {
+        // ignore
+      }
+      if (!chatExpanded) {
+        dispatchToast(
+          `Mensaje de ${myActiveOrder.customerName}`,
+          latestCustomerMsg.text || 'El cliente envió un archivo o ubicación',
+          'info'
+        );
+      }
+    }
+  }, [activeOrderConversation, myActiveOrder, chatExpanded, dispatchToast]);
+
+  // Marcar mensajes como leídos y auto-scroll al abrir o recibir nuevos mensajes en el chat
+  useEffect(() => {
+    if (!chatExpanded || !activeOrderConversation) return;
+    if ((activeOrderConversation.unreadCount || 0) > 0) {
+      setInboxConversations((prev) => {
+        const next = prev.map((c) =>
+          c.id === activeOrderConversation.id ? { ...c, unreadCount: 0 } : c
+        );
+        saveWhatsAppConversations(next);
+        return next;
+      });
+    }
+    const id = window.setTimeout(() => {
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, [chatExpanded, activeOrderConversation?.id, activeOrderConversation?.messages.length]);
 
   // Incoming offer alert when a new order transitions to 'listo' while Disponible
   const [incomingOfferOrder, setIncomingOfferOrder] = useState<Order | null>(null);
@@ -681,7 +909,9 @@ export const DriverModeView: React.FC = () => {
     const orderBranchName =
       tenants.find((t) => t.id === myActiveOrder.tenantId)?.name.replace('Gastro - ', '') ||
       branchCleanName;
-    const recentMsgs = (activeOrderConversation?.messages || []).slice(-4);
+    const recentMsgs = (activeOrderConversation?.messages || []).slice(-30);
+    const unreadClientMsgs = activeOrderConversation?.unreadCount || 0;
+    const lastConversationMsg = recentMsgs[recentMsgs.length - 1] || null;
 
     return (
       <div className="relative isolate w-full h-full flex flex-col overflow-hidden bg-zinc-100 dark:bg-zinc-950 select-none [-webkit-tap-highlight-color:transparent]">
@@ -809,10 +1039,28 @@ export const DriverModeView: React.FC = () => {
                 className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-zinc-900 dark:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-900/60 transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <span className="relative w-7 h-7 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                     <MessageCircle className="w-3.5 h-3.5" />
+                    {unreadClientMsgs > 0 && !chatExpanded && (
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow-sm animate-bounce">
+                        {unreadClientMsgs}
+                      </span>
+                    )}
                   </span>
-                  <span className="truncate">Mensaje al cliente (Bandeja / API)</span>
+                  <span className="min-w-0 text-left">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate">Chat con {myActiveOrder.customerName}</span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold whitespace-nowrap">
+                        Bandeja en vivo
+                      </span>
+                    </span>
+                    {!chatExpanded && lastConversationMsg && (
+                      <span className="block text-[10px] font-normal text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                        {lastConversationMsg.sender === 'customer' ? 'Cliente: ' : 'Tú: '}
+                        {lastConversationMsg.text || (lastConversationMsg.location ? '📍 Ubicación compartida' : '📎 Archivo adjunto')}
+                      </span>
+                    )}
+                  </span>
                 </span>
                 {chatExpanded ? (
                   <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
@@ -822,30 +1070,102 @@ export const DriverModeView: React.FC = () => {
               </button>
 
               {chatExpanded && (
-                <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-zinc-200/60 dark:border-zinc-800/80">
-                  {/* Últimos mensajes del hilo en la bandeja */}
-                  {recentMsgs.length > 0 && (
-                    <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-zinc-200/60 dark:border-zinc-800/80">
+                  {/* Historial en vivo sincronizado con la Bandeja Omnicanal */}
+                  {recentMsgs.length > 0 ? (
+                    <div
+                      ref={chatScrollRef}
+                      className="space-y-2 max-h-52 overflow-y-auto pr-1 scroll-smooth"
+                    >
                       {recentMsgs.map((m) => {
                         const isClient = m.sender === 'customer';
+                        const timeLabel = (() => {
+                          try {
+                            return new Date(m.timestamp).toLocaleTimeString('es-PE', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                          } catch {
+                            return '';
+                          }
+                        })();
                         return (
                           <div
                             key={m.id}
                             className={`flex ${isClient ? 'justify-start' : 'justify-end'}`}
                           >
                             <div
-                              className={`max-w-[85%] px-2.5 py-1.5 rounded-xl text-[11px] leading-snug ${
+                              className={`max-w-[85%] px-2.5 py-1.5 rounded-2xl text-[11px] leading-snug space-y-1 ${
                                 isClient
-                                  ? 'bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 border border-zinc-200/70 dark:border-zinc-700'
-                                  : 'bg-emerald-600 text-white'
+                                  ? 'bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 border border-zinc-200/70 dark:border-zinc-700 rounded-tl-sm'
+                                  : 'bg-emerald-600 text-white rounded-tr-sm'
                               }`}
                             >
-                              <p className="break-words">{m.text}</p>
+                              {!isClient && m.senderName && (
+                                <p className="text-[9px] font-bold opacity-80">{m.senderName}</p>
+                              )}
+                              {m.mediaType === 'image' && m.mediaUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxState({
+                                      isOpen: true,
+                                      imageUrl: m.mediaUrl!,
+                                      title: isClient ? myActiveOrder.customerName : m.senderName || 'Imagen',
+                                    })
+                                  }
+                                  className="block overflow-hidden rounded-xl border border-black/10"
+                                >
+                                  <img
+                                    src={m.mediaUrl}
+                                    alt="Adjunto"
+                                    className="max-h-32 w-auto object-cover"
+                                  />
+                                </button>
+                              )}
+                              {m.location && (
+                                <a
+                                  href={`https://www.google.com/maps/dir/?api=1&destination=${m.location.lat},${m.location.lng}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold underline ${
+                                    isClient
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-white/15 text-white'
+                                  }`}
+                                >
+                                  <MapPin className="w-3 h-3 shrink-0" />
+                                  <span>{m.location.address || m.location.name || 'Abrir ubicación GPS'}</span>
+                                </a>
+                              )}
+                              {m.text && <p className="break-words whitespace-pre-wrap">{m.text}</p>}
+                              <div
+                                className={`flex items-center justify-end gap-1 text-[9px] ${
+                                  isClient ? 'text-zinc-400' : 'text-emerald-100/90'
+                                }`}
+                              >
+                                {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
+                                {!isClient && (
+                                  m.status === 'failed' ? (
+                                    <AlertCircle className="w-3 h-3 text-rose-200" />
+                                  ) : m.status === 'read' ? (
+                                    <CheckCheck className="w-3 h-3 text-sky-200" />
+                                  ) : m.status === 'delivered' ? (
+                                    <CheckCheck className="w-3 h-3" />
+                                  ) : (
+                                    <Check className="w-3 h-3" />
+                                  )
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
                       })}
                     </div>
+                  ) : (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center py-2">
+                      Aún no hay mensajes con {myActiveOrder.customerName}. Usa un atajo o escribe abajo para iniciar el chat en la bandeja.
+                    </p>
                   )}
 
                   {/* Atajos de 1 toque */}
@@ -965,6 +1285,14 @@ export const DriverModeView: React.FC = () => {
             }}
           />
         )}
+        {/* Lightbox para imágenes enviadas por el cliente en el chat */}
+        <ImageLightboxModal
+          isOpen={lightboxState.isOpen}
+          imageUrl={lightboxState.imageUrl}
+          title={lightboxState.title}
+          subtitle={lightboxState.subtitle}
+          onClose={() => setLightboxState((s) => ({ ...s, isOpen: false }))}
+        />
       </div>
     );
   }
@@ -1154,10 +1482,41 @@ export const DriverModeView: React.FC = () => {
           <h2 className="text-sm font-black tracking-[-0.01em] text-zinc-900 dark:text-white">
             Pedidos en tiempo real
           </h2>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            En vivo
-          </span>
+          <button
+            type="button"
+            onClick={() => void handleManualSync()}
+            disabled={isManualSyncing}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer active:scale-[0.97] ${
+              realtimeStatus.mode === 'offline'
+                ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                : realtimeStatus.mode === 'connecting'
+                  ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                  : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+            }`}
+            title="Tocar para sincronizar pedidos ahora"
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                realtimeStatus.mode === 'offline'
+                  ? 'bg-rose-500'
+                  : realtimeStatus.mode === 'connecting'
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-emerald-500 animate-pulse'
+              }`}
+            />
+            <span>
+              {isManualSyncing
+                ? 'Sincronizando...'
+                : realtimeStatus.mode === 'sse'
+                  ? 'En vivo'
+                  : realtimeStatus.mode === 'polling'
+                    ? 'Sincronizado'
+                    : realtimeStatus.mode === 'connecting'
+                      ? 'Conectando...'
+                      : 'Sin conexión'}
+            </span>
+            <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
         {/* Pestañas compactas */}
