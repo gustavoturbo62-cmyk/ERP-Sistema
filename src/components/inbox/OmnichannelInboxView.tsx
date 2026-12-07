@@ -121,6 +121,7 @@ import {
   INBOX_NOTES_KEY,
   INBOX_QUICK_REPLIES_KEY,
   INBOX_TAGS_KEY,
+  WHATSAPP_CONFIG_KEY,
   WHATSAPP_CONVERSATIONS_KEY,
   evaluateAutoReplyTurn,
   deleteServerWhatsAppConversation,
@@ -194,6 +195,23 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
 
   const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
   const scheduleStatus = useMemo(() => getScheduleStatus(config), [config]);
+
+  useEffect(() => {
+    const syncConfigFromStorage = () => {
+      setConfig(loadWhatsAppConfig());
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (!ev.key || ev.key === WHATSAPP_CONFIG_KEY) {
+        syncConfigFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('kh:initial-reconcile-complete', syncConfigFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('kh:initial-reconcile-complete', syncConfigFromStorage);
+    };
+  }, []);
 
   const handleUpdateWhatsAppConfig = (
     updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
@@ -947,10 +965,12 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   };
 
   const handleImportFromOctuvia = async () => {
+    const latestConfig = loadWhatsAppConfig();
+    setConfig(latestConfig);
     const creds =
-      config.numberMode === 'per_branch'
-        ? config.branchCredentials[activeTenant.id] || config.centralizedCredentials
-        : config.centralizedCredentials;
+      latestConfig.numberMode === 'per_branch'
+        ? latestConfig.branchCredentials[activeTenant.id] || latestConfig.centralizedCredentials
+        : latestConfig.centralizedCredentials;
     if (!creds?.octuviaApiKey?.trim()) {
       dispatchToast('Octuvia no configurado', 'Configura tu API Key de Octuvia en Conexiones API.', 'warning');
       return;
@@ -960,7 +980,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       octuviaApiKey: creds.octuviaApiKey.trim(),
       accountId: creds.octuviaAccountId?.trim() || '',
       limit: 25,
-      serverBaseUrl: config.realtimeServerUrl,
+      serverBaseUrl: latestConfig.realtimeServerUrl,
     });
     setIsImportingOctuvia(false);
     if (!res.ok) {

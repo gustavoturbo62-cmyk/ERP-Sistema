@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207184444",
-  "builtAt": "2026-12-07T18:44:44.894Z",
-  "commitSha": "a0c15d1",
-  "message": "fix(whatsapp): release 20261207184132 - enrutar flujo y respuestas al nuevo numero conectado sin alterar datos",
+  "buildId": "20261207185449",
+  "builtAt": "2026-12-07T18:54:49.573Z",
+  "commitSha": "dfb09b9",
+  "message": "fix(whatsapp): release 20261207184444 - eliminar cache local de cuentas Octuvia y sincronizar config entre navegadores",
   "totalFiles": 142,
-  "manifestSha256": "044e919bbaafcb5db285aa9e47eb74cb853db1d4003b29a3c33c5079332cd099"
+  "manifestSha256": "60adf31946717ed3f6970deb502c8211f5efa4e7512cfac7fd7404d11bf2ffbb"
 }

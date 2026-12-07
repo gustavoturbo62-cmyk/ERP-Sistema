@@ -5674,19 +5674,31 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia es obligatoria' }));
         return true;
       }
-      const query = new URLSearchParams({
-        limit: String(Math.min(50, Math.max(1, Number(limit) || 20))),
-        ...(cleanAcc ? { account_id: cleanAcc } : {}),
-      });
-      const listResp = await fetchOctuvia(
-        `${OCTUVIA_API_BASE}/conversations?${query.toString()}`,
-        {
-          method: 'GET',
-          headers: { Authorization: `Bearer ${cleanKey}` },
-        },
-        15000
-      );
-      const listData = await listResp.json().catch(() => ({}));
+      const safeLimit = String(Math.min(50, Math.max(1, Number(limit) || 20)));
+      const fetchConvList = async (accFilter) => {
+        const query = new URLSearchParams({
+          limit: safeLimit,
+          ...(accFilter ? { account_id: accFilter } : {}),
+        });
+        const resp = await fetchOctuvia(
+          `${OCTUVIA_API_BASE}/conversations?${query.toString()}`,
+          {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${cleanKey}` },
+          },
+          15000
+        );
+        const data = await resp.json().catch(() => ({}));
+        return { resp, data };
+      };
+
+      let { resp: listResp, data: listData } = await fetchConvList(cleanAcc);
+      // Si Octuvia rechaza el filtro account_id (ej. cuenta reemplazada o parámetro no soportado), reintentar sin filtro
+      if (!listResp.ok && cleanAcc && (listResp.status === 400 || listResp.status === 404 || listResp.status === 422)) {
+        const fallbackRes = await fetchConvList('');
+        listResp = fallbackRes.resp;
+        listData = fallbackRes.data;
+      }
       if (!listResp.ok) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(
@@ -5723,6 +5735,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           messages: [],
         };
         if (rc?.id) conv.octuviaConversationId = String(rc.id);
+        const convAccId = String(rc?.account_id || cleanAcc || '').trim();
+        if (convAccId) conv.octuviaAccountId = convAccId;
         if (rc?.window_expires_at) conv.windowExpiresAt = String(rc.window_expires_at);
         if (rc?.last_attribution || rc?.first_attribution) {
           conv.attribution = rc.last_attribution || rc.first_attribution;
