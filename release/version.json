@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207231252",
-  "builtAt": "2026-12-07T23:12:52.147Z",
-  "commitSha": "9143ea1",
-  "message": "feat(carta-webview): release 20261207230135 - pagos configurados obligatorios, auto-asignacion cliente y redireccion confirmada a WhatsApp",
+  "buildId": "20261207233408",
+  "builtAt": "2026-12-07T23:34:08.480Z",
+  "commitSha": "be56767",
+  "message": "feat(carta-webview): release 20261207231252 - geolocalizacion GPS, cobertura/tarifa delivery por zona y recomendacion de local cercano",
   "totalFiles": 143,
-  "manifestSha256": "c979d40aaf79bc57f319eb78d71bd8747c1694b16396a47eb4c1c6395980f7dc"
+  "manifestSha256": "315827ca064f749744f088d89a3ed4824fc9b51b7e58f1bf4fca8b1a3ab14276"
 }

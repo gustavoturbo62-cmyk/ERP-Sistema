@@ -4761,7 +4761,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             channel: activeConversation.channel,
                             branchId,
                             toPhone: activeConversation.customerPhone,
-                            text: `📋 *Carta Express Interactiva*\nElige tus productos, tamaños, extras y sub-extras fácil desde tu celular aquí:\n${webviewUrl}`,
+                            text: `📋 *Carta Express Interactiva*\nElige tus productos, tamaños, extras y sub-extras fácil desde tu celular tocando el botón de abajo 👇`,
                             ctaLabel: 'Abrir Carta',
                             ctaUrl: webviewUrl,
                           }).then((res) => {

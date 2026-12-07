@@ -252,7 +252,8 @@ export function App() {
   const webviewMenuSearch =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const webviewBranchId = webviewMenuSearch?.get('branch') || null;
-  const webviewPhone = webviewMenuSearch?.get('phone') || null;
+  const webviewPhone =
+    webviewMenuSearch?.get('phone') || webviewMenuSearch?.get('wa_phone') || null;
 
   const customPageSlugMatch = currentPath.match(/^\/p\/([^/]+)\/?$/);
   const customPageSlug = customPageSlugMatch ? decodeURIComponent(customPageSlugMatch[1]) : null;

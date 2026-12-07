@@ -880,6 +880,16 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
 
+function stripLooseUrlsForCta(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/https?:\/\/[^\s]+/gi, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[:\-–—]\s*$/g, '')
+    .trim();
+  return cleaned || 'Toca el botón de abajo para continuar 👇';
+}
+
   if (interactiveType === 'cta_url' && extra && extra.ctaUrl) {
     let cleanUrl = String(extra.ctaUrl).trim();
     if (cleanUrl && !/^https?:\/\//i.test(cleanUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleanUrl)) {
@@ -887,6 +897,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
     }
     if (/^https?:\/\//i.test(cleanUrl)) {
       const cleanLabel = String(extra.ctaLabel || 'Ver tienda').slice(0, 20);
+      const cleanBody = stripLooseUrlsForCta(text || 'Toca el botón para abrir la carta');
       const ctaRes = await sendMetaGraphPayload(creds, {
         to: cleanTo,
         type: 'interactive',
@@ -894,7 +905,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         interactive: {
           type: 'cta_url',
           ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
-          body: { text: String(text || 'MI TIENDA').slice(0, 1024) },
+          body: { text: cleanBody.slice(0, 1024) },
           ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
           action: {
             name: 'cta_url',
@@ -920,7 +931,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         to: cleanTo,
         type: 'text',
         ...replyPatch,
-        text: { preview_url: true, body: `${String(text)}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
+        text: { preview_url: true, body: `${cleanBody}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
       });
     }
   }
@@ -2257,11 +2268,18 @@ function buildBotReply(conv, userInput, buttonId) {
 
   if (targetNode.type === 'store_link') {
     const personalizedUrl = buildPersonalizedStoreUrl(conv, targetNode.ctaUrl || storeUrl);
+    const rawBody = interpolateNodeText(
+      targetNode.messageBody ||
+        'Haz tu pedido online con fotos, combos y extras, y paga al instante con Tarjeta o Yape/Plin 🍕🔥'
+    );
+    const cleanBody = rawBody
+      .replace(/https?:\/\/[^\s]+/gi, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/[:\-–—]\s*$/g, '')
+      .trim();
     return {
-      text: interpolateNodeText(
-        targetNode.messageBody ||
-          'Haz tu pedido online con fotos, combos y extras, y paga al instante con Tarjeta o Yape/Plin 🍕🔥:'
-      ).replace(storeUrl, personalizedUrl),
+      text: cleanBody || 'Toca el botón de abajo para abrir nuestra carta y pedir al instante 🍕🔥',
       interactiveType: targetNode.interactionType === 'catalog' ? 'catalog' : 'cta_url',
       headerText: targetNode.headerText,
       footerText: targetNode.footerText,
@@ -2279,9 +2297,15 @@ function buildBotReply(conv, userInput, buttonId) {
     targetNode.type === 'cta_url' ||
     (resolvedType === 'text' && targetNode.ctaUrl && String(targetNode.ctaUrl).trim())
   ) {
-    const rawCtaUrl = interpolateNodeText(targetNode.ctaUrl || storeUrl);
+    const rawCtaUrl = buildPersonalizedStoreUrl(conv, interpolateNodeText(targetNode.ctaUrl || storeUrl));
+    const cleanBody = interpolateNodeText(targetNode.messageBody || 'Toca el botón de abajo para continuar 👇')
+      .replace(/https?:\/\/[^\s]+/gi, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/[:\-–—]\s*$/g, '')
+      .trim();
     return {
-      text: interpolateNodeText(targetNode.messageBody || 'MI TIENDA'),
+      text: cleanBody || 'Toca el botón de abajo para continuar 👇',
       interactiveType: 'cta_url',
       headerText: targetNode.headerText,
       footerText: targetNode.footerText,
