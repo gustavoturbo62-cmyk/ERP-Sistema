@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Order, OrderStatus, PaymentMethod } from '../../types/catalog';
 import { ActiveNavigationRoute, DriverAvailabilityStatus } from '../../types/delivery';
 import { WhatsAppChatMessage, WhatsAppConversation } from '../../types/whatsapp';
@@ -1243,191 +1244,194 @@ export const DriverModeView: React.FC = () => {
           </div>
         </div>
 
-        {/* Chat a Pantalla Completa estilo WhatsApp (teclado cómodo, historial completo, 1 toque) */}
-        {chatExpanded && (
-          <div className="fixed inset-0 z-50 bg-zinc-50 dark:bg-zinc-950 flex flex-col">
-            {/* Cabecera del chat */}
-            <div className="shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 flex items-center justify-between gap-2 shadow-sm">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setChatExpanded(false)}
-                  className="w-10 h-10 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 active:scale-[0.95] cursor-pointer"
-                  aria-label="Volver al mapa"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-sm font-black text-zinc-950 dark:text-white truncate">
-                      {myActiveOrder.customerName}
-                    </h3>
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
-                      {formatOrderCode(myActiveOrder.orderNumber)}
-                    </span>
+        {/* Chat a Pantalla Completa estilo WhatsApp renderizado en portal sobre cualquier cabecera y mapa Leaflet */}
+        {chatExpanded &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div className="fixed inset-0 z-[1200] bg-zinc-50 dark:bg-zinc-950 flex flex-col select-none">
+              {/* Cabecera única del chat */}
+              <div className="shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 flex items-center justify-between gap-2 shadow-sm">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setChatExpanded(false)}
+                    className="w-10 h-10 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 active:scale-[0.95] cursor-pointer"
+                    aria-label="Volver al mapa"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-black text-zinc-950 dark:text-white truncate">
+                        {myActiveOrder.customerName}
+                      </h3>
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                        {formatOrderCode(myActiveOrder.orderNumber)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      Conectado a Bandeja WhatsApp en vivo
+                    </p>
                   </div>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                    Conectado a Bandeja WhatsApp en vivo
-                  </p>
                 </div>
+
+                <a
+                  href={`tel:${myActiveOrder.customerPhone}`}
+                  className="h-10 px-3 rounded-2xl bg-zinc-900 dark:bg-zinc-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.96]"
+                >
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                  <span>Llamar</span>
+                </a>
               </div>
 
-              <a
-                href={`tel:${myActiveOrder.customerPhone}`}
-                className="h-10 px-3 rounded-2xl bg-zinc-900 dark:bg-zinc-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.96]"
+              {/* Cuerpo de mensajes desplazable */}
+              <div
+                ref={chatScrollRef}
+                className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 space-y-2.5 scroll-smooth"
               >
-                <Phone className="w-3.5 h-3.5 shrink-0" />
-                <span>Llamar</span>
-              </a>
-            </div>
-
-            {/* Cuerpo de mensajes desplazable */}
-            <div
-              ref={chatScrollRef}
-              className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 space-y-2.5 scroll-smooth"
-            >
-              {recentMsgs.length > 0 ? (
-                recentMsgs.map((m) => {
-                  const isClient = m.sender === 'customer';
-                  const timeLabel = (() => {
-                    try {
-                      return new Date(m.timestamp).toLocaleTimeString('es-PE', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
-                    } catch {
-                      return '';
-                    }
-                  })();
-                  return (
-                    <div
-                      key={m.id}
-                      className={`flex ${isClient ? 'justify-start' : 'justify-end'}`}
-                    >
+                {recentMsgs.length > 0 ? (
+                  recentMsgs.map((m) => {
+                    const isClient = m.sender === 'customer';
+                    const timeLabel = (() => {
+                      try {
+                        return new Date(m.timestamp).toLocaleTimeString('es-PE', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                      } catch {
+                        return '';
+                      }
+                    })();
+                    return (
                       <div
-                        className={`max-w-[82%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed space-y-1.5 shadow-sm ${
-                          isClient
-                            ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200/80 dark:border-zinc-700 rounded-tl-sm'
-                            : 'bg-emerald-600 text-white rounded-tr-sm'
-                        }`}
+                        key={m.id}
+                        className={`flex ${isClient ? 'justify-start' : 'justify-end'}`}
                       >
-                        {!isClient && m.senderName && (
-                          <p className="text-[10px] font-bold opacity-80">{m.senderName}</p>
-                        )}
-                        {m.mediaType === 'image' && m.mediaUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightboxState({
-                                isOpen: true,
-                                imageUrl: m.mediaUrl!,
-                                title: isClient ? myActiveOrder.customerName : m.senderName || 'Imagen',
-                              })
-                            }
-                            className="block overflow-hidden rounded-xl border border-black/10"
-                          >
-                            <img
-                              src={m.mediaUrl}
-                              alt="Adjunto"
-                              className="max-h-48 w-auto object-cover"
-                            />
-                          </button>
-                        )}
-                        {m.location && (
-                          <a
-                            href={`https://www.google.com/maps/dir/?api=1&destination=${m.location.lat},${m.location.lng}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold underline ${
-                              isClient
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-white/15 text-white'
-                            }`}
-                          >
-                            <MapPin className="w-3.5 h-3.5 shrink-0" />
-                            <span>{m.location.address || m.location.name || 'Abrir ubicación GPS'}</span>
-                          </a>
-                        )}
-                        {m.text && <p className="break-words whitespace-pre-wrap">{m.text}</p>}
                         <div
-                          className={`flex items-center justify-end gap-1 text-[10px] ${
-                            isClient ? 'text-zinc-400' : 'text-emerald-100/90'
+                          className={`max-w-[82%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed space-y-1.5 shadow-sm ${
+                            isClient
+                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200/80 dark:border-zinc-700 rounded-tl-sm'
+                              : 'bg-emerald-600 text-white rounded-tr-sm'
                           }`}
                         >
-                          {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
-                          {!isClient && (
-                            m.status === 'failed' ? (
-                              <AlertCircle className="w-3.5 h-3.5 text-rose-200" />
-                            ) : m.status === 'read' ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-sky-200" />
-                            ) : m.status === 'delivered' ? (
-                              <CheckCheck className="w-3.5 h-3.5" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
-                            )
+                          {!isClient && m.senderName && (
+                            <p className="text-[10px] font-bold opacity-80">{m.senderName}</p>
                           )}
+                          {m.mediaType === 'image' && m.mediaUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxState({
+                                  isOpen: true,
+                                  imageUrl: m.mediaUrl!,
+                                  title: isClient ? myActiveOrder.customerName : m.senderName || 'Imagen',
+                                })
+                              }
+                              className="block overflow-hidden rounded-xl border border-black/10"
+                            >
+                              <img
+                                src={m.mediaUrl}
+                                alt="Adjunto"
+                                className="max-h-48 w-auto object-cover"
+                              />
+                            </button>
+                          )}
+                          {m.location && (
+                            <a
+                              href={`https://www.google.com/maps/dir/?api=1&destination=${m.location.lat},${m.location.lng}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold underline ${
+                                isClient
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-white/15 text-white'
+                              }`}
+                            >
+                              <MapPin className="w-3.5 h-3.5 shrink-0" />
+                              <span>{m.location.address || m.location.name || 'Abrir ubicación GPS'}</span>
+                            </a>
+                          )}
+                          {m.text && <p className="break-words whitespace-pre-wrap">{m.text}</p>}
+                          <div
+                            className={`flex items-center justify-end gap-1 text-[10px] ${
+                              isClient ? 'text-zinc-400' : 'text-emerald-100/90'
+                            }`}
+                          >
+                            {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
+                            {!isClient && (
+                              m.status === 'failed' ? (
+                                <AlertCircle className="w-3.5 h-3.5 text-rose-200" />
+                              ) : m.status === 'read' ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-sky-200" />
+                              ) : m.status === 'delivered' ? (
+                                <CheckCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )
+                            )}
+                          </div>
                         </div>
                       </div>
+                    );
+                  })
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 space-y-2">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                      <MessageCircle className="w-6 h-6" />
                     </div>
-                  );
-                })
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                    <MessageCircle className="w-6 h-6" />
+                    <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
+                      Chat directo con {myActiveOrder.customerName}
+                    </p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs">
+                      Toca cualquier respuesta rápida abajo o escribe tu mensaje. Todo queda sincronizado con la Bandeja del ERP.
+                    </p>
                   </div>
-                  <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
-                    Chat directo con {myActiveOrder.customerName}
-                  </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs">
-                    Toca cualquier respuesta rápida abajo o escribe tu mensaje. Todo queda sincronizado con la Bandeja del ERP.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Zona inferior fija: Atajos de 1 toque + Input grande y cómodo */}
-            <div className="shrink-0 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] space-y-2.5">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {QUICK_DRIVER_MESSAGES.map((item) => (
-                  <button
-                    key={item.short}
-                    type="button"
-                    disabled={isSendingChat}
-                    onClick={() => void handleSendInAppMessage(item.full)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-800 dark:text-zinc-100 whitespace-nowrap shrink-0 active:scale-[0.96] cursor-pointer disabled:opacity-50"
-                  >
-                    {item.short}
-                  </button>
-                ))}
+                )}
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleSendInAppMessage(chatDraft);
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={chatDraft}
-                  onChange={(e) => setChatDraft(e.target.value)}
-                  placeholder="Escribe un mensaje..."
-                  className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-                />
-                <button
-                  type="submit"
-                  disabled={isSendingChat || !chatDraft.trim()}
-                  className="h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.96] transition-transform cursor-pointer shadow-md shadow-emerald-600/25"
+              {/* Zona inferior fija: Atajos de 1 toque + Input grande y cómodo */}
+              <div className="shrink-0 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] space-y-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {QUICK_DRIVER_MESSAGES.map((item) => (
+                    <button
+                      key={item.short}
+                      type="button"
+                      disabled={isSendingChat}
+                      onClick={() => void handleSendInAppMessage(item.full)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-800 dark:text-zinc-100 whitespace-nowrap shrink-0 active:scale-[0.96] cursor-pointer disabled:opacity-50"
+                    >
+                      {item.short}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSendInAppMessage(chatDraft);
+                  }}
+                  className="flex items-center gap-2"
                 >
-                  <Send className="w-4 h-4 shrink-0" />
-                  <span>{isSendingChat ? '...' : 'Enviar'}</span>
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
+                  <input
+                    type="text"
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    placeholder="Escribe un mensaje..."
+                    className="flex-1 min-w-0 h-12 px-4 rounded-2xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSendingChat || !chatDraft.trim()}
+                    className="h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.96] transition-transform cursor-pointer shadow-md shadow-emerald-600/25"
+                  >
+                    <Send className="w-4 h-4 shrink-0" />
+                    <span>{isSendingChat ? '...' : 'Enviar'}</span>
+                  </button>
+                </form>
+              </div>
+            </div>,
+            document.body
+          )}
 
         {/* Modales */}
         {photoModalState.order && (

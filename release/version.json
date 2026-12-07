@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207035334",
-  "builtAt": "2026-12-07T03:53:34.158Z",
-  "commitSha": "7a9d968",
-  "message": "fix(android): habilitar CapacitorHttp nativo para evitar bloqueos CORS al conectar cualquier dominio ERP",
+  "buildId": "20261207035820",
+  "builtAt": "2026-12-07T03:58:20.131Z",
+  "commitSha": "0b155e0",
+  "message": "feat(delivery): release v2026.12.06-27 - soporte multi-pedido simultaneo para motorizados, avisos rapidos en 1 toque y chat pantalla completa",
   "totalFiles": 142,
-  "manifestSha256": "fc916599cf88c775ac673f72dee0679d30104a30cdb8f8e80f38ff2d8a149f61"
+  "manifestSha256": "5f9e9d451ee5564a5c72616c81d72d1453d8abcbbbfbcd4ed04fff612d178c81"
 }
