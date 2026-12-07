@@ -39,6 +39,7 @@ import {
   RealtimeStatusSnapshot,
   syncStorageNow,
 } from '../../utils/diskPersistence';
+import { resolveMediaUrl } from '../../utils/serverUrl';
 import {
   AlertCircle,
   ArrowLeft,
@@ -110,6 +111,22 @@ function getInitials(name: string): string {
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
+}
+
+function maskCustomerPhone(raw?: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length < 4) return 'Teléfono protegido';
+  const last3 = digits.slice(-3);
+  const first = digits.length >= 9 ? digits.slice(-9, -8) : digits.slice(0, 1);
+  return `${first}•• ••• ${last3}`;
+}
+
+function getOrderChatWindowStartMs(order: Order): number {
+  const anchor = order.dispatchedAt || order.pickupProofAt || order.updatedAt || order.createdAt;
+  const parsed = Date.parse(anchor);
+  if (!Number.isFinite(parsed)) return Date.now() - 2 * 60 * 1000;
+  // Margen de 2 minutos antes de la recogida por si el cliente envió ubicación o indicación justo al salir
+  return parsed - 2 * 60 * 1000;
 }
 
 function isOrderTakeaway(order: Order): boolean {
@@ -497,13 +514,54 @@ export const DriverModeView: React.FC = () => {
     [getConversationForOrder, myActiveOrder]
   );
 
-  // Notificar al motorizado en vivo cuando el cliente responde durante la entrega
+  // Privacidad: el motorizado SOLO ve mensajes de la ventana activa de esta entrega (desde la recogida)
+  // y únicamente respuestas del cliente + mensajes del propio motorizado (nunca historial previo ni bot).
+  const getScopedMessagesForOrder = useCallback(
+    (order: Order | null, conv: WhatsAppConversation | null): WhatsAppChatMessage[] => {
+      if (!order || !conv) return [];
+      if (order.status !== 'en_ruta' || order.assignedDriverId !== currentUser.id) return [];
+      const windowStartMs = getOrderChatWindowStartMs(order);
+      return (conv.messages || []).filter((m) => {
+        const msgTs = Date.parse(m.timestamp);
+        if (Number.isFinite(msgTs) && msgTs < windowStartMs) return false;
+        if (m.sender === 'customer') return true;
+        if (
+          m.sender === 'agent' &&
+          (m.id.startsWith('drv_') || String(m.senderName || '').includes('(Motorizado)'))
+        ) {
+          return true;
+        }
+        return false;
+      });
+    },
+    [currentUser.id]
+  );
+
+  const [driverSeenMsgCountByOrder, setDriverSeenMsgCountByOrder] = useState<Record<string, number>>({});
+
+  const getScopedUnreadForOrder = useCallback(
+    (order: Order | null, conv: WhatsAppConversation | null): number => {
+      if (!order || !conv) return 0;
+      const scoped = getScopedMessagesForOrder(order, conv);
+      const customerCount = scoped.filter((m) => m.sender === 'customer').length;
+      const seenCount = driverSeenMsgCountByOrder[order.id] ?? 0;
+      return Math.max(0, customerCount - seenCount);
+    },
+    [getScopedMessagesForOrder, driverSeenMsgCountByOrder]
+  );
+
+  const activeScopedMessages = useMemo(
+    () => getScopedMessagesForOrder(myActiveOrder, activeOrderConversation),
+    [getScopedMessagesForOrder, myActiveOrder, activeOrderConversation]
+  );
+
+  // Notificar al motorizado en vivo cuando el cliente responde durante la entrega activa
   useEffect(() => {
-    if (!myActiveOrder || !activeOrderConversation) {
+    if (!myActiveOrder) {
       lastCustomerMsgIdRef.current = null;
       return;
     }
-    const customerMsgs = activeOrderConversation.messages.filter((m) => m.sender === 'customer');
+    const customerMsgs = activeScopedMessages.filter((m) => m.sender === 'customer');
     const latestCustomerMsg = customerMsgs[customerMsgs.length - 1];
     if (!latestCustomerMsg) return;
 
@@ -529,12 +587,16 @@ export const DriverModeView: React.FC = () => {
         );
       }
     }
-  }, [activeOrderConversation, myActiveOrder, chatExpanded, dispatchToast]);
+  }, [activeScopedMessages, myActiveOrder, chatExpanded, dispatchToast]);
 
-  // Marcar mensajes como leídos y auto-scroll al abrir o recibir nuevos mensajes en el chat
+  // Marcar mensajes de esta entrega como leídos y auto-scroll al abrir o recibir nuevos mensajes
   useEffect(() => {
-    if (!chatExpanded || !activeOrderConversation) return;
-    if ((activeOrderConversation.unreadCount || 0) > 0) {
+    if (!chatExpanded || !myActiveOrder) return;
+    const customerCount = activeScopedMessages.filter((m) => m.sender === 'customer').length;
+    setDriverSeenMsgCountByOrder((prev) =>
+      prev[myActiveOrder.id] === customerCount ? prev : { ...prev, [myActiveOrder.id]: customerCount }
+    );
+    if (activeOrderConversation && (activeOrderConversation.unreadCount || 0) > 0) {
       setInboxConversations((prev) => {
         const next = prev.map((c) =>
           c.id === activeOrderConversation.id ? { ...c, unreadCount: 0 } : c
@@ -549,7 +611,7 @@ export const DriverModeView: React.FC = () => {
       }
     }, 50);
     return () => window.clearTimeout(id);
-  }, [chatExpanded, activeOrderConversation?.id, activeOrderConversation?.messages.length]);
+  }, [chatExpanded, myActiveOrder?.id, activeOrderConversation?.id, activeScopedMessages.length]);
 
   // Incoming offer alert when a new order transitions to 'listo' while Disponible
   const [incomingOfferOrder, setIncomingOfferOrder] = useState<Order | null>(null);
@@ -932,8 +994,9 @@ export const DriverModeView: React.FC = () => {
 
   const firstName = currentUser.name.trim().split(/\s+/)[0] || 'Motorizado';
   const branchCleanName = activeTenant.name.replace('Gastro - ', '');
-  const branchLogoUrl =
-    customization.logoLight || customization.favicon || customization.logoDark || '';
+  const branchLogoUrl = resolveMediaUrl(
+    customization.logoLight || customization.favicon || customization.logoDark || ''
+  );
 
   const visibleHomeOrders =
     homeTab === 'activos'
@@ -951,8 +1014,8 @@ export const DriverModeView: React.FC = () => {
     const orderBranchName =
       tenants.find((t) => t.id === myActiveOrder.tenantId)?.name.replace('Gastro - ', '') ||
       branchCleanName;
-    const recentMsgs = (activeOrderConversation?.messages || []).slice(-40);
-    const unreadClientMsgs = activeOrderConversation?.unreadCount || 0;
+    const recentMsgs = activeScopedMessages.slice(-40);
+    const unreadClientMsgs = getScopedUnreadForOrder(myActiveOrder, activeOrderConversation);
     const lastConversationMsg = recentMsgs[recentMsgs.length - 1] || null;
     const activeStopIndex = Math.max(
       0,
@@ -1028,7 +1091,7 @@ export const DriverModeView: React.FC = () => {
                 {myActiveOrders.map((ord, idx) => {
                   const isSelected = ord.id === myActiveOrder.id;
                   const ordConv = getConversationForOrder(ord);
-                  const ordUnread = ordConv?.unreadCount || 0;
+                  const ordUnread = getScopedUnreadForOrder(ord, ordConv);
                   const ordCoords = getOrderApproxCoords(ord, defaultBranchCenter);
                   const refOrigin = driverPos || defaultBranchCenter;
                   const distM = Math.round(
@@ -1270,7 +1333,7 @@ export const DriverModeView: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                      Conectado a Bandeja WhatsApp en vivo
+                      Chat temporal de entrega · {maskCustomerPhone(myActiveOrder.customerPhone)}
                     </p>
                   </div>
                 </div>
@@ -1383,7 +1446,7 @@ export const DriverModeView: React.FC = () => {
                       Chat directo con {myActiveOrder.customerName}
                     </p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs">
-                      Toca cualquier respuesta rápida abajo o escribe tu mensaje. Todo queda sincronizado con la Bandeja del ERP.
+                      Por privacidad solo ves los mensajes de esta entrega. El chat se cierra automáticamente al entregar el pedido.
                     </p>
                   </div>
                 )}
@@ -1446,9 +1509,12 @@ export const DriverModeView: React.FC = () => {
             onConfirm={(photoDataUrl, authorizerOrDriver) => {
               const ord = photoModalState.order!;
               const driverDisplay = authorizerOrDriver || currentUser.name;
+              setChatExpanded(false);
+              setChatDraft('');
               updateOrderStatus(ord.id, 'entregado', {
                 deliveryProofPhoto: photoDataUrl,
                 deliveryProofDriverName: driverDisplay,
+                deliveredAt: new Date().toISOString(),
               });
               const remaining = myActiveOrders.filter((o) => o.id !== ord.id);
               if (remaining.length > 0) {
@@ -1952,6 +2018,7 @@ export const DriverModeView: React.FC = () => {
             updateOrderStatus(ord.id, 'en_ruta', {
               assignedDriverId: currentUser.id,
               assignedDriverName: currentUser.name,
+              dispatchedAt: new Date().toISOString(),
               pickupProofPhoto: photoDataUrl,
               pickupProofDriverName: driverDisplay,
             });

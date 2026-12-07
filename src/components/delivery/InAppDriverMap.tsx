@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Order } from '../../types/catalog';
 import { ActiveNavigationRoute, DriverLiveState, DriverTrailPoint } from '../../types/delivery';
+import { resolveMediaUrl } from '../../utils/serverUrl';
 import { Crosshair } from 'lucide-react';
 
 interface InAppDriverMapProps {
@@ -122,11 +123,12 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
     // 1. Store origin marker (con logo de sucursal/marca)
     if (storeLocation) {
       const safeLabel = String(storeLabel || 'Local').replace(/[<>"'&]/g, '');
-      const cleanLogo = String(storeLogoUrl || '').trim();
-      const safeLogo = cleanLogo.replace(/"/g, '&quot;');
+      const initials = safeLabel.slice(0, 2).toUpperCase() || 'LO';
+      const resolvedLogo = resolveMediaUrl(String(storeLogoUrl || '').trim());
+      const safeLogo = resolvedLogo.replace(/"/g, '&quot;');
       const innerVisual = safeLogo
-        ? `<img src="${safeLogo}" alt="${safeLabel}" style="width:100%;height:100%;object-fit:contain;padding:4px;border-radius:12px;" />`
-        : `<span style="font-weight:800;font-size:14px;color:#18181b;">${safeLabel.slice(0, 2).toUpperCase()}</span>`;
+        ? `<img src="${safeLogo}" alt="${safeLabel}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" style="width:100%;height:100%;object-fit:contain;padding:4px;border-radius:12px;" /><span style="display:none;align-items:center;justify-content:center;width:100%;height:100%;font-weight:800;font-size:14px;color:#18181b;">${initials}</span>`
+        : `<span style="font-weight:800;font-size:14px;color:#18181b;">${initials}</span>`;
       const storeIcon = L.divIcon({
         className: 'kh-map-store-pin',
         html: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
