@@ -1908,7 +1908,16 @@ function buildBotReply(conv, userInput, buttonId) {
     }
   }
 
-  // 4. Navegación por nodo explícito o palabras clave
+  // 4. Navegación por nodo explícito, inicio de conversación, cualquier mensaje o palabras clave
+  const welcomeNode = nodes.find((n) => n.type === 'welcome') || nodes[0] || null;
+  const welcomeTriggerMode = welcomeNode?.triggerMode || 'keywords';
+  const hasRecentBotReply = (() => {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    if (conv.lastBotWelcomeAt && Date.parse(conv.lastBotWelcomeAt) >= cutoff) return true;
+    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+    return msgs.some((m) => m && m.sender === 'bot' && m.timestamp && Date.parse(m.timestamp) >= cutoff);
+  })();
+
   let targetNode = null;
   if (buttonId && buttonId.startsWith('node:')) {
     const nodeId = buttonId.slice('node:'.length);
@@ -1919,6 +1928,14 @@ function buildBotReply(conv, userInput, buttonId) {
       Array.isArray(n.triggerKeywords) &&
       n.triggerKeywords.some((kw) => kw && lower.includes(String(kw).toLowerCase()))
     );
+  }
+  // Si el disparador está en "Al iniciar conversación" o "Cualquier mensaje", activar bienvenida aunque no coincida palabra clave
+  if (!targetNode && !buttonId && welcomeNode) {
+    if (welcomeTriggerMode === 'first_message' && !hasRecentBotReply) {
+      targetNode = welcomeNode;
+    } else if (welcomeTriggerMode === 'any_message') {
+      targetNode = welcomeNode;
+    }
   }
   if (!targetNode) {
     const aiCfg = cfg.aiAgent || {};
@@ -1936,7 +1953,11 @@ function buildBotReply(conv, userInput, buttonId) {
         })),
       };
     }
-    targetNode = nodes.find((n) => n.type === 'welcome') || nodes[0];
+    targetNode = welcomeNode;
+  }
+
+  if (targetNode && welcomeNode && targetNode.id === welcomeNode.id) {
+    conv.lastBotWelcomeAt = new Date().toISOString();
   }
 
   if (!targetNode) {

@@ -371,11 +371,14 @@ export interface OctuviaAttributionMeta {
   [key: string]: unknown;
 }
 
+export type WhatsAppTriggerMode = 'keywords' | 'first_message' | 'any_message';
+
 export interface WhatsAppFlowNode {
   id: string;
   title: string;
   type: WhatsAppFlowNodeType;
   enabled: boolean;
+  triggerMode?: WhatsAppTriggerMode;
   triggerKeywords: string[];
   messageBody: string;
   interactionType: WhatsAppInteractionType;

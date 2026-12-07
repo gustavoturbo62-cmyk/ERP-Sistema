@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207213704",
-  "builtAt": "2026-12-07T21:37:04.927Z",
-  "commitSha": "b6d3e96",
-  "message": "fix(whatsapp): release 20261207204140 - cargar logs reales de Node.js y detalle de errores en Conexiones API",
+  "buildId": "20261207214325",
+  "builtAt": "2026-12-07T21:43:25.853Z",
+  "commitSha": "5aab6b9",
+  "message": "fix(realtime): release 20261207213704 - blindar HTTP/2 en SSE y storage.php y evitar cuelgues en Guardar y Sincronizar",
   "totalFiles": 142,
-  "manifestSha256": "6dae22aa3ff68f383725880b5ce35e46048d8e2314337f55bb4b6bde19cf2a03"
+  "manifestSha256": "81a1c7f7c47582b10718554d18e50f3b231126c86b0016c27b5fef5c2e5b593b"
 }

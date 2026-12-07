@@ -2349,6 +2349,12 @@ export function runLocalChatbotTurn(params: {
   }
 
   // 4. Búsqueda de nodo destino
+  const welcomeNode = activeNodes.find((n) => n.type === 'welcome') || activeNodes[0];
+  const welcomeTriggerMode = welcomeNode?.triggerMode || 'keywords';
+  const hasRecentBotReply = conv.messages.some(
+    (m) => m.sender === 'bot' && Date.now() - Date.parse(m.timestamp) < 24 * 60 * 60 * 1000
+  );
+
   let targetNode: WhatsAppFlowNode | undefined;
   if (buttonId?.startsWith('node:')) {
     const id = buttonId.slice('node:'.length);
@@ -2358,6 +2364,13 @@ export function runLocalChatbotTurn(params: {
     targetNode = activeNodes.find((n) =>
       n.triggerKeywords.some((kw) => kw && lower.includes(kw.toLowerCase()))
     );
+  }
+  if (!targetNode && !buttonId && welcomeNode) {
+    if (welcomeTriggerMode === 'first_message' && !hasRecentBotReply) {
+      targetNode = welcomeNode;
+    } else if (welcomeTriggerMode === 'any_message') {
+      targetNode = welcomeNode;
+    }
   }
   if (!targetNode) {
     if (config.numberMode === 'centralized' && branches.length > 1 && !conv.branchId) {
@@ -2372,7 +2385,7 @@ export function runLocalChatbotTurn(params: {
         updatedConversation: conv,
       };
     }
-    targetNode = activeNodes.find((n) => n.type === 'welcome') || activeNodes[0];
+    targetNode = welcomeNode;
   }
 
   if (!targetNode) {

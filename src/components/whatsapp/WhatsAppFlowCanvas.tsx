@@ -51,7 +51,7 @@ import {
   Save,
   RefreshCw,
 } from 'lucide-react';
-import { WhatsAppFlowNode, WhatsAppFlowNodeType } from '../../types/whatsapp';
+import { WhatsAppFlowNode, WhatsAppFlowNodeType, WhatsAppTriggerMode } from '../../types/whatsapp';
 
 export type WhatsAppNodePresetKey =
   | 'ai_agent'
@@ -86,6 +86,7 @@ interface WhatsAppFlowCanvasProps {
 
 interface TriggerNodeData extends Record<string, unknown> {
   keywords: string[];
+  triggerMode: WhatsAppTriggerMode;
   isSelected: boolean;
   onSelectTrigger: () => void;
 }
@@ -143,7 +144,7 @@ export function getNodeVisualMeta(type: WhatsAppFlowNodeType) {
  * NODO DISPARADOR ESTILO MANYCHAT ("⚡ Cuando...")
  * ============================================================================ */
 const TriggerNodeComponent: React.FC<NodeProps<TriggerRFNode>> = ({ data }) => {
-  const { keywords, isSelected, onSelectTrigger } = data;
+  const { keywords, triggerMode, isSelected, onSelectTrigger } = data;
   return (
     <div
       onClick={onSelectTrigger}
@@ -154,13 +155,24 @@ const TriggerNodeComponent: React.FC<NodeProps<TriggerRFNode>> = ({ data }) => {
       }`}
     >
       <div className="p-4 space-y-3">
-        <div className="flex items-center gap-2 text-zinc-900 dark:text-white font-bold text-xs">
-          <Zap className="w-4 h-4 text-amber-500 shrink-0" />
-          <span>Cuando...</span>
+        <div className="flex items-center justify-between gap-2 text-zinc-900 dark:text-white font-bold text-xs">
+          <span className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-500 shrink-0" />
+            <span>Cuando...</span>
+          </span>
+          {triggerMode !== 'keywords' && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+              {triggerMode === 'first_message' ? 'Inicio chat' : 'Todo mensaje'}
+            </span>
+          )}
         </div>
 
         <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-          Un cliente envía una palabra clave en WhatsApp para iniciar el flujo.
+          {triggerMode === 'first_message'
+            ? 'Un cliente inicia conversación en WhatsApp (primer mensaje o tras 24 h), escriba lo que escriba.'
+            : triggerMode === 'any_message'
+              ? 'Un cliente envía cualquier mensaje en WhatsApp (sin depender de palabras exactas).'
+              : 'Un cliente envía una palabra clave en WhatsApp para iniciar el flujo.'}
         </p>
 
         {keywords.length > 0 && (
@@ -416,6 +428,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
       draggable: true,
       data: {
         keywords: welcomeNode?.triggerKeywords || [],
+        triggerMode: welcomeNode?.triggerMode || 'keywords',
         isSelected: sidebarTarget === 'trigger',
         onSelectTrigger: handleSelectTrigger,
       },
@@ -846,9 +859,63 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                 </button>
               </div>
 
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                Cuando un cliente escriba cualquiera de estas palabras en WhatsApp, se enviará automáticamente tu primer mensaje.
-              </p>
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                  ¿Cuándo activar el flujo?
+                </label>
+                {(
+                  [
+                    {
+                      mode: 'first_message' as WhatsAppTriggerMode,
+                      title: 'Al iniciar conversación (Recomendado)',
+                      desc: 'Se dispara con el primer mensaje del cliente (o tras 24 h), escriba como escriba.',
+                    },
+                    {
+                      mode: 'any_message' as WhatsAppTriggerMode,
+                      title: 'Con cualquier mensaje',
+                      desc: 'Responde siempre con este flujo ante cualquier texto que no sea un botón ni otra palabra clave.',
+                    },
+                    {
+                      mode: 'keywords' as WhatsAppTriggerMode,
+                      title: 'Solo palabras clave exactas',
+                      desc: 'Se activa únicamente si el mensaje contiene alguna de las palabras de abajo.',
+                    },
+                  ]
+                ).map((item) => {
+                  const active = (welcomeNode.triggerMode || 'keywords') === item.mode;
+                  return (
+                    <button
+                      key={item.mode}
+                      type="button"
+                      onClick={() => onUpdateNode(welcomeNode.id, { triggerMode: item.mode })}
+                      className={`w-full text-left p-2.5 rounded-xl border transition-all ${
+                        active
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-zinc-200 dark:border-zinc-700 hover:border-zinc-300 dark:hover:border-zinc-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-900 dark:text-white">{item.title}</span>
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${
+                            active ? 'border-blue-600 bg-blue-600' : 'border-zinc-300 dark:border-zinc-600'
+                          }`}
+                        />
+                      </div>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                        {item.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  {(welcomeNode.triggerMode || 'keywords') === 'keywords'
+                    ? 'Cuando un cliente escriba cualquiera de estas palabras en WhatsApp, se enviará automáticamente tu primer mensaje.'
+                    : 'Palabras clave opcionales (atajos para volver a mostrar el menú principal en cualquier momento):'}
+                </p>
 
               <div className="flex gap-1.5">
                 <input
@@ -908,6 +975,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                     </button>
                   </span>
                 ))}
+              </div>
               </div>
             </div>
           ) : selectedNode ? (
