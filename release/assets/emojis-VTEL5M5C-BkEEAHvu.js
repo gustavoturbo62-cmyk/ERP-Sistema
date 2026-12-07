@@ -1,1 +1,0 @@
-export{t as default}from"./OmnichannelInboxView-C_fg8RFO.js";

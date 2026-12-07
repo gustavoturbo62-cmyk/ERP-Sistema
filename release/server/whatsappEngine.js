@@ -125,7 +125,17 @@ function isOctuvia(creds) {
 }
 
 function isWhatsAppUserId(raw) {
-  return /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(String(raw || '').trim());
+  const cleaned = String(raw || '').trim().replace(/^\+/, '');
+  return /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(cleaned);
+}
+
+function isValidE164Digits(raw) {
+  return /^\d{7,15}$/.test(String(raw || '').trim());
+}
+
+function isCorruptedBsuidDigits(raw) {
+  const s = String(raw || '').trim();
+  return /^\d{16,}$/.test(s);
 }
 
 function toE164(raw) {
@@ -134,6 +144,162 @@ function toE164(raw) {
   // Preservar user_id / BSUID de WhatsApp (p. ej. PE.13491208655302741918) sin prefijo '+'
   if (isWhatsAppUserId(normalized)) return normalized;
   return `+${normalized}`;
+}
+
+/**
+ * Extrae el mejor identificador de contacto desde un objeto Octuvia (webhook o API):
+ * 1) Teléfono E.164 válido (7-15 dígitos) si existe (wa_id / from / to)
+ * 2) user_id / BSUID oficial de WhatsApp (p. ej. PE.29633735419581864) si existe
+ * 3) Respaldo normalizado del primer valor no vacío
+ */
+function extractOctuviaContactTarget(obj, preferField = 'from') {
+  if (!obj || typeof obj !== 'object') return '';
+  const rawCandidates = [
+    obj.contact?.whatsapp?.wa_id,
+    obj.contact?.whatsapp?.user_id,
+    preferField === 'to' ? obj.to : obj.from,
+    preferField === 'to' ? obj.from : obj.to,
+    obj.contact?.phone,
+    obj.contact?.id,
+  ];
+  const seen = [];
+  for (const cand of rawCandidates) {
+    const s = String(cand || '').trim();
+    if (!s || seen.includes(s)) continue;
+    seen.push(s);
+  }
+  // 1) Preferir BSUID explícito o teléfono E.164 válido (7-15 dígitos)
+  for (const cand of seen) {
+    const norm = normalizePhone(cand);
+    if (isValidE164Digits(norm)) return norm;
+  }
+  for (const cand of seen) {
+    if (isWhatsAppUserId(cand)) return normalizePhone(cand);
+  }
+  for (const cand of seen) {
+    const norm = normalizePhone(cand);
+    if (norm) return norm;
+  }
+  return '';
+}
+
+/**
+ * Si existía una conversación vieja guardada con dígitos truncados (>15 dígitos, p. ej. 29633735419581864
+ * antes del soporte BSUID) y ahora tenemos el BSUID oficial (PE.29633735419581864) o el wa_id real,
+ * migra/fusiona su historial bajo la clave válida y elimina la entrada rota.
+ */
+function migrateCorruptedBsuidConversation(branchId, validTarget, octuviaConversationId) {
+  if (!validTarget || isCorruptedBsuidDigits(validTarget)) return null;
+  const targetDigits = String(validTarget).replace(/\D/g, '');
+  const validKey = `${branchId}:${validTarget}`;
+  let migrated = null;
+
+  for (const [key, conv] of Object.entries(state.conversations)) {
+    if (!conv || key === validKey) continue;
+    if ((conv.channel || 'whatsapp') !== 'whatsapp') continue;
+    const convPhone = normalizePhone(conv.customerPhone);
+    if (!isCorruptedBsuidDigits(convPhone)) continue;
+
+    const sameDigits = targetDigits.length >= 10 && convPhone === targetDigits;
+    const sameOctConv = Boolean(octuviaConversationId && conv.octuviaConversationId === String(octuviaConversationId));
+    if (!sameDigits && !sameOctConv) continue;
+
+    const targetConv = state.conversations[validKey];
+    if (targetConv) {
+      const existingIds = new Set((targetConv.messages || []).map((m) => m.id));
+      const extraMsgs = (conv.messages || []).filter((m) => m && !existingIds.has(m.id));
+      if (extraMsgs.length > 0) {
+        targetConv.messages = [...(targetConv.messages || []), ...extraMsgs]
+          .sort((a, b) => Date.parse(a.timestamp || '') - Date.parse(b.timestamp || ''))
+          .slice(-MAX_MESSAGES_PER_CHAT);
+      }
+      if (!targetConv.octuviaConversationId && conv.octuviaConversationId) {
+        targetConv.octuviaConversationId = conv.octuviaConversationId;
+      }
+      if (!targetConv.octuviaAccountId && conv.octuviaAccountId) {
+        targetConv.octuviaAccountId = conv.octuviaAccountId;
+      }
+      migrated = targetConv;
+    } else {
+      conv.id = validKey;
+      conv.customerPhone = validTarget;
+      conv.branchId = branchId;
+      if (conv.customerName === `+${convPhone}` || conv.customerName === convPhone) {
+        conv.customerName = validTarget;
+      }
+      state.conversations[validKey] = conv;
+      migrated = conv;
+    }
+    delete state.conversations[key];
+    console.log(`[WhatsAppEngine] Conversación BSUID reparada: ${convPhone} -> ${validTarget}`);
+  }
+  return migrated;
+}
+
+/**
+ * Intenta recuperar desde Octuvia el wa_id o user_id (BSUID) real cuando el cliente tiene
+ * un customerPhone corrupto (>15 dígitos sin prefijo XX., p. ej. 29633735419581864).
+ */
+async function resolveOctuviaCorruptedRecipient(creds, corruptedDigits, octuviaConversationId) {
+  if (!isOctuvia(creds) || !isCorruptedBsuidDigits(corruptedDigits)) return '';
+  const apiKey = String(creds.octuviaApiKey || '').trim();
+  if (!apiKey) return '';
+
+  const matchFromObject = (obj) => {
+    if (!obj || typeof obj !== 'object') return '';
+    const extracted = extractOctuviaContactTarget(obj);
+    if (!extracted || isCorruptedBsuidDigits(extracted)) return '';
+    if (isWhatsAppUserId(extracted)) {
+      const d = extracted.replace(/\D/g, '');
+      if (d === corruptedDigits || (octuviaConversationId && String(obj.id || obj.conversation_id || '') === String(octuviaConversationId))) {
+        return extracted;
+      }
+    }
+    if (isValidE164Digits(extracted) && octuviaConversationId && String(obj.id || obj.conversation_id || '') === String(octuviaConversationId)) {
+      return extracted;
+    }
+    return '';
+  };
+
+  // 1) Si conocemos octuviaConversationId, consultar directamente GET /conversations/{id}
+  if (octuviaConversationId) {
+    try {
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(octuviaConversationId))}`,
+        { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` } },
+        8000
+      );
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        const found = matchFromObject(data?.data || data);
+        if (found) return found;
+      }
+    } catch {
+      // continuar con fallback
+    }
+  }
+
+  // 2) Consultar eventos recientes de Octuvia (GET /events?limit=50) buscando el user_id con esos mismos dígitos
+  try {
+    const resp = await fetchOctuvia(
+      `${OCTUVIA_API_BASE}/events?limit=50`,
+      { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` } },
+      8000
+    );
+    if (resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      const events = Array.isArray(data?.data) ? data.data : [];
+      for (const ev of events) {
+        const obj = ev?.data?.object || ev?.object || ev;
+        const found = matchFromObject(obj);
+        if (found) return found;
+      }
+    }
+  } catch {
+    // noop
+  }
+
+  return '';
 }
 
 function hasValidCredentials(creds) {
@@ -165,6 +331,7 @@ function loadState() {
           catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
           branches: Array.isArray(parsed.branches) ? parsed.branches : [],
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          customerAccounts: Array.isArray(parsed.customerAccounts) ? parsed.customerAccounts : [],
           conversations: parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
           logs: Array.isArray(parsed.logs) ? parsed.logs : [],
           processedOctuviaEventIds: Array.isArray(parsed.processedOctuviaEventIds)
@@ -184,6 +351,7 @@ function loadState() {
     catalog: [],
     branches: [],
     orders: [],
+    customerAccounts: [],
     conversations: {},
     logs: [],
     processedOctuviaEventIds: [],
@@ -227,9 +395,9 @@ function appendLog(entry) {
 function normalizePhone(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
-  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918)
+  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918 o +PE.13491208655302741918)
   if (isWhatsAppUserId(trimmed)) {
-    return trimmed;
+    return trimmed.replace(/^\+/, '');
   }
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
@@ -2476,6 +2644,16 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                       });
                     }
                   },
+                  onCustomerAccountCreated: (account) => {
+                    persistState();
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'whatsapp_customer_created',
+                        branchId: conv.branchId || 'all',
+                        account,
+                      });
+                    }
+                  },
                 });
                 if (aiRes.ok && aiRes.replyText) {
                   reply = {
@@ -2777,6 +2955,16 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
                       action: 'whatsapp_order_created',
                       branchId: newOrder.tenantId || 'all',
                       order: newOrder,
+                    });
+                  }
+                },
+                onCustomerAccountCreated: (account) => {
+                  persistState();
+                  if (typeof broadcastSseEvent === 'function') {
+                    broadcastSseEvent({
+                      action: 'whatsapp_customer_created',
+                      branchId: conv.branchId || 'all',
+                      account,
                     });
                   }
                 },
@@ -3128,10 +3316,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   // Eventos de conversación: conversation.created y conversation.attribution_added
   if (eventType === 'conversation.created' || eventType === 'conversation.attribution_added') {
     const obj = event.data?.object || {};
-    const contactPhone = normalizePhone(
-      obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.from || obj.contact?.id || ''
-    );
+    const contactPhone = extractOctuviaContactTarget(obj, 'from');
     if (contactPhone) {
+      migrateCorruptedBsuidConversation(branchId, contactPhone, obj.id || null);
       const nowIso = obj.last_message_at || obj.created_at || new Date().toISOString();
       const convKey = `${branchId}:${contactPhone}`;
       let conv = state.conversations[convKey];
@@ -3140,7 +3327,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           id: convKey,
           channel: 'whatsapp',
           customerPhone: contactPhone,
-          customerName: String(obj.contact?.name || `+${contactPhone}`).trim(),
+          customerName: String(obj.contact?.name || (isWhatsAppUserId(contactPhone) ? contactPhone : `+${contactPhone}`)).trim(),
           branchId,
           controlMode: 'bot',
           currentNodeId: 'welcome',
@@ -3275,10 +3462,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     const obj = event.data?.object || {};
     const src = String(obj.source || '').toLowerCase();
     if (src !== 'api') {
-      const toPhone = normalizePhone(
-        obj.to || obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.contact?.id
-      );
+      const toPhone = extractOctuviaContactTarget(obj, 'to');
       if (!toPhone) return;
+      migrateCorruptedBsuidConversation(branchId, toPhone, obj.conversation_id || null);
       const nowIso = obj.created_at || new Date().toISOString();
       const convKey = `${branchId}:${toPhone}`;
       let conv = state.conversations[convKey];
@@ -3287,7 +3473,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           id: convKey,
           channel: 'whatsapp',
           customerPhone: toPhone,
-          customerName: obj.contact?.name || `+${toPhone}`,
+          customerName: obj.contact?.name || (isWhatsAppUserId(toPhone) ? toPhone : `+${toPhone}`),
           branchId,
           controlMode: 'human',
           currentNodeId: 'welcome',
@@ -3341,12 +3527,11 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   // Mensaje entrante de cliente
   if (eventType === 'message.received') {
     const obj = event.data?.object || {};
-    const fromPhone = normalizePhone(
-      obj.from || obj.contact?.whatsapp?.wa_id || obj.contact?.whatsapp?.user_id || obj.contact?.id
-    );
+    const fromPhone = extractOctuviaContactTarget(obj, 'from');
     if (!fromPhone) return;
+    migrateCorruptedBsuidConversation(branchId, fromPhone, obj.conversation_id || null);
 
-    const profileName = String(obj.contact?.name || `+${fromPhone}`).trim();
+    const profileName = String(obj.contact?.name || (isWhatsAppUserId(fromPhone) ? fromPhone : `+${fromPhone}`)).trim();
     const content = obj.content || {};
     const msgType = String(obj.type || obj.message_type || content.type || 'text').toLowerCase();
 
@@ -3644,6 +3829,24 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                     action: 'whatsapp_order_created',
                     branchId: newOrder.tenantId || 'all',
                     order: newOrder,
+                  });
+                }
+              },
+              onCustomerAccountCreated: (account) => {
+                persistState();
+                appendLog({
+                  direction: 'inbound',
+                  channelType: 'webhook',
+                  branchId: conv.branchId || branchId,
+                  toPhone: account.phone || conv.customerPhone,
+                  summary: `Cuenta cliente registrada por bot: ${account.fullName}${account.dni ? ` (DNI ${account.dni})` : ''}`,
+                  status: 'received',
+                });
+                if (typeof broadcastSseEvent === 'function') {
+                  broadcastSseEvent({
+                    action: 'whatsapp_customer_created',
+                    branchId: conv.branchId || 'all',
+                    account,
                   });
                 }
               },
@@ -4109,9 +4312,137 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (Array.isArray(payload.catalog)) state.catalog = payload.catalog;
       if (Array.isArray(payload.branches)) state.branches = payload.branches;
       if (Array.isArray(payload.orders)) state.orders = payload.orders;
+      if (Array.isArray(payload.customerAccounts)) {
+        if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
+        const mergedById = new Map();
+        for (const a of state.customerAccounts) {
+          if (a && a.id) mergedById.set(a.id, a);
+        }
+        for (const a of payload.customerAccounts) {
+          if (a && a.id) mergedById.set(a.id, a);
+        }
+        state.customerAccounts = Array.from(mergedById.values()).slice(0, 2000);
+      }
       persistState();
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, syncedAt: new Date().toISOString() }));
+      res.end(
+        JSON.stringify({
+          ok: true,
+          syncedAt: new Date().toISOString(),
+          customerAccounts: Array.isArray(state.customerAccounts) ? state.customerAccounts : [],
+        })
+      );
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3A-bis. Listar cuentas de clientes registradas por el bot WhatsApp
+  if (pathname === '/api/whatsapp/customer-accounts' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        accounts: Array.isArray(state.customerAccounts) ? state.customerAccounts : [],
+      })
+    );
+    return true;
+  }
+
+  // 3A-ter. Sincronizar Comanda Virtual llenada desde el Webview móvil (/carta)
+  if (pathname === '/api/whatsapp/webview-comanda' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const body = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanPhone = normalizePhone(body.phone || '');
+      const targetBranch = String(body.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1');
+      const incomingItems = Array.isArray(body.items) ? body.items : [];
+      if (!cleanPhone || incomingItems.length === 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Falta teléfono o productos en la comanda.' }));
+        return true;
+      }
+
+      const convKey = `${targetBranch}:${cleanPhone}`;
+      let conv = state.conversations[convKey];
+      if (!conv) {
+        // Buscar conversación existente por teléfono en cualquier sede
+        conv = Object.values(state.conversations).find((c) => {
+          if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
+          const cp = normalizePhone(c.customerPhone);
+          return isWhatsAppUserId(cleanPhone) ? cp === cleanPhone : cp && cp.slice(-9) === cleanPhone.slice(-9);
+        });
+      }
+      const nowIso = new Date().toISOString();
+      if (!conv) {
+        conv = {
+          id: convKey,
+          channel: 'whatsapp',
+          customerPhone: cleanPhone,
+          customerName: String(body.customerName || (isWhatsAppUserId(cleanPhone) ? cleanPhone : `+${cleanPhone}`)).trim(),
+          branchId: targetBranch,
+          controlMode: 'bot',
+          currentNodeId: 'welcome',
+          pendingStep: null,
+          cart: [],
+          tags: ['Webview Carta'],
+          unreadCount: 1,
+          lastMessageAt: nowIso,
+          messages: [],
+        };
+        state.conversations[convKey] = conv;
+      }
+
+      conv.cart = incomingItems.slice(0, 40).map((it, idx) => ({
+        id: String(it.id || `wv_${Date.now()}_${idx}`),
+        productId: String(it.productId || ''),
+        baseProductName: String(it.baseProductName || it.productName || 'Producto'),
+        productName: String(it.productName || it.baseProductName || 'Producto'),
+        sizeName: it.sizeName ? String(it.sizeName) : undefined,
+        halfAndHalf: it.halfAndHalf || null,
+        subOptions: Array.isArray(it.subOptions) ? it.subOptions : undefined,
+        extras: Array.isArray(it.extras) ? it.extras : undefined,
+        notes: it.notes ? String(it.notes) : undefined,
+        unitPrice: Number(it.unitPrice || 0),
+        quantity: Math.max(1, Math.min(50, Math.round(Number(it.quantity || 1)))),
+      }));
+
+      const subtotal = Number(
+        conv.cart.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0).toFixed(2)
+      );
+      const deliveryType = body.deliveryType === 'recojo' ? 'recojo' : 'delivery';
+      const deliveryFee = deliveryType === 'recojo' ? 0 : Number(conv.deliveryFee || 0);
+      conv.comandaVirtual = {
+        status: 'ready_to_confirm',
+        deliveryType,
+        address: body.address ? String(body.address).trim() : conv.comandaVirtual?.address,
+        reference: body.reference ? String(body.reference).trim() : conv.comandaVirtual?.reference,
+        paymentMethod: ['yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(body.paymentMethod)
+          ? body.paymentMethod
+          : conv.comandaVirtual?.paymentMethod || 'yape_plin',
+        deliveryFee,
+        subtotal,
+        total: Number((subtotal + deliveryFee).toFixed(2)),
+        updatedAt: nowIso,
+      };
+      if (body.customerName && String(body.customerName).trim()) {
+        conv.customerName = String(body.customerName).trim();
+      }
+      conv.lastMessageAt = nowIso;
+      persistState();
+
+      if (typeof broadcastSseEvent === 'function') {
+        broadcastSseEvent({
+          action: 'whatsapp_message',
+          branchId: conv.branchId || 'all',
+          conversation: conv,
+        });
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, comandaVirtual: conv.comandaVirtual }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -4388,9 +4719,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           }
         } else {
           const convPhone = normalizePhone(conv.customerPhone);
+          const cleanDigits = String(cleanTo || '').replace(/\D/g, '');
+          const convDigits = String(convPhone || '').replace(/\D/g, '');
           const sameTarget = isWhatsAppUserId(cleanTo)
-            ? convPhone === cleanTo
-            : Boolean(convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9));
+            ? convPhone === cleanTo || (isCorruptedBsuidDigits(convPhone) && convDigits === cleanDigits)
+            : isCorruptedBsuidDigits(cleanTo)
+              ? convPhone === cleanTo || (isWhatsAppUserId(convPhone) && convDigits === cleanDigits)
+              : Boolean(convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9));
           if (sameTarget) {
             if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
               matchedConv = conv;
@@ -4400,6 +4735,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         }
       }
 
+      let effectiveTo = cleanTo;
       let result;
       if (isSocial) {
         result = await sendMetaSocialMessage(
@@ -4422,6 +4758,34 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               matchedConv?.phoneNumberId || null,
               matchedConv?.octuviaAccountId || null
             );
+
+        // Auto-reparar destinatarios corruptos (>15 dígitos, típico de BSUID truncado sin prefijo XX. como 29633735419581864)
+        if (isCorruptedBsuidDigits(effectiveTo)) {
+          if (matchedConv && isWhatsAppUserId(matchedConv.customerPhone)) {
+            effectiveTo = normalizePhone(matchedConv.customerPhone);
+          } else {
+            const repaired = await resolveOctuviaCorruptedRecipient(
+              creds,
+              effectiveTo,
+              matchedConv?.octuviaConversationId || null
+            );
+            if (repaired) {
+              const repairedBranch = matchedConv?.branchId || targetBranch;
+              const migrated = migrateCorruptedBsuidConversation(
+                repairedBranch,
+                repaired,
+                matchedConv?.octuviaConversationId || null
+              );
+              if (migrated) {
+                matchedConv = migrated;
+              } else if (matchedConv) {
+                matchedConv.customerPhone = repaired;
+              }
+              effectiveTo = repaired;
+            }
+          }
+        }
+
         if (
           location &&
           typeof location === 'object' &&
@@ -4431,7 +4795,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           const latNum = Number(location.lat ?? location.latitude);
           const lngNum = Number(location.lng ?? location.longitude);
           result = await sendMetaGraphPayload(creds, {
-            to: cleanTo,
+            to: effectiveTo,
             type: 'location',
             location: {
               latitude: latNum,
@@ -4443,7 +4807,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           });
         } else if (ctaUrl && /^https?:\/\//i.test(String(ctaUrl).trim())) {
           result = await sendMetaGraphPayload(creds, {
-            to: cleanTo,
+            to: effectiveTo,
             type: 'interactive',
             interactive: {
               type: 'cta_url',
@@ -4461,14 +4825,14 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         } else {
           result =
             mediaUrl && mediaType
-              ? await sendMediaMessage(creds, cleanTo, {
+              ? await sendMediaMessage(creds, effectiveTo, {
                   mediaType,
                   mediaUrl,
                   mediaFilename,
                   caption: cleanCaption,
                   replyToMessageId,
                 })
-              : await sendInteractiveOrText(creds, cleanTo, text || '', 'text', [], replyToMessageId);
+              : await sendInteractiveOrText(creds, effectiveTo, text || '', 'text', [], replyToMessageId);
         }
       }
 
@@ -4497,10 +4861,12 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         }
         if (typeof broadcastSseEvent === 'function') {
           broadcastSseEvent({
+            action: 'whatsapp_message',
             type: 'whatsapp_message',
             branchId: matchedConv.branchId || targetBranch,
             conversationId: matchedConv.id,
-            phone: cleanTo,
+            conversation: matchedConv,
+            phone: effectiveTo,
             timestamp: nowIso,
           });
         }
@@ -4510,7 +4876,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         direction: 'outbound',
         channelType: 'agent_reply',
         branchId: targetBranch,
-        toPhone: cleanTo,
+        toPhone: effectiveTo,
         summary: String(text || mediaFilename || mediaType || '').slice(0, 120),
         status: result.ok ? 'sent' : result.simulated ? 'simulated' : 'failed',
         errorMessage: result.ok ? undefined : result.error,
@@ -5835,17 +6201,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       let importedCount = 0;
 
       for (const rc of rawConvs) {
-        const phone = normalizePhone(
-          rc?.contact?.whatsapp?.wa_id || rc?.contact?.whatsapp?.user_id || rc?.contact?.id || ''
-        );
+        const phone = extractOctuviaContactTarget(rc, 'from');
         if (!phone) continue;
+        migrateCorruptedBsuidConversation(defaultBranch, phone, rc?.id || null);
         const convKey = `${defaultBranch}:${phone}`;
         const existing = state.conversations[convKey];
         const conv = existing || {
           id: convKey,
           channel: 'whatsapp',
           customerPhone: phone,
-          customerName: String(rc?.contact?.name || `+${phone}`).trim(),
+          customerName: String(rc?.contact?.name || (isWhatsAppUserId(phone) ? phone : `+${phone}`)).trim(),
           branchId: defaultBranch,
           controlMode: 'human',
           currentNodeId: 'welcome',

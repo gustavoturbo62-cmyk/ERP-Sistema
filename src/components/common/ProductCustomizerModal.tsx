@@ -341,9 +341,10 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
       if (choice.isMultiple) {
         const qty = subOptionQuantities[choice.id] || 0;
-        const billableQty = Math.max(0, qty - (choice.freeQuantity || 0));
+        const includedFree = choice.isIncluded ? Math.max(1, choice.freeQuantity || 0) : choice.freeQuantity || 0;
+        const billableQty = Math.max(0, qty - includedFree);
         subOptionsDelta += billableQty * effectiveDelta;
-      } else {
+      } else if (!choice.isIncluded) {
         subOptionsDelta += effectiveDelta;
       }
 

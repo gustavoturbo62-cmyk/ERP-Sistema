@@ -574,15 +574,20 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             continue;
           }
 
-          const idx = next.findIndex(
-            (c) =>
-              c.id === srv.id ||
-              (c.channel === srvChannel &&
-                srvPhone &&
-                (isSocialSrv
-                  ? String(c.customerPhone || '').trim() === srvPhone
-                  : normalizeWhatsAppPhone(c.customerPhone) === srvPhone))
-          );
+          const srvIsBsuid = /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(srvPhone);
+          const srvDigits = srvPhone.replace(/\D/g, '');
+          const idx = next.findIndex((c) => {
+            if (c.id === srv.id) return true;
+            if (c.channel !== srvChannel || !srvPhone) return false;
+            if (isSocialSrv) return String(c.customerPhone || '').trim() === srvPhone;
+            const localPhone = normalizeWhatsAppPhone(c.customerPhone);
+            if (localPhone === srvPhone) return true;
+            // Auto-reparar chat viejo guardado con dígitos truncados (>15 dígitos) cuando el servidor ya trae el BSUID oficial (PE.xxxx)
+            if (srvIsBsuid && /^\d{16,}$/.test(localPhone) && localPhone === srvDigits) {
+              return true;
+            }
+            return false;
+          });
 
           if (idx === -1) {
             next.unshift({
@@ -599,16 +604,29 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           const existing = next[idx];
           const existingIds = new Set(existing.messages.map((m) => m.id));
           const incomingMsgs = (srv.messages || []).filter((m) => !existingIds.has(m.id));
+          const needsPhoneUpgrade =
+            !isSocialSrv &&
+            srvIsBsuid &&
+            normalizeWhatsAppPhone(existing.customerPhone) !== srvPhone;
+          const comandaChanged =
+            JSON.stringify(srv.cart || []) !== JSON.stringify(existing.cart || []) ||
+            JSON.stringify(srv.comandaVirtual || null) !== JSON.stringify(existing.comandaVirtual || null) ||
+            JSON.stringify(srv.customerAccount || null) !== JSON.stringify(existing.customerAccount || null);
 
-          if (incomingMsgs.length > 0) {
+          if (incomingMsgs.length > 0 || needsPhoneUpgrade || comandaChanged) {
             const mergedMsgs = [...existing.messages, ...incomingMsgs].sort(
               (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
             );
             const newCustomerCount = incomingMsgs.filter((m) => m.sender === 'customer').length;
             next[idx] = {
               ...existing,
+              ...(needsPhoneUpgrade ? { id: srv.id, customerPhone: srvPhone } : {}),
               customerName: srv.customerName || existing.customerName,
               lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+              cart: Array.isArray(srv.cart) ? srv.cart : existing.cart,
+              comandaVirtual: srv.comandaVirtual !== undefined ? srv.comandaVirtual : existing.comandaVirtual,
+              customerAccountId: srv.customerAccountId || existing.customerAccountId,
+              customerAccount: srv.customerAccount !== undefined ? srv.customerAccount : existing.customerAccount,
               unreadCount: (existing.unreadCount || 0) + newCustomerCount,
               messages: mergedMsgs,
             };
@@ -638,15 +656,19 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         const srvPhone = isSocialSrv
           ? String(srv.customerPhone || '').trim()
           : normalizeWhatsAppPhone(srv.customerPhone);
-        const idx = next.findIndex(
-          (c) =>
-            c.id === srv.id ||
-            (c.channel === srvChannel &&
-              srvPhone &&
-              (isSocialSrv
-                ? String(c.customerPhone || '').trim() === srvPhone
-                : normalizeWhatsAppPhone(c.customerPhone) === srvPhone))
-        );
+        const srvIsBsuid = /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(srvPhone);
+        const srvDigits = srvPhone.replace(/\D/g, '');
+        const idx = next.findIndex((c) => {
+          if (c.id === srv.id) return true;
+          if (c.channel !== srvChannel || !srvPhone) return false;
+          if (isSocialSrv) return String(c.customerPhone || '').trim() === srvPhone;
+          const localPhone = normalizeWhatsAppPhone(c.customerPhone);
+          if (localPhone === srvPhone) return true;
+          if (srvIsBsuid && /^\d{16,}$/.test(localPhone) && localPhone === srvDigits) {
+            return true;
+          }
+          return false;
+        });
         if (idx === -1) {
           next.unshift({
             ...srv,
@@ -681,7 +703,15 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         const tagsChanged =
           Array.isArray(srv.tags) &&
           srv.tags.some((t) => !(existing.tags || []).includes(t));
-        if (incomingMsgs.length === 0 && !mutatedExisting && !tagsChanged) return prev;
+        const needsPhoneUpgrade =
+          !isSocialSrv &&
+          srvIsBsuid &&
+          normalizeWhatsAppPhone(existing.customerPhone) !== srvPhone;
+        const comandaChanged =
+          JSON.stringify(srv.cart || []) !== JSON.stringify(existing.cart || []) ||
+          JSON.stringify(srv.comandaVirtual || null) !== JSON.stringify(existing.comandaVirtual || null) ||
+          JSON.stringify(srv.customerAccount || null) !== JSON.stringify(existing.customerAccount || null);
+        if (incomingMsgs.length === 0 && !mutatedExisting && !tagsChanged && !needsPhoneUpgrade && !comandaChanged) return prev;
         const mergedMsgs = [...updatedExistingMsgs, ...incomingMsgs].sort(
           (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
         );
@@ -714,11 +744,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         }
         const updatedConv: WhatsAppConversation = {
           ...existing,
+          ...(needsPhoneUpgrade ? { id: srv.id, customerPhone: srvPhone } : {}),
           customerName: srv.customerName || existing.customerName,
           lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
           windowExpiresAt: srv.windowExpiresAt || existing.windowExpiresAt,
           attribution: srv.attribution || existing.attribution,
           savedAddresses: mergedAddrs,
+          cart: Array.isArray(srv.cart) ? srv.cart : existing.cart,
+          comandaVirtual: srv.comandaVirtual !== undefined ? srv.comandaVirtual : existing.comandaVirtual,
+          customerAccountId: srv.customerAccountId || existing.customerAccountId,
+          customerAccount: srv.customerAccount !== undefined ? srv.customerAccount : existing.customerAccount,
           unreadCount: (existing.unreadCount || 0) + newCustomerCount,
           tags: mergedTags,
           isArchived: incomingMsgs.length > 0 ? false : existing.isArchived,
@@ -4555,24 +4590,215 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     </div>
                   )}
 
-                  {/* Botón Crear Pedido POS desde el Chat */}
+                  {/* Comanda Virtual en Vivo llenada por el Bot */}
+                  {((activeConversation.cart && activeConversation.cart.length > 0) ||
+                    activeConversation.comandaVirtual ||
+                    activeConversation.customerAccount) && (
+                    <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm">🧾</span>
+                          <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                            Comanda Virtual
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0 ${
+                            activeConversation.comandaVirtual?.status === 'confirmed'
+                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : activeConversation.comandaVirtual?.status === 'ready_to_confirm'
+                                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                                : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                          }`}
+                        >
+                          {activeConversation.comandaVirtual?.status === 'confirmed'
+                            ? `Confirmada ${activeConversation.comandaVirtual.confirmedOrderNumber || ''}`
+                            : activeConversation.comandaVirtual?.status === 'ready_to_confirm'
+                              ? 'Por confirmar'
+                              : 'Llenando'}
+                        </span>
+                      </div>
+
+                      {activeConversation.customerAccount && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-emerald-500/20 text-[11px] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-zinc-900 dark:text-white truncate">
+                              ✅ Cuenta: {activeConversation.customerAccount.fullName}
+                            </div>
+                            <div className="text-[10px] text-zinc-500 truncate">
+                              {activeConversation.customerAccount.phone}
+                              {activeConversation.customerAccount.dni ? ` · DNI ${activeConversation.customerAccount.dni}` : ''}
+                            </div>
+                          </div>
+                          {typeof activeConversation.customerAccount.points === 'number' && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                              {activeConversation.customerAccount.points} pts
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {activeConversation.cart && activeConversation.cart.length > 0 && (
+                        <div className="space-y-1.5">
+                          {activeConversation.cart.map((it, iIdx) => (
+                            <div
+                              key={it.id || `${it.productId}_${iIdx}`}
+                              className="p-2 rounded-lg bg-white/90 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-zinc-800 space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2 text-[11px]">
+                                <span className="font-bold text-zinc-900 dark:text-white leading-tight">
+                                  {it.quantity}x {it.baseProductName || it.productName}
+                                  {it.sizeName ? ` (${it.sizeName})` : ''}
+                                </span>
+                                <span className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                  S/ {(Number(it.unitPrice || 0) * Number(it.quantity || 1)).toFixed(2)}
+                                </span>
+                              </div>
+                              {it.halfAndHalf?.first && it.halfAndHalf?.second && (
+                                <div className="text-[10px] text-zinc-600 dark:text-zinc-400">
+                                  • Mitades: {it.halfAndHalf.first} / {it.halfAndHalf.second}
+                                </div>
+                              )}
+                              {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
+                                <div className="space-y-0.5 pl-1">
+                                  {it.subOptions.map((so, sIdx) => (
+                                    <div key={sIdx} className="text-[10px] text-zinc-600 dark:text-zinc-400">
+                                      <div>
+                                        • <span className="font-medium">{so.groupName}:</span> {so.choiceName}
+                                        {so.quantity > 1 ? ` x${so.quantity}` : ''}
+                                        {so.priceDelta > 0 ? ` (+S/ ${so.priceDelta.toFixed(2)})` : ''}
+                                      </div>
+                                      {Array.isArray(so.subExtras) && so.subExtras.length > 0 && (
+                                        <div className="pl-2.5 text-emerald-700 dark:text-emerald-400">
+                                          ↳ Sub-extras:{' '}
+                                          {so.subExtras
+                                            .map(
+                                              (se) =>
+                                                `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${se.priceDelta > 0 ? ` (+S/ ${se.priceDelta.toFixed(2)})` : ''}`
+                                            )
+                                            .join(', ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {Array.isArray(it.extras) && it.extras.length > 0 && (
+                                <div className="text-[10px] text-orange-700 dark:text-orange-300 pl-1">
+                                  + Extras:{' '}
+                                  {it.extras
+                                    .map((ex) => `${ex.name}${ex.quantity > 1 ? ` x${ex.quantity}` : ''}`)
+                                    .join(', ')}
+                                </div>
+                              )}
+                              {it.notes && (
+                                <div className="text-[10px] italic text-zinc-500 pl-1">
+                                  Nota: {it.notes}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {activeConversation.comandaVirtual && (
+                        <div className="pt-1.5 border-t border-emerald-500/20 space-y-1 text-[11px]">
+                          {activeConversation.comandaVirtual.deliveryType && (
+                            <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                              <span>Entrega:</span>
+                              <span className="font-semibold text-zinc-800 dark:text-zinc-200 capitalize">
+                                {activeConversation.comandaVirtual.deliveryType === 'recojo'
+                                  ? 'Recojo en sucursal'
+                                  : 'Delivery'}
+                              </span>
+                            </div>
+                          )}
+                          {activeConversation.comandaVirtual.address &&
+                            activeConversation.comandaVirtual.deliveryType !== 'recojo' && (
+                              <div className="text-[10px] text-zinc-600 dark:text-zinc-400 truncate">
+                                📍 {activeConversation.comandaVirtual.address}
+                              </div>
+                            )}
+                          {activeConversation.comandaVirtual.paymentMethod && (
+                            <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
+                              <span>Pago:</span>
+                              <span className="font-semibold text-zinc-800 dark:text-zinc-200 uppercase">
+                                {activeConversation.comandaVirtual.paymentMethod.replace(/_/g, ' / ')}
+                              </span>
+                            </div>
+                          )}
+                          {typeof activeConversation.comandaVirtual.total === 'number' &&
+                            activeConversation.cart &&
+                            activeConversation.cart.length > 0 && (
+                              <div className="flex justify-between text-xs font-bold text-zinc-900 dark:text-white pt-0.5">
+                                <span>Total Comanda:</span>
+                                <span>S/ {activeConversation.comandaVirtual.total.toFixed(2)}</span>
+                              </div>
+                            )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Botón Crear Pedido POS y Enviar Carta Webview desde el Chat */}
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <div className="text-xs font-bold text-zinc-900 dark:text-white">
                       Pedidos Vinculados ({linkedOrders.length})
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrderBuilderPreselect([]);
-                        setOrderBuilderAddress(linkedCustomer?.address || '');
-                        setOrderBuilderOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-white whitespace-nowrap shrink-0"
-                      style={{ backgroundColor: '#25D366' }}
-                    >
-                      <Plus className="w-3 h-3" />
-                      Crear Pedido
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        title="Enviar enlace de Carta Express Webview al chat de WhatsApp"
+                        onClick={() => {
+                          const base = (
+                            config.storefrontBaseUrl ||
+                            (typeof window !== 'undefined' ? window.location.origin : '')
+                          ).replace(/\/+$/, '');
+                          const branchId = activeConversation.branchId || activeTenant.id;
+                          const webviewUrl = `${base}/carta?branch=${encodeURIComponent(branchId)}&phone=${encodeURIComponent(activeConversation.customerPhone || '')}`;
+                          void sendAgentWhatsAppReply({
+                            config,
+                            channel: activeConversation.channel,
+                            branchId,
+                            toPhone: activeConversation.customerPhone,
+                            text: `📋 *Carta Express Interactiva*\nElige tus productos, tamaños, extras y sub-extras fácil desde tu celular aquí:\n${webviewUrl}`,
+                            ctaLabel: 'Abrir Carta',
+                            ctaUrl: webviewUrl,
+                          }).then((res) => {
+                            if (res.ok) {
+                              dispatchToast(
+                                'Carta Webview enviada',
+                                'El cliente recibió el botón interactivo para abrir la carta en WhatsApp.',
+                                'success'
+                              );
+                            } else {
+                              dispatchToast(
+                                'Error al enviar carta',
+                                res.error || 'No se pudo enviar el enlace.',
+                                'error'
+                              );
+                            }
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 whitespace-nowrap shrink-0"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Carta Webview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrderBuilderPreselect([]);
+                          setOrderBuilderAddress(linkedCustomer?.address || '');
+                          setOrderBuilderOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-white whitespace-nowrap shrink-0"
+                        style={{ backgroundColor: '#25D366' }}
+                      >
+                        <Plus className="w-3 h-3" />
+                        Crear Pedido
+                      </button>
+                    </div>
                   </div>
 
                   {linkedOrders.length === 0 ? (

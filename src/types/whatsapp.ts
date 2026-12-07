@@ -488,11 +488,63 @@ export interface WhatsAppChatMessage {
   reactions?: string[];
 }
 
+export interface WhatsAppBotCartSubExtra {
+  name: string;
+  quantity: number;
+  priceDelta: number;
+}
+
+export interface WhatsAppBotCartSubOption {
+  groupName: string;
+  choiceName: string;
+  quantity: number;
+  priceDelta: number;
+  subExtras?: WhatsAppBotCartSubExtra[];
+}
+
+export interface WhatsAppBotCartExtra {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface WhatsAppBotCartItem {
+  id?: string;
   productId: string;
+  baseProductName?: string;
   productName: string;
+  sizeName?: string;
+  halfAndHalf?: { first: string; second: string } | null;
+  subOptions?: WhatsAppBotCartSubOption[];
+  extras?: WhatsAppBotCartExtra[];
+  notes?: string;
   unitPrice: number;
   quantity: number;
+}
+
+export interface WhatsAppVirtualComanda {
+  status: 'building' | 'ready_to_confirm' | 'confirmed';
+  deliveryType?: 'delivery' | 'recojo';
+  address?: string;
+  reference?: string;
+  paymentMethod?: 'yape_plin' | 'efectivo' | 'tarjeta' | 'transferencia';
+  deliveryFee?: number;
+  subtotal?: number;
+  total?: number;
+  generalNotes?: string;
+  updatedAt?: string;
+  confirmedOrderNumber?: string;
+}
+
+export interface WhatsAppCustomerAccountSummary {
+  id: string;
+  fullName: string;
+  phone: string;
+  dni?: string;
+  email?: string;
+  points?: number;
+  registeredViaBot?: boolean;
+  createdAt?: string;
 }
 
 export interface WhatsAppConversationReminder {
@@ -520,6 +572,9 @@ export interface WhatsAppConversation {
   currentNodeId: string;
   pendingStep?: 'awaiting_address' | 'awaiting_payment_method' | 'awaiting_order_lookup' | null;
   cart: WhatsAppBotCartItem[];
+  comandaVirtual?: WhatsAppVirtualComanda | null;
+  customerAccountId?: string;
+  customerAccount?: WhatsAppCustomerAccountSummary | null;
   linkedOrderNumber?: string;
   tags: string[];
   assignedUserId?: string;

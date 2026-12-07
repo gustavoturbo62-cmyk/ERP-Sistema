@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207214325",
-  "builtAt": "2026-12-07T21:43:25.853Z",
-  "commitSha": "5aab6b9",
-  "message": "fix(realtime): release 20261207213704 - blindar HTTP/2 en SSE y storage.php y evitar cuelgues en Guardar y Sincronizar",
-  "totalFiles": 142,
-  "manifestSha256": "81a1c7f7c47582b10718554d18e50f3b231126c86b0016c27b5fef5c2e5b593b"
+  "buildId": "20261207223425",
+  "builtAt": "2026-12-07T22:34:25.263Z",
+  "commitSha": "f73895e",
+  "message": "feat(whatsapp): release 20261207214325 - disparador al iniciar conversacion o con cualquier mensaje",
+  "totalFiles": 143,
+  "manifestSha256": "7580cf4c979106ba27f9daca3016f5cc82baeba2d0c77695e2fb7c8bdbae1052"
 }

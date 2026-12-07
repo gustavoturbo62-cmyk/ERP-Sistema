@@ -531,12 +531,17 @@ export function resolveActiveCredentials(
   return config.centralizedCredentials;
 }
 
+export function isWhatsAppUserId(raw?: string): boolean {
+  const cleaned = String(raw || '').trim().replace(/^\+/, '');
+  return /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(cleaned);
+}
+
 export function normalizeWhatsAppPhone(raw?: string): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
-  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918)
-  if (/^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(trimmed)) {
-    return trimmed;
+  // Preservar user_id / BSUID oficial de WhatsApp (p. ej. PE.13491208655302741918 o +PE.13491208655302741918)
+  if (isWhatsAppUserId(trimmed)) {
+    return trimmed.replace(/^\+/, '');
   }
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
@@ -553,7 +558,7 @@ export function interpolateTemplateText(
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? '');
 }
 
-function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePath: string): string {
+export function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePath: string): string {
   const cleaned = (serverBaseUrl || '')
     .trim()
     .replace(/\/api\/whatsapp\/.*$/i, '')
@@ -811,6 +816,26 @@ export async function syncWhatsAppConfigToServer(params: {
   companyProfile?: WhatsAppCompanyProfile;
 }): Promise<{ ok: boolean; error?: string }> {
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/config');
+  let localCustomerAccounts: Array<Record<string, unknown>> = [];
+  try {
+    const rawAccs = localStorage.getItem('kh_store_customer_accounts_v1');
+    const parsedAccs = rawAccs ? JSON.parse(rawAccs) : [];
+    if (Array.isArray(parsedAccs)) {
+      localCustomerAccounts = parsedAccs.slice(0, 1000).map((a: any) => ({
+        id: a.id,
+        fullName: a.fullName || '',
+        dni: a.dni || '',
+        phone: a.phone || '',
+        email: a.email || '',
+        points: Number(a.points || 0),
+        addresses: Array.isArray(a.addresses) ? a.addresses.slice(0, 5) : [],
+        createdAt: a.createdAt,
+        updatedAt: a.updatedAt,
+      }));
+    }
+  } catch {
+    localCustomerAccounts = [];
+  }
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
@@ -833,11 +858,21 @@ export async function syncWhatsAppConfigToServer(params: {
         branches: params.branches,
         catalog: serializeProductsForWhatsAppAi(params.products),
         orders: serializeOrdersForWhatsAppAi(params.orders),
+        customerAccounts: localCustomerAccounts,
       }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data?.ok) {
       return { ok: false, error: data?.error || `HTTP ${resp.status}` };
+    }
+    // Importar cuentas creadas por el bot mientras el panel admin estaba cerrado
+    if (Array.isArray(data.customerAccounts) && typeof window !== 'undefined') {
+      const localIds = new Set(localCustomerAccounts.map((a) => String(a.id || '')));
+      for (const acc of data.customerAccounts) {
+        if (acc && acc.id && !localIds.has(String(acc.id)) && String(acc.id).startsWith('cust_wa_')) {
+          window.dispatchEvent(new CustomEvent('kh-sse-whatsapp-customer-created', { detail: acc }));
+        }
+      }
     }
     return { ok: true };
   } catch (err) {

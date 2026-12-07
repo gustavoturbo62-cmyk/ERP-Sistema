@@ -155,11 +155,22 @@ const TOOL_DECLARATIONS = [
             properties: {
               grupo: { type: 'STRING', description: 'Nombre o ID del grupo de sub-opción (ej. Tipo de Masa, Salsas, Bebida del Combo).' },
               opcion: { type: 'STRING', description: 'Nombre o ID de la opción elegida dentro del grupo.' },
-              sub_opcion_anidada: { type: 'STRING', description: 'Nombre opcional de sub-opción anidada si la opción tiene nestedChoices.' },
-              cantidad: { type: 'NUMBER', description: 'Cantidad opcional (por defecto 1).' },
+              sub_opcion_anidada: { type: 'STRING', description: 'Nombre opcional de una sub-opción anidada si la opción tiene nestedChoices.' },
+              sub_extras: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    nombre: { type: 'STRING', description: 'Nombre o ID del sub-extra (nestedChoice) elegido.' },
+                    cantidad: { type: 'NUMBER', description: 'Cantidad del sub-extra (por defecto 1).' },
+                  },
+                },
+                description: 'Lista de sub-extras anidados (nestedChoices) elegidos para esta opción, respetando limite_sub_extras.',
+              },
+              cantidad: { type: 'NUMBER', description: 'Cantidad opcional de esta opción (por defecto 1).' },
             },
           },
-          description: 'Lista de sub-opciones elegidas por el cliente según obtener_detalle_producto.',
+          description: 'Lista de sub-opciones y sub-extras elegidos por el cliente según obtener_detalle_producto.',
         },
         mitades: {
           type: 'OBJECT',
@@ -184,6 +195,51 @@ const TOOL_DECLARATIONS = [
         },
       },
       required: ['accion'],
+    },
+  },
+  {
+    name: 'actualizar_comanda_virtual',
+    description:
+      'Actualiza o consulta la Comanda Virtual del pedido en curso (tipo de entrega, dirección, referencia, método de pago, notas generales) y devuelve la Comanda Virtual formateada lista para mostrar al cliente.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        tipo_entrega: { type: 'STRING', description: 'Modalidad opcional: delivery o recojo.' },
+        direccion: { type: 'STRING', description: 'Dirección de entrega opcional.' },
+        referencia: { type: 'STRING', description: 'Referencia de entrega opcional.' },
+        metodo_pago: { type: 'STRING', description: 'Método de pago opcional: yape_plin, efectivo, tarjeta o transferencia.' },
+        notas_generales: { type: 'STRING', description: 'Notas generales del pedido (ej. cubiertos, vuelto de S/ 100).' },
+      },
+    },
+  },
+  {
+    name: 'consultar_cuenta_cliente',
+    description:
+      'Verifica si el cliente actual ya tiene cuenta registrada en la tienda/CRM (por su teléfono del chat, DNI o correo) para saludarlo por su nombre, usar sus direcciones guardadas y mostrar sus puntos acumulados.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        telefono: { type: 'STRING', description: 'Teléfono opcional de 9 dígitos o E.164 si el cliente lo proporcionó.' },
+        dni: { type: 'STRING', description: 'DNI opcional de 8 dígitos.' },
+        correo: { type: 'STRING', description: 'Correo electrónico opcional.' },
+      },
+    },
+  },
+  {
+    name: 'registrar_cuenta_cliente',
+    description:
+      'Crea y registra automáticamente la cuenta del cliente en el ERP/Tienda Online desde el mismo chat de WhatsApp. Úsala cuando el cliente quiera crear su cuenta o registrarse para acumular puntos y guardar sus datos.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        nombre_completo: { type: 'STRING', description: 'Nombre y apellido del cliente (obligatorio).' },
+        telefono: { type: 'STRING', description: 'Teléfono celular del cliente (ej. 987654321). Obligatorio si el chat viene por BSUID sin número telefónico visible.' },
+        dni: { type: 'STRING', description: 'DNI de 8 dígitos opcional.' },
+        correo: { type: 'STRING', description: 'Correo electrónico opcional.' },
+        direccion: { type: 'STRING', description: 'Dirección principal opcional para guardar en su cuenta.' },
+        referencia: { type: 'STRING', description: 'Referencia de la dirección opcional.' },
+      },
+      required: ['nombre_completo'],
     },
   },
   {
@@ -247,8 +303,103 @@ function getEffectiveOrderStatusLabel(status, companyProfile) {
   return ORDER_STATUS_LABELS[status] || status;
 }
 
+function syncAndFormatVirtualComanda(conv, branches) {
+  const items = Array.isArray(conv.cart) ? conv.cart : [];
+  const prev = conv.comandaVirtual && typeof conv.comandaVirtual === 'object' ? conv.comandaVirtual : {};
+  const subtotal = Number(items.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0).toFixed(2));
+  const deliveryType = prev.deliveryType || undefined;
+  const deliveryFee = deliveryType === 'recojo' ? 0 : Number(prev.deliveryFee ?? conv.deliveryFee ?? 0);
+  const total = Number((subtotal + (items.length > 0 ? deliveryFee : 0)).toFixed(2));
+  const hasDeliveryInfo = Boolean(deliveryType === 'recojo' || (deliveryType === 'delivery' && prev.address));
+  const nextStatus =
+    prev.status === 'confirmed' && items.length === 0
+      ? 'confirmed'
+      : items.length > 0 && hasDeliveryInfo && prev.paymentMethod
+        ? 'ready_to_confirm'
+        : 'building';
+
+  const comanda = {
+    ...prev,
+    status: nextStatus,
+    deliveryType,
+    deliveryFee,
+    subtotal,
+    total,
+    updatedAt: new Date().toISOString(),
+  };
+  conv.comandaVirtual = comanda;
+
+  const branchObj = Array.isArray(branches) ? branches.find((b) => b.id === conv.branchId) : null;
+  const lines = [];
+  lines.push(`🧾 *COMANDA VIRTUAL*${branchObj?.name ? ` — ${branchObj.name}` : ''}`);
+  if (conv.customerAccount?.fullName) {
+    lines.push(`👤 Cliente: *${conv.customerAccount.fullName}* (Cuenta registrada${conv.customerAccount.dni ? ` · DNI ${conv.customerAccount.dni}` : ''})`);
+  } else if (conv.customerName) {
+    lines.push(`👤 Cliente: *${conv.customerName}*`);
+  }
+  lines.push('');
+  if (items.length === 0) {
+    lines.push('_Aún no hay productos en la comanda._');
+  } else {
+    items.forEach((it, idx) => {
+      const lineTotal = (Number(it.unitPrice || 0) * Number(it.quantity || 1)).toFixed(2);
+      const baseTitle = it.baseProductName || it.productName;
+      lines.push(`${idx + 1}. *${it.quantity}x ${baseTitle}*${it.sizeName ? ` (${it.sizeName})` : ''} — *S/ ${lineTotal}*`);
+      if (it.halfAndHalf?.first && it.halfAndHalf?.second) {
+        lines.push(`   • Mitades: ${it.halfAndHalf.first} / ${it.halfAndHalf.second}`);
+      }
+      if (Array.isArray(it.subOptions) && it.subOptions.length > 0) {
+        for (const so of it.subOptions) {
+          const deltaStr = Number(so.priceDelta || 0) > 0 ? ` (+S/ ${Number(so.priceDelta).toFixed(2)})` : '';
+          lines.push(`   • ${so.groupName}: ${so.choiceName}${so.quantity > 1 ? ` x${so.quantity}` : ''}${deltaStr}`);
+          if (Array.isArray(so.subExtras) && so.subExtras.length > 0) {
+            const subList = so.subExtras
+              .map((se) => `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${Number(se.priceDelta || 0) > 0 ? ` (+S/ ${Number(se.priceDelta).toFixed(2)})` : ''}`)
+              .join(', ');
+            lines.push(`     ↳ Sub-extras: ${subList}`);
+          }
+        }
+      }
+      if (Array.isArray(it.extras) && it.extras.length > 0) {
+        const extList = it.extras
+          .map((ex) => `${ex.name}${ex.quantity > 1 ? ` x${ex.quantity}` : ''}${Number(ex.unitPrice || 0) > 0 ? ` (+S/ ${(Number(ex.unitPrice) * Number(ex.quantity || 1)).toFixed(2)})` : ''}`)
+          .join(', ');
+        lines.push(`   • Extras: ${extList}`);
+      }
+      if (it.notes) {
+        lines.push(`   • Nota: ${it.notes}`);
+      }
+    });
+    lines.push('');
+    lines.push(`Subtotal: S/ ${subtotal.toFixed(2)}`);
+    if (deliveryType === 'delivery') {
+      lines.push(`Delivery: ${deliveryFee > 0 ? `S/ ${deliveryFee.toFixed(2)}` : 'Por calcular / Gratis'}`);
+    } else if (deliveryType === 'recojo') {
+      lines.push(`Entrega: Recojo en sucursal (S/ 0.00)`);
+    }
+    lines.push(`*TOTAL: S/ ${total.toFixed(2)}*`);
+  }
+  if (comanda.address && deliveryType !== 'recojo') {
+    lines.push(`📍 Dirección: ${comanda.address}${comanda.reference ? ` (${comanda.reference})` : ''}`);
+  }
+  if (comanda.paymentMethod) {
+    const payLabels = {
+      yape_plin: 'Yape / Plin',
+      efectivo: 'Efectivo',
+      tarjeta: 'Tarjeta',
+      transferencia: 'Transferencia',
+    };
+    lines.push(`💳 Pago: ${payLabels[comanda.paymentMethod] || comanda.paymentMethod}`);
+  }
+  if (comanda.generalNotes) {
+    lines.push(`📝 Notas: ${comanda.generalNotes}`);
+  }
+
+  return { comanda, comandaText: lines.join('\n') };
+}
+
 function executeErpTool(toolName, args, ctx) {
-  const { conv, state, aiConfig, onOrderCreated } = ctx;
+  const { conv, state, aiConfig, onOrderCreated, onCustomerAccountCreated } = ctx;
   const catalog = Array.isArray(state.catalog) ? state.catalog : [];
   const orders = Array.isArray(state.orders) ? state.orders : [];
   const branches = Array.isArray(state.branches) ? state.branches : [];
@@ -364,11 +515,15 @@ function executeErpTool(toolName, args, ctx) {
                 incluido: Boolean(c.isIncluded),
                 cantidad_gratis: typeof c.freeQuantity === 'number' ? c.freeQuantity : undefined,
                 cantidad_maxima: typeof c.maxQuantity === 'number' ? c.maxQuantity : undefined,
+                es_multiple: Boolean(c.isMultiple),
+                limite_sub_extras: typeof c.subExtrasLimit === 'number' && c.subExtrasLimit > 0 ? c.subExtrasLimit : undefined,
                 sub_opciones_anidadas: Array.isArray(c.nestedChoices)
                   ? c.nestedChoices.map((nc) => ({
                       id: nc.id,
                       nombre: nc.name,
                       precio_extra: Number(nc.priceDelta || 0),
+                      es_multiple: Boolean(nc.isMultiple),
+                      cantidad_maxima: typeof nc.maxQty === 'number' ? nc.maxQty : undefined,
                     }))
                   : [],
               }))
@@ -578,9 +733,10 @@ function executeErpTool(toolName, args, ctx) {
 
     if (accion === 'vaciar') {
       conv.cart = [];
+      const { comanda, comandaText } = syncAndFormatVirtualComanda(conv, branches);
       return {
-        result: { ok: true, carrito: [], subtotal: 0 },
-        summary: 'Carrito vaciado',
+        result: { ok: true, carrito: [], subtotal: 0, comanda_virtual: comanda, comanda_texto: comandaText },
+        summary: 'Carrito y comanda virtual vaciados',
       };
     }
 
@@ -632,7 +788,7 @@ function executeErpTool(toolName, args, ctx) {
         }
       }
 
-      // Validación de Pizza Mitad y Mitad
+      // Validación y precio de Pizza Mitad y Mitad (toma el mayor precio entre ambas mitades para el tamaño elegido)
       let halfAndHalfLabel = '';
       if (prod.productType === 'half_and_half') {
         const m1 = String(safeArgs.mitades?.primera_mitad || '').trim();
@@ -641,16 +797,34 @@ function executeErpTool(toolName, args, ctx) {
           missingReasons.push('Debes indicar los 2 sabores para la pizza Mitad y Mitad (primera_mitad y segunda_mitad).');
         } else {
           halfAndHalfLabel = `Mitad ${m1} / Mitad ${m2}`;
+          const resolveFlavorPrice = (flavorName) => {
+            const normF = normalizeText(flavorName);
+            const flavorProd = catalog.find(
+              (p) => p.productType !== 'half_and_half' && normalizeText(p.name).includes(normF)
+            );
+            if (!flavorProd) return unitPrice;
+            const fOv = resolveBranchOverride(flavorProd, branchId);
+            if (matchedSizeObj && Array.isArray(flavorProd.sizes) && flavorProd.sizes.length > 0) {
+              const fSize = flavorProd.sizes.find(
+                (s) => s.id === matchedSizeObj.id || normalizeText(s.name) === normalizeText(matchedSizeObj.name)
+              );
+              if (fSize) {
+                return Number((fOv?.sizePrices && fOv.sizePrices[fSize.id]) ?? fSize.price ?? unitPrice);
+              }
+            }
+            return Number(fOv?.basePrice ?? flavorProd.price ?? flavorProd.basePrice ?? unitPrice);
+          };
+          unitPrice = Math.max(resolveFlavorPrice(m1), resolveFlavorPrice(m2));
         }
       }
 
-      // Validación y cálculo de sub-opciones (y sub-opciones anidadas)
+      // Validación y cálculo de sub-opciones (múltiples, incluidos, gratis, condicionales y sub-extras anidados)
       const requestedSubOpts = Array.isArray(safeArgs.sub_opciones) ? safeArgs.sub_opciones : [];
       const prodSubGroups = Array.isArray(prod.subOptions) ? prod.subOptions : [];
-      const chosenOptionIds = new Set();
+      const chosenOptionKeys = new Set();
       const chosenSubOptionsSummary = [];
 
-      // Primera pasada: emparejar selecciones del cliente con grupos/opciones reales
+      // Primera pasada: emparejar selecciones del cliente con grupos/opciones reales + auto-incluir opciones isIncluded
       const selectionsByGroup = new Map();
       for (const reqSel of requestedSubOpts) {
         if (!reqSel || typeof reqSel !== 'object') continue;
@@ -683,48 +857,172 @@ function executeErpTool(toolName, args, ctx) {
         }
 
         if (matchedGroup && matchedChoice) {
-          chosenOptionIds.add(matchedChoice.id);
+          chosenOptionKeys.add(matchedChoice.id);
+          chosenOptionKeys.add(normalizeText(matchedChoice.name));
           const list = selectionsByGroup.get(matchedGroup.id) || [];
-          list.push({ group: matchedGroup, choice: matchedChoice, reqSel });
-          selectionsByGroup.set(matchedGroup.id, list);
+          const existingEntry = list.find((e) => e.choice.id === matchedChoice.id);
+          if (existingEntry) {
+            const addQty = Math.max(1, Math.round(Number(reqSel.cantidad || 1)));
+            existingEntry.reqSel = {
+              ...existingEntry.reqSel,
+              cantidad: Math.max(1, Math.round(Number(existingEntry.reqSel.cantidad || 1))) + addQty,
+              sub_extras: [
+                ...(Array.isArray(existingEntry.reqSel.sub_extras) ? existingEntry.reqSel.sub_extras : []),
+                ...(Array.isArray(reqSel.sub_extras) ? reqSel.sub_extras : []),
+              ],
+            };
+          } else {
+            list.push({ group: matchedGroup, choice: matchedChoice, reqSel });
+            selectionsByGroup.set(matchedGroup.id, list);
+          }
         }
       }
 
-      // Segunda pasada: validar obligatorios (respetando conditionOptionId), maxSelection y calcular deltas
+      // Auto-incluir opciones marcadas como isIncluded si no fueron enviadas explícitamente
       for (const g of prodSubGroups) {
-        if (g.conditionOptionId && !chosenOptionIds.has(g.conditionOptionId)) {
+        const condKey = String(g.conditionOptionId || '').trim();
+        if (condKey && !chosenOptionKeys.has(condKey) && !chosenOptionKeys.has(normalizeText(condKey))) {
+          continue;
+        }
+        const list = selectionsByGroup.get(g.id) || [];
+        for (const c of g.choices || []) {
+          if (c.isIncluded && !list.some((item) => item.choice.id === c.id)) {
+            list.push({ group: g, choice: c, reqSel: { grupo: g.name, opcion: c.name, cantidad: 1 } });
+            chosenOptionKeys.add(c.id);
+            chosenOptionKeys.add(normalizeText(c.name));
+          }
+        }
+        if (list.length > 0) selectionsByGroup.set(g.id, list);
+      }
+
+      // Segunda pasada: validar obligatorios (respetando conditionOptionId), maxSelection (por suma de cantidades), maxQuantity, subExtrasLimit y calcular deltas exactos
+      const structuredSubOptions = [];
+      for (const g of prodSubGroups) {
+        const condKey = String(g.conditionOptionId || '').trim();
+        if (condKey && !chosenOptionKeys.has(condKey) && !chosenOptionKeys.has(normalizeText(condKey))) {
           continue;
         }
         const picked = selectionsByGroup.get(g.id) || [];
-        if (g.required && picked.length === 0) {
-          const validList = (g.choices || []).slice(0, 8).map((c) => c.name).join(', ');
-          missingReasons.push(`Falta elegir "${g.name}" (obligatorio). Opciones: ${validList}`);
-          continue;
-        }
+        const groupTotalQty = picked.reduce(
+          (sum, item) => sum + (item.choice.isMultiple ? Math.max(1, Math.round(Number(item.reqSel.cantidad || 1))) : 1),
+          0
+        );
         const maxSel = Number(g.maxSelection || 1);
-        if (picked.length > maxSel) {
-          missingReasons.push(`En "${g.name}" solo se permiten máximo ${maxSel} opción(es).`);
+
+        if (g.required) {
+          if (maxSel > 1) {
+            const hasMultiChoice = (g.choices || []).some((c) => c.isMultiple);
+            const requiredCount = hasMultiChoice ? maxSel : Math.min(maxSel, (g.choices || []).length);
+            if (groupTotalQty < requiredCount) {
+              const validList = (g.choices || []).slice(0, 8).map((c) => c.name).join(', ');
+              missingReasons.push(
+                `En "${g.name}" debes elegir ${requiredCount} opción(es) (llevas ${groupTotalQty}/${requiredCount}). Opciones: ${validList}`
+              );
+              continue;
+            }
+          } else if (groupTotalQty === 0) {
+            const validList = (g.choices || []).slice(0, 8).map((c) => c.name).join(', ');
+            missingReasons.push(`Falta elegir "${g.name}" (obligatorio). Opciones: ${validList}`);
+            continue;
+          }
+        }
+        if (maxSel > 0 && groupTotalQty > maxSel) {
+          missingReasons.push(`En "${g.name}" solo se permiten máximo ${maxSel} opción(es) (elegiste ${groupTotalQty}).`);
           continue;
         }
         for (const item of picked) {
           const c = item.choice;
-          const choiceQty = Math.max(1, Math.min(10, Math.round(Number(item.reqSel.cantidad || 1))));
-          const freeQty = typeof c.freeQuantity === 'number' ? c.freeQuantity : 0;
-          const billableQty = Math.max(0, choiceQty - freeQty);
+          const rawQty = c.isMultiple ? Math.max(1, Math.min(20, Math.round(Number(item.reqSel.cantidad || 1)))) : 1;
+          if (typeof c.maxQuantity === 'number' && c.maxQuantity > 0 && rawQty > c.maxQuantity) {
+            missingReasons.push(`Para "${c.name}" en "${g.name}" la cantidad máxima permitida es ${c.maxQuantity}.`);
+            continue;
+          }
+          const choiceQty = rawQty;
           const baseDelta = Number((c.branchPriceDeltas && c.branchPriceDeltas[branchId]) ?? c.priceDelta ?? 0);
-          unitPrice += baseDelta * billableQty;
+          let choiceTotalDelta = 0;
+          if (c.isMultiple) {
+            const freeQty = c.isIncluded
+              ? Math.max(1, typeof c.freeQuantity === 'number' ? c.freeQuantity : 0)
+              : typeof c.freeQuantity === 'number'
+                ? c.freeQuantity
+                : 0;
+            const billableQty = Math.max(0, choiceQty - freeQty);
+            choiceTotalDelta = baseDelta * billableQty;
+          } else if (!c.isIncluded) {
+            choiceTotalDelta = baseDelta;
+          }
+          unitPrice += choiceTotalDelta;
 
-          let nestedLabel = '';
-          if (item.reqSel.sub_opcion_anidada && Array.isArray(c.nestedChoices) && c.nestedChoices.length > 0) {
-            const reqNested = normalizeText(item.reqSel.sub_opcion_anidada);
-            const matchedNested = c.nestedChoices.find(
-              (nc) => normalizeText(nc.name).includes(reqNested) || normalizeText(nc.id) === reqNested
-            );
-            if (matchedNested) {
-              unitPrice += Number(matchedNested.priceDelta || 0);
-              nestedLabel = ` → ${matchedNested.name}`;
+          // Sub-extras anidados (nestedChoices): soporta tanto sub_opcion_anidada (1) como sub_extras (múltiples)
+          const chosenSubExtras = [];
+          const rawSubExtrasList = [];
+          if (Array.isArray(item.reqSel.sub_extras)) {
+            for (const se of item.reqSel.sub_extras) {
+              if (se && typeof se === 'object' && se.nombre) {
+                rawSubExtrasList.push({
+                  nombre: String(se.nombre),
+                  cantidad: Math.max(1, Math.min(10, Math.round(Number(se.cantidad || 1)))),
+                });
+              } else if (typeof se === 'string' && se.trim()) {
+                rawSubExtrasList.push({ nombre: se.trim(), cantidad: 1 });
+              }
             }
           }
+          if (item.reqSel.sub_opcion_anidada && String(item.reqSel.sub_opcion_anidada).trim()) {
+            const already = rawSubExtrasList.some(
+              (x) => normalizeText(x.nombre) === normalizeText(item.reqSel.sub_opcion_anidada)
+            );
+            if (!already) {
+              rawSubExtrasList.push({ nombre: String(item.reqSel.sub_opcion_anidada).trim(), cantidad: 1 });
+            }
+          }
+
+          if (Array.isArray(c.nestedChoices) && c.nestedChoices.length > 0) {
+            let totalNestedQty = 0;
+            for (const reqSub of rawSubExtrasList) {
+              const reqNested = normalizeText(reqSub.nombre);
+              const matchedNested = c.nestedChoices.find(
+                (nc) => normalizeText(nc.name).includes(reqNested) || normalizeText(nc.id) === reqNested
+              );
+              if (matchedNested) {
+                const subMax = typeof matchedNested.maxQty === 'number' && matchedNested.maxQty > 0 ? matchedNested.maxQty : 10;
+                const safeSubQty = matchedNested.isMultiple ? Math.min(subMax, reqSub.cantidad) : 1;
+                totalNestedQty += safeSubQty;
+                const subPrice = Number(matchedNested.priceDelta || 0);
+                unitPrice += subPrice * safeSubQty;
+                chosenSubExtras.push({
+                  name: matchedNested.name,
+                  quantity: safeSubQty,
+                  priceDelta: subPrice,
+                });
+              }
+            }
+            const subLimit = typeof c.subExtrasLimit === 'number' && c.subExtrasLimit > 0 ? c.subExtrasLimit : 0;
+            if (subLimit > 0) {
+              const hasMultiNested = c.nestedChoices.some((n) => n.isMultiple);
+              const requiredNested = hasMultiNested ? subLimit : Math.min(subLimit, c.nestedChoices.length);
+              if (totalNestedQty !== requiredNested) {
+                const validNested = c.nestedChoices.slice(0, 8).map((n) => n.name).join(', ');
+                missingReasons.push(
+                  `En "${c.name}" debes elegir ${requiredNested} sub-extra(s) (llevas ${totalNestedQty}/${requiredNested}). Opciones: ${validNested}`
+                );
+                continue;
+              }
+            }
+          }
+
+          structuredSubOptions.push({
+            groupName: g.name,
+            choiceName: c.name,
+            quantity: choiceQty,
+            priceDelta: Number(choiceTotalDelta.toFixed(2)),
+            ...(chosenSubExtras.length > 0 ? { subExtras: chosenSubExtras } : {}),
+          });
+
+          const nestedLabel =
+            chosenSubExtras.length > 0
+              ? ` → ${chosenSubExtras.map((se) => `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}`).join(', ')}`
+              : '';
           chosenSubOptionsSummary.push(`${g.name}: ${c.name}${choiceQty > 1 ? ` x${choiceQty}` : ''}${nestedLabel}`);
         }
       }
@@ -741,22 +1039,38 @@ function executeErpTool(toolName, args, ctx) {
       }
 
       const chosenExtras = [];
-      if (Array.isArray(safeArgs.extras) && Array.isArray(prod.extras)) {
+      const structuredExtras = [];
+      if (Array.isArray(prod.extras)) {
         const extraCounts = new Map();
-        for (const extName of safeArgs.extras) {
-          const normExt = normalizeText(extName);
-          const matchedExt = prod.extras.find((e) => normalizeText(e.name).includes(normExt));
-          if (matchedExt) {
-            extraCounts.set(matchedExt.id, { ext: matchedExt, count: (extraCounts.get(matchedExt.id)?.count || 0) + 1 });
+        // Auto-incluir extras marcados como isIncluded (S/ 0)
+        for (const ext of prod.extras) {
+          if (ext && ext.isIncluded) {
+            extraCounts.set(ext.id, { ext, count: 1 });
+          }
+        }
+        if (Array.isArray(safeArgs.extras)) {
+          for (const extName of safeArgs.extras) {
+            const normExt = normalizeText(extName);
+            const matchedExt = prod.extras.find((e) => normalizeText(e.name).includes(normExt));
+            if (matchedExt) {
+              const prevEntry = extraCounts.get(matchedExt.id);
+              const nextCount = prevEntry && matchedExt.isIncluded ? prevEntry.count : (prevEntry?.count || 0) + 1;
+              extraCounts.set(matchedExt.id, { ext: matchedExt, count: nextCount });
+            }
           }
         }
         for (const { ext, count } of extraCounts.values()) {
-          let extPrice = Number((ov?.extraPrices && ov.extraPrices[ext.id]) ?? ext.price ?? 0);
-          if (ext.conditionalRule && count >= Number(ext.conditionalRule.minQty || 999)) {
+          let extPrice = ext.isIncluded ? 0 : Number((ov?.extraPrices && ov.extraPrices[ext.id]) ?? ext.price ?? 0);
+          if (!ext.isIncluded && ext.conditionalRule && count >= Number(ext.conditionalRule.minQty || 999)) {
             extPrice = Number(ext.conditionalRule.discountedPrice ?? extPrice);
           }
           unitPrice += extPrice * count;
           chosenExtras.push(count > 1 ? `${ext.name} x${count}` : ext.name);
+          structuredExtras.push({
+            name: ext.name,
+            quantity: count,
+            unitPrice: Number(extPrice.toFixed(2)),
+          });
         }
       }
 
@@ -778,16 +1092,24 @@ function executeErpTool(toolName, args, ctx) {
         existing.quantity += qty;
       } else {
         conv.cart.push({
+          id: `cv_it_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           productId: prod.id,
+          baseProductName: prod.name,
           productName: displayName,
           unitPrice: Number(unitPrice.toFixed(2)),
           quantity: qty,
           sizeName: sizeName || undefined,
+          halfAndHalf:
+            prod.productType === 'half_and_half' && safeArgs.mitades?.primera_mitad && safeArgs.mitades?.segunda_mitad
+              ? { first: String(safeArgs.mitades.primera_mitad).trim(), second: String(safeArgs.mitades.segunda_mitad).trim() }
+              : null,
+          ...(structuredSubOptions.length > 0 ? { subOptions: structuredSubOptions } : {}),
+          ...(structuredExtras.length > 0 ? { extras: structuredExtras } : {}),
           notes: notesClean || undefined,
         });
       }
 
-      const subtotal = Number(conv.cart.reduce((s, i) => s + Number(i.unitPrice) * Number(i.quantity), 0).toFixed(2));
+      const { comanda, comandaText } = syncAndFormatVirtualComanda(conv, branches);
       return {
         result: {
           ok: true,
@@ -796,26 +1118,304 @@ function executeErpTool(toolName, args, ctx) {
           precio_unitario: Number(unitPrice.toFixed(2)),
           solo_salon_aviso: prod.dineInOnly ? 'Recuerda avisar que este producto es solo para consumo en salón.' : undefined,
           carrito: conv.cart,
-          subtotal,
+          subtotal: comanda.subtotal,
+          comanda_virtual: comanda,
+          comanda_texto: comandaText,
         },
-        summary: `Agregado ${qty}x ${displayName} (Subtotal S/ ${subtotal.toFixed(2)})`,
+        summary: `Comanda actualizada: ${qty}x ${displayName} (Subtotal S/ ${comanda.subtotal.toFixed(2)})`,
       };
     }
 
     if (accion === 'quitar') {
       const before = conv.cart.length;
-      conv.cart = conv.cart.filter((i) => i.productId !== safeArgs.producto_id);
-      const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice) * Number(i.quantity), 0);
+      conv.cart = conv.cart.filter((i) => i.productId !== safeArgs.producto_id && i.id !== safeArgs.producto_id);
+      const { comanda, comandaText } = syncAndFormatVirtualComanda(conv, branches);
       return {
-        result: { ok: true, eliminados: before - conv.cart.length, carrito: conv.cart, subtotal },
-        summary: `Carrito actualizado (Subtotal S/ ${subtotal.toFixed(2)})`,
+        result: {
+          ok: true,
+          eliminados: before - conv.cart.length,
+          carrito: conv.cart,
+          subtotal: comanda.subtotal,
+          comanda_virtual: comanda,
+          comanda_texto: comandaText,
+        },
+        summary: `Comanda actualizada (Subtotal S/ ${comanda.subtotal.toFixed(2)})`,
       };
     }
 
-    const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice) * Number(i.quantity), 0);
+    const { comanda, comandaText } = syncAndFormatVirtualComanda(conv, branches);
     return {
-      result: { ok: true, carrito: conv.cart, subtotal },
-      summary: `Carrito: ${conv.cart.length} ítem(s), S/ ${subtotal.toFixed(2)}`,
+      result: {
+        ok: true,
+        carrito: conv.cart,
+        subtotal: comanda.subtotal,
+        comanda_virtual: comanda,
+        comanda_texto: comandaText,
+      },
+      summary: `Comanda: ${conv.cart.length} ítem(s), S/ ${comanda.subtotal.toFixed(2)}`,
+    };
+  }
+
+  if (toolName === 'actualizar_comanda_virtual') {
+    const prev = conv.comandaVirtual && typeof conv.comandaVirtual === 'object' ? conv.comandaVirtual : {};
+    const nextDeliveryType = safeArgs.tipo_entrega
+      ? normalizeText(safeArgs.tipo_entrega).includes('recoj')
+        ? 'recojo'
+        : 'delivery'
+      : prev.deliveryType;
+    const nextPayment = ['yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(safeArgs.metodo_pago)
+      ? safeArgs.metodo_pago
+      : prev.paymentMethod;
+    conv.comandaVirtual = {
+      ...prev,
+      ...(nextDeliveryType ? { deliveryType: nextDeliveryType } : {}),
+      ...(safeArgs.direccion ? { address: String(safeArgs.direccion).trim() } : {}),
+      ...(safeArgs.referencia ? { reference: String(safeArgs.referencia).trim() } : {}),
+      ...(nextPayment ? { paymentMethod: nextPayment } : {}),
+      ...(safeArgs.notas_generales ? { generalNotes: String(safeArgs.notas_generales).trim() } : {}),
+    };
+    const { comanda, comandaText } = syncAndFormatVirtualComanda(conv, branches);
+    return {
+      result: { ok: true, comanda_virtual: comanda, comanda_texto: comandaText },
+      summary: `Comanda virtual actualizada (${comanda.deliveryType || 'pendiente'} · S/ ${comanda.total.toFixed(2)})`,
+    };
+  }
+
+  if (toolName === 'consultar_cuenta_cliente') {
+    const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
+    const reqPhoneDigits = String(safeArgs.telefono || conv.customerPhone || '').replace(/\D/g, '');
+    const reqLast9 = reqPhoneDigits.length >= 9 && reqPhoneDigits.length <= 15 ? reqPhoneDigits.slice(-9) : '';
+    const reqDni = String(safeArgs.dni || '').replace(/\D/g, '');
+    const reqEmail = normalizeText(safeArgs.correo || '');
+
+    const found = accounts.find((acc) => {
+      if (!acc) return false;
+      if (conv.customerAccountId && acc.id === conv.customerAccountId) return true;
+      const accDigits = String(acc.phone || '').replace(/\D/g, '');
+      if (reqLast9 && accDigits.length >= 9 && accDigits.slice(-9) === reqLast9) return true;
+      if (reqDni.length === 8 && String(acc.dni || '').replace(/\D/g, '') === reqDni) return true;
+      if (reqEmail && normalizeText(acc.email || '') === reqEmail) return true;
+      return false;
+    });
+
+    if (!found) {
+      return {
+        result: {
+          ok: true,
+          registrado: false,
+          mensaje: 'Este cliente aún no tiene una cuenta registrada. Puedes ofrecerle registrarla automáticamente aquí mismo pidiendo su nombre completo (y su teléfono de 9 dígitos si aún no lo tenemos, más DNI/correo opcionales).',
+        },
+        summary: 'Cliente sin cuenta registrada',
+      };
+    }
+
+    conv.customerAccountId = found.id;
+    conv.customerName = found.fullName || conv.customerName;
+    conv.customerAccount = {
+      id: found.id,
+      fullName: found.fullName,
+      phone: found.phone,
+      dni: found.dni || undefined,
+      email: found.email || undefined,
+      points: Number(found.points || 0),
+      createdAt: found.createdAt,
+    };
+
+    return {
+      result: {
+        ok: true,
+        registrado: true,
+        cuenta: {
+          id: found.id,
+          nombre: found.fullName,
+          telefono: found.phone,
+          dni: found.dni || '',
+          correo: found.email || '',
+          puntos: Number(found.points || 0),
+          direcciones: Array.isArray(found.addresses)
+            ? found.addresses.map((a) => ({
+                etiqueta: a.label || 'Casa',
+                direccion: a.streetAddress,
+                referencia: a.reference || '',
+              }))
+            : [],
+        },
+      },
+      summary: `Cuenta encontrada: ${found.fullName} (${Number(found.points || 0)} pts)`,
+    };
+  }
+
+  if (toolName === 'registrar_cuenta_cliente') {
+    const fullName = String(safeArgs.nombre_completo || '').trim();
+    if (fullName.length < 2) {
+      return {
+        result: { ok: false, error: 'Pide al cliente su nombre completo para crear su cuenta.' },
+        summary: 'Registro bloqueado: falta nombre',
+      };
+    }
+
+    const rawPhoneCandidate = String(safeArgs.telefono || '').trim();
+    const convPhoneStr = String(conv.customerPhone || '').trim();
+    const isConvBsuid = /^[A-Z]{2}\./i.test(convPhoneStr) || /^\d{16,}$/.test(convPhoneStr);
+    const phoneDigits = (rawPhoneCandidate || (isConvBsuid ? '' : convPhoneStr)).replace(/\D/g, '');
+    const normalizedPhone =
+      phoneDigits.length === 9 && phoneDigits.startsWith('9')
+        ? `51${phoneDigits}`
+        : phoneDigits.length >= 9 && phoneDigits.length <= 15
+          ? phoneDigits
+          : '';
+
+    if (!normalizedPhone) {
+      return {
+        result: {
+          ok: false,
+          error: 'No se pudo detectar el número de celular del cliente (posible cuenta privada BSUID). Pídele su número de celular de 9 dígitos para completar el registro.',
+        },
+        summary: 'Registro bloqueado: falta celular válido',
+      };
+    }
+
+    const cleanDni = String(safeArgs.dni || '').replace(/\D/g, '').slice(0, 8);
+    const cleanEmail = String(safeArgs.correo || '').trim().toLowerCase();
+    const cleanAddr = String(safeArgs.direccion || '').trim();
+    const cleanRef = String(safeArgs.referencia || '').trim();
+    if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
+
+    const last9 = normalizedPhone.slice(-9);
+    const existingIdx = state.customerAccounts.findIndex((a) => {
+      if (!a) return false;
+      const aDigits = String(a.phone || '').replace(/\D/g, '');
+      if (aDigits.length >= 9 && aDigits.slice(-9) === last9) return true;
+      if (cleanDni.length === 8 && String(a.dni || '').replace(/\D/g, '') === cleanDni) return true;
+      if (cleanEmail && normalizeText(a.email || '') === normalizeText(cleanEmail)) return true;
+      return false;
+    });
+
+    const nowIso = new Date().toISOString();
+    if (existingIdx !== -1) {
+      const existingAcc = state.customerAccounts[existingIdx];
+      existingAcc.fullName = fullName || existingAcc.fullName;
+      if (cleanDni.length === 8 && !existingAcc.dni) existingAcc.dni = cleanDni;
+      if (cleanEmail && !existingAcc.email) existingAcc.email = cleanEmail;
+      if (cleanAddr) {
+        if (!Array.isArray(existingAcc.addresses)) existingAcc.addresses = [];
+        if (!existingAcc.addresses.some((a) => normalizeText(a.streetAddress) === normalizeText(cleanAddr))) {
+          existingAcc.addresses.unshift({
+            id: `addr_wa_${Date.now()}`,
+            label: 'Casa',
+            streetAddress: cleanAddr,
+            reference: cleanRef,
+            isDefault: existingAcc.addresses.length === 0,
+          });
+        }
+      }
+      existingAcc.phoneVerified = true;
+      existingAcc.phoneVerifiedAt = existingAcc.phoneVerifiedAt || nowIso;
+      existingAcc.updatedAt = nowIso;
+
+      conv.customerAccountId = existingAcc.id;
+      conv.customerName = existingAcc.fullName;
+      conv.customerAccount = {
+        id: existingAcc.id,
+        fullName: existingAcc.fullName,
+        phone: existingAcc.phone,
+        dni: existingAcc.dni || undefined,
+        email: existingAcc.email || undefined,
+        points: Number(existingAcc.points || 0),
+        registeredViaBot: true,
+        createdAt: existingAcc.createdAt,
+      };
+      if (typeof onCustomerAccountCreated === 'function') {
+        onCustomerAccountCreated(existingAcc);
+      }
+      return {
+        result: {
+          ok: true,
+          ya_existia: true,
+          cuenta: {
+            id: existingAcc.id,
+            nombre: existingAcc.fullName,
+            telefono: existingAcc.phone,
+            dni: existingAcc.dni || '',
+            correo: existingAcc.email || '',
+            puntos: Number(existingAcc.points || 0),
+          },
+        },
+        summary: `Cuenta vinculada y actualizada: ${existingAcc.fullName}`,
+        createdAccount: existingAcc,
+      };
+    }
+
+    const tempPin = String(Math.floor(100000 + Math.random() * 900000));
+    const newAccount = {
+      id: `cust_wa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fullName,
+      dni: cleanDni,
+      phone: normalizedPhone,
+      phoneVerified: true,
+      phoneVerifiedAt: nowIso,
+      email: cleanEmail,
+      password: tempPin,
+      addresses: cleanAddr
+        ? [
+            {
+              id: `addr_wa_${Date.now()}`,
+              label: 'Casa',
+              streetAddress: cleanAddr,
+              reference: cleanRef,
+              isDefault: true,
+            },
+          ]
+        : [],
+      paymentMethods: [],
+      orderIds: [],
+      points: 0,
+      pointsHistory: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    state.customerAccounts.unshift(newAccount);
+    conv.customerAccountId = newAccount.id;
+    conv.customerName = newAccount.fullName;
+    conv.customerAccount = {
+      id: newAccount.id,
+      fullName: newAccount.fullName,
+      phone: newAccount.phone,
+      dni: newAccount.dni || undefined,
+      email: newAccount.email || undefined,
+      points: 0,
+      registeredViaBot: true,
+      createdAt: nowIso,
+    };
+    if (cleanAddr && (!conv.comandaVirtual || !conv.comandaVirtual.address)) {
+      conv.comandaVirtual = {
+        ...(conv.comandaVirtual || { status: 'building' }),
+        address: cleanAddr,
+        ...(cleanRef ? { reference: cleanRef } : {}),
+      };
+    }
+
+    if (typeof onCustomerAccountCreated === 'function') {
+      onCustomerAccountCreated(newAccount);
+    }
+
+    return {
+      result: {
+        ok: true,
+        ya_existia: false,
+        cuenta: {
+          id: newAccount.id,
+          nombre: newAccount.fullName,
+          telefono: newAccount.phone,
+          dni: newAccount.dni || '',
+          correo: newAccount.email || '',
+          clave_temporal_tienda: tempPin,
+          puntos: 0,
+        },
+      },
+      summary: `Nueva cuenta registrada por bot: ${newAccount.fullName} (${newAccount.phone})`,
+      createdAccount: newAccount,
     };
   }
 
@@ -842,15 +1442,25 @@ function executeErpTool(toolName, args, ctx) {
       };
     }
 
-    const isPickup = normalizeText(safeArgs.tipo_entrega || '').includes('recoj');
-    const deliveryFee = isPickup ? 0 : Number(conv.deliveryFee || 0);
-    const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice) * Number(i.quantity), 0);
+    const comandaPrev = conv.comandaVirtual && typeof conv.comandaVirtual === 'object' ? conv.comandaVirtual : {};
+    const effectiveDeliveryStr = safeArgs.tipo_entrega || comandaPrev.deliveryType || 'delivery';
+    const isPickup = normalizeText(effectiveDeliveryStr).includes('recoj');
+    const deliveryFee = isPickup ? 0 : Number(comandaPrev.deliveryFee ?? conv.deliveryFee ?? 0);
+    const subtotal = Number(conv.cart.reduce((s, i) => s + Number(i.unitPrice) * Number(i.quantity), 0).toFixed(2));
     const total = Number((subtotal + deliveryFee).toFixed(2));
     const orderNumber = `WA-${Math.floor(1000 + Math.random() * 9000)}`;
     const branchId = conv.branchId || (branches[0] && branches[0].id) || 'tenant-1';
-    const paymentMethod = ['yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(safeArgs.metodo_pago)
-      ? safeArgs.metodo_pago
+    const paymentMethod = ['yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(safeArgs.metodo_pago || comandaPrev.paymentMethod)
+      ? safeArgs.metodo_pago || comandaPrev.paymentMethod
       : 'yape_plin';
+    const resolvedPhone = conv.customerAccount?.phone || conv.customerPhone || '';
+    const resolvedName = conv.customerAccount?.fullName || conv.customerName || `Cliente ${String(resolvedPhone).slice(-4)}`;
+    const resolvedAddress = isPickup
+      ? 'Recojo en Sucursal'
+      : String(safeArgs.direccion || comandaPrev.address || 'Por confirmar');
+    const resolvedReference = String(
+      safeArgs.referencia || comandaPrev.reference || comandaPrev.generalNotes || 'Pedido tomado por Agente IA WhatsApp'
+    );
 
     const newOrder = {
       id: `wa_ord_${Date.now()}`,
@@ -858,10 +1468,11 @@ function executeErpTool(toolName, args, ctx) {
       tenantId: branchId,
       channel: isPickup ? 'pos-takeaway' : 'online',
       status: 'recibido',
-      customerName: conv.customerName || `Cliente ${String(conv.customerPhone || '').slice(-4)}`,
-      customerPhone: conv.customerPhone || '',
-      deliveryAddress: isPickup ? 'Recojo en Sucursal' : String(safeArgs.direccion || 'Por confirmar'),
-      deliveryReference: String(safeArgs.referencia || 'Pedido tomado por Agente IA WhatsApp'),
+      customerName: resolvedName,
+      customerPhone: resolvedPhone,
+      ...(conv.customerAccount?.dni ? { customerDni: conv.customerAccount.dni } : {}),
+      deliveryAddress: resolvedAddress,
+      deliveryReference: resolvedReference,
       paymentMethod,
       paymentStatus: 'pendiente',
       subtotal,
@@ -875,7 +1486,9 @@ function executeErpTool(toolName, args, ctx) {
         productName: item.productName,
         unitPrice: Number(item.unitPrice),
         quantity: Number(item.quantity),
-        totalPrice: Number(item.unitPrice) * Number(item.quantity),
+        totalPrice: Number((Number(item.unitPrice) * Number(item.quantity)).toFixed(2)),
+        ...(item.sizeName ? { sizeName: item.sizeName } : {}),
+        ...(item.notes ? { notes: item.notes } : {}),
       })),
       createdAt: new Date().toISOString(),
     };
@@ -893,6 +1506,19 @@ function executeErpTool(toolName, args, ctx) {
     });
     conv.linkedOrderNumber = orderNumber;
     conv.cart = [];
+    conv.comandaVirtual = {
+      ...comandaPrev,
+      status: 'confirmed',
+      deliveryType: isPickup ? 'recojo' : 'delivery',
+      address: resolvedAddress,
+      reference: resolvedReference,
+      paymentMethod,
+      deliveryFee,
+      subtotal,
+      total,
+      confirmedOrderNumber: orderNumber,
+      updatedAt: new Date().toISOString(),
+    };
 
     if (typeof onOrderCreated === 'function') {
       onOrderCreated(newOrder);
@@ -1006,6 +1632,9 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     `Sucursales activas:\n${branchesSection}`,
     companySummaryLines.length > 0 ? `Datos configurados de la empresa:\n${companySummaryLines.map((l) => `- ${l}`).join('\n')}` : '',
     storeUrl ? `Enlace de tienda online: ${storeUrl}` : '',
+    storeUrl
+      ? `Enlace de Carta Express Webview (móvil dentro de WhatsApp, solo productos con buscador, categorías, tamaños, extras y sub-extras): ${storeUrl.replace(/\/+$/, '')}/carta?branch=${encodeURIComponent(conv.branchId || (branches[0] && branches[0].id) || 'tenant-1')}&phone=${encodeURIComponent(conv.customerPhone || '')} — Compártelo cuando el cliente pida ver toda la carta visual o prefiera armar su pedido tocando opciones.`
+      : '',
     `Cliente actual: ${conv.customerName || 'Cliente'} (+${conv.customerPhone || ''}).`,
     `REGLAS CRÍTICAS ANTI-ALUCINACIÓN (CUMPLIMIENTO OBLIGATORIO):`,
     `1. CERO ALUCINACIONES: Tu ÚNICA fuente de verdad son las herramientas del ERP (buscar_productos, obtener_detalle_producto, consultar_info_empresa, consultar_estado_pedido, verificar_cobertura_delivery) y la BASE DE CONOCIMIENTO de abajo. Nunca inventes productos, sabores, tamaños, sub-opciones, extras, precios, descuentos ni tiempos de entrega.`,
@@ -1014,7 +1643,8 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     `2B. INFORMACIÓN DE EMPRESA Y PAGOS: Si preguntan por horarios, sedes, números Yape/Plin, cuentas bancarias, políticas de delivery o etapas de pedido, usa consultar_info_empresa para dar datos 100% exactos.`,
     `3. POLÍTICA ANTE DUDAS: ${unknownPolicyRule}`,
     `4. NATURALIDAD HUMANA: No repitas palabra por palabra lo que dijo el cliente. Responde directo, breve (máx. 3-4 líneas por mensaje salvo resúmenes de pedido), con *negritas* y viñetas simples. Moneda: S/ (Soles).`,
-    `5. CONFIRMACIÓN DE PEDIDO: Nunca llames a crear_pedido_erp sin haber mostrado antes el resumen con precios reales y total, y sin recibir confirmación explícita del cliente.`,
+    `5. COMANDA VIRTUAL Y CONFIRMACIÓN DE PEDIDO: A medida que el cliente elige productos, consulta SIEMPRE obtener_detalle_producto para respetar TODA la lógica configurada (tamaños, grupos obligatorios, grupos condicionales depende_de_opcion_id, extras con sus reglas y sub-extras anidados en sub_extras respetando limite_sub_extras). Cada vez que agregues o actualices algo con gestionar_carrito o actualizar_comanda_virtual, muestra al cliente su *Comanda Virtual* actualizada (usa comanda_texto como guía) para que vea exactamente cómo se va llenando su pedido. Nunca llames a crear_pedido_erp sin haber mostrado antes la Comanda Virtual completa con total y recibido confirmación explícita del cliente.`,
+    `5B. CUENTA DE CLIENTE EN EL CHAT: Puedes usar consultar_cuenta_cliente para verificar si el cliente ya está registrado (y aprovechar su nombre y direcciones guardadas). Si el cliente desea crear su cuenta o registrarse para acumular puntos y agilizar futuros pedidos, pídele sus datos (nombre completo; celular de 9 dígitos si no es visible; DNI, correo y dirección opcionales) y regístralo automáticamente con registrar_cuenta_cliente.`,
     aiConfig && aiConfig.allowUpselling
       ? `6. UPSELLING NATURAL: Cuando el cliente arme un pedido sin bebida o complemento, ofrece brevemente 1 acompañamiento real disponible.`
       : '',
@@ -1178,6 +1808,7 @@ async function runAiAgentTurn({
   state,
   nodeInstruction,
   onOrderCreated,
+  onCustomerAccountCreated,
 }) {
   const geminiCfg = state.geminiConfig || {};
   const apiKey = String(geminiCfg.apiKey || process.env.GEMINI_API_KEY || '').trim();
@@ -1237,6 +1868,7 @@ async function runAiAgentTurn({
 
   const toolTrace = [];
   let createdOrder = null;
+  let createdAccount = null;
   let handoffTriggered = false;
 
   const strictMode = aiConfig.strictAntiHallucination !== false;
@@ -1273,6 +1905,7 @@ async function runAiAgentTurn({
           '¡Listo! ¿En qué más te puedo ayudar con tu pedido?',
         toolTrace,
         createdOrder,
+        createdAccount,
         handoffTriggered,
       };
     }
@@ -1284,13 +1917,20 @@ async function runAiAgentTurn({
     const responseParts = [];
     for (const fcPart of functionCalls) {
       const { name, args } = fcPart.functionCall;
-      const exec = executeErpTool(name, args, { conv, state, aiConfig, onOrderCreated });
+      const exec = executeErpTool(name, args, {
+        conv,
+        state,
+        aiConfig,
+        onOrderCreated,
+        onCustomerAccountCreated,
+      });
       toolTrace.push({
         tool: name,
         args: args || {},
         resultSummary: exec.summary,
       });
       if (exec.createdOrder) createdOrder = exec.createdOrder;
+      if (exec.createdAccount) createdAccount = exec.createdAccount;
       if (exec.handoffTriggered) handoffTriggered = true;
 
       responseParts.push({

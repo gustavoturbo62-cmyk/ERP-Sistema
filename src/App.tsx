@@ -39,6 +39,8 @@ const loadHRProvider = () =>
   import('./context/HRContext').then(m => ({ default: m.HRProvider }));
 const loadInboxAppView = () =>
   import('./components/inbox/InboxAppView').then(m => ({ default: m.InboxAppView }));
+const loadWhatsAppWebviewMenu = () =>
+  import('./components/store/WhatsAppWebviewMenu').then(m => ({ default: m.WhatsAppWebviewMenu }));
 
 const MainLayout = lazyWithRetry(loadMainLayout);
 const LoginScreen = lazyWithRetry(loadLoginScreen);
@@ -51,6 +53,7 @@ const ReservationsLandingView = lazyWithRetry(loadReservationsLandingView);
 const InstallerWizardView = lazyWithRetry(loadInstallerWizardView);
 const LazyHRProvider = lazyWithRetry(loadHRProvider);
 const InboxAppView = lazyWithRetry(loadInboxAppView);
+const WhatsAppWebviewMenu = lazyWithRetry(loadWhatsAppWebviewMenu);
 
 /**
  * Dispara en paralelo la descarga del chunk JS correspondiente a la ruta inicial
@@ -79,6 +82,11 @@ export function preloadInitialRouteChunk(): void {
 
   if (path.startsWith('/pagar/') || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('payOrder'))) {
     void loadOrderPaymentPage();
+    return;
+  }
+
+  if (path.startsWith('/carta') || path.startsWith('/wa-menu')) {
+    void loadWhatsAppWebviewMenu();
     return;
   }
 
@@ -236,6 +244,16 @@ export function App() {
     (payOrderMatch ? decodeURIComponent(payOrderMatch[1]) : null) ||
     (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('payOrder') : null);
 
+  const isWebviewMenuRoute =
+    currentPath === '/carta' ||
+    currentPath.startsWith('/carta/') ||
+    currentPath === '/wa-menu' ||
+    currentPath.startsWith('/wa-menu/');
+  const webviewMenuSearch =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const webviewBranchId = webviewMenuSearch?.get('branch') || null;
+  const webviewPhone = webviewMenuSearch?.get('phone') || null;
+
   const customPageSlugMatch = currentPath.match(/^\/p\/([^/]+)\/?$/);
   const customPageSlug = customPageSlugMatch ? decodeURIComponent(customPageSlugMatch[1]) : null;
 
@@ -316,6 +334,11 @@ export function App() {
                           <OrderPaymentPage
                             orderId={payOrderId}
                             onNavigateHome={() => navigate('/')}
+                          />
+                        ) : isWebviewMenuRoute ? (
+                          <WhatsAppWebviewMenu
+                            initialBranchId={webviewBranchId}
+                            initialPhone={webviewPhone}
                           />
                         ) : customPageSlug ? (
                           <CustomPagePublicView

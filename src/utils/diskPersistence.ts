@@ -1478,6 +1478,12 @@ export async function initDiskPersistence(): Promise<void> {
             );
             return;
           }
+          if (rawParsed?.action === 'whatsapp_customer_created' && rawParsed?.account) {
+            window.dispatchEvent(
+              new CustomEvent('kh-sse-whatsapp-customer-created', { detail: rawParsed.account })
+            );
+            return;
+          }
           if (rawParsed?.action === 'whatsapp_message' && rawParsed?.conversation) {
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-message', { detail: rawParsed.conversation })

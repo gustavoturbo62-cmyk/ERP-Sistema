@@ -163,9 +163,86 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
     } catch {
-      // ignore quota errors
+      // noop
     }
   }, [accounts]);
+
+  // Escuchar cuentas creadas automáticamente por el Bot de WhatsApp (SSE o sync)
+  useEffect(() => {
+    const onBotCustomerCreated = (ev: Event) => {
+      const raw = (ev as CustomEvent<Partial<StoreCustomerAccount>>).detail;
+      if (!raw || !raw.id || !raw.fullName) return;
+      const nowIso = new Date().toISOString();
+      const incomingPhone = normalizeDigits(raw.phone || '');
+      const normalizedAccount: StoreCustomerAccount = {
+        id: raw.id,
+        fullName: raw.fullName,
+        dni: raw.dni || '',
+        phone: raw.phone || incomingPhone,
+        phoneVerified: raw.phoneVerified ?? true,
+        phoneVerifiedAt: raw.phoneVerifiedAt || nowIso,
+        email: raw.email || '',
+        password: raw.password || String(Math.floor(100000 + Math.random() * 900000)),
+        addresses: Array.isArray(raw.addresses) ? raw.addresses : [],
+        paymentMethods: Array.isArray(raw.paymentMethods) ? raw.paymentMethods : [],
+        orderIds: Array.isArray(raw.orderIds) ? raw.orderIds : [],
+        points: Number(raw.points || 0),
+        pointsHistory: Array.isArray(raw.pointsHistory) ? raw.pointsHistory : [],
+        createdAt: raw.createdAt || nowIso,
+        updatedAt: raw.updatedAt || nowIso,
+      };
+
+      let wasNew = false;
+      setAccounts((prev) => {
+        const idx = prev.findIndex(
+          (a) =>
+            a.id === normalizedAccount.id ||
+            (incomingPhone && normalizeDigits(a.phone) === incomingPhone)
+        );
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = {
+            ...next[idx],
+            fullName: normalizedAccount.fullName || next[idx].fullName,
+            dni: normalizedAccount.dni || next[idx].dni,
+            email: normalizedAccount.email || next[idx].email,
+            phoneVerified: true,
+            addresses:
+              normalizedAccount.addresses.length > 0 && next[idx].addresses.length === 0
+                ? normalizedAccount.addresses
+                : next[idx].addresses,
+            updatedAt: nowIso,
+          };
+          return next;
+        }
+        wasNew = true;
+        return [normalizedAccount, ...prev];
+      });
+
+      const primaryAddr = normalizedAccount.addresses[0];
+      upsertCustomer({
+        fullName: normalizedAccount.fullName,
+        dni: normalizedAccount.dni,
+        whatsapp: normalizedAccount.phone,
+        email: normalizedAccount.email,
+        address: primaryAddr?.streetAddress || '',
+        reference: primaryAddr?.reference || 'Registrado automáticamente desde Bot WhatsApp',
+        tenantId: activeTenant.id,
+      });
+
+      if (wasNew) {
+        dispatchToast(
+          'Nueva Cuenta Cliente (Bot)',
+          `${normalizedAccount.fullName} (${normalizedAccount.phone}) se registró automáticamente desde WhatsApp.`,
+          'success',
+          { scope: 'admin' }
+        );
+      }
+    };
+
+    window.addEventListener('kh-sse-whatsapp-customer-created', onBotCustomerCreated);
+    return () => window.removeEventListener('kh-sse-whatsapp-customer-created', onBotCustomerCreated);
+  }, [activeTenant.id, upsertCustomer, dispatchToast]);
 
   useEffect(() => {
     try {
