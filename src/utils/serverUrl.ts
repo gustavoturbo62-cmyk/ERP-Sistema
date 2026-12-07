@@ -3,7 +3,8 @@ const INBOX_SERVER_URL_KEY = 'kh_inbox_server_url_v1';
 let bridgeInstalled = false;
 
 export function isInboxAppMode(): boolean {
-  if (import.meta.env.VITE_APP_MODE === 'inbox') return true;
+  if (import.meta.env.MODE === 'inbox' || import.meta.env.VITE_APP_MODE === 'inbox') return true;
+  if (isNativeCapacitor()) return true;
   if (typeof window === 'undefined') return false;
   const path = window.location.pathname || '/';
   const hash = window.location.hash || '';

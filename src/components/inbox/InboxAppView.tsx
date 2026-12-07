@@ -443,7 +443,7 @@ export const InboxAppView: React.FC = () => {
                 {companyInfo?.commercialName || customization.appName || 'Bandeja'}
               </p>
               <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
-                Bandeja Omnicanal
+                Acceso Backend ERP
               </p>
             </div>
           </div>
@@ -633,7 +633,7 @@ export const InboxAppView: React.FC = () => {
                     Iniciar sesión
                   </h1>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Ingresa tu PIN del ERP para abrir la bandeja de mensajes
+                    Ingresa tu PIN del ERP para acceder a tu módulo
                   </p>
                 </div>
 
