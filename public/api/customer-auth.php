@@ -462,8 +462,9 @@ if ($action === 'sync_profile') {
         'addresses'      => is_array($incoming['addresses'] ?? null) ? $incoming['addresses'] : ($existing['addresses'] ?? []),
         'paymentMethods' => is_array($incoming['paymentMethods'] ?? null) ? $incoming['paymentMethods'] : ($existing['paymentMethods'] ?? []),
         'orderIds'       => is_array($incoming['orderIds'] ?? null) ? $incoming['orderIds'] : ($existing['orderIds'] ?? []),
-        'points'         => isset($incoming['points']) && is_numeric($incoming['points']) ? max(0, (int)$incoming['points']) : (int)($existing['points'] ?? 0),
-        'pointsHistory'  => is_array($incoming['pointsHistory'] ?? null) ? $incoming['pointsHistory'] : ($existing['pointsHistory'] ?? []),
+        // Seguridad: los puntos e historial de fidelización jamás se aceptan directamente del cliente
+        'points'         => (int)($existing['points'] ?? 0),
+        'pointsHistory'  => is_array($existing['pointsHistory'] ?? null) ? $existing['pointsHistory'] : [],
         'password'       => (string)($existing['password'] ?? ''), // Nunca sobrescribir hash desde sync_profile
         'updatedAt'      => gmdate('c'),
     ]);

@@ -258,6 +258,151 @@ function sanitizeHrForPublic(string $json): string {
     return json_encode($publicPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
 }
 
+/**
+ * Oculta PII (teléfono, dirección, email, DNI) de pedidos a visitantes anónimos sin sesión ERP.
+ * Mantiene campos operativos necesarios para tracking público y enlace /pagar/:orderId.
+ */
+function sanitizeOrdersForPublic(string $json): string {
+    $orders = json_decode($json, true);
+    if (!is_array($orders)) return $json;
+    foreach ($orders as &$ord) {
+        if (!is_array($ord)) continue;
+        if (!empty($ord['customerPhone'])) {
+            $d = preg_replace('/\D+/', '', (string)$ord['customerPhone']);
+            $ord['customerPhone'] = strlen($d) >= 4 ? ('***' . substr($d, -3)) : '';
+        }
+        if (!empty($ord['deliveryAddress'])) {
+            $ord['deliveryAddress'] = '';
+        }
+        if (!empty($ord['customerEmail'])) {
+            $ord['customerEmail'] = '';
+        }
+        if (!empty($ord['customerDni'])) {
+            $ord['customerDni'] = '';
+        }
+        if (!empty($ord['deliveryReference'])) {
+            $ord['deliveryReference'] = '';
+        }
+    }
+    unset($ord);
+    return json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+}
+
+/** Registra una referencia de pago real verificada en servidor (Culqi/Yape) para impedir pagos falsificados. */
+function khRecordVerifiedPayment(PDO $pdo, string $reference, int $amountCents): void {
+    if ($reference === '' || $amountCents <= 0) return;
+    $raw = kvGet($pdo, 'kh_verified_payments_v1');
+    $list = $raw ? json_decode($raw, true) : [];
+    if (!is_array($list)) $list = [];
+    $list[$reference] = [
+        'amountCents' => $amountCents,
+        'ts'          => time(),
+    ];
+    // Conservar solo pagos verificados de los últimos 7 días (máx. 500)
+    $cutoff = time() - (86400 * 7);
+    foreach ($list as $ref => $meta) {
+        if (!is_array($meta) || (int)($meta['ts'] ?? 0) < $cutoff) {
+            unset($list[$ref]);
+        }
+    }
+    if (count($list) > 500) {
+        $list = array_slice($list, -500, 500, true);
+    }
+    kvSet($pdo, 'kh_verified_payments_v1', json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+}
+
+/** Verifica si una referencia de pago fue realmente cobrada por el servidor PHP. */
+function khIsVerifiedPayment(PDO $pdo, string $reference, float $expectedTotalSoles = 0.0): bool {
+    if ($reference === '') return false;
+    $raw = kvGet($pdo, 'kh_verified_payments_v1');
+    $list = $raw ? json_decode($raw, true) : [];
+    if (!is_array($list) || !isset($list[$reference]) || !is_array($list[$reference])) return false;
+    $paidCents = (int)($list[$reference]['amountCents'] ?? 0);
+    if ($paidCents <= 0) return false;
+    if ($expectedTotalSoles > 0) {
+        $expectedCents = (int)round($expectedTotalSoles * 100);
+        // Tolerancia de S/ 0.10 por redondeos
+        if ($paidCents + 10 < $expectedCents) return false;
+    }
+    return true;
+}
+
+/**
+ * Recalcula precios y cantidades de un pedido público contra el catálogo real del servidor (`kh_catalog_products`).
+ * Evita manipulación de precios (ej. S/ 0.00), cantidades negativas (-1) o descuentos ilimitados desde el navegador.
+ */
+function khValidatePublicOrderPricing(PDO $pdo, array $items, float $clientDeliveryFee = 0.0, float $clientDiscount = 0.0): array {
+    $catalogRaw = kvGet($pdo, 'kh_catalog_products');
+    $catalog = $catalogRaw ? json_decode($catalogRaw, true) : [];
+    $catalogMap = [];
+    if (is_array($catalog)) {
+        foreach ($catalog as $prod) {
+            if (is_array($prod) && !empty($prod['id'])) {
+                $catalogMap[(string)$prod['id']] = $prod;
+            }
+        }
+    }
+
+    $sanitizedItems = [];
+    $subtotal = 0.0;
+    foreach (array_slice($items, 0, 100) as $it) {
+        if (!is_array($it)) continue;
+        $qty = (int)($it['quantity'] ?? 1);
+        if ($qty < 1) $qty = 1;
+        if ($qty > 50) $qty = 50;
+
+        $prodId = (string)($it['productId'] ?? $it['id'] ?? 'prod-0');
+        $clientUnit = max(0.0, (float)($it['unitPrice'] ?? $it['price'] ?? 0));
+
+        // Calcular precio mínimo autoritativo desde el catálogo del servidor
+        $minCatalogPrice = 0.0;
+        if (isset($catalogMap[$prodId])) {
+            $p = $catalogMap[$prodId];
+            $candidates = [];
+            if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) {
+                $candidates[] = (float)$p['price'];
+            }
+            if (isset($p['promoPrice']) && is_numeric($p['promoPrice']) && (float)$p['promoPrice'] > 0) {
+                $candidates[] = (float)$p['promoPrice'];
+            }
+            if (!empty($p['sizes']) && is_array($p['sizes'])) {
+                foreach ($p['sizes'] as $sz) {
+                    if (is_array($sz) && isset($sz['price']) && is_numeric($sz['price']) && (float)$sz['price'] > 0) {
+                        $candidates[] = (float)$sz['price'];
+                    }
+                }
+            }
+            if (!empty($candidates)) {
+                $minCatalogPrice = min($candidates);
+            }
+        }
+
+        $unitPrice = max($clientUnit, $minCatalogPrice);
+        $lineTotal = round($unitPrice * $qty, 2);
+        $subtotal += $lineTotal;
+
+        $it['quantity'] = $qty;
+        $it['unitPrice'] = round($unitPrice, 2);
+        $it['price'] = round($unitPrice, 2);
+        $it['totalPrice'] = $lineTotal;
+        $sanitizedItems[] = $it;
+    }
+
+    $subtotal = round($subtotal, 2);
+    $deliveryFee = max(0.0, round($clientDeliveryFee, 2));
+    // Tope de seguridad para descuentos no validados en servidor (nunca permitir totales negativos ni descuento > subtotal)
+    $discount = max(0.0, min(round($clientDiscount, 2), $subtotal));
+    $total = round(max(0.0, $subtotal + $deliveryFee - $discount), 2);
+
+    return [
+        'items'       => $sanitizedItems,
+        'subtotal'    => $subtotal,
+        'deliveryFee' => $deliveryFee,
+        'discount'    => $discount,
+        'total'       => $total,
+    ];
+}
+
 // ----------------------------- Tokens -----------------------------
 
 function tokenSecret(): string {
@@ -409,9 +554,23 @@ function kvGetOrdersClean(PDO $pdo): ?string {
 function externalizeDataUri(string $value): string {
     if (strlen($value) < 2000 || strncmp($value, 'data:image/', 11) !== 0) return $value;
     if (!preg_match('#^data:image/(png|jpe?g|webp|gif);base64,(.+)$#s', $value, $m)) return $value;
-    $ext = $m[1] === 'jpeg' ? 'jpg' : $m[1];
+    // Límite de 5 MB en binario decodificado (~6.8 MB base64)
+    if (strlen($m[2]) > 7 * 1024 * 1024) return $value;
     $bin = base64_decode($m[2], true);
-    if ($bin === false || $bin === '') return $value;
+    if ($bin === false || $bin === '' || strlen($bin) > 5 * 1024 * 1024) return $value;
+
+    // Validar magic bytes reales de imagen (evita guardar payloads arbitrarios con extensión .png/.jpg)
+    $imgInfo = @getimagesizefromstring($bin);
+    if (!is_array($imgInfo) || empty($imgInfo['mime'])) return $value;
+    $mimeToExt = [
+        'image/png'  => 'png',
+        'image/jpeg' => 'jpg',
+        'image/webp' => 'webp',
+        'image/gif'  => 'gif',
+    ];
+    if (!isset($mimeToExt[$imgInfo['mime']])) return $value;
+    $ext = $mimeToExt[$imgInfo['mime']];
+
     $dir = dirname(__DIR__) . '/uploads';
     if (!is_dir($dir) && !@mkdir($dir, 0755, true)) return $value;
     $name = 'kh-' . sha1($bin) . '.' . $ext;

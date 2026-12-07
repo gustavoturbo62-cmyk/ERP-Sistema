@@ -452,6 +452,17 @@ if ($action === 'upload-branding') {
         ], 400);
     }
 
+    // Seguridad XSS: bloquear SVGs con scripts, foreignObject o manejadores de eventos embebidos
+    if ($detectedMime === 'image/svg+xml') {
+        $svgRaw = (string)@file_get_contents($tmpPath);
+        if (preg_match('/<\s*(script|foreignObject|iframe|object|embed)\b|on[a-z]+\s*=|javascript\s*:/i', $svgRaw) === 1) {
+            jsonOut([
+                'success' => false,
+                'error'   => 'El archivo SVG contiene elementos activos no permitidos por seguridad.',
+            ], 400);
+        }
+    }
+
     if (!is_dir(BRANDING_UPLOAD_DIR)) {
         if (!@mkdir(BRANDING_UPLOAD_DIR, 0755, true) && !is_dir(BRANDING_UPLOAD_DIR)) {
             jsonOut(['success' => false, 'error' => 'No se pudo crear la carpeta public/uploads/branding/.'], 500);

@@ -60,6 +60,20 @@
   ExpiresByType application/javascript "access plus 1 year"
 </IfModule>
 
+# Cabeceras de seguridad globales
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=(self)"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+</IfModule>
+
+# Nunca ejecutar scripts PHP dentro de carpetas de archivos subidos
+<IfModule mod_rewrite.c>
+  RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar|cgi|pl|py|sh)$ - [F,L,NC]
+</IfModule>
+
 # Nunca servir credenciales, bloqueos de instalación ni librerias internas
 <FilesMatch "^(config\.local\.php|config\.local\.example\.php|config\.php|storage-lib\.php|\.token_secret\.php|install\.lock|config\.json)$">
   Require all denied

@@ -164,8 +164,9 @@ function showCulqiProcessingOverlay(opts: {
     animation: 'khCulqiSpin 750ms linear infinite',
   });
 
+  const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : '#f97316';
   const lock = document.createElement('span');
-  lock.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+  lock.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${safeAccent}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
   spinnerWrap.appendChild(ring);
   spinnerWrap.appendChild(lock);
 
@@ -832,9 +833,17 @@ export async function chargeSavedCulqiCard(params: {
     });
     try {
       const chargeEndpoint = params.config?.backendChargeEndpoint?.trim() || '/api/culqi-pay.php';
+      const customerToken =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('kh_store_customer_token_v1') || ''
+          : '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (customerToken) {
+        headers['X-Customer-Token'] = customerToken;
+      }
       const resp = await fetch(chargeEndpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           mode: 'charge_saved',
           amountCents,

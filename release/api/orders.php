@@ -213,14 +213,34 @@ switch ($method) {
         }
 
         // Sin token ERP solo se permite registrar pedidos nuevos del storefront público ('online' / 'recibido')
+        // con precios recalculados en servidor y sin aceptar payment_status='pagado' sin cobro verificado.
+        $validatedItems = is_array($input['items'] ?? null) ? $input['items'] : [];
         if ($admin === null) {
             if ($channel !== 'online' || $status !== 'recibido') {
                 sendResponse(['success' => false, 'error' => 'No autorizado'], 401);
+            }
+            if (empty($validatedItems)) {
+                sendResponse(['success' => false, 'error' => 'El pedido debe contener al menos un producto válido'], 400);
             }
             $existsStmt = $pdo->prepare("SELECT 1 FROM orders WHERE id = :id LIMIT 1");
             $existsStmt->execute([':id' => $orderId]);
             if ($existsStmt->fetchColumn() !== false) {
                 sendResponse(['success' => false, 'error' => 'No autorizado para modificar pedido existente'], 401);
+            }
+
+            $clientDeliveryFee = isset($input['order']['deliveryFee']) ? (float)$input['order']['deliveryFee'] : 0.0;
+            $clientDiscount = isset($input['order']['discount']) ? (float)$input['order']['discount'] : 0.0;
+            $pricing = khValidatePublicOrderPricing($pdo, $validatedItems, $clientDeliveryFee, $clientDiscount);
+            if (empty($pricing['items'])) {
+                sendResponse(['success' => false, 'error' => 'Productos del pedido inválidos'], 400);
+            }
+            $validatedItems = $pricing['items'];
+            $total = $pricing['total'];
+
+            // Nunca confiar en payment_status='pagado' enviado por cliente sin referencia verificada por el servidor
+            $culqiRef = trim((string)($input['order']['culqiReference'] ?? $input['culqi_reference'] ?? ''));
+            if ($paymentStatus === 'pagado' && !khIsVerifiedPayment($pdo, $culqiRef, $total)) {
+                $paymentStatus = 'pendiente';
             }
         }
 
@@ -277,20 +297,20 @@ switch ($method) {
                 ]);
             }
 
-            if (isset($input['items']) && is_array($input['items'])) {
+            if (!empty($validatedItems)) {
                 $itemStmt = $pdo->prepare("
                     INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, total_price)
                     VALUES (:order_id, :product_id, :product_name, :quantity, :unit_price, :total_price)
                 ");
-                foreach (array_slice($input['items'], 0, 200) as $it) {
+                foreach (array_slice($validatedItems, 0, 200) as $it) {
                     if (!is_array($it)) continue;
-                    $qty = max(1, intval($it['quantity'] ?? 1));
-                    $unitPrice = max(0.0, floatval($it['price'] ?? 0));
-                    $totalPrice = isset($it['totalPrice']) ? max(0.0, floatval($it['totalPrice'])) : ($unitPrice * $qty);
+                    $qty = max(1, min(50, intval($it['quantity'] ?? 1)));
+                    $unitPrice = max(0.0, floatval($it['unitPrice'] ?? $it['price'] ?? 0));
+                    $totalPrice = isset($it['totalPrice']) ? max(0.0, floatval($it['totalPrice'])) : round($unitPrice * $qty, 2);
                     $itemStmt->execute([
                         ':order_id'     => $orderId,
-                        ':product_id'   => substr((string)($it['id'] ?? 'prod-0'), 0, 64),
-                        ':product_name' => substr((string)($it['name'] ?? 'Producto'), 0, 160),
+                        ':product_id'   => substr((string)($it['productId'] ?? $it['id'] ?? 'prod-0'), 0, 64),
+                        ':product_name' => substr((string)($it['productName'] ?? $it['name'] ?? 'Producto'), 0, 160),
                         ':quantity'     => $qty,
                         ':unit_price'   => $unitPrice,
                         ':total_price'  => $totalPrice,
@@ -313,18 +333,18 @@ switch ($method) {
                 'paymentMethod'   => $paymentMethod,
                 'paymentStatus'   => $paymentStatus,
                 'items'           => array_map(function ($it) {
-                    $qty = max(1, intval($it['quantity'] ?? 1));
-                    $unit = max(0.0, floatval($it['price'] ?? 0));
+                    $qty = max(1, min(50, intval($it['quantity'] ?? 1)));
+                    $unit = max(0.0, floatval($it['unitPrice'] ?? $it['price'] ?? 0));
                     return [
                         'itemId'       => 'item-' . uniqid(),
-                        'productId'    => (string)($it['id'] ?? 'prod-0'),
-                        'productName'  => (string)($it['name'] ?? 'Producto'),
+                        'productId'    => (string)($it['productId'] ?? $it['id'] ?? 'prod-0'),
+                        'productName'  => (string)($it['productName'] ?? $it['name'] ?? 'Producto'),
                         'productImage' => '',
                         'quantity'     => $qty,
                         'unitPrice'    => $unit,
-                        'totalPrice'   => isset($it['totalPrice']) ? max(0.0, floatval($it['totalPrice'])) : ($unit * $qty),
+                        'totalPrice'   => isset($it['totalPrice']) ? max(0.0, floatval($it['totalPrice'])) : round($unit * $qty, 2),
                     ];
-                }, is_array($input['items'] ?? null) ? array_slice($input['items'], 0, 200) : []),
+                }, array_slice($validatedItems, 0, 200)),
                 'subtotal'        => $total,
                 'deliveryFee'     => 0,
                 'discount'        => 0,
@@ -336,6 +356,14 @@ switch ($method) {
             if ($admin === null) {
                 $kvOrder['channel'] = 'online';
                 $kvOrder['status'] = 'recibido';
+                $kvOrder['paymentStatus'] = $paymentStatus;
+                $kvOrder['total'] = $total;
+                if (isset($pricing)) {
+                    $kvOrder['subtotal'] = $pricing['subtotal'];
+                    $kvOrder['deliveryFee'] = $pricing['deliveryFee'];
+                    $kvOrder['discount'] = $pricing['discount'];
+                    $kvOrder['items'] = $pricing['items'];
+                }
             }
             mergeOrderIntoKvStorage($pdo, $kvOrder);
 

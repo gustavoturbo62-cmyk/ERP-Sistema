@@ -34,6 +34,7 @@ function readableFor(string $k, bool $isAuth): bool {
 function valueFor(string $k, string $v, bool $isAuth): string {
     if (!$isAuth && $k === KH_SETTINGS_KEY) return sanitizeSettingsForPublic($v);
     if (!$isAuth && $k === 'gastro_erp_hr_v1') return sanitizeHrForPublic($v);
+    if (!$isAuth && $k === 'kh_orders_list') return sanitizeOrdersForPublic($v);
     return $v;
 }
 
@@ -341,6 +342,31 @@ if ($method === 'POST' || $method === 'DELETE') {
                 $id = (string)$ord['id'];
 
                 if (!isset($orderMap[$id])) {
+                    if ($admin === null) {
+                        // Visitante público: solo puede crear pedidos online nuevos en estado 'recibido' con precios validados
+                        if (($ord['channel'] ?? 'online') !== 'online') continue;
+                        $ord['channel'] = 'online';
+                        $ord['status'] = 'recibido';
+                        if (isset($ord['items']) && is_array($ord['items']) && !empty($ord['items'])) {
+                            $pCheck = khValidatePublicOrderPricing(
+                                $pdo,
+                                $ord['items'],
+                                (float)($ord['deliveryFee'] ?? 0),
+                                (float)($ord['discount'] ?? 0)
+                            );
+                            $ord['items'] = $pCheck['items'];
+                            $ord['subtotal'] = $pCheck['subtotal'];
+                            $ord['deliveryFee'] = $pCheck['deliveryFee'];
+                            $ord['discount'] = $pCheck['discount'];
+                            $ord['total'] = $pCheck['total'];
+                        } else {
+                            continue;
+                        }
+                        $culqiRef = trim((string)($ord['culqiReference'] ?? ''));
+                        if (($ord['paymentStatus'] ?? 'pendiente') === 'pagado' && !khIsVerifiedPayment($pdo, $culqiRef, (float)$ord['total'])) {
+                            $ord['paymentStatus'] = 'pendiente';
+                        }
+                    }
                     $numStr = (string)($ord['orderNumber'] ?? '');
                     if ($numStr !== '' && isset($usedOrderNumbers[$numStr]) && $usedOrderNumbers[$numStr] !== $id) {
                         $maxOrderNum++;
@@ -353,6 +379,11 @@ if ($method === 'POST' || $method === 'DELETE') {
                         $usedOrderNumbers[(string)$ord['orderNumber']] = $id;
                     }
                     $orderMap[$id] = $ord;
+                    continue;
+                }
+
+                // Seguridad: un visitante anónimo JAMÁS puede modificar, cancelar ni marcar como pagado un pedido existente
+                if ($admin === null) {
                     continue;
                 }
 
@@ -466,14 +497,10 @@ if ($method === 'POST' || $method === 'DELETE') {
             foreach ($incoming as $c) {
                 if (!is_array($c) || !isset($c['id'])) continue;
                 $cid = (string)$c['id'];
+                // Seguridad: visitantes anónimos solo pueden anexar clientes nuevos con 0 puntos; jamás sobrescribir existentes
                 if (!isset($custMap[$cid])) {
+                    $c['loyaltyPoints'] = 0;
                     $custMap[$cid] = $c;
-                } else {
-                    $prevTs = strtotime((string)($custMap[$cid]['updatedAt'] ?? '')) ?: 0;
-                    $nextTs = strtotime((string)($c['updatedAt'] ?? '')) ?: 0;
-                    if ($nextTs >= $prevTs) {
-                        $custMap[$cid] = $c;
-                    }
                 }
             }
             $data = json_encode(array_values($custMap), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

@@ -30,6 +30,16 @@ if (!is_array($payload)) {
 // MODO 0: REGISTRAR PEDIDO DE WHATSAPP EN MYSQL PARA /pagar/<orderId>
 // =========================================================================
 if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
+    $reqTok = requestToken();
+    $realtimeSecret = defined('ERP_REALTIME_SECRET')
+        ? (string)ERP_REALTIME_SECRET
+        : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
+    $isAuthorized = ($reqTok !== '' && verifyToken($reqTok) !== null)
+        || ($realtimeSecret !== '' && $reqTok !== '' && hash_equals($realtimeSecret, $reqTok));
+    if (!$isAuthorized) {
+        sendResponse(['ok' => false, 'error' => 'No autorizado para registrar pedidos WhatsApp'], 401);
+    }
+
     $newOrd = is_array($payload['order'] ?? null) ? $payload['order'] : null;
     if (!$newOrd || empty($newOrd['id']) || empty($newOrd['orderNumber'])) {
         sendResponse(['ok' => false, 'error' => 'Pedido invalido'], 400);
@@ -64,12 +74,28 @@ if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
 // =========================================================================
 if (isset($_GET['action']) && $_GET['action'] === 'notify_store_order') {
     $ord = is_array($payload['order'] ?? null) ? $payload['order'] : null;
-    if (!$ord || empty($ord['customerPhone'])) {
-        sendResponse(['ok' => false, 'error' => 'Pedido o telefono faltante'], 400);
+    $ordId = is_array($ord) ? trim((string)($ord['id'] ?? '')) : '';
+    if ($ordId === '') {
+        sendResponse(['ok' => false, 'error' => 'ID de pedido faltante'], 400);
     }
-    $ref = trim((string)($payload['ref'] ?? ($ord['culqiReference'] ?? 'TIENDA-ONLINE')));
+    // Verificar que el pedido realmente exista en el servidor (evita abuso como relay de spam por WhatsApp)
+    $rawList = kvGet($pdo, 'kh_orders_list');
+    $ordersList = $rawList ? json_decode($rawList, true) : [];
+    $serverOrd = null;
+    if (is_array($ordersList)) {
+        foreach ($ordersList as $existing) {
+            if (is_array($existing) && (string)($existing['id'] ?? '') === $ordId) {
+                $serverOrd = $existing;
+                break;
+            }
+        }
+    }
+    if ($serverOrd === null || empty($serverOrd['customerPhone'])) {
+        sendResponse(['ok' => false, 'error' => 'Pedido no encontrado en servidor'], 404);
+    }
+    $ref = trim((string)($serverOrd['culqiReference'] ?? 'TIENDA-ONLINE'));
     if ($ref === '') $ref = 'TIENDA-ONLINE';
-    notifyWhatsAppOrderPaid($pdo, $ord, $ref);
+    notifyWhatsAppOrderPaid($pdo, $serverOrd, $ref);
     sendResponse(['ok' => true, 'notified' => true]);
 }
 
@@ -579,6 +605,8 @@ if (($payload['mode'] ?? '') === 'yape_charge') {
         ], (int)($charge['httpCode'] ?? 402));
     }
 
+    khRecordVerifiedPayment($pdo, (string)$charge['chargeId'], $amountCents);
+
     $emailSent = sendPaymentConfirmationEmail(
         $settings,
         $email,
@@ -808,6 +836,8 @@ if (($payload['mode'] ?? '') === 'direct') {
         ], (int)($charge['httpCode'] ?? 402));
     }
 
+    khRecordVerifiedPayment($pdo, (string)$charge['chargeId'], $amountCents);
+
     $emailSent = sendPaymentConfirmationEmail(
         $settings,
         $email,
@@ -966,6 +996,21 @@ if (($payload['mode'] ?? '') === 'save_card') {
 // MODO 1D: COBRO ONE-CLICK CON TARJETA GUARDADA (source_id = crd_...)
 // =========================================================================
 if (($payload['mode'] ?? '') === 'charge_saved') {
+    // Seguridad IDOR: exigir sesión autenticada de cliente y comprobar que la tarjeta `crd_...` le pertenezca
+    $custTok = trim((string)($_SERVER['HTTP_X_CUSTOMER_TOKEN'] ?? $_SERVER['REDIRECT_HTTP_X_CUSTOMER_TOKEN'] ?? ''));
+    if ($custTok === '' && function_exists('getallheaders')) {
+        foreach ((array)getallheaders() as $hk => $hv) {
+            if (strtolower((string)$hk) === 'x-customer-token' && trim((string)$hv) !== '') {
+                $custTok = trim((string)$hv);
+                break;
+            }
+        }
+    }
+    $custClaims = $custTok !== '' ? verifyToken($custTok) : null;
+    if (!$custClaims || ($custClaims['role'] ?? '') !== 'customer' || empty($custClaims['sub'])) {
+        sendResponse(['ok' => false, 'error' => 'Debes iniciar sesión para pagar con una tarjeta guardada.'], 401);
+    }
+
     $sourceId = trim((string)($payload['sourceId'] ?? $payload['cardId'] ?? ''));
     $amountCents = (int)($payload['amountCents'] ?? $payload['amount'] ?? 0);
     $email = trim((string)($payload['email'] ?? 'cliente@pizzakhalessi.com'));
@@ -976,6 +1021,28 @@ if (($payload['mode'] ?? '') === 'charge_saved') {
     if ($sourceId === '' || strpos($sourceId, 'crd_') !== 0) {
         sendResponse(['ok' => false, 'error' => 'Identificador de tarjeta guardada inválido.'], 400);
     }
+
+    // Verificar propiedad de la tarjeta en la cuenta del cliente autenticado
+    $accRaw = kvGet($pdo, 'kh_store_customer_accounts_v1');
+    $accountsList = $accRaw ? json_decode($accRaw, true) : [];
+    $ownsCard = false;
+    if (is_array($accountsList)) {
+        foreach ($accountsList as $acc) {
+            if (!is_array($acc) || (string)($acc['id'] ?? '') !== (string)$custClaims['sub']) continue;
+            $methods = is_array($acc['paymentMethods'] ?? null) ? $acc['paymentMethods'] : [];
+            foreach ($methods as $pm) {
+                if (is_array($pm) && trim((string)($pm['culqiCardId'] ?? '')) === $sourceId) {
+                    $ownsCard = true;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    if (!$ownsCard) {
+        sendResponse(['ok' => false, 'error' => 'Esta tarjeta no pertenece a tu cuenta autenticada.'], 403);
+    }
+
     if ($amountCents < 100) {
         sendResponse(['ok' => false, 'error' => 'El monto mínimo para cobrar con Culqi es S/ 1.00.'], 400);
     }
@@ -1004,6 +1071,8 @@ if (($payload['mode'] ?? '') === 'charge_saved') {
             'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo con tu tarjeta guardada.'),
         ], (int)($charge['httpCode'] ?? 402));
     }
+
+    khRecordVerifiedPayment($pdo, (string)$charge['chargeId'], $amountCents);
 
     $emailSent = sendPaymentConfirmationEmail(
         $settings,

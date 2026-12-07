@@ -291,6 +291,19 @@ export function computeInboxAnalytics(
 export function exportConversationToPdf(conv: WhatsAppConversation, brandName: string): void {
   const win = window.open('', '_blank', 'width=820,height=900');
   if (!win) return;
+  const escapeHtml = (value: string): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeCustomerName = escapeHtml(conv.customerName);
+  const safeCustomerPhone = escapeHtml(conv.customerPhone);
+  const safeBrandName = escapeHtml(brandName);
+  const safeChannel = escapeHtml(conv.channel.toUpperCase());
+
   const rows = conv.messages
     .map(
       (m) => `
@@ -298,12 +311,10 @@ export function exportConversationToPdf(conv: WhatsAppConversation, brandName: s
         m.sender === 'customer' ? '#f4f4f5' : '#ecfdf5'
       };border:1px solid #e4e4e7;">
         <div style="font-size:11px;color:#52525b;margin-bottom:4px;">
-          <strong>${m.sender === 'customer' ? conv.customerName : m.senderName || 'Bot/Asesor'}</strong>
-          · ${new Date(m.timestamp).toLocaleString()}
+          <strong>${m.sender === 'customer' ? safeCustomerName : escapeHtml(m.senderName || 'Bot/Asesor')}</strong>
+          · ${escapeHtml(new Date(m.timestamp).toLocaleString())}
         </div>
-        <div style="font-size:13px;white-space:pre-wrap;color:#18181b;">${m.text
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')}</div>
+        <div style="font-size:13px;white-space:pre-wrap;color:#18181b;">${escapeHtml(m.text)}</div>
       </div>`
     )
     .join('');
@@ -313,12 +324,12 @@ export function exportConversationToPdf(conv: WhatsAppConversation, brandName: s
     <html lang="es">
       <head>
         <meta charset="utf-8" />
-        <title>Historial ${conv.customerName} - ${brandName}</title>
+        <title>Historial ${safeCustomerName} - ${safeBrandName}</title>
       </head>
       <body style="font-family:system-ui,sans-serif;padding:24px;color:#18181b;">
-        <h2 style="margin:0 0 4px;">${brandName} — Historial de Conversación</h2>
+        <h2 style="margin:0 0 4px;">${safeBrandName} — Historial de Conversación</h2>
         <p style="margin:0 0 16px;font-size:12px;color:#52525b;">
-          Cliente: <strong>${conv.customerName}</strong> (${conv.customerPhone}) · Canal: ${conv.channel.toUpperCase()} · Exportado: ${new Date().toLocaleString()}
+          Cliente: <strong>${safeCustomerName}</strong> (${safeCustomerPhone}) · Canal: ${safeChannel} · Exportado: ${escapeHtml(new Date().toLocaleString())}
         </p>
         ${rows}
         <script>window.onload = function() { window.print(); };</script>
