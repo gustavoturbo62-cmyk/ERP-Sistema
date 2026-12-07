@@ -1043,22 +1043,66 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
   return parts.filter(Boolean).join('\n\n');
 }
 
+const discoveredModelsCache = new Map(); // apiKeyPrefix -> { ts, models }
+
+async function discoverAvailableGeminiModels(apiKey) {
+  const cacheKey = String(apiKey || '').slice(-12);
+  const cached = discoveredModelsCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
+    return cached.models;
+  }
+  try {
+    const resp = await fetch(`${GEMINI_API_BASE}?key=${encodeURIComponent(apiKey)}`);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !Array.isArray(data.models)) return [];
+    const usable = data.models
+      .filter((m) => {
+        const name = String(m.name || '').replace(/^models\//, '');
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (!methods.includes('generateContent')) return false;
+        if (!/^gemini-/i.test(name)) return false;
+        if (/(embedding|imagen|veo|tts|audio|robotics|computer-use|aqa|vision)/i.test(name)) return false;
+        return true;
+      })
+      .map((m) => String(m.name || '').replace(/^models\//, ''));
+
+    // Priorizar modelos flash más recientes (3.x > 2.5 > otros) y evitar deprecated 1.5/2.0
+    const score = (name) => {
+      let s = 0;
+      if (/^gemini-3/i.test(name)) s += 100;
+      else if (/^gemini-2\.5/i.test(name)) s += 70;
+      else if (/^gemini-2\.0/i.test(name)) s += 30;
+      if (/flash/i.test(name)) s += 20;
+      if (/lite/i.test(name)) s -= 5;
+      if (/exp|preview/i.test(name)) s -= 3;
+      return s;
+    };
+    const sorted = usable.sort((a, b) => score(b) - score(a));
+    discoveredModelsCache.set(cacheKey, { ts: Date.now(), models: sorted });
+    return sorted;
+  } catch {
+    return [];
+  }
+}
+
 async function callGeminiRest({ apiKey, model, systemInstruction, contents, temperature, tools, maxOutputTokens }) {
   const rawModel = String(model || 'gemini-3.8-flash').trim();
   const primaryModel =
-    !rawModel || /^gemini-(1\.5|2\.0)-/i.test(rawModel)
+    !rawModel || /^gemini-(1\.5|2\.0)-|^gemini-2\.5-pro/i.test(rawModel)
       ? 'gemini-3.8-flash'
       : rawModel;
 
-  // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) de Google Gemini
+  // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) o modelos retirados (404)
   const fallbackModels = Array.from(
-    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-pro'])
+    new Set([primaryModel, 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])
   );
 
   const activeTools = Array.isArray(tools) ? tools : TOOL_DECLARATIONS;
+  const attempted = new Set();
+  const attemptErrors = [];
 
-  let lastError = null;
-  for (const candidateModel of fallbackModels) {
+  const tryCandidate = async (candidateModel) => {
+    attempted.add(candidateModel);
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const bodyObj = {
       systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -1079,22 +1123,37 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
 
     const data = await resp.json().catch(() => ({}));
     if (resp.ok) {
-      return data;
+      return { ok: true, data };
     }
 
     const errMsg = data?.error?.message || `Gemini HTTP ${resp.status}`;
-    lastError = new Error(errMsg);
-    const isTransientCapacity =
+    attemptErrors.push(`[${candidateModel}] ${errMsg}`);
+    const isTransientOrDeprecated =
       resp.status === 503 ||
       resp.status === 429 ||
       resp.status === 404 ||
-      /high demand|overloaded|unavailable|no longer available/i.test(errMsg);
-    if (!isTransientCapacity) {
-      throw lastError;
-    }
+      /high demand|overloaded|unavailable|no longer available|not found/i.test(errMsg);
+    return { ok: false, error: new Error(errMsg), retryable: isTransientOrDeprecated };
+  };
+
+  let lastError = null;
+  for (const candidateModel of fallbackModels) {
+    const res = await tryCandidate(candidateModel);
+    if (res.ok) return res.data;
+    lastError = res.error;
+    if (!res.retryable) throw lastError;
   }
 
-  throw lastError || new Error('Gemini no disponible temporalmente');
+  // Auto-descubrir modelos activos disponibles para esta API Key si los candidatos estáticos fallaron
+  const discovered = await discoverAvailableGeminiModels(apiKey);
+  for (const candidateModel of discovered.filter((m) => !attempted.has(m)).slice(0, 3)) {
+    const res = await tryCandidate(candidateModel);
+    if (res.ok) return res.data;
+    lastError = res.error;
+    if (!res.retryable) throw lastError;
+  }
+
+  throw new Error(attemptErrors[0] || lastError?.message || 'Gemini no disponible temporalmente');
 }
 
 async function runAiAgentTurn({

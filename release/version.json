@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207154805",
-  "builtAt": "2026-12-07T15:48:05.337Z",
-  "commitSha": "ad66cf9",
-  "message": "feat(kiosk): constructor en vivo con video/slider y blindaje de usuarios en actualización GitHub",
+  "buildId": "20261207155234",
+  "builtAt": "2026-12-07T15:52:34.155Z",
+  "commitSha": "342d212",
+  "message": "feat(whatsapp-ai): release 20261207154805 - chat entrenador conversacional, detalle de sub-opciones, info de empresa y correccion en vivo",
   "totalFiles": 142,
-  "manifestSha256": "59c81c9d99a52df319230fa261faf33aa99964c43ab23b68e14d4a7a3c80e05e"
+  "manifestSha256": "1f1e5d7d9372795788032a0bdc96012136f52b6bce96413d51770738dd6a96a1"
 }

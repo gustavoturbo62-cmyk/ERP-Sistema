@@ -799,7 +799,7 @@ export async function syncWhatsAppConfigToServer(params: {
         geminiConfig: params.geminiConfig
           ? {
               apiKey: params.geminiConfig.apiKey || '',
-              defaultModel: params.geminiConfig.defaultModel || 'gemini-2.5-flash',
+              defaultModel: params.geminiConfig.defaultModel || 'gemini-3.8-flash',
               temperature:
                 typeof params.geminiConfig.temperature === 'number'
                   ? params.geminiConfig.temperature
