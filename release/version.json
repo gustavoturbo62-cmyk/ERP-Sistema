@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207172319",
-  "builtAt": "2026-12-07T17:23:19.982Z",
-  "commitSha": "e75ec8c",
-  "message": "fix(whatsapp-ai): release 20261207155958 - timeout 60s en Coach IA, 18s por intento Gemini y proxy local inteligente",
+  "buildId": "20261207184132",
+  "builtAt": "2026-12-07T18:41:32.970Z",
+  "commitSha": "cbdbe30",
+  "message": "fix(whatsapp-ai): release 20261207172319 - desactivar thinking pesado en flash, timeout 45s resiliente y Coach IA en 2 pasos",
   "totalFiles": 142,
-  "manifestSha256": "baba86a1010f6175613d0f151e411fba9550f8034d6e605c522f5353f34bccf4"
+  "manifestSha256": "381cbeff263c9d883610d4f1fb14bb3950e1c60ef1e1345249d86f71d0fff409"
 }

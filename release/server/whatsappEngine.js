@@ -226,6 +226,19 @@ function normalizePhone(raw) {
   return digits;
 }
 
+function withIncomingAccountOverride(creds, incomingPhoneNumberId, incomingOctuviaAccountId) {
+  if (!creds) return null;
+  const cleanOctuvia = String(incomingOctuviaAccountId || '').trim();
+  const cleanPhoneId = String(incomingPhoneNumberId || '').trim();
+  if (cleanOctuvia && isOctuvia(creds) && creds.octuviaAccountId !== cleanOctuvia) {
+    return { ...creds, octuviaAccountId: cleanOctuvia };
+  }
+  if (cleanPhoneId && !is360Dialog(creds) && !isOctuvia(creds) && creds.phoneNumberId !== cleanPhoneId) {
+    return { ...creds, phoneNumberId: cleanPhoneId };
+  }
+  return creds;
+}
+
 function resolveCredentials(branchId, incomingPhoneNumberId, incomingOctuviaAccountId) {
   const cfg = state.config;
   if (!cfg) return null;
@@ -252,6 +265,14 @@ function resolveCredentials(branchId, incomingPhoneNumberId, incomingOctuviaAcco
     const firstEntry = Object.entries(map).find(([, c]) => hasValidCredentials(c));
     if (firstEntry) {
       return { creds: firstEntry[1], branchId: firstEntry[0] };
+    }
+    if (incomingOctuviaAccountId) {
+      const octuviaFallback = Object.entries(map).find(
+        ([, c]) => c && c.enabled && isOctuvia(c) && c.octuviaApiKey && String(c.octuviaApiKey).trim()
+      );
+      if (octuviaFallback) {
+        return { creds: octuviaFallback[1], branchId: octuviaFallback[0] };
+      }
     }
   }
 
@@ -2219,7 +2240,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
       const val = change.value || {};
       const incomingPhoneNumberId = val?.metadata?.phone_number_id || '';
       const resolved = resolveCredentials(null, incomingPhoneNumberId);
-      const creds = resolved ? resolved.creds : null;
+      const creds = withIncomingAccountOverride(resolved ? resolved.creds : null, incomingPhoneNumberId, null);
 
       const contacts = Array.isArray(val.contacts) ? val.contacts : [];
       const messages = Array.isArray(val.messages) ? val.messages : [];
@@ -2345,9 +2366,19 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
             unreadCount: 0,
             lastMessageAt: nowIso,
             lastCustomerMessageAt: nowIso,
+            ...(incomingPhoneNumberId ? { phoneNumberId: incomingPhoneNumberId } : {}),
             messages: [],
           };
           state.conversations[convKey] = conv;
+        } else if (incomingPhoneNumberId && conv.phoneNumberId && conv.phoneNumberId !== incomingPhoneNumberId) {
+          // El cliente escribió a un nuevo número de WhatsApp: reiniciar estado del flujo para este número
+          conv.phoneNumberId = incomingPhoneNumberId;
+          conv.controlMode = 'bot';
+          conv.pausedUntil = undefined;
+          conv.currentNodeId = 'welcome';
+          conv.pendingStep = null;
+        } else if (incomingPhoneNumberId && !conv.phoneNumberId) {
+          conv.phoneNumberId = incomingPhoneNumberId;
         }
 
         conv.customerName = profileName;
@@ -3026,7 +3057,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
 
   const accountId = String(event.account_id || event.data?.object?.account_id || '').trim();
   const resolved = resolveCredentials(null, null, accountId);
-  const creds = resolved ? resolved.creds : null;
+  const creds = withIncomingAccountOverride(resolved ? resolved.creds : null, null, accountId);
   const branchId = resolved?.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
   const sseBranchId =
     state.config && state.config.numberMode === 'per_branch' ? branchId : 'all';
@@ -3235,6 +3266,11 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         obj.content?.caption ||
         `[${obj.type || 'mensaje'}]`;
       conv.controlMode = 'human';
+      const handoffMins = Number(state.config?.humanHandoffMinutes ?? 30);
+      if (handoffMins > 0) {
+        conv.pausedUntil = new Date(Date.now() + handoffMins * 60 * 1000).toISOString();
+      }
+      if (accountId) conv.octuviaAccountId = accountId;
       conv.lastMessageAt = nowIso;
       conv.messages.push({
         id: msgId,
@@ -3398,10 +3434,20 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         lastMessageAt: nowIso,
         lastCustomerMessageAt: nowIso,
         windowExpiresAt: nextWindowExpiresIso,
+        ...(accountId ? { octuviaAccountId: accountId } : {}),
         ...(obj.conversation_id ? { octuviaConversationId: String(obj.conversation_id) } : {}),
         messages: [],
       };
       state.conversations[convKey] = conv;
+    } else if (accountId && conv.octuviaAccountId && conv.octuviaAccountId !== accountId) {
+      // El cliente escribió a un nuevo número conectado en Octuvia: reiniciar flujo y reactivar bot para ese número
+      conv.octuviaAccountId = accountId;
+      conv.controlMode = 'bot';
+      conv.pausedUntil = undefined;
+      conv.currentNodeId = 'welcome';
+      conv.pendingStep = null;
+    } else if (accountId && !conv.octuviaAccountId) {
+      conv.octuviaAccountId = accountId;
     }
 
     conv.customerName = profileName;
@@ -3758,12 +3804,15 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       eventType === 'whatsapp.number.declined' ||
       eventType === 'whatsapp.number.action_required';
 
-    // Si llega account.connected y aún no tenemos accountId guardado en central, auto-vincularlo
-    if (eventType === 'account.connected' && obj.id && state.config?.centralizedCredentials) {
-      if (!state.config.centralizedCredentials.octuviaAccountId) {
-        state.config.centralizedCredentials.octuviaAccountId = String(obj.id);
-      }
-      if (obj.whatsapp?.phone_number && !state.config.centralizedCredentials.displayPhoneNumber) {
+    // Si llega account.connected en modo centralizado, actualizar al nuevo número conectado automáticamente
+    if (
+      eventType === 'account.connected' &&
+      obj.id &&
+      state.config?.centralizedCredentials &&
+      state.config.numberMode !== 'per_branch'
+    ) {
+      state.config.centralizedCredentials.octuviaAccountId = String(obj.id);
+      if (obj.whatsapp?.phone_number) {
         state.config.centralizedCredentials.displayPhoneNumber = String(obj.whatsapp.phone_number);
       }
     }
@@ -4255,6 +4304,29 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const cleanCaption =
         mediaUrl && text && String(text).startsWith('Adjunto:') ? '' : text || '';
 
+      // Localizar conversación destino primero para responder desde el mismo número que recibió al cliente
+      const targetBranch = branchId || 'central';
+      let matchedConv = null;
+      for (const conv of Object.values(state.conversations)) {
+        if (!conv) continue;
+        const convChannel = conv.channel || 'whatsapp';
+        if (convChannel !== targetChannel) continue;
+        if (isSocial) {
+          if (String(conv.customerPhone || '').trim() === cleanTo) {
+            matchedConv = conv;
+            break;
+          }
+        } else {
+          const convPhone = normalizePhone(conv.customerPhone);
+          if (convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9)) {
+            if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
+              matchedConv = conv;
+              break;
+            }
+          }
+        }
+      }
+
       let result;
       if (isSocial) {
         result = await sendMetaSocialMessage(
@@ -4264,8 +4336,19 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           socialCredentialsOverride
         );
       } else {
-        const resolved = resolveCredentials(branchId, null);
-        const creds = credentialsOverride || (resolved ? resolved.creds : null);
+        const resolved = resolveCredentials(
+          branchId,
+          matchedConv?.phoneNumberId || null,
+          matchedConv?.octuviaAccountId || null
+        );
+        const baseCreds = credentialsOverride || (resolved ? resolved.creds : null);
+        const creds = credentialsOverride
+          ? baseCreds
+          : withIncomingAccountOverride(
+              baseCreds,
+              matchedConv?.phoneNumberId || null,
+              matchedConv?.octuviaAccountId || null
+            );
         if (
           location &&
           typeof location === 'object' &&
@@ -4318,27 +4401,6 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       // Sincronizar respuesta del asesor en state.conversations y pausar bot (controlMode = 'human')
       const nowIso = new Date().toISOString();
-      const targetBranch = branchId || 'central';
-      let matchedConv = null;
-      for (const conv of Object.values(state.conversations)) {
-        if (!conv) continue;
-        const convChannel = conv.channel || 'whatsapp';
-        if (convChannel !== targetChannel) continue;
-        if (isSocial) {
-          if (String(conv.customerPhone || '').trim() === cleanTo) {
-            matchedConv = conv;
-            break;
-          }
-        } else {
-          const convPhone = normalizePhone(conv.customerPhone);
-          if (convPhone && cleanTo && convPhone.slice(-9) === cleanTo.slice(-9)) {
-            if (!branchId || conv.branchId === branchId || targetBranch === 'central') {
-              matchedConv = conv;
-              break;
-            }
-          }
-        }
-      }
       if (matchedConv) {
         matchedConv.controlMode = 'human';
         matchedConv.lastMessageAt = nowIso;

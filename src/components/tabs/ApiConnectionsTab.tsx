@@ -135,26 +135,78 @@ export const ApiConnectionsTab: React.FC = () => {
     return config.centralizedCredentials;
   }, [config, credsBranchId]);
 
-  const updateCurrentCreds = (patch: Partial<WhatsAppMetaCredentials>) => {
-    updateConfig((prev) => {
-      if (prev.numberMode === 'per_branch') {
-        const existing = prev.branchCredentials[credsBranchId] || createEmptyMetaCredentials(prev.realtimeServerUrl);
-        return {
-          ...prev,
-          branchCredentials: {
-            ...prev.branchCredentials,
-            [credsBranchId]: { ...existing, ...patch },
-          },
-        };
-      }
+  const buildPatchedCredsConfig = (
+    prev: WhatsAppModuleConfig,
+    patch: Partial<WhatsAppMetaCredentials>
+  ): WhatsAppModuleConfig => {
+    if (prev.numberMode === 'per_branch') {
+      const existing = prev.branchCredentials[credsBranchId] || createEmptyMetaCredentials(prev.realtimeServerUrl);
       return {
         ...prev,
-        centralizedCredentials: {
-          ...prev.centralizedCredentials,
-          ...patch,
+        branchCredentials: {
+          ...prev.branchCredentials,
+          [credsBranchId]: { ...existing, ...patch },
         },
       };
+    }
+    return {
+      ...prev,
+      centralizedCredentials: {
+        ...prev.centralizedCredentials,
+        ...patch,
+      },
+    };
+  };
+
+  const updateCurrentCreds = (patch: Partial<WhatsAppMetaCredentials>) => {
+    updateConfig((prev) => buildPatchedCredsConfig(prev, patch));
+  };
+
+  const syncConfigToServer = async (
+    targetConfig: WhatsAppModuleConfig,
+    options?: { silent?: boolean; successTitle?: string; successMessage?: string }
+  ) => {
+    const savedConfig = saveWhatsAppConfig(targetConfig);
+    await forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(savedConfig));
+    const res = await syncWhatsAppConfigToServer({
+      config: savedConfig,
+      products,
+      brandName: customization.appName,
+      geminiConfig: {
+        apiKey: geminiConfig.apiKey,
+        defaultModel: geminiConfig.defaultModel,
+        temperature: geminiConfig.temperature,
+      },
+      branches: tenants.map((t) => ({
+        id: t.id,
+        name: t.name,
+        address: t.operations?.address,
+        lat: t.operations?.latitude,
+        lng: t.operations?.longitude,
+        deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+        deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+        polygon: Array.isArray(t.operations?.coveragePolygon)
+          ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
+          : undefined,
+      })),
+      orders,
     });
+    if (!options?.silent) {
+      if (res.ok) {
+        dispatchToast(
+          options?.successTitle || 'Sincronizado con el servidor',
+          options?.successMessage || 'El webhook ya tiene tus flujos, catálogo y número WhatsApp actualizados.',
+          'success'
+        );
+      } else {
+        dispatchToast(
+          'Configuración guardada localmente',
+          `No se pudo alcanzar el servidor Node.js (${res.error}). Se sincronizará cuando esté en línea.`,
+          'warning'
+        );
+      }
+    }
+    return res;
   };
 
   const is360Provider = false;
@@ -228,11 +280,20 @@ export const ApiConnectionsTab: React.FC = () => {
     if (res.ok) {
       if (isOctuviaProvider && Array.isArray(res.accounts)) {
         setOctuviaAccounts(res.accounts);
-        if (!currentCreds.octuviaAccountId && res.accounts.length > 0) {
-          updateCurrentCreds({
-            octuviaAccountId: res.accounts[0].id,
-            displayPhoneNumber: res.accounts[0].phoneNumber || currentCreds.displayPhoneNumber,
+        const currentExists = Boolean(
+          currentCreds.octuviaAccountId &&
+            res.accounts.some((acc) => acc.id === currentCreds.octuviaAccountId)
+        );
+        if ((!currentCreds.octuviaAccountId || !currentExists) && res.accounts.length > 0) {
+          const preferred =
+            res.accounts.find((acc) => String(acc.status || '').toLowerCase() === 'connected') ||
+            res.accounts[0];
+          const nextConfig = buildPatchedCredsConfig(config, {
+            octuviaAccountId: preferred.id,
+            displayPhoneNumber: preferred.phoneNumber || currentCreds.displayPhoneNumber,
           });
+          setConfig(saveWhatsAppConfig(nextConfig));
+          void syncConfigToServer(nextConfig, { silent: true });
         }
       }
       dispatchToast(
@@ -567,7 +628,7 @@ export const ApiConnectionsTab: React.FC = () => {
 
     if (updatedRecord.status === 'completed' && updatedRecord.accountId) {
       const linkedAccountId = updatedRecord.accountId;
-      updateCurrentCreds({ octuviaAccountId: linkedAccountId });
+      let resolvedPhone = currentCreds.displayPhoneNumber;
       // Sincronizar lista de cuentas para obtener el teléfono y estado real
       const probe = await testMetaConnection(
         { ...currentCreds, octuviaAccountId: linkedAccountId },
@@ -577,16 +638,22 @@ export const ApiConnectionsTab: React.FC = () => {
         setOctuviaAccounts(probe.accounts);
         const matched = probe.accounts.find((acc) => acc.id === linkedAccountId);
         if (matched?.phoneNumber) {
-          updateCurrentCreds({
-            octuviaAccountId: linkedAccountId,
-            displayPhoneNumber: matched.phoneNumber,
-          });
+          resolvedPhone = matched.phoneNumber;
         }
       }
+      const nextConfig = buildPatchedCredsConfig(config, {
+        enabled: true,
+        octuviaAccountId: linkedAccountId,
+        ...(resolvedPhone ? { displayPhoneNumber: resolvedPhone } : {}),
+      });
+      setConfig(saveWhatsAppConfig(nextConfig));
+      const syncRes = await syncConfigToServer(nextConfig, { silent: true });
       dispatchToast(
         '¡WhatsApp conectado vía Octuvia!',
-        `Cuenta confirmada (${linkedAccountId}). Ya está vinculada y lista para operar.`,
-        'success'
+        syncRes.ok
+          ? `Número vinculado y sincronizado con el flujo (${resolvedPhone || linkedAccountId}).`
+          : `Cuenta confirmada (${linkedAccountId}). Guarda y sincroniza con el servidor para activar el flujo.`,
+        syncRes.ok ? 'success' : 'warning'
       );
     } else if (updatedRecord.status === 'cancelled' && !options?.silent) {
       dispatchToast(
@@ -806,45 +873,8 @@ export const ApiConnectionsTab: React.FC = () => {
 
   const handleSyncServer = async () => {
     setIsSyncingServer(true);
-    const savedConfig = saveWhatsAppConfig(config);
-    await forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(savedConfig));
-    const res = await syncWhatsAppConfigToServer({
-      config: savedConfig,
-      products,
-      brandName: customization.appName,
-      geminiConfig: {
-        apiKey: geminiConfig.apiKey,
-        defaultModel: geminiConfig.defaultModel,
-        temperature: geminiConfig.temperature,
-      },
-      branches: tenants.map((t) => ({
-        id: t.id,
-        name: t.name,
-        address: t.operations?.address,
-        lat: t.operations?.latitude,
-        lng: t.operations?.longitude,
-        deliveryRadiusKm: t.operations?.deliveryRadiusKm,
-        deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
-        polygon: Array.isArray(t.operations?.coveragePolygon)
-          ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
-          : undefined,
-      })),
-      orders,
-    });
+    await syncConfigToServer(config);
     setIsSyncingServer(false);
-    if (res.ok) {
-      dispatchToast(
-        'Sincronizado con el servidor',
-        'El webhook de Meta ya tiene tus flujos, catálogo y credenciales actualizadas.',
-        'success'
-      );
-    } else {
-      dispatchToast(
-        'Configuración guardada localmente',
-        `No se pudo alcanzar el servidor Node.js (${res.error}). Se sincronizará cuando esté en línea.`,
-        'warning'
-      );
-    }
   };
 
   const handleCopyText = (val: string, label: string) => {
@@ -1131,11 +1161,19 @@ export const ApiConnectionsTab: React.FC = () => {
                   <select
                     value={currentCreds.octuviaAccountId || ''}
                     onChange={(e) => {
-                      const acc = octuviaAccounts.find((a) => a.id === e.target.value);
-                      updateCurrentCreds({
-                        octuviaAccountId: e.target.value,
+                      const nextId = e.target.value;
+                      const acc = octuviaAccounts.find((a) => a.id === nextId);
+                      const nextConfig = buildPatchedCredsConfig(config, {
+                        octuviaAccountId: nextId,
                         displayPhoneNumber: acc?.phoneNumber || currentCreds.displayPhoneNumber,
                       });
+                      setConfig(saveWhatsAppConfig(nextConfig));
+                      if (nextId) {
+                        void syncConfigToServer(nextConfig, {
+                          successTitle: 'Número activo actualizado',
+                          successMessage: `Flujo sincronizado con ${acc?.phoneNumber || acc?.name || nextId}.`,
+                        });
+                      }
                     }}
                     className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
                   >
