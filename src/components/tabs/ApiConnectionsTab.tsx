@@ -82,22 +82,16 @@ export const ApiConnectionsTab: React.FC = () => {
       return null;
     }
   });
-  const [octuviaAccounts, setOctuviaAccountsState] = useState<OctuviaAccountSummary[]>(() => {
+  // No cachear la lista de cuentas en localStorage: siempre se obtiene en vivo desde Octuvia
+  // para que todos los navegadores muestren exactamente las cuentas de la API Key sincronizada.
+  const [octuviaAccounts, setOctuviaAccounts] = useState<OctuviaAccountSummary[]>([]);
+  useEffect(() => {
     try {
-      const raw = localStorage.getItem('kh_octuvia_accounts_v1');
-      return raw ? (JSON.parse(raw) as OctuviaAccountSummary[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const setOctuviaAccounts = (accounts: OctuviaAccountSummary[]) => {
-    setOctuviaAccountsState(accounts);
-    try {
-      localStorage.setItem('kh_octuvia_accounts_v1', JSON.stringify(accounts));
+      localStorage.removeItem('kh_octuvia_accounts_v1');
     } catch {
       /* ignore */
     }
-  };
+  }, []);
   const [octuviaOnboardingMode, setOctuviaOnboardingMode] = useState<'cloud_api' | 'business_app'>('cloud_api');
   const [octuviaTemplates, setOctuviaTemplates] = useState<OctuviaTemplateItem[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
@@ -123,6 +117,25 @@ export const ApiConnectionsTab: React.FC = () => {
   useEffect(() => {
     setCredsBranchId(activeTenant.id);
   }, [activeTenant.id]);
+
+  // Mantener sincronizado el estado local cuando otro navegador o el servidor actualiza kh_whatsapp_config_v1
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setConfig(loadWhatsAppConfig());
+      setLogs(loadWhatsAppLogs());
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (!ev.key || ev.key === WHATSAPP_CONFIG_KEY || ev.key === 'kh_whatsapp_logs_v1') {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('kh:initial-reconcile-complete', syncFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('kh:initial-reconcile-complete', syncFromStorage);
+    };
+  }, []);
 
   const updateConfig = (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => {
     setConfig((prev) => saveWhatsAppConfig(updater(prev)));
@@ -223,6 +236,36 @@ export const ApiConnectionsTab: React.FC = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCreds.provider]);
+
+  // Consultar en vivo los números reales de Octuvia al abrir la pestaña o al cambiar la API Key
+  useEffect(() => {
+    const apiKey = String(currentCreds.octuviaApiKey || '').trim();
+    setOctuviaAccounts([]);
+    if (!apiKey) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void testMetaConnection(
+        {
+          ...currentCreds,
+          provider: 'octuvia',
+          octuviaApiKey: apiKey,
+        },
+        config.realtimeServerUrl
+      ).then((res) => {
+        if (cancelled) return;
+        if (res.ok && Array.isArray(res.accounts)) {
+          setOctuviaAccounts(res.accounts);
+        }
+      });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCreds.octuviaApiKey, config.realtimeServerUrl, credsBranchId, config.numberMode]);
 
   const handleLoadWaProfile = async () => {
     if (!currentCreds.octuviaApiKey?.trim() || !currentCreds.octuviaAccountId?.trim()) {
@@ -1178,6 +1221,12 @@ export const ApiConnectionsTab: React.FC = () => {
                     className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-mono"
                   >
                     <option value="">Selecciona un número conectado...</option>
+                    {currentCreds.octuviaAccountId &&
+                      !octuviaAccounts.some((acc) => acc.id === currentCreds.octuviaAccountId) && (
+                        <option value={currentCreds.octuviaAccountId}>
+                          {currentCreds.displayPhoneNumber || currentCreds.octuviaAccountId} (sincronizado)
+                        </option>
+                      )}
                     {octuviaAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
                         {acc.name} ({acc.phoneNumber || acc.id}) — {acc.status}

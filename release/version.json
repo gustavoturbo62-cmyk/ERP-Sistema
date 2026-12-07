@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207184132",
-  "builtAt": "2026-12-07T18:41:32.970Z",
-  "commitSha": "cbdbe30",
-  "message": "fix(whatsapp-ai): release 20261207172319 - desactivar thinking pesado en flash, timeout 45s resiliente y Coach IA en 2 pasos",
+  "buildId": "20261207184444",
+  "builtAt": "2026-12-07T18:44:44.894Z",
+  "commitSha": "a0c15d1",
+  "message": "fix(whatsapp): release 20261207184132 - enrutar flujo y respuestas al nuevo numero conectado sin alterar datos",
   "totalFiles": 142,
-  "manifestSha256": "381cbeff263c9d883610d4f1fb14bb3950e1c60ef1e1345249d86f71d0fff409"
+  "manifestSha256": "044e919bbaafcb5db285aa9e47eb74cb853db1d4003b29a3c33c5079332cd099"
 }

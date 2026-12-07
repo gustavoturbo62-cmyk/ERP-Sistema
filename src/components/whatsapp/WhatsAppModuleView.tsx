@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
   BrainCircuit,
@@ -18,6 +18,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { WhatsAppFlowNode, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   DEFAULT_CHATBOT_FLOW_NODES,
+  WHATSAPP_CONFIG_KEY,
   buildWhatsAppCompanyProfile,
   createDefaultOtpConfig,
   createOctuviaTemplate,
@@ -64,6 +65,23 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
   const setSection = setInternalSection;
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setConfig(loadWhatsAppConfig());
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (!ev.key || ev.key === WHATSAPP_CONFIG_KEY) {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('kh:initial-reconcile-complete', syncFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('kh:initial-reconcile-complete', syncFromStorage);
+    };
+  }, []);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     () => config.flowNodes[0]?.id || 'welcome'
   );
