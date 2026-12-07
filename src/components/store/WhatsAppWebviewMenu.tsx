@@ -217,7 +217,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         if (!customerPhoneInput) setCustomerPhoneInput(acc.phone);
         if (!customerDni && acc.dni) setCustomerDni(acc.dni);
         if (!customerEmail && acc.email) setCustomerEmail(acc.email);
-        const defAddr = acc.addresses.find((a) => a.isDefault) || acc.addresses[0];
+        const defAddr = (acc.addresses || []).find((a) => a.isDefault) || (acc.addresses || [])[0];
         if (!address && defAddr?.streetAddress) setAddress(defAddr.streetAddress);
         if (!reference && defAddr?.reference) setReference(defAddr.reference);
         return;
@@ -392,7 +392,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (product.productType === 'half_and_half' || product.productType === 'apparel') return true;
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
     if (product.hasSizes && enabledSizes.length > 0) return true;
-    const enabledGroups = (product.subOptions || []).filter((g) => g.enabled && g.choices.length > 0);
+    const enabledGroups = (product.subOptions || []).filter(
+      (g) => g && g.enabled && Array.isArray(g.choices) && g.choices.length > 0
+    );
     if (enabledGroups.length > 0) return true;
     const enabledExtras = (product.allowedExtras || []).filter((e) => e.enabled);
     if (enabledExtras.length > 0) return true;
@@ -431,8 +433,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         productId: item.productId,
         sizeId: item.size?.id || '',
         half: item.halfAndHalf ? `${item.halfAndHalf.firstHalfId}|${item.halfAndHalf.secondHalfId}` : '',
-        sub: item.subOptions.map((s) => `${s.groupId}:${s.choiceId}:${s.quantity || 1}`).sort(),
-        ext: item.extras.map((e) => `${e.id}:${e.quantity}`).sort(),
+        sub: (item.subOptions || []).map((s) => `${s.groupId}:${s.choiceId}:${s.quantity || 1}`).sort(),
+        ext: (item.extras || []).map((e) => `${e.id}:${e.quantity}`).sort(),
         notes: item.notes || '',
       });
       const idx = prev.findIndex((existing) => {
@@ -440,8 +442,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           productId: existing.productId,
           sizeId: existing.size?.id || '',
           half: existing.halfAndHalf ? `${existing.halfAndHalf.firstHalfId}|${existing.halfAndHalf.secondHalfId}` : '',
-          sub: existing.subOptions.map((s) => `${s.groupId}:${s.choiceId}:${s.quantity || 1}`).sort(),
-          ext: existing.extras.map((e) => `${e.id}:${e.quantity}`).sort(),
+          sub: (existing.subOptions || []).map((s) => `${s.groupId}:${s.choiceId}:${s.quantity || 1}`).sort(),
+          ext: (existing.extras || []).map((e) => `${e.id}:${e.quantity}`).sort(),
           notes: existing.notes || '',
         });
         return exSig === sig;
@@ -584,14 +586,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       if (it.halfAndHalf?.firstHalfName && it.halfAndHalf?.secondHalfName) {
         lines.push(`   • Mitades: ${it.halfAndHalf.firstHalfName} / ${it.halfAndHalf.secondHalfName}`);
       }
-      if (it.subOptions.length > 0) {
+      if (Array.isArray(it.subOptions) && it.subOptions.length > 0) {
         it.subOptions.forEach((so) => {
           const qtyStr = so.quantity && so.quantity > 1 ? ` x${so.quantity}` : '';
           const deltaStr = so.priceDelta > 0 ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})` : '';
           lines.push(`   • ${so.groupName.replace(/:+$/, '')}: ${so.choiceName}${qtyStr}${deltaStr}`);
         });
       }
-      if (it.extras.length > 0) {
+      if (Array.isArray(it.extras) && it.extras.length > 0) {
         const extStr = it.extras
           .map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
           .join(', ');
@@ -778,10 +780,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 productName: [
                   it.productName,
                   it.size?.name ? `(${it.size.name})` : '',
-                  it.subOptions.length > 0
-                    ? `[${it.subOptions.map((s) => `${s.groupName}: ${s.choiceName}${s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}`).join(' · ')}]`
+                  (it.subOptions || []).length > 0
+                    ? `[${(it.subOptions || []).map((s) => `${s.groupName}: ${s.choiceName}${s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}`).join(' · ')}]`
                     : '',
-                  it.extras.length > 0 ? `+ ${it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}` : '',
+                  (it.extras || []).length > 0 ? `+ ${(it.extras || []).map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}` : '',
                   it.notes ? `(Nota: ${it.notes})` : '',
                 ]
                   .filter(Boolean)
@@ -790,13 +792,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 halfAndHalf: it.halfAndHalf
                   ? { first: it.halfAndHalf.firstHalfName, second: it.halfAndHalf.secondHalfName }
                   : null,
-                subOptions: it.subOptions.map((s) => ({
+                subOptions: (it.subOptions || []).map((s) => ({
                   groupName: s.groupName,
                   choiceName: s.choiceName,
                   quantity: s.quantity || 1,
                   priceDelta: Number(s.priceDelta || 0),
                 })),
-                extras: it.extras.map((e) => ({
+                extras: (it.extras || []).map((e) => ({
                   name: e.name,
                   quantity: e.quantity,
                   unitPrice: Number(e.price || 0),
@@ -1261,7 +1263,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 • Mitades: {it.halfAndHalf.firstHalfName} / {it.halfAndHalf.secondHalfName}
                               </div>
                             )}
-                            {it.subOptions.length > 0 && (
+                            {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
                               <div className="mt-0.5 space-y-0.5">
                                 {it.subOptions.map((so, idx) => (
                                   <div key={idx} className="text-[11px] text-zinc-600 dark:text-zinc-400">
@@ -1272,7 +1274,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 ))}
                               </div>
                             )}
-                            {it.extras.length > 0 && (
+                            {Array.isArray(it.extras) && it.extras.length > 0 && (
                               <div className="text-[11px] text-orange-700 dark:text-orange-300 mt-0.5">
                                 + Extras: {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
                               </div>

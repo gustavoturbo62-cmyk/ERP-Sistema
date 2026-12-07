@@ -208,9 +208,9 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
             email: normalizedAccount.email || next[idx].email,
             phoneVerified: true,
             addresses:
-              normalizedAccount.addresses.length > 0 && next[idx].addresses.length === 0
+              normalizedAccount.addresses.length > 0 && (next[idx].addresses || []).length === 0
                 ? normalizedAccount.addresses
-                : next[idx].addresses,
+                : next[idx].addresses || [],
             updatedAt: nowIso,
           };
           return next;

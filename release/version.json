@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207233408",
-  "builtAt": "2026-12-07T23:34:08.480Z",
-  "commitSha": "be56767",
-  "message": "feat(carta-webview): release 20261207231252 - geolocalizacion GPS, cobertura/tarifa delivery por zona y recomendacion de local cercano",
+  "buildId": "20261207234537",
+  "builtAt": "2026-12-07T23:45:37.518Z",
+  "commitSha": "d5973e8",
+  "message": "fix(whatsapp-cta): release 20261207233408 - ocultar URL suelta en cuerpo de mensajes CTA del flujo y vincular wa_phone a /carta",
   "totalFiles": 143,
-  "manifestSha256": "315827ca064f749744f088d89a3ed4824fc9b51b7e58f1bf4fca8b1a3ab14276"
+  "manifestSha256": "82e8567d2ff5c730862153fcde76d00838962b94c15ce4cee126cd8d654eb27e"
 }
