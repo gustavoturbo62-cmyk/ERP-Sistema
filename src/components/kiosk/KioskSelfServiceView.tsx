@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useId, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import {
   Product,
   OrderItem,
@@ -8,6 +8,21 @@ import {
   InvoiceDocumentType,
   Order,
 } from '../../types/catalog';
+import {
+  DEFAULT_KIOSK_BUILDER_CONFIG,
+  KioskBuilderConfig,
+  KioskConfigStore,
+  KioskMediaSlide,
+  KIOSK_PRESET_VIDEOS,
+} from '../../types/kioskBuilder';
+import {
+  KIOSK_BUILDER_STORAGE_KEY,
+  KIOSK_CONFIG_UPDATED_EVENT,
+  loadKioskConfigStore,
+  normalizeKioskConfig,
+  resolveTenantKioskConfig,
+  saveKioskConfigStore,
+} from '../../utils/kioskConfigStorage';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { OfflineStatusBadge } from '../common/OfflineStatusBadge';
 import { useSettings } from '../../context/SettingsContext';
@@ -18,16 +33,21 @@ import {
   resolveSizePrice,
   resolveSubOptionPriceDelta,
 } from '../../utils/productPricing';
+import { getAccessibleForeground } from '../../utils/themeTokens';
 import { isRealCulqiPublicKey, openOfficialCulqiCheckout, resolveCulqiPublicKey } from '../../utils/culqiCheckout';
 import { StoreCulqiSandboxDialog } from '../store/StoreCulqiSandboxDialog';
 import { getStoreCategories } from '../store/StorefrontWidgets';
 import { ToastContainer } from '../common/ToastContainer';
 import { SystemNoticeModal } from '../common/SystemNoticeModal';
 import { SeasonalOverlay } from '../common/SeasonalOverlay';
+import { StatusBadge } from '../common/DesignPrimitives';
+import { KioskProductCustomizerModal } from './KioskProductCustomizerModal';
+import { KioskBuilderSidebar } from './KioskBuilderSidebar';
 
 const StoreOrderBotDrawer = lazy(() =>
-  import('../store/StoreOrderBotDrawer').then(m => ({ default: m.StoreOrderBotDrawer }))
+  import('../store/StoreOrderBotDrawer').then((m) => ({ default: m.StoreOrderBotDrawer }))
 );
+
 import {
   UtensilsCrossed,
   ShoppingBag,
@@ -39,6 +59,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   ChevronRight,
+  ChevronLeft,
   ArrowLeft,
   Pizza,
   RotateCcw,
@@ -49,13 +70,17 @@ import {
   Store,
   Clock,
   Lock,
-  X,
   Receipt,
   ExternalLink,
+  Search,
+  X,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sparkles,
 } from 'lucide-react';
 
 export interface KioskSelfServiceViewProps {
-  /** True when rendered inside the Admin ERP simulator; false when opened at /kiosco */
+  /** True when rendered inside the Admin ERP Builder; false when opened at /kiosco */
   embeddedInAdmin?: boolean;
   onExitToAdmin?: () => void;
   onOpenStandaloneKiosk?: () => void;
@@ -67,8 +92,8 @@ type DiningMode = 'salon' | 'takeaway';
 const buildKioskCategories = (): { id: string; label: string; emoji: string; subtitle: string }[] => {
   const storeCats = getStoreCategories().filter((c) => c.id !== 'todos');
   return [
-    { id: 'all', label: 'Todo el Menú', emoji: '✨', subtitle: 'Favoritos del día' },
-    { id: 'half_and_half', label: 'Mitad y Mitad', emoji: '🌓', subtitle: 'Combina 2 sabores' },
+    { id: 'all', label: 'Todo', emoji: '✨', subtitle: 'Favoritos del día' },
+    { id: 'half_and_half', label: 'Mitad y Mitad', emoji: '🌓', subtitle: '2 sabores' },
     ...storeCats.map((c) => ({
       id: c.id,
       label: c.label,
@@ -77,8 +102,6 @@ const buildKioskCategories = (): { id: string; label: string; emoji: string; sub
     })),
   ];
 };
-
-const INACTIVITY_LIMIT_SEC = 120;
 
 export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
   embeddedInAdmin = false,
@@ -96,9 +119,157 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     openNoticeModal,
   } = useSettings();
 
-  // Simulator viewport mode when inside Admin ('totem-9-16' vs 'full-height')
+  // =========================================================================
+  // KIOSK BUILDER STORE & LIVE SYNC
+  // =========================================================================
+  const [configStore, setConfigStore] = useState<KioskConfigStore>(() => loadKioskConfigStore());
+  const [editorScope, setEditorScope] = useState<'global' | 'branch'>('global');
+  const [showBuilderPanel, setShowBuilderPanel] = useState<boolean>(true);
   const [frameMode, setFrameMode] = useState<'totem' | 'expanded'>('totem');
+
+  // Sync across tabs / SSE hydration
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KIOSK_BUILDER_STORAGE_KEY) {
+        setConfigStore(loadKioskConfigStore());
+      }
+    };
+    const onCustom = () => {
+      setConfigStore(loadKioskConfigStore());
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(KIOSK_CONFIG_UPDATED_EVENT, onCustom);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(KIOSK_CONFIG_UPDATED_EVENT, onCustom);
+    };
+  }, []);
+
+  const tenantResolution = useMemo(
+    () => resolveTenantKioskConfig(configStore, activeTenant.id),
+    [configStore, activeTenant.id]
+  );
+
+  // Active live config used for rendering the kiosk
+  const kioskConfig: KioskBuilderConfig = useMemo(() => {
+    if (embeddedInAdmin) {
+      if (editorScope === 'global') return normalizeKioskConfig(configStore.global);
+      return normalizeKioskConfig(configStore.byTenant[activeTenant.id] || configStore.global);
+    }
+    return tenantResolution.config;
+  }, [embeddedInAdmin, editorScope, configStore, activeTenant.id, tenantResolution.config]);
+
+  const handleUpdateKioskConfig = (nextCfg: KioskBuilderConfig) => {
+    setConfigStore((prev) => {
+      const updated: KioskConfigStore =
+        editorScope === 'global'
+          ? { ...prev, global: nextCfg, updatedAt: new Date().toISOString() }
+          : {
+              ...prev,
+              byTenant: { ...prev.byTenant, [activeTenant.id]: nextCfg },
+              updatedAt: new Date().toISOString(),
+            };
+      saveKioskConfigStore(updated);
+      return updated;
+    });
+  };
+
+  const handleClearBranchOverride = () => {
+    setConfigStore((prev) => {
+      const nextByTenant = { ...prev.byTenant };
+      delete nextByTenant[activeTenant.id];
+      const updated: KioskConfigStore = {
+        ...prev,
+        byTenant: nextByTenant,
+        updatedAt: new Date().toISOString(),
+      };
+      saveKioskConfigStore(updated);
+      return updated;
+    });
+    dispatchToast(
+      'Diseño heredado',
+      `${activeTenant.name.replace('Gastro - ', '')} ahora usa la configuración global.`,
+      'info'
+    );
+  };
+
+  const handleResetBuilderDefaults = () => {
+    openNoticeModal({
+      title: '¿Restablecer diseño del Kiosco?',
+      message:
+        editorScope === 'global'
+          ? 'Se restaurarán el slider, textos, colores y opciones globales del kiosco a sus valores iniciales.'
+          : `Se restaurará la configuración personalizada de ${activeTenant.name.replace('Gastro - ', '')}.`,
+      tone: 'warning',
+      confirmLabel: 'Sí, Restablecer',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        handleUpdateKioskConfig(normalizeKioskConfig(DEFAULT_KIOSK_BUILDER_CONFIG));
+        dispatchToast('Kiosco restablecido', 'Se aplicó la configuración predeterminada.', 'success');
+      },
+    });
+  };
+
+  // =========================================================================
+  // RESOLVED VISUAL THEME & SYSTEM TOKENS
+  // =========================================================================
+  const isSystemDark = useMemo(() => {
+    if (customization.themePreference === 'dark') return true;
+    if (customization.themePreference === 'light') return false;
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return false;
+  }, [customization.themePreference]);
+
+  const isLight =
+    kioskConfig.themeMode === 'light'
+      ? true
+      : kioskConfig.themeMode === 'dark'
+      ? false
+      : !isSystemDark;
+
+  const accentColor = kioskConfig.useSystemBrandColor
+    ? customization.primaryColor || '#ea580c'
+    : kioskConfig.customAccentColor || '#ea580c';
+  const accentFg = useMemo(() => getAccessibleForeground(accentColor), [accentColor]);
+
+  const resolvedModalStyle =
+    kioskConfig.modalStyleOverride === 'system'
+      ? customization.modalStyle || 'halo'
+      : kioskConfig.modalStyleOverride;
+
+  const radiusCard =
+    kioskConfig.roundedStyle === 'sharp'
+      ? 'rounded-xl'
+      : kioskConfig.roundedStyle === 'pill'
+      ? 'rounded-3xl'
+      : 'rounded-2xl';
+  const radiusBtn =
+    kioskConfig.roundedStyle === 'sharp'
+      ? 'rounded-lg'
+      : kioskConfig.roundedStyle === 'pill'
+      ? 'rounded-full'
+      : 'rounded-xl';
+
+  // Semantic kiosk surface classes (zero hardcoded amber/zinc brand overrides)
+  const kBgCanvas = isLight ? 'bg-[#f6f6f8] text-neutral-950' : 'bg-[#0c0c0f] text-white';
+  const kBgHeader = isLight
+    ? 'bg-white border-neutral-200 text-neutral-950'
+    : 'bg-[#141418] border-white/10 text-white';
+  const kBgCard = isLight
+    ? 'bg-white border-neutral-200/90 text-neutral-950'
+    : 'bg-[#16161b] border-white/10 text-white';
+  const kBgSubcard = isLight
+    ? 'bg-neutral-100 border-neutral-200 text-neutral-900'
+    : 'bg-[#1f1f26] border-white/10 text-neutral-100';
+  const kTextMuted = isLight ? 'text-neutral-500' : 'text-neutral-400';
+
+  // =========================================================================
+  // CATEGORIES & CATALOG DATA
+  // =========================================================================
   const [kioskCategories, setKioskCategories] = useState(buildKioskCategories);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     const syncCats = (e?: Event) => {
@@ -124,8 +295,8 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
   // Attract Loop carousel index
   const [attractSlideIdx, setAttractSlideIdx] = useState(0);
 
-  // Inactivity countdown (in seconds) when user is in catalog or checkout
-  const [idleSecondsLeft, setIdleSecondsLeft] = useState(INACTIVITY_LIMIT_SEC);
+  // Inactivity countdown
+  const [idleSecondsLeft, setIdleSecondsLeft] = useState(kioskConfig.inactivityLimitSec);
 
   // Product Customization Modal state
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -146,26 +317,21 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
   const [isCulqiSandboxOpen, setIsCulqiSandboxOpen] = useState<boolean>(false);
   const [isProcessingCulqi, setIsProcessingCulqi] = useState<boolean>(false);
 
-  // Confirmed Order Ticket state (only populated AFTER Culqi approves payment)
+  // Confirmed Order Ticket state
   const [confirmedOrder, setConfirmedOrder] = useState<{
     order: Order;
     turnCode: string;
     culqiReference: string;
     methodUsed: 'tarjeta' | 'yape';
   } | null>(null);
-  const [ticketResetCountdown, setTicketResetCountdown] = useState<number>(20);
+  const [ticketResetCountdown, setTicketResetCountdown] = useState<number>(kioskConfig.ticketResetSec);
 
-  // Dialog refs
-  const customizerDialogRef = useRef<HTMLDialogElement>(null);
-  const customizerTitleId = useId();
-
-  // Available products (respecting branch availability overrides)
+  // Available products for active branch
   const availableProducts = useMemo(
     () => products.filter((p) => resolveProductAvailability(p, activeTenant.id)),
     [products, activeTenant.id]
   );
 
-  // Standard pizzas for Half & Half selector
   const standardPizzas = useMemo(
     () =>
       availableProducts.filter(
@@ -174,98 +340,142 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     [availableProducts]
   );
 
-  // Filtered products for catalog grid
   const filteredProducts = useMemo(() => {
-    if (selectedCategory === 'all') return availableProducts;
-    if (selectedCategory === 'half_and_half') {
-      return availableProducts.filter((p) => p.productType === 'half_and_half');
+    const q = searchQuery.trim().toLowerCase();
+    return availableProducts.filter((p) => {
+      const catMatch =
+        selectedCategory === 'all'
+          ? true
+          : selectedCategory === 'half_and_half'
+          ? p.productType === 'half_and_half'
+          : p.category === selectedCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q)
+      );
+    });
+  }, [availableProducts, selectedCategory, searchQuery]);
+
+  // =========================================================================
+  // ATTRACT SLIDES / VIDEOS COMPUTATION FROM BUILDER CONFIG
+  // =========================================================================
+  const activeSlides: KioskMediaSlide[] = useMemo(() => {
+    if (kioskConfig.mediaMode === 'catalog') {
+      const featured = availableProducts.slice(0, 5);
+      if (featured.length > 0) {
+        return featured.map((p) => ({
+          id: `cat-${p.id}`,
+          type: 'image',
+          url: p.imageUrl,
+          badge: p.badge || 'DESTACADO',
+          title: p.name,
+          subtitle: p.description,
+          enabled: true,
+        }));
+      }
     }
-    return availableProducts.filter((p) => p.category === selectedCategory);
-  }, [availableProducts, selectedCategory]);
 
-  // Attract Loop media background playlist (videos gastronómicos de pizza en horno de leña, masa y queso derretido en bucle silencioso)
-  const attractVideos = useMemo(() => [
-    'https://assets.mixkit.co/videos/preview/mixkit-chef-putting-pizza-in-the-oven-43250-large.mp4',
-    'https://assets.mixkit.co/videos/preview/mixkit-putting-cheese-on-a-pizza-dough-43254-large.mp4',
-    'https://assets.mixkit.co/videos/preview/mixkit-fresh-pizza-out-of-the-oven-43251-large.mp4',
-  ], []);
-
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Attract Loop slides
-  const attractSlides = useMemo(() => {
-    const featured = availableProducts.slice(0, 4);
-    if (featured.length === 0) {
+    const enabledCustom = kioskConfig.slides.filter((s) => s.enabled && s.url.trim());
+    if (kioskConfig.mediaMode === 'video') {
+      const onlyVideos = enabledCustom.filter((s) => s.type === 'video');
+      if (onlyVideos.length > 0) return onlyVideos;
       return [
         {
-          id: 'default-1',
-          imageUrl:
-            'https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=1000&q=80',
-          videoUrl: attractVideos[0],
+          id: 'fallback-video',
+          type: 'video',
+          url: KIOSK_PRESET_VIDEOS[0].url,
+          posterUrl: KIOSK_PRESET_VIDEOS[0].posterUrl,
+          enabled: true,
         },
       ];
     }
-    return featured.map((p, idx) => ({
-      id: p.id,
-      imageUrl: p.imageUrl,
-      videoUrl: attractVideos[idx % attractVideos.length],
-    }));
-  }, [availableProducts, attractVideos]);
 
-  // Auto-advance Attract Loop
+    if (enabledCustom.length > 0) return enabledCustom;
+
+    return [
+      {
+        id: 'fallback-img',
+        type: 'image',
+        url: 'https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=1080&q=85',
+        badge: 'AUTOSERVICIO',
+        title: companyInfo.commercialName || customization.appName,
+        enabled: true,
+      },
+    ];
+  }, [
+    kioskConfig.mediaMode,
+    kioskConfig.slides,
+    availableProducts,
+    companyInfo.commercialName,
+    customization.appName,
+  ]);
+
+  // Clamp slide index if slides list shrinks while editing
   useEffect(() => {
-    if (step !== 'attract') return;
-    const timer = window.setInterval(() => {
-      setAttractSlideIdx((prev) => (prev + 1) % attractSlides.length);
-    }, 6000);
-    return () => window.clearInterval(timer);
-  }, [step, attractSlides.length]);
+    if (attractSlideIdx >= activeSlides.length) {
+      setAttractSlideIdx(0);
+    }
+  }, [activeSlides.length, attractSlideIdx]);
 
-  // Reset inactivity timer on interaction
+  // Auto-advance Attract Slider
+  useEffect(() => {
+    if (step !== 'attract' || activeSlides.length <= 1) return;
+    const ms = Math.max(3, kioskConfig.sliderIntervalSec) * 1000;
+    const timer = window.setInterval(() => {
+      setAttractSlideIdx((prev) => (prev + 1) % activeSlides.length);
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [step, activeSlides.length, kioskConfig.sliderIntervalSec]);
+
   const touchActivity = () => {
-    setIdleSecondsLeft(INACTIVITY_LIMIT_SEC);
+    setIdleSecondsLeft(kioskConfig.inactivityLimitSec);
   };
 
   useEffect(() => {
-    if (step === 'attract' || step === 'ticket' || isCulqiSandboxOpen || isProcessingCulqi) return;
+    setIdleSecondsLeft(kioskConfig.inactivityLimitSec);
+  }, [kioskConfig.inactivityLimitSec]);
+
+  // Inactivity auto-reset (disabled while actively editing in Admin Builder so it doesn't yank you away)
+  useEffect(() => {
+    if (
+      embeddedInAdmin ||
+      step === 'attract' ||
+      step === 'ticket' ||
+      isCulqiSandboxOpen ||
+      isProcessingCulqi
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setIdleSecondsLeft((prev) => {
         if (prev <= 1) {
           resetKioskSession();
-          return INACTIVITY_LIMIT_SEC;
+          return kioskConfig.inactivityLimitSec;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [step, isCulqiSandboxOpen, isProcessingCulqi]);
+  }, [embeddedInAdmin, step, isCulqiSandboxOpen, isProcessingCulqi, kioskConfig.inactivityLimitSec]);
 
-  // Ticket screen auto-reset countdown
+  // Ticket screen auto-reset countdown (only auto-resets in standalone mode)
   useEffect(() => {
     if (step !== 'ticket') return;
-    setTicketResetCountdown(20);
+    setTicketResetCountdown(kioskConfig.ticketResetSec);
+    if (embeddedInAdmin) return;
     const timer = window.setInterval(() => {
       setTicketResetCountdown((prev) => {
         if (prev <= 1) {
           resetKioskSession();
-          return 20;
+          return kioskConfig.ticketResetSec;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [step]);
-
-  // Manage native <dialog> for product customization
-  useEffect(() => {
-    const dialog = customizerDialogRef.current;
-    if (!dialog) return;
-    if (customizingProduct) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [customizingProduct]);
+  }, [step, embeddedInAdmin, kioskConfig.ticketResetSec]);
 
   const resetKioskSession = () => {
     setCustomizingProduct(null);
@@ -273,6 +483,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     setIsProcessingCulqi(false);
     setKioskCart([]);
     setSelectedCategory('all');
+    setSearchQuery('');
     setCustomerAlias('');
     setCustomerPhone('');
     setInvoiceType('boleta_simple');
@@ -280,7 +491,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     setInvoiceBusinessName('');
     setConfirmedOrder(null);
     setStep('attract');
-    setIdleSecondsLeft(INACTIVITY_LIMIT_SEC);
+    setIdleSecondsLeft(kioskConfig.inactivityLimitSec);
   };
 
   const handleStartOrder = (mode: DiningMode) => {
@@ -327,7 +538,6 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
       ? resolveSizePrice(customizingProduct, sizeObj, activeTenant.id)
       : resolveProductBasePrice(customizingProduct, activeTenant.id);
 
-    // If Half & Half, take the higher price of the two chosen flavours for that size
     if (customizingProduct.productType === 'half_and_half' && firstHalfId && secondHalfId) {
       const p1 = standardPizzas.find((p) => p.id === firstHalfId);
       const p2 = standardPizzas.find((p) => p.id === secondHalfId);
@@ -463,7 +673,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     setKioskCart((prev) => [...prev, newItem]);
     setCustomizingProduct(null);
     dispatchToast(
-      '¡Agregado a tu bandeja!',
+      'Agregado a tu bandeja',
       `${customQty}x ${customizingProduct.name} listo en tu pedido.`,
       'success'
     );
@@ -487,7 +697,6 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     );
   };
 
-  // Upselling suggestions (Drinks, Entradas, Postres not yet in kioskCart)
   const upsellItems = useMemo(() => {
     const inCartIds = new Set(kioskCart.map((i) => i.productId));
     return availableProducts
@@ -527,7 +736,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
       totalPrice: unitPrice,
     };
     setKioskCart((prev) => [...prev, quickItem]);
-    dispatchToast('¡Acompañamiento sumado!', `Se agregó ${product.name}.`, 'success');
+    dispatchToast('Acompañamiento sumado', `Se agregó ${product.name}.`, 'success');
   };
 
   const kioskTotalUnits = useMemo(
@@ -540,8 +749,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     [kioskCart]
   );
 
-  // STRICT CULQI SYNCHRONIZATION:
-  // Order is NEVER created or sent to Kitchen KDS until Culqi confirms payment!
+  // STRICT CULQI SYNCHRONIZATION
   const finalizeKioskOrderAfterCulqi = (culqiResult: {
     referenceId: string;
     methodUsed: 'tarjeta' | 'yape';
@@ -556,7 +764,8 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
         invoiceType === 'boleta_dni' && invoiceDoc.trim() ? invoiceDoc.trim() : undefined,
       customerName: `${cleanAlias} (${turnNumber})`,
       customerPhone: customerPhone.trim() || 'Kiosco Autoservicio',
-      tableNumber: diningMode === 'salon' ? `Turno ${turnNumber} (Salón)` : `Turno ${turnNumber} (Llevar)`,
+      tableNumber:
+        diningMode === 'salon' ? `Turno ${turnNumber} (Salón)` : `Turno ${turnNumber} (Llevar)`,
       paymentMethod: 'culqi',
       paymentStatus: 'pagado',
       culqiReference: culqiResult.referenceId,
@@ -587,7 +796,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     setStep('ticket');
 
     dispatchToast(
-      '¡Pago Culqi Aprobado y Enviado a Cocina!',
+      'Pago aprobado y enviado a cocina',
       `Orden ${created.orderNumber} (${turnNumber}) en preparación.`,
       'success'
     );
@@ -602,18 +811,14 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     if (!customerAlias.trim()) {
       dispatchToast(
         'Ingresa tu nombre o alias',
-        'Lo usaremos para llamarte por pantalla cuando tu pizza esté lista.',
+        'Lo usaremos para llamarte por pantalla cuando tu pedido esté listo.',
         'warning'
       );
       return;
     }
 
     if (invoiceType === 'boleta_dni' && invoiceDoc.replace(/\D/g, '').length !== 8) {
-      dispatchToast(
-        'DNI Inválido',
-        'Para Boleta con DNI ingresa los 8 dígitos válidos.',
-        'warning'
-      );
+      dispatchToast('DNI inválido', 'Para Boleta con DNI ingresa los 8 dígitos válidos.', 'warning');
       return;
     }
 
@@ -622,7 +827,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
       (invoiceDoc.replace(/\D/g, '').length !== 11 || !invoiceBusinessName.trim())
     ) {
       dispatchToast(
-        'Datos de Factura Incompletos',
+        'Datos de factura incompletos',
         'Ingresa un RUC válido de 11 dígitos y la Razón Social.',
         'warning'
       );
@@ -638,7 +843,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
         config: culqiCfg,
         storeTitle: `${companyInfo.commercialName || customization.appName} — Kiosco`,
         amountSoles: kioskSubtotal,
-        accentColor: customization.primaryColor || '#f97316',
+        accentColor,
         logoUrl: customization.storeHeaderLogo || customization.logoDark,
       });
       setIsProcessingCulqi(false);
@@ -648,13 +853,11 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
           title: 'Pago con Culqi no completado',
           message:
             res.errorMessage ||
-            'El pedido NO ha sido enviado a cocina porque la transacción en Culqi fue cancelada o rechazada. Puedes intentar nuevamente.',
+            'El pedido no se envió a cocina porque la transacción fue cancelada o rechazada. Puedes intentar nuevamente.',
           tone: 'warning',
-          confirmLabel: 'Reintentar Pago en Culqi',
+          confirmLabel: 'Reintentar Pago',
           cancelLabel: 'Volver al Pedido',
-          onConfirm: () => {
-            // Let user retry immediately
-          },
+          onConfirm: () => {},
         });
         return;
       }
@@ -666,7 +869,6 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
       return;
     }
 
-    // Open interactive Culqi Checkout v4 Terminal (Tarjeta / Yape QR)
     setIsCulqiSandboxOpen(true);
   };
 
@@ -678,14 +880,50 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     }
     openNoticeModal({
       title: '¿Cancelar tu pedido actual?',
-      message:
-        'Se vaciará tu bandeja de productos y el tótem volverá a la pantalla de inicio.',
+      message: 'Se vaciará tu bandeja de productos y el tótem volverá a la pantalla de inicio.',
       tone: 'danger',
-      confirmLabel: 'Sí, Cancelar Pedido',
+      confirmLabel: 'Sí, Cancelar',
       cancelLabel: 'Seguir Pidiendo',
       onConfirm: () => resetKioskSession(),
     });
   };
+
+  // Preview helper in Admin Builder to inspect Ticket screen even without paying
+  const effectiveTicketData: {
+    order: Pick<Order, 'orderNumber' | 'items' | 'total'>;
+    turnCode: string;
+    culqiReference: string;
+    methodUsed: 'tarjeta' | 'yape';
+  } | null = useMemo(() => {
+    if (confirmedOrder) return confirmedOrder;
+    if (embeddedInAdmin && step === 'ticket') {
+      const sampleProd = availableProducts[0];
+      const samplePrice = sampleProd ? resolveProductBasePrice(sampleProd, activeTenant.id) : 34.9;
+      return {
+        turnCode: 'K-104',
+        culqiReference: 'chr_live_preview_001',
+        methodUsed: 'yape',
+        order: {
+          orderNumber: '#1042',
+          items: [
+            {
+              itemId: 'sample-1',
+              productId: sampleProd?.id || 'p1',
+              productName: sampleProd?.name || 'Pizza Americana Familiar',
+              productImage: sampleProd?.imageUrl || '',
+              subOptions: [],
+              extras: [],
+              unitPrice: samplePrice,
+              quantity: 1,
+              totalPrice: samplePrice,
+            },
+          ],
+          total: samplePrice,
+        },
+      };
+    }
+    return null;
+  }, [confirmedOrder, embeddedInAdmin, step, availableProducts, activeTenant.id]);
 
   const kioskOrdersTodayCount = useMemo(
     () =>
@@ -699,278 +937,290 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
 
   const culqiCfg = companyInfo.culqiConfig;
   const isLiveKeyConfigured = Boolean(culqiCfg && isRealCulqiPublicKey(culqiCfg.publicKey));
+  const currentSlide = activeSlides[attractSlideIdx] || activeSlides[0];
+  const branchShortName = activeTenant.name.replace('Gastro - ', '');
 
-  return (
+  const bothModesEnabled = kioskConfig.enableSalonMode && kioskConfig.enableTakeawayMode;
+
+  // =========================================================================
+  // KIOSK DEVICE SCREEN CONTENT (SHARED BETWEEN LIVE PREVIEW & /kiosco)
+  // =========================================================================
+  const kioskScreenContent = (
     <div
-      onClick={touchActivity}
-      className={`w-full flex flex-col items-center justify-center select-none ${
+      className={`relative flex flex-col overflow-hidden transition-all duration-300 ${kBgCanvas} ${
         embeddedInAdmin
-          ? 'min-h-[calc(100dvh-3.5rem)] py-2'
-          : 'h-dvh bg-zinc-950 overflow-hidden'
+          ? frameMode === 'totem'
+            ? 'w-full max-w-[440px] h-[min(780px,calc(100dvh-13.5rem))] min-h-[540px] rounded-[36px] border-[10px] border-neutral-900 dark:border-neutral-800 shadow-2xl ring-1 ring-black/10 dark:ring-white/10'
+            : 'w-full h-[min(780px,calc(100dvh-13.5rem))] min-h-[540px] rounded-2xl border border-erp-border-strong shadow-lg'
+          : 'w-full h-dvh max-w-[1600px] mx-auto'
       }`}
-      style={{ fontFamily: customization.fontFamily }}
     >
-      {!embeddedInAdmin && <ToastContainer />}
-      {!embeddedInAdmin && <SystemNoticeModal />}
-      <SeasonalOverlay surface="kiosk" />
+      {/* =========================================================
+          STEP 1: ATTRACT SCREEN (VIDEO / SLIDER / CATALOG)
+         ========================================================= */}
+      {step === 'attract' && (
+        <div className="relative w-full h-full flex flex-col justify-between overflow-hidden bg-neutral-950 text-white">
+          {/* Background Video or Image Slider */}
+          <div className="absolute inset-0 overflow-hidden">
+            {currentSlide?.type === 'video' ? (
+              <video
+                key={currentSlide.id + currentSlide.url}
+                autoPlay
+                loop
+                muted={kioskConfig.muteVideos}
+                playsInline
+                poster={currentSlide.posterUrl}
+                className="w-full h-full object-cover transition-opacity duration-500 pointer-events-none"
+              >
+                <source src={currentSlide.url} />
+              </video>
+            ) : (
+              <img
+                key={currentSlide?.id + currentSlide?.url}
+                src={currentSlide?.url}
+                alt={currentSlide?.title || companyInfo.commercialName || customization.appName}
+                className="w-full h-full object-cover transition-all duration-500 pointer-events-none"
+              />
+            )}
 
-      {/* ADMIN SIMULATOR TOP BAR (Only visible when testing inside ERP MainLayout) */}
-      {embeddedInAdmin && (
-        <div className="w-full max-w-[1600px] mb-4 p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+            {/* Dynamic Scrim for WCAG Readability */}
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
-              style={{ backgroundColor: customization.primaryColor }}
-            >
-              <Smartphone className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-black text-zinc-950 dark:text-white truncate">
-                  Tótem Vertical de Autoservicio (Formato 9:16)
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Culqi Gate Activo ({isLiveKeyConfigured ? 'Llave Oficial PK' : 'Terminal v4 Activo'})
-                </span>
-              </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                Los pedidos se retienen y solo ingresan a Cocina (KDS) tras confirmación de pago exitoso en Culqi.
-              </p>
-            </div>
+              className="absolute inset-0 transition-opacity duration-300"
+              style={{
+                background: `linear-gradient(to top, rgba(9,9,11,${Math.min(
+                  0.95,
+                  kioskConfig.overlayOpacity / 100 + 0.32
+                )}) 0%, rgba(9,9,11,${kioskConfig.overlayOpacity / 100}) 48%, rgba(9,9,11,${
+                  Math.max(0.15, (kioskConfig.overlayOpacity / 100) * 0.55)
+                }) 100%)`,
+              }}
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <OfflineStatusBadge />
-            {/* Branch Selector for Kiosk */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-bold">
-              <Store className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <select
-                aria-label="Sucursal del Kiosco"
-                value={activeTenant.id}
-                onChange={(e) => switchTenant(e.target.value)}
-                className="bg-transparent text-zinc-900 dark:text-white font-bold focus:outline-none cursor-pointer"
-              >
-                {tenants.map((t) => (
-                  <option
-                    key={t.id}
-                    value={t.id}
-                    className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
-                  >
-                    {t.name.replace('Gastro - ', '')}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <span className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs font-black text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0">
-              Órdenes Kiosco Hoy: {kioskOrdersTodayCount}
-            </span>
-
-            {/* Frame toggle: 9:16 Portrait Totem vs Expanded */}
-            <button
-              type="button"
-              onClick={() => setFrameMode((m) => (m === 'totem' ? 'expanded' : 'totem'))}
-              className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-xs font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-            >
-              {frameMode === 'totem' ? (
-                <>
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Expandir Lienzo</span>
-                </>
-              ) : (
-                <>
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span>Marco Vertical 9:16</span>
-                </>
-              )}
-            </button>
-
-            {onOpenStandaloneKiosk && (
+          {/* Optional Slider Arrows */}
+          {kioskConfig.showSliderArrows && activeSlides.length > 1 && (
+            <>
               <button
                 type="button"
-                onClick={onOpenStandaloneKiosk}
-                style={{ backgroundColor: customization.primaryColor }}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-black text-white shadow-sm hover:opacity-95 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity"
+                aria-label="Slide anterior"
+                onClick={() =>
+                  setAttractSlideIdx((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)
+                }
+                className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white flex items-center justify-center backdrop-blur-md transition-colors"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Abrir Pantalla Dedicada (/kiosco)</span>
+                <ChevronLeft className="w-5 h-5" />
               </button>
+              <button
+                type="button"
+                aria-label="Siguiente slide"
+                onClick={() => setAttractSlideIdx((prev) => (prev + 1) % activeSlides.length)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white flex items-center justify-center backdrop-blur-md transition-colors"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          {/* Top Brand Bar */}
+          <header className="relative z-10 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3 min-w-0">
+              {customization.logoDark ? (
+                <img
+                  src={customization.logoDark}
+                  alt={customization.appName}
+                  className="block w-11 h-11 rounded-2xl object-cover ring-1 ring-white/25 shrink-0"
+                />
+              ) : (
+                <div
+                  className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl font-bold shrink-0"
+                  style={{ backgroundColor: accentColor, color: accentFg }}
+                >
+                  🍕
+                </div>
+              )}
+              <div className="min-w-0">
+                {kioskConfig.eyebrowText && (
+                  <span
+                    className="text-[11px] font-bold uppercase tracking-wider block truncate"
+                    style={{ color: accentColor }}
+                  >
+                    {kioskConfig.eyebrowText}
+                  </span>
+                )}
+                <h1 className="text-base sm:text-lg font-bold text-white tracking-tight leading-tight truncate">
+                  {companyInfo.commercialName || customization.appName}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white/95 flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <Store className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                {branchShortName}
+              </span>
+              {!embeddedInAdmin && onExitToAdmin && (
+                <button
+                  type="button"
+                  onClick={onExitToAdmin}
+                  className="px-2.5 py-1.5 rounded-full bg-black/45 hover:bg-black/75 border border-white/15 text-[11px] font-semibold text-white/80 whitespace-nowrap shrink-0"
+                >
+                  ERP Admin
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Bottom Content: Optional Slide Promo + Indicators + Giant Touch CTA Cards */}
+          <div className="relative z-10 p-5 sm:p-6 space-y-4 mt-auto">
+            {/* Slide Promo Overlay Copy */}
+            {(currentSlide?.badge || currentSlide?.title || currentSlide?.subtitle) && (
+              <div className="space-y-1.5 text-left">
+                {currentSlide.badge && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide"
+                    style={{ backgroundColor: accentColor, color: accentFg }}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {currentSlide.badge}
+                  </span>
+                )}
+                {currentSlide.title && (
+                  <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight leading-tight drop-shadow-sm">
+                    {currentSlide.title}
+                  </h2>
+                )}
+                {currentSlide.subtitle && (
+                  <p className="text-xs sm:text-sm text-white/85 leading-snug max-w-md">
+                    {currentSlide.subtitle}
+                  </p>
+                )}
+              </div>
             )}
+
+            {/* Slider Pill Indicators */}
+            {kioskConfig.showSliderIndicators && activeSlides.length > 1 && (
+              <div className="flex items-center justify-center gap-1.5">
+                {activeSlides.map((sl, idx) => {
+                  const active = idx === attractSlideIdx;
+                  return (
+                    <button
+                      key={sl.id}
+                      type="button"
+                      aria-label={`Ver slide ${idx + 1}`}
+                      onClick={() => setAttractSlideIdx(idx)}
+                      style={active ? { backgroundColor: accentColor } : undefined}
+                      className={`h-1.5 rounded-full transition-all ${
+                        active ? 'w-7' : 'w-2 bg-white/40 hover:bg-white/70'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Prompt & Dining Mode Selector */}
+            <div className="space-y-3 pt-1">
+              {kioskConfig.promptText && (
+                <p className="text-xs font-semibold tracking-wide text-center text-white/90">
+                  {kioskConfig.promptText}
+                </p>
+              )}
+
+              <div className={`grid gap-3 ${bothModesEnabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {kioskConfig.enableSalonMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartOrder('salon')}
+                    className={`group p-4 sm:p-5 ${radiusCard} bg-white text-neutral-950 hover:bg-neutral-50 active:scale-[0.98] transition-all shadow-xl flex flex-col items-center text-center gap-2.5 border border-white/80 min-h-[126px] justify-center`}
+                  >
+                    <div
+                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-105"
+                      style={{ backgroundColor: accentColor, color: accentFg }}
+                    >
+                      <UtensilsCrossed className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                    <div>
+                      <span className="text-sm sm:text-base font-bold block leading-tight">
+                        {kioskConfig.salonLabel || 'COMER AQUÍ'}
+                      </span>
+                      {kioskConfig.salonSubtitle && (
+                        <span className="text-[11px] font-medium text-neutral-500 block mt-0.5">
+                          {kioskConfig.salonSubtitle}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                )}
+
+                {kioskConfig.enableTakeawayMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartOrder('takeaway')}
+                    className={`group p-4 sm:p-5 ${radiusCard} bg-neutral-900/90 text-white hover:bg-neutral-800 active:scale-[0.98] transition-all shadow-xl flex flex-col items-center text-center gap-2.5 border border-white/20 backdrop-blur-md min-h-[126px] justify-center`}
+                  >
+                    <div
+                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border border-white/15 bg-white/10 transition-transform group-hover:scale-105"
+                      style={{ color: accentColor }}
+                    >
+                      <ShoppingBag className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                    <div>
+                      <span className="text-sm sm:text-base font-bold block leading-tight">
+                        {kioskConfig.takeawayLabel || 'PARA LLEVAR'}
+                      </span>
+                      {kioskConfig.takeawaySubtitle && (
+                        <span className="text-[11px] font-medium text-neutral-300 block mt-0.5">
+                          {kioskConfig.takeawaySubtitle}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* VERTICAL 9:16 TOTEM OR FLUID LANDSCAPE HARDWARE FRAME */}
-      <div
-        className={`relative bg-zinc-950 text-white flex flex-col overflow-hidden transition-all duration-300 ${
-          embeddedInAdmin
-            ? frameMode === 'totem'
-              ? 'w-full max-w-[500px] h-[min(860px,calc(100dvh-10.5rem))] min-h-[560px] rounded-[42px] border-[10px] border-zinc-800 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] ring-1 ring-white/10'
-              : 'w-full max-w-[1440px] h-[min(860px,calc(100dvh-10.5rem))] min-h-[560px] rounded-3xl border-4 border-zinc-800 shadow-2xl'
-            : 'w-full h-dvh max-w-[1600px] mx-auto shadow-2xl'
-        }`}
-      >
-        {/* =========================================================
-            STEP 1: ATTRACT SCREEN (FULL-BLEED VERTICAL MALL TOTEM)
-           ========================================================= */}
-        {step === 'attract' && (
-          <div className="relative w-full h-full flex flex-col justify-between overflow-hidden bg-zinc-950">
-            {/* Background Hero Video + Image Fallback with smooth overlay */}
-            <div className="absolute inset-0 overflow-hidden">
-              <video
-                key={attractSlides[attractSlideIdx]?.videoUrl}
-                ref={videoRef}
-                autoPlay
-                loop
-                muted
-                playsInline
-                poster={attractSlides[attractSlideIdx]?.imageUrl}
-                className="w-full h-full object-cover scale-105 transition-opacity duration-700 pointer-events-none"
+      {/* =========================================================
+          STEP 2: CLEAN TOUCH CATALOG
+         ========================================================= */}
+      {step === 'catalog' && (
+        <div className={`w-full h-full flex flex-col overflow-hidden ${kBgCanvas}`}>
+          {/* Top Kiosk Header */}
+          <header className={`px-3.5 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${kBgHeader}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={handleAskCancelOrder}
+                className={`w-10 h-10 ${radiusBtn} border flex items-center justify-center shrink-0 transition-colors ${kBgSubcard}`}
+                aria-label="Volver al inicio"
               >
-                {attractSlides[attractSlideIdx]?.videoUrl && (
-                  <source
-                    src={attractSlides[attractSlideIdx]?.videoUrl}
-                    type="video/mp4"
-                  />
-                )}
-              </video>
-              <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/40 to-zinc-950/30" />
-            </div>
-
-            {/* Top Brand Header + Branch Badge */}
-            <header className="relative z-10 p-4 sm:p-6 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-3">
-                {customization.logoDark ? (
-                  <img
-                    src={customization.logoDark}
-                    alt={customization.appName}
-                    className="block w-12 h-12 rounded-2xl object-cover ring-2 ring-white/20 shadow-lg"
-                  />
-                ) : (
-                  <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl font-black shadow-lg"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    🍕
-                  </div>
-                )}
-                <div>
-                  <span className="text-[11px] font-black uppercase tracking-widest text-amber-400 block">
-                    AUTOSERVICIO EXPRESS
-                  </span>
-                  <h1 className="text-lg font-black text-white tracking-tight leading-none mt-0.5">
-                    {companyInfo.commercialName || customization.appName}
-                  </h1>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-bold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                  <Store className="w-3.5 h-3.5 text-amber-400" />
-                  {activeTenant.name.replace('Gastro - ', '')}
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <span className={`text-[11px] font-semibold block truncate ${kTextMuted}`}>
+                  {branchShortName}
                 </span>
-                {!embeddedInAdmin && onExitToAdmin && (
-                  <button
-                    type="button"
-                    onClick={onExitToAdmin}
-                    title="Panel Admin"
-                    className="px-2.5 py-1.5 rounded-full bg-black/40 hover:bg-black/70 border border-white/10 text-[11px] font-bold text-zinc-300 whitespace-nowrap shrink-0"
-                  >
-                    ERP Admin
-                  </button>
-                )}
-              </div>
-            </header>
-
-            {/* Center / Bottom Call-To-Action & Dining Mode Selection */}
-            <div className="relative z-10 p-6 sm:p-8 space-y-6 mt-auto">
-              {/* Giant Mall-Style Mode Selector Cards */}
-              <div className="space-y-3">
-                <p className="text-xs font-black uppercase tracking-widest text-center text-amber-300">
-                  👇 TOCA LA PANTALLA PARA EMPEZAR TU PEDIDO 👇
-                </p>
-                <div className="grid grid-cols-2 gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => handleStartOrder('salon')}
-                    className="group relative overflow-hidden rounded-3xl p-5 bg-white text-zinc-950 hover:bg-amber-50 active:scale-[0.98] transition-all shadow-2xl flex flex-col items-center text-center gap-2.5 border-2 border-white"
-                  >
-                    <div
-                      className="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-md transition-transform group-hover:scale-105"
-                      style={{ backgroundColor: customization.primaryColor }}
-                    >
-                      <UtensilsCrossed className="w-7 h-7" />
-                    </div>
-                    <div>
-                      <span className="text-base sm:text-lg font-black block leading-tight">
-                        COMER AQUÍ
-                      </span>
-                      <span className="text-[11px] font-bold text-zinc-500 block mt-0.5">
-                        En bandeja para salón
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleStartOrder('takeaway')}
-                    className="group relative overflow-hidden rounded-3xl p-5 bg-zinc-900/95 text-white hover:bg-zinc-800 active:scale-[0.98] transition-all shadow-2xl flex flex-col items-center text-center gap-2.5 border-2 border-white/20"
-                  >
-                    <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shadow-md transition-transform group-hover:scale-105">
-                      <ShoppingBag className="w-7 h-7" />
-                    </div>
-                    <div>
-                      <span className="text-base sm:text-lg font-black block leading-tight">
-                        PARA LLEVAR
-                      </span>
-                      <span className="text-[11px] font-bold text-zinc-400 block mt-0.5">
-                        Empaque térmico sellado
-                      </span>
-                    </div>
-                  </button>
-                </div>
+                <h2 className="text-sm sm:text-base font-bold tracking-tight leading-tight truncate">
+                  {kioskConfig.catalogTitle || 'Arma tu pedido'}
+                </h2>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* =========================================================
-            STEP 2: VERTICAL TOUCH CATALOG (LEFT RAIL + PRODUCT GRID + BOTTOM BAR)
-           ========================================================= */}
-        {step === 'catalog' && (
-          <div className="w-full h-full flex flex-col bg-zinc-950 overflow-hidden">
-            {/* Top Kiosk Header */}
-            <header className="px-4 py-3 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={handleAskCancelOrder}
-                  className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors shrink-0"
-                  aria-label="Volver al inicio"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
-                    {activeTenant.name.replace('Gastro - ', '')}
-                  </span>
-                  <h2 className="text-xs min-[390px]:text-sm sm:text-base font-black text-white leading-tight line-clamp-2">
-                    Arma tu Pedido a tu Gusto
-                  </h2>
-                </div>
-              </div>
-
-              {/* Dining Mode Quick Toggle + Idle Timer */}
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="flex items-center p-0.5 rounded-xl bg-zinc-800 border border-zinc-700">
+            <div className="flex items-center gap-2 shrink-0">
+              {bothModesEnabled && (
+                <div className={`flex items-center p-0.5 ${radiusBtn} border ${kBgSubcard}`}>
                   <button
                     type="button"
                     onClick={() => setDiningMode('salon')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                    style={
                       diningMode === 'salon'
-                        ? 'bg-amber-500 text-zinc-950'
-                        : 'text-zinc-400 hover:text-white'
+                        ? { backgroundColor: accentColor, color: accentFg }
+                        : undefined
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                      diningMode === 'salon' ? '' : kTextMuted
                     }`}
                   >
                     <UtensilsCrossed className="w-3 h-3" />
@@ -979,354 +1229,376 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setDiningMode('takeaway')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                    style={
                       diningMode === 'takeaway'
-                        ? 'bg-amber-500 text-zinc-950'
-                        : 'text-zinc-400 hover:text-white'
+                        ? { backgroundColor: accentColor, color: accentFg }
+                        : undefined
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                      diningMode === 'takeaway' ? '' : kTextMuted
                     }`}
                   >
                     <ShoppingBag className="w-3 h-3" />
                     <span>Llevar</span>
                   </button>
                 </div>
+              )}
 
-                <span
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-800/90 text-[10px] font-mono text-zinc-400"
-                  title="Tiempo restante de sesión activa"
-                >
-                  <Clock className="w-3 h-3 text-amber-400" />
-                  {idleSecondsLeft}s
-                </span>
-              </div>
-            </header>
-
-            {/* Body: Left Vertical Category Rail + Right Product Grid */}
-            <div className="flex-1 flex min-h-0 overflow-hidden">
-              {/* Left Vertical Category Rail */}
-              <nav
-                aria-label="Categorías del menú"
-                className="w-[88px] min-[400px]:w-[104px] sm:w-[124px] lg:w-[140px] bg-zinc-900/90 border-r border-zinc-800 p-2 flex flex-col gap-2 overflow-y-auto shrink-0"
-                style={{ overscrollBehavior: 'contain' }}
+              <span
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold tabular-nums ${kBgSubcard} ${kTextMuted}`}
+                title="Tiempo restante de sesión activa"
               >
-                {kioskCategories.map((cat) => {
-                  const isActive = selectedCategory === cat.id;
+                <Clock className="w-3 h-3" style={{ color: accentColor }} />
+                {idleSecondsLeft}s
+              </span>
+            </div>
+          </header>
+
+          {/* Body: Left Category Rail + Product Grid */}
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            {/* Left Vertical Category Rail */}
+            <nav
+              aria-label="Categorías del menú"
+              className={`w-[84px] sm:w-[112px] border-r p-2 flex flex-col gap-1.5 overflow-y-auto shrink-0 ${kBgHeader}`}
+              style={{ overscrollBehavior: 'contain' }}
+            >
+              {kioskCategories.map((cat) => {
+                const isActive = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      touchActivity();
+                      setSelectedCategory(cat.id);
+                    }}
+                    style={
+                      isActive
+                        ? { backgroundColor: accentColor, color: accentFg, borderColor: accentColor }
+                        : undefined
+                    }
+                    className={`w-full py-2.5 px-1.5 ${radiusBtn} flex flex-col items-center text-center gap-1 transition-all border ${
+                      isActive ? 'font-bold shadow-sm' : `${kBgSubcard} font-medium hover:opacity-90`
+                    }`}
+                  >
+                    <span className="text-xl leading-none">{cat.emoji}</span>
+                    <span className="text-[11px] leading-tight line-clamp-2">{cat.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Right Product Grid Area */}
+            <div
+              className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-3"
+              style={{ overscrollBehavior: 'contain' }}
+            >
+              {/* Search & Category Count Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold tracking-tight">
+                    {kioskCategories.find((c) => c.id === selectedCategory)?.label || 'Menú'}
+                  </h3>
+                  <span className={`text-[11px] font-medium tabular-nums ${kTextMuted}`}>
+                    {filteredProducts.length} {filteredProducts.length === 1 ? 'opción' : 'opciones'}
+                  </span>
+                </div>
+
+                {kioskConfig.showSearchBar && (
+                  <div className="relative flex-1 min-w-[140px] max-w-[240px]">
+                    <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${kTextMuted}`} />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Buscar..."
+                      className={`w-full pl-8 pr-7 py-1.5 text-xs border ${radiusBtn} focus:outline-none ${kBgCard}`}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Limpiar búsqueda"
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 ${kTextMuted}`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Products Grid */}
+              <div
+                className={`grid gap-3 pb-4 ${
+                  embeddedInAdmin && frameMode === 'totem'
+                    ? kioskConfig.totemColumns === 1
+                      ? 'grid-cols-1'
+                      : 'grid-cols-2'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                }`}
+              >
+                {filteredProducts.map((product) => {
+                  const minPrice =
+                    product.productType !== 'apparel' && product.hasSizes
+                      ? Math.min(
+                          ...product.sizes
+                            .filter((s) => s.enabled)
+                            .map((s) => resolveSizePrice(product, s, activeTenant?.id))
+                        )
+                      : resolveProductBasePrice(product, activeTenant?.id);
+                  const displayPrice = Number.isFinite(minPrice)
+                    ? minPrice
+                    : resolveProductBasePrice(product, activeTenant?.id);
+
                   return (
+                    <div
+                      key={product.id}
+                      onClick={() => openProductCustomizer(product)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openProductCustomizer(product);
+                        }
+                      }}
+                      className={`group ${radiusCard} border overflow-hidden flex flex-col justify-between transition-all active:scale-[0.98] cursor-pointer ${kBgCard}`}
+                    >
+                      <div>
+                        <div
+                          className="relative w-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden"
+                          style={{ aspectRatio: '16 / 10' }}
+                        >
+                          <img
+                            src={product.imageUrl}
+                            alt={product.name}
+                            loading="lazy"
+                            className="block w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          {kioskConfig.showProductBadges && product.badge && (
+                            <span
+                              className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                              style={{ backgroundColor: accentColor, color: accentFg }}
+                            >
+                              {product.badge}
+                            </span>
+                          )}
+                          {product.productType === 'half_and_half' && (
+                            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold">
+                              2 Sabores
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-2.5 sm:p-3 space-y-1">
+                          <h4 className="text-xs sm:text-sm font-bold leading-snug line-clamp-1">
+                            {product.name}
+                          </h4>
+                          {kioskConfig.showProductDescriptions && product.description && (
+                            <p className={`text-[11px] line-clamp-2 leading-snug ${kTextMuted}`}>
+                              {product.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-1 flex items-center justify-between gap-2">
+                        <div>
+                          <span className={`text-[10px] font-medium block ${kTextMuted}`}>
+                            {product.hasSizes ? 'Desde' : 'Precio'}
+                          </span>
+                          <span className="text-sm sm:text-base font-bold tabular-nums">
+                            S/ {displayPrice.toFixed(2)}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openProductCustomizer(product);
+                          }}
+                          style={{ backgroundColor: accentColor, color: accentFg }}
+                          className={`px-3 py-2 ${radiusBtn} text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Elegir</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Tray Bar */}
+          <footer className={`border-t p-3 space-y-2.5 shrink-0 ${kBgHeader}`}>
+            {kioskCart.length > 0 ? (
+              <>
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                  {kioskCart.map((item) => (
+                    <div
+                      key={item.itemId}
+                      className={`flex items-center gap-2 pl-2 pr-2 py-1.5 ${radiusBtn} border shrink-0 ${kBgSubcard}`}
+                    >
+                      <img
+                        src={item.productImage}
+                        alt={item.productName}
+                        className="block w-8 h-8 rounded-lg object-cover shrink-0"
+                      />
+                      <div className="text-left">
+                        <span className="text-[11px] font-bold block max-w-[110px] truncate">
+                          {item.quantity}x {item.productName}
+                        </span>
+                        <span className={`text-[10px] font-semibold tabular-nums block ${kTextMuted}`}>
+                          S/ {item.totalPrice.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 pl-1">
+                        <button
+                          type="button"
+                          onClick={() => updateCartItemQuantity(item.itemId, -1)}
+                          aria-label="Disminuir cantidad"
+                          className={`w-6 h-6 rounded-md border flex items-center justify-center ${kBgCard}`}
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateCartItemQuantity(item.itemId, 1)}
+                          aria-label="Aumentar cantidad"
+                          className={`w-6 h-6 rounded-md border flex items-center justify-center ${kBgCard}`}
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className={`text-[11px] font-medium block ${kTextMuted}`}>
+                      Bandeja ({kioskTotalUnits})
+                    </span>
+                    <span className="text-xl font-bold tabular-nums">
+                      S/ {kioskSubtotal.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
                     <button
-                      key={cat.id}
+                      type="button"
+                      onClick={handleAskCancelOrder}
+                      className={`px-3 py-3 ${radiusBtn} border text-xs font-semibold whitespace-nowrap shrink-0 ${kBgSubcard}`}
+                    >
+                      Cancelar
+                    </button>
+                    <button
                       type="button"
                       onClick={() => {
                         touchActivity();
-                        setSelectedCategory(cat.id);
+                        setStep('checkout');
                       }}
-                      className={`w-full py-3 px-2 rounded-2xl flex flex-col items-center text-center gap-1 transition-all border ${
-                        isActive
-                          ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-lg font-black scale-[1.02]'
-                          : 'bg-zinc-950/70 text-zinc-300 border-zinc-800/90 hover:bg-zinc-800/70 font-bold'
-                      }`}
+                      style={{ backgroundColor: accentColor, color: accentFg }}
+                      className={`px-4 py-3 ${radiusBtn} text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform`}
                     >
-                      <span className="text-2xl leading-none">{cat.emoji}</span>
-                      <span className="text-[11px] leading-tight line-clamp-2">{cat.label}</span>
+                      <span>Revisar y Pagar</span>
+                      <ChevronRight className="w-4 h-4" />
                     </button>
-                  );
-                })}
-              </nav>
-
-              {/* Right Scrollable Product Cards */}
-              <div
-                className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-3"
-                style={{ overscrollBehavior: 'contain' }}
-              >
-                {/* Category Header Banner */}
-                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-orange-500/10 to-transparent border border-amber-500/30 flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
-                      SELECCIONA TUS FAVORITOS
-                    </span>
-                    <h3 className="text-sm sm:text-base font-black text-white">
-                      {kioskCategories.find((c) => c.id === selectedCategory)?.label ||
-                        'Menú Artesanal'}
-                    </h3>
                   </div>
-                  <span className="px-2.5 py-1 rounded-xl bg-black/40 text-xs font-black text-amber-300 whitespace-nowrap shrink-0">
-                    {filteredProducts.length} opciones
-                  </span>
                 </div>
-
-                {/* Product Cards Grid */}
-                <div
-                  className={`grid gap-3 pb-6 ${
-                    embeddedInAdmin && frameMode === 'totem'
-                      ? 'grid-cols-1 sm:grid-cols-2'
-                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-                  }`}
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-3 py-0.5">
+                <div className={`flex items-center gap-2 text-xs font-medium ${kTextMuted}`}>
+                  <Pizza className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
+                  <span>Toca cualquier producto para personalizarlo.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep('attract')}
+                  className={`px-3 py-1.5 ${radiusBtn} border text-xs font-semibold whitespace-nowrap shrink-0 ${kBgSubcard}`}
                 >
-                  {filteredProducts.map((product) => {
-                    const minPrice =
-                      product.productType !== 'apparel' && product.hasSizes
-                        ? Math.min(
-                            ...product.sizes
-                              .filter((s) => s.enabled)
-                              .map((s) => resolveSizePrice(product, s, activeTenant?.id))
-                          )
-                        : resolveProductBasePrice(product, activeTenant?.id);
-                    const displayPrice = Number.isFinite(minPrice)
-                      ? minPrice
-                      : resolveProductBasePrice(product, activeTenant?.id);
-
-                    return (
-                      <div
-                        key={product.id}
-                        onClick={() => openProductCustomizer(product)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openProductCustomizer(product);
-                          }
-                        }}
-                        className="group rounded-2xl bg-zinc-900 border border-zinc-800 hover:border-amber-500/60 overflow-hidden flex flex-col justify-between transition-all active:scale-[0.99] cursor-pointer shadow-md"
-                      >
-                        <div>
-                          <div
-                            className="relative w-full bg-zinc-800 overflow-hidden"
-                            style={{ aspectRatio: '16 / 10' }}
-                          >
-                            <img
-                              src={product.imageUrl}
-                              alt={product.name}
-                              loading="lazy"
-                              className="block w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                            {product.badge && (
-                              <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md text-[10px] font-black text-amber-300 border border-amber-400/30">
-                                {product.badge}
-                              </span>
-                            )}
-                            {product.productType === 'half_and_half' && (
-                              <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-amber-500 text-zinc-950 text-[10px] font-black uppercase">
-                                2 Sabores
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="p-3 space-y-1">
-                            <h4 className="text-sm font-black text-white leading-snug line-clamp-1">
-                              {product.name}
-                            </h4>
-                            <p className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
-                              {product.description}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="px-3 pb-3 pt-1 flex items-center justify-between gap-2">
-                          <div>
-                            <span className="text-[10px] text-zinc-400 font-bold block">
-                              {product.hasSizes ? 'Desde' : 'Precio'}
-                            </span>
-                            <span className="text-base font-black text-amber-400">
-                              S/ {displayPrice.toFixed(2)}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openProductCustomizer(product);
-                            }}
-                            style={{ backgroundColor: customization.primaryColor }}
-                            className="px-3.5 py-2 rounded-xl text-xs font-black text-white shadow-sm flex items-center gap-1 whitespace-nowrap shrink-0"
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span>Elegir</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                  Inicio
+                </button>
               </div>
-            </div>
+            )}
+          </footer>
+        </div>
+      )}
 
-            {/* Bottom Tray & Checkout Trigger */}
-            <footer className="bg-zinc-900 border-t border-zinc-800 p-3.5 space-y-3 shrink-0 shadow-[0_-12px_30px_rgba(0,0,0,0.5)]">
-              {kioskCart.length > 0 ? (
-                <>
-                  {/* Horizontal mini-preview of items in tray */}
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                    {kioskCart.map((item) => (
-                      <div
-                        key={item.itemId}
-                        className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 shrink-0"
-                      >
-                        <img
-                          src={item.productImage}
-                          alt={item.productName}
-                          className="block w-8 h-8 rounded-lg object-cover shrink-0"
-                        />
-                        <div className="text-left">
-                          <span className="text-[11px] font-black text-white block max-w-[130px] truncate">
-                            {item.quantity}x {item.productName}
-                          </span>
-                          <span className="text-[10px] font-bold text-amber-400 block">
-                            S/ {item.totalPrice.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 pl-1">
-                          <button
-                            type="button"
-                            onClick={() => updateCartItemQuantity(item.itemId, -1)}
-                            aria-label="Disminuir cantidad"
-                            className="w-6 h-6 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white flex items-center justify-center"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateCartItemQuantity(item.itemId, 1)}
-                            aria-label="Aumentar cantidad"
-                            className="w-6 h-6 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white flex items-center justify-center"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-bold text-zinc-400 block">
-                        Mi Bandeja ({kioskTotalUnits}{' '}
-                        {kioskTotalUnits === 1 ? 'producto' : 'productos'})
-                      </span>
-                      <span className="text-2xl font-black text-white">
-                        S/ {kioskSubtotal.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAskCancelOrder}
-                        className="px-3.5 py-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-300 whitespace-nowrap shrink-0"
-                      >
-                        Cancelar
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          touchActivity();
-                          setStep('checkout');
-                        }}
-                        style={{ backgroundColor: customization.primaryColor }}
-                        className="px-5 py-3.5 rounded-2xl text-sm font-black text-white shadow-lg flex items-center gap-2 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
-                      >
-                        <span>Revisar y Pagar</span>
-                        <ChevronRight className="w-5 h-5" />
-                      </button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center justify-between gap-3 py-1">
-                  <div className="flex items-center gap-2.5 text-zinc-400">
-                    <Pizza className="w-5 h-5 text-amber-400 shrink-0" />
-                    <span className="text-xs font-bold">
-                      Tu bandeja está vacía. Toca cualquier producto para personalizarlo.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setStep('attract')}
-                    className="px-3 py-2 rounded-xl bg-zinc-800 text-xs font-bold text-zinc-300 whitespace-nowrap shrink-0"
-                  >
-                    Inicio
-                  </button>
-                </div>
-              )}
-            </footer>
-          </div>
-        )}
-
-        {/* =========================================================
-            STEP 3: UPSELLING + CULQI SYNCHRONIZED CHECKOUT
-           ========================================================= */}
-        {step === 'checkout' && (
-          <div className="w-full h-full flex flex-col bg-zinc-950 overflow-hidden">
-            {/* Top Bar */}
-            <header className="px-4 py-3.5 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setStep('catalog')}
-                className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-black text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Seguir Agregando</span>
-              </button>
-
-              <div className="text-right">
-                <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
-                  PASO FINAL • SINCRONIZADO CON CULQI
-                </span>
-                <h2 className="text-sm sm:text-base font-black text-white">
-                  Confirma y Paga tu Pedido
-                </h2>
-              </div>
-            </header>
-
-            <form
-              id="kiosk-culqi-checkout-form"
-              onSubmit={handleInitiateCulqiPayment}
-              className="flex-1 overflow-y-auto p-4 space-y-5"
-              style={{ overscrollBehavior: 'contain' }}
+      {/* =========================================================
+          STEP 3: CHECKOUT & CULQI PAYMENT
+         ========================================================= */}
+      {step === 'checkout' && (
+        <div className={`w-full h-full flex flex-col overflow-hidden ${kBgCanvas}`}>
+          <header className={`px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${kBgHeader}`}>
+            <button
+              type="button"
+              onClick={() => setStep('catalog')}
+              className={`px-3 py-2 ${radiusBtn} border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${kBgSubcard}`}
             >
-              {/* 1. Order Items Summary */}
-              <section className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                    <Receipt className="w-4 h-4 text-amber-400" />
-                    <span>Resumen de tu Bandeja ({kioskTotalUnits})</span>
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    {diningMode === 'salon' ? '🍽️ Para Comer Aquí' : '🛍️ Para Llevar'}
-                  </span>
-                </div>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Seguir pidiendo</span>
+            </button>
 
-                <div className="divide-y divide-zinc-800/80">
+            <div className="text-right min-w-0">
+              <span className={`text-[10px] font-semibold uppercase tracking-wider block ${kTextMuted}`}>
+                Paso final • Culqi
+              </span>
+              <h2 className="text-sm font-bold truncate">Confirma y paga</h2>
+            </div>
+          </header>
+
+          <form
+            id="kiosk-culqi-checkout-form"
+            onSubmit={handleInitiateCulqiPayment}
+            className="flex-1 overflow-y-auto p-4 space-y-4"
+            style={{ overscrollBehavior: 'contain' }}
+          >
+            {/* 1. Order Summary */}
+            <section className={`${radiusCard} border p-3.5 space-y-3 ${kBgCard}`}>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+                  <Receipt className="w-4 h-4" style={{ color: accentColor }} />
+                  <span>Tu bandeja ({kioskTotalUnits})</span>
+                </h3>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${kBgSubcard}`}>
+                  {diningMode === 'salon' ? 'Comer aquí' : 'Para llevar'}
+                </span>
+              </div>
+
+              {kioskCart.length === 0 ? (
+                <p className={`text-xs py-2 ${kTextMuted}`}>
+                  Aún no agregas productos. Vuelve al catálogo para seleccionar tu pedido.
+                </p>
+              ) : (
+                <div className="divide-y divide-black/10 dark:divide-white/10">
                   {kioskCart.map((item) => (
                     <div key={item.itemId} className="py-2.5 flex items-start justify-between gap-3">
                       <div className="flex items-start gap-2.5 min-w-0">
                         <img
                           src={item.productImage}
                           alt={item.productName}
-                          className="block w-12 h-12 rounded-xl object-cover shrink-0"
+                          className="block w-11 h-11 rounded-xl object-cover shrink-0"
                         />
                         <div className="min-w-0">
-                          <h4 className="text-xs sm:text-sm font-black text-white truncate">
-                            {item.productName}
-                          </h4>
+                          <h4 className="text-xs sm:text-sm font-bold truncate">{item.productName}</h4>
                           {item.size && (
-                            <span className="text-[11px] font-bold text-amber-400 block">
-                              Tamaño: {item.size.name} ({item.size.slices} cortes)
+                            <span className={`text-[11px] font-semibold block ${kTextMuted}`}>
+                              {item.size.name}
                             </span>
                           )}
                           {item.halfAndHalf && (
-                            <span className="text-[11px] text-zinc-300 block">
-                              🌓 1/2 {item.halfAndHalf.firstHalfName} + 1/2{' '}
-                              {item.halfAndHalf.secondHalfName}
-                            </span>
-                          )}
-                          {item.subOptions.length > 0 && (
-                            <span className="text-[11px] text-zinc-400 block">
-                              {item.subOptions.map((s) => s.choiceName).join(' • ')}
+                            <span className={`text-[11px] block ${kTextMuted}`}>
+                              1/2 {item.halfAndHalf.firstHalfName} + 1/2 {item.halfAndHalf.secondHalfName}
                             </span>
                           )}
                           {item.extras.length > 0 && (
-                            <span className="text-[11px] text-emerald-400 font-semibold block">
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium block">
                               + {item.extras.map((e) => `${e.quantity}x ${e.name}`).join(', ')}
                             </span>
                           )}
@@ -1334,7 +1606,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                       </div>
 
                       <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        <span className="text-sm font-black text-white">
+                        <span className="text-sm font-bold tabular-nums">
                           S/ {item.totalPrice.toFixed(2)}
                         </span>
                         <div className="flex items-center gap-1">
@@ -1342,22 +1614,22 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                             type="button"
                             onClick={() => updateCartItemQuantity(item.itemId, -1)}
                             aria-label="Restar unidad"
-                            className="w-7 h-7 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white flex items-center justify-center"
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center ${kBgSubcard}`}
                           >
                             {item.quantity === 1 ? (
-                              <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                             ) : (
                               <Minus className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          <span className="w-6 text-center text-xs font-black text-white">
+                          <span className="w-5 text-center text-xs font-bold tabular-nums">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateCartItemQuantity(item.itemId, 1)}
                             aria-label="Sumar unidad"
-                            className="w-7 h-7 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white flex items-center justify-center"
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center ${kBgSubcard}`}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -1366,113 +1638,114 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                     </div>
                   ))}
                 </div>
-              </section>
-
-              {/* 2. Smart 1-Tap Upselling Carousel */}
-              {upsellItems.length > 0 && (
-                <section className="rounded-2xl bg-gradient-to-br from-amber-500/15 via-zinc-900 to-zinc-900 border border-amber-500/30 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                      <Flame className="w-4 h-4 text-amber-400" />
-                      <span>¿Acompañas tu pizza con algo más en 1 toque?</span>
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {upsellItems.map((up) => {
-                      const price = up.hasSizes
-                        ? up.sizes.find((s) => s.enabled)?.price ?? up.basePrice
-                        : up.basePrice;
-                      return (
-                        <button
-                          key={up.id}
-                          type="button"
-                          onClick={() => handleQuickUpsellAdd(up)}
-                          className="p-2 rounded-xl bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 flex items-center gap-2.5 text-left transition-all active:scale-95"
-                        >
-                          <img
-                            src={up.imageUrl}
-                            alt={up.name}
-                            className="block w-11 h-11 rounded-lg object-cover shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <span className="text-xs font-black text-white truncate block">
-                              {up.name}
-                            </span>
-                            <span className="text-[11px] font-black text-amber-400 block">
-                              + S/ {price.toFixed(2)}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
               )}
+            </section>
 
-              {/* 3. Customer Name / Alias for Turn Call + Invoice Type */}
-              <section className="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="kiosk-customer-alias"
-                    className="block text-xs font-black text-zinc-200 mb-1.5"
-                  >
-                    ¿Con qué nombre te llamamos en pantalla? *
-                  </label>
-                  <input
-                    id="kiosk-customer-alias"
-                    type="text"
-                    required
-                    placeholder="Ej. César, Familia Pérez..."
-                    value={customerAlias}
-                    onChange={(e) => setCustomerAlias(e.target.value)}
-                    className="w-full px-3.5 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
-                  />
+            {/* 2. Optional 1-Tap Upsell */}
+            {kioskConfig.showUpsellInCheckout && upsellItems.length > 0 && (
+              <section className={`${radiusCard} border p-3.5 space-y-2.5 ${kBgCard}`}>
+                <span className="text-xs font-bold flex items-center gap-1.5">
+                  <Flame className="w-4 h-4" style={{ color: accentColor }} />
+                  <span>¿Agregas un acompañamiento en 1 toque?</span>
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {upsellItems.map((up) => {
+                    const price = up.hasSizes
+                      ? up.sizes.find((s) => s.enabled)?.price ?? up.basePrice
+                      : up.basePrice;
+                    return (
+                      <button
+                        key={up.id}
+                        type="button"
+                        onClick={() => handleQuickUpsellAdd(up)}
+                        className={`p-2 ${radiusBtn} border flex items-center gap-2 text-left transition-transform active:scale-95 ${kBgSubcard}`}
+                      >
+                        <img
+                          src={up.imageUrl}
+                          alt={up.name}
+                          className="block w-10 h-10 rounded-lg object-cover shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs font-bold truncate block">{up.name}</span>
+                          <span
+                            className="text-[11px] font-bold tabular-nums block"
+                            style={{ color: accentColor }}
+                          >
+                            + S/ {price.toFixed(2)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
+              </section>
+            )}
 
-                <div>
-                  <label
-                    htmlFor="kiosk-customer-phone"
-                    className="block text-xs font-bold text-zinc-400 mb-1"
-                  >
-                    WhatsApp / Celular (Opcional para comprobante digital)
-                  </label>
-                  <input
-                    id="kiosk-customer-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    placeholder="999 888 777"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
-                  />
-                </div>
+            {/* 3. Customer Name & Invoice */}
+            <section className={`${radiusCard} border p-4 space-y-3 ${kBgCard}`}>
+              <div>
+                <label htmlFor="kiosk-customer-alias" className="block text-xs font-bold mb-1.5">
+                  ¿Con qué nombre te llamamos? *
+                </label>
+                <input
+                  id="kiosk-customer-alias"
+                  type="text"
+                  required
+                  placeholder="Ej. César, Familia Pérez..."
+                  value={customerAlias}
+                  onChange={(e) => setCustomerAlias(e.target.value)}
+                  className={`w-full px-3.5 py-2.5 ${radiusBtn} border text-base sm:text-sm font-medium focus:outline-none ${kBgSubcard}`}
+                />
+              </div>
 
-                {/* Comprobante Selector */}
+              <div>
+                <label
+                  htmlFor="kiosk-customer-phone"
+                  className={`block text-xs font-semibold mb-1 ${kTextMuted}`}
+                >
+                  WhatsApp / Celular (Opcional)
+                </label>
+                <input
+                  id="kiosk-customer-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  placeholder="999 888 777"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  className={`w-full px-3.5 py-2.5 ${radiusBtn} border text-base sm:text-sm font-medium focus:outline-none ${kBgSubcard}`}
+                />
+              </div>
+
+              {kioskConfig.allowInvoiceSelection && (
                 <div className="space-y-2 pt-1">
-                  <span className="block text-xs font-black text-zinc-300">
-                    Tipo de Comprobante Electrónico
-                  </span>
-                  <div className="grid grid-cols-3 gap-2">
+                  <span className="block text-xs font-bold">Comprobante electrónico</span>
+                  <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        { id: 'boleta_simple', label: 'Boleta Simple' },
+                        { id: 'boleta_simple', label: 'Boleta' },
                         { id: 'boleta_dni', label: 'Boleta DNI' },
                         { id: 'factura_ruc', label: 'Factura RUC' },
                       ] as { id: InvoiceDocumentType; label: string }[]
-                    ).map((docOpt) => (
-                      <button
-                        key={docOpt.id}
-                        type="button"
-                        onClick={() => setInvoiceType(docOpt.id)}
-                        className={`py-2.5 px-2 rounded-xl text-xs font-black border transition-colors whitespace-nowrap shrink-0 ${
-                          invoiceType === docOpt.id
-                            ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                            : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'
-                        }`}
-                      >
-                        {docOpt.label}
-                      </button>
-                    ))}
+                    ).map((docOpt) => {
+                      const active = invoiceType === docOpt.id;
+                      return (
+                        <button
+                          key={docOpt.id}
+                          type="button"
+                          onClick={() => setInvoiceType(docOpt.id)}
+                          style={
+                            active
+                              ? { backgroundColor: accentColor, color: accentFg, borderColor: accentColor }
+                              : undefined
+                          }
+                          className={`py-2 px-2 ${radiusBtn} text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
+                            active ? '' : kBgSubcard
+                          }`}
+                        >
+                          {docOpt.label}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {invoiceType === 'boleta_dni' && (
@@ -1483,12 +1756,12 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                       placeholder="Número de DNI (8 dígitos)"
                       value={invoiceDoc}
                       onChange={(e) => setInvoiceDoc(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      className="w-full mt-2 px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
+                      className={`w-full px-3.5 py-2.5 ${radiusBtn} border text-base sm:text-sm font-medium focus:outline-none ${kBgSubcard}`}
                     />
                   )}
 
                   {invoiceType === 'factura_ruc' && (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -1498,426 +1771,400 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                         onChange={(e) =>
                           setInvoiceDoc(e.target.value.replace(/\D/g, '').slice(0, 11))
                         }
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
+                        className={`w-full px-3.5 py-2.5 ${radiusBtn} border text-base sm:text-sm font-medium focus:outline-none ${kBgSubcard}`}
                       />
                       <input
                         type="text"
-                        placeholder="Razón Social de la Empresa"
+                        placeholder="Razón Social"
                         value={invoiceBusinessName}
                         onChange={(e) => setInvoiceBusinessName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-bold text-white focus:outline-none focus:border-amber-500"
+                        className={`w-full px-3.5 py-2.5 ${radiusBtn} border text-base sm:text-sm font-medium focus:outline-none ${kBgSubcard}`}
                       />
                     </div>
                   )}
                 </div>
-              </section>
+              )}
+            </section>
 
-              {/* 4. Strict Culqi Synchronization Notice Card */}
-              <section className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3.5 flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <span className="font-black text-emerald-300 block">
-                    Sincronización Directa con Pasarela Culqi
-                  </span>
-                  <p className="text-zinc-300 leading-relaxed">
-                    Acepta <strong>Tarjeta Crédito/Débito</strong> y <strong>Yape QR</strong>. Tu
-                    orden se enviará a Cocina (KDS) y emitirá tu ticket de turno únicamente cuando
-                    Culqi confirme el pago aprobado.
-                  </p>
-                </div>
-              </section>
-            </form>
-
-            {/* Bottom Pay Action Bar */}
-            <footer className="bg-zinc-900 border-t border-zinc-800 p-4 space-y-2.5 shrink-0">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-400">Total a Pagar en Culqi</span>
-                <span className="text-2xl font-black text-amber-400">
-                  S/ {kioskSubtotal.toFixed(2)}
+            {/* 4. Culqi Gate Notice */}
+            <section className={`${radiusCard} bg-emerald-500/10 border border-emerald-500/25 p-3.5 flex items-start gap-2.5`}>
+              <Lock className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-0.5">
+                <span className="font-bold text-emerald-700 dark:text-emerald-300 block">
+                  Pago seguro con Culqi (Tarjeta o Yape QR)
                 </span>
-              </div>
-
-              <button
-                type="submit"
-                form="kiosk-culqi-checkout-form"
-                disabled={isProcessingCulqi || kioskCart.length === 0}
-                style={{ backgroundColor: customization.primaryColor }}
-                className="w-full py-4 px-5 rounded-2xl text-base font-black text-white shadow-xl flex items-center justify-center gap-2.5 whitespace-nowrap shrink-0 active:scale-[0.99] disabled:opacity-50 transition-all"
-              >
-                <CreditCard className="w-5 h-5" />
-                <span>
-                  {isProcessingCulqi
-                    ? 'Conectando con Culqi...'
-                    : `Pagar S/ ${kioskSubtotal.toFixed(2)} con Culqi`}
-                </span>
-              </button>
-            </footer>
-          </div>
-        )}
-
-        {/* =========================================================
-            STEP 4: GIANT TURN TICKET SCREEN (AFTER CULQI APPROVAL)
-           ========================================================= */}
-        {step === 'ticket' && confirmedOrder && (
-          <div className="w-full h-full flex flex-col justify-between p-6 bg-zinc-950 text-center overflow-y-auto">
-            <div className="my-auto space-y-5 max-w-md mx-auto w-full">
-              <div className="w-16 h-16 rounded-3xl bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center mx-auto shadow-lg">
-                <CheckCircle2 className="w-10 h-10" />
-              </div>
-
-              <div className="space-y-1">
-                <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-black uppercase tracking-wider">
-                  ✓ Pago Culqi Aprobado • Enviado a Cocina
-                </span>
-                <h2 className="text-2xl font-black text-white pt-1">
-                  ¡Gracias, {customerAlias || 'Cliente'}!
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Tu pedido ya está en el horno de{' '}
-                  {activeTenant.name.replace('Gastro - ', '')}.
+                <p className={`leading-relaxed ${kTextMuted}`}>
+                  Tu pedido ingresa a cocina al instante cuando se confirma el pago.
                 </p>
               </div>
+            </section>
+          </form>
 
-              {/* Giant Printable Turn Ticket Card */}
-              <div className="rounded-3xl bg-white text-zinc-950 p-6 shadow-2xl space-y-4 border-4 border-amber-400">
-                <div className="border-b border-dashed border-zinc-300 pb-3">
-                  <span className="text-[11px] font-black uppercase tracking-widest text-zinc-500 block">
-                    NÚMERO DE TURNO EN PANTALLA
-                  </span>
-                  <div className="text-5xl sm:text-6xl font-black tracking-tight text-zinc-950 mt-1">
-                    {confirmedOrder.turnCode}
-                  </div>
-                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md bg-zinc-100 text-xs font-bold text-zinc-700">
-                    Orden ERP: {confirmedOrder.order.orderNumber} •{' '}
-                    {diningMode === 'salon' ? 'Comer Aquí' : 'Para Llevar'}
-                  </span>
-                </div>
-
-                <div className="text-left space-y-1.5 text-xs">
-                  {confirmedOrder.order.items.map((it) => (
-                    <div key={it.itemId} className="flex items-center justify-between font-bold">
-                      <span className="truncate pr-2">
-                        {it.quantity}x {it.productName}
-                      </span>
-                      <span className="shrink-0">S/ {it.totalPrice.toFixed(2)}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="border-t border-dashed border-zinc-300 pt-3 flex items-center justify-between text-sm font-black">
-                  <span>TOTAL PAGADO (CULQI)</span>
-                  <span className="text-lg text-emerald-700">
-                    S/ {confirmedOrder.order.total.toFixed(2)}
-                  </span>
-                </div>
-
-                <div className="text-[10px] font-mono text-zinc-500 bg-zinc-100 rounded-xl p-2">
-                  Ref. Culqi ({confirmedOrder.methodUsed.toUpperCase()}):{' '}
-                  {confirmedOrder.culqiReference}
-                </div>
-              </div>
-
-              {/* Actions: Print Ticket or Start New Order */}
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-xs font-black text-white flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-                >
-                  <Printer className="w-4 h-4 text-amber-400" />
-                  <span>Imprimir Ticket Térmico</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={resetKioskSession}
-                  style={{ backgroundColor: customization.primaryColor }}
-                  className="w-full sm:w-auto px-6 py-3.5 rounded-2xl text-xs font-black text-white shadow-lg flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Nuevo Pedido ({ticketResetCountdown}s)</span>
-                </button>
-              </div>
+          {/* Bottom Pay Bar */}
+          <footer className={`border-t p-4 space-y-2.5 shrink-0 ${kBgHeader}`}>
+            <div className="flex items-center justify-between">
+              <span className={`text-xs font-semibold ${kTextMuted}`}>Total a pagar</span>
+              <span className="text-2xl font-bold tabular-nums">
+                S/ {kioskSubtotal.toFixed(2)}
+              </span>
             </div>
-          </div>
-        )}
-      </div>
+
+            <button
+              type="submit"
+              form="kiosk-culqi-checkout-form"
+              disabled={isProcessingCulqi || kioskCart.length === 0}
+              style={{ backgroundColor: accentColor, color: accentFg }}
+              className={`w-full py-3.5 px-5 ${radiusBtn} text-sm sm:text-base font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 active:scale-[0.99] disabled:opacity-45 transition-all`}
+            >
+              <CreditCard className="w-5 h-5" />
+              <span>
+                {isProcessingCulqi
+                  ? 'Conectando con Culqi...'
+                  : `Pagar S/ ${kioskSubtotal.toFixed(2)} con Culqi`}
+              </span>
+            </button>
+          </footer>
+        </div>
+      )}
 
       {/* =========================================================
-          NATIVE <dialog> FOR PRODUCT CUSTOMIZATION (SIZES, HALF & HALF, EXTRAS)
+          STEP 4: TURN TICKET SCREEN
          ========================================================= */}
-      <dialog
-        ref={customizerDialogRef}
-        aria-labelledby={customizerTitleId}
-        onClose={(e) => {
-          e.currentTarget.returnValue = '';
-          setCustomizingProduct(null);
-        }}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) {
-            e.currentTarget.close('backdrop');
-          }
-        }}
-        className="backdrop:bg-black/80 backdrop:backdrop-blur-sm bg-transparent p-2 sm:p-4 w-full max-w-lg"
-      >
-        {customizingProduct && (
-          <div className="rounded-3xl bg-zinc-950 border border-zinc-800 text-white overflow-hidden shadow-2xl flex flex-col max-h-[88dvh]">
-            {/* Modal Header with Image */}
-            <div className="relative h-44 bg-zinc-900 shrink-0">
-              <img
-                src={customizingProduct.imageUrl}
-                alt={customizingProduct.name}
-                className="block w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/40 to-transparent" />
-              <button
-                type="button"
-                onClick={() => setCustomizingProduct(null)}
-                aria-label="Cerrar personalizador"
-                className="absolute top-3 right-3 p-2 rounded-full bg-black/60 hover:bg-black/80 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <div className="absolute bottom-3 left-4 right-4">
-                {customizingProduct.badge && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-black uppercase">
-                    {customizingProduct.badge}
-                  </span>
-                )}
-                <h3 id={customizerTitleId} className="text-lg font-black text-white mt-1">
-                  {customizingProduct.name}
-                </h3>
-              </div>
+      {step === 'ticket' && effectiveTicketData && (
+        <div className={`w-full h-full flex flex-col justify-between p-5 text-center overflow-y-auto ${kBgCanvas}`}>
+          <div className="my-auto space-y-4 max-w-sm mx-auto w-full">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
-            {/* Scrollable Customizer Options */}
+            <div className="space-y-1">
+              <span className="inline-block px-3 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-bold">
+                Pago aprobado • Enviado a cocina
+              </span>
+              <h2 className="text-xl font-bold pt-1">
+                ¡Gracias, {customerAlias || 'Cliente'}!
+              </h2>
+              <p className={`text-xs ${kTextMuted}`}>
+                Tu pedido está en preparación en {branchShortName}.
+              </p>
+            </div>
+
+            {/* Ticket Card */}
             <div
-              className="flex-1 overflow-y-auto p-4 space-y-4"
-              style={{ overscrollBehavior: 'contain' }}
+              className={`${radiusCard} bg-white text-neutral-950 p-5 shadow-lg space-y-3.5 border-2`}
+              style={{ borderColor: accentColor }}
             >
-              {/* 1. Size Selection */}
-              {customizingProduct.hasSizes && (
-                <div className="space-y-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">
-                    1. Elige el Tamaño
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {customizingProduct.sizes
-                      .filter((s) => s.enabled)
-                      .map((sz) => {
-                        const active = selectedSizeId === sz.id;
-                        return (
-                          <button
-                            key={sz.id}
-                            type="button"
-                            onClick={() => setSelectedSizeId(sz.id)}
-                            className={`p-3 rounded-2xl border text-left transition-all ${
-                              active
-                                ? 'bg-amber-500/15 border-amber-400 text-white ring-1 ring-amber-400'
-                                : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800/80'
-                            }`}
-                          >
-                            <span className="text-xs font-black block">{sz.name}</span>
-                            <span className="text-[10px] text-zinc-400 block">{sz.label}</span>
-                            <span className="text-sm font-black text-amber-400 block mt-1">
-                              S/ {sz.price.toFixed(2)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                  </div>
+              <div className="border-b border-dashed border-neutral-300 pb-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 block">
+                  Número de turno
+                </span>
+                <div className="text-5xl font-bold tracking-tight tabular-nums mt-1">
+                  {effectiveTicketData.turnCode}
                 </div>
-              )}
+                <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md bg-neutral-100 text-[11px] font-semibold text-neutral-700">
+                  Orden {effectiveTicketData.order.orderNumber} •{' '}
+                  {diningMode === 'salon' ? 'Comer aquí' : 'Para llevar'}
+                </span>
+              </div>
 
-              {/* 2. Half & Half Flavour Selector */}
-              {customizingProduct.productType === 'half_and_half' && standardPizzas.length > 0 && (
-                <div className="space-y-3">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">
-                    2. Combina tus 2 Mitades
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
-                      <label
-                        htmlFor="kiosk-half-1"
-                        className="text-[11px] font-black text-amber-300 block"
-                      >
-                        🍕 Primera Mitad (Izquierda)
-                      </label>
-                      <select
-                        id="kiosk-half-1"
-                        value={firstHalfId}
-                        onChange={(e) => setFirstHalfId(e.target.value)}
-                        className="w-full p-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-bold text-white"
-                      >
-                        {standardPizzas.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-2">
-                      <label
-                        htmlFor="kiosk-half-2"
-                        className="text-[11px] font-black text-amber-300 block"
-                      >
-                        🍕 Segunda Mitad (Derecha)
-                      </label>
-                      <select
-                        id="kiosk-half-2"
-                        value={secondHalfId}
-                        onChange={(e) => setSecondHalfId(e.target.value)}
-                        className="w-full p-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-bold text-white"
-                      >
-                        {standardPizzas.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 3. SubOptions (Tipo de Masa, etc.) */}
-              {customizingProduct.subOptions
-                .filter((g) => g.enabled)
-                .map((group) => (
-                  <div key={group.id} className="space-y-2">
-                    <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">
-                      {group.name} {group.required ? '*' : ''}
+              <div className="text-left space-y-1.5 text-xs">
+                {effectiveTicketData.order.items.map((it) => (
+                  <div key={it.itemId} className="flex items-center justify-between font-semibold">
+                    <span className="truncate pr-2">
+                      {it.quantity}x {it.productName}
                     </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {group.choices.map((ch) => {
-                        const isSelected = selectedSubChoices[group.id] === ch.id;
-                        return (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            onClick={() =>
-                              setSelectedSubChoices((prev) => ({ ...prev, [group.id]: ch.id }))
-                            }
-                            className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                              isSelected
-                                ? 'bg-amber-500/15 border-amber-400 text-white'
-                                : 'bg-zinc-900 border-zinc-800 text-zinc-300'
-                            }`}
-                          >
-                            <span className="text-xs font-bold">{ch.name}</span>
-                            <span className="text-[11px] font-black text-amber-400 shrink-0">
-                              {ch.priceDelta > 0 ? `+S/ ${ch.priceDelta.toFixed(2)}` : 'Incluido'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <span className="shrink-0 tabular-nums">S/ {it.totalPrice.toFixed(2)}</span>
                   </div>
                 ))}
-
-              {/* 4. Allowed Extras (Bordes, Quesos, Dips) */}
-              {customizingProduct.allowedExtras.filter((e) => e.enabled).length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">
-                    Adicionales y Bordes Rellenos
-                  </span>
-                  <div className="space-y-2">
-                    {customizingProduct.allowedExtras
-                      .filter((e) => e.enabled)
-                      .map((ext) => {
-                        const qty = selectedExtras[ext.id] || 0;
-                        return (
-                          <div
-                            key={ext.id}
-                            className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2"
-                          >
-                            <div>
-                              <span className="text-xs font-bold text-white block">{ext.name}</span>
-                              <span className="text-[11px] font-black text-amber-400">
-                                + S/ {ext.price.toFixed(2)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedExtras((prev) => ({
-                                    ...prev,
-                                    [ext.id]: Math.max(0, (prev[ext.id] || 0) - 1),
-                                  }))
-                                }
-                                className="w-7 h-7 rounded-lg bg-zinc-800 text-white flex items-center justify-center"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="w-5 text-center text-xs font-black">{qty}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedExtras((prev) => ({
-                                    ...prev,
-                                    [ext.id]: (prev[ext.id] || 0) + 1,
-                                  }))
-                                }
-                                className="w-7 h-7 rounded-lg bg-amber-500 text-zinc-950 flex items-center justify-center font-black"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer: Quantity + Single-Line Action Buttons */}
-            <div className="p-4 bg-zinc-900 border-t border-zinc-800 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-2xl p-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setCustomQty((q) => Math.max(1, q - 1))}
-                  className="w-8 h-8 rounded-xl bg-zinc-800 text-white flex items-center justify-center"
-                >
-                  <Minus className="w-4 h-4" />
-                </button>
-                <span className="w-7 text-center text-sm font-black text-white">{customQty}</span>
-                <button
-                  type="button"
-                  onClick={() => setCustomQty((q) => q + 1)}
-                  className="w-8 h-8 rounded-xl bg-zinc-800 text-white flex items-center justify-center"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="border-t border-dashed border-neutral-300 pt-2.5 flex items-center justify-between text-sm font-bold">
+                <span>Total pagado</span>
+                <span className="text-base text-emerald-700 tabular-nums">
+                  S/ {effectiveTicketData.order.total.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="text-[10px] font-mono text-neutral-500 bg-neutral-100 rounded-lg p-2 truncate">
+                Ref. Culqi ({effectiveTicketData.methodUsed.toUpperCase()}):{' '}
+                {effectiveTicketData.culqiReference}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className={`w-full sm:w-auto px-4 py-3 ${radiusBtn} border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${kBgCard}`}
+              >
+                <Printer className="w-4 h-4" style={{ color: accentColor }} />
+                <span>Imprimir ticket</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={resetKioskSession}
+                style={{ backgroundColor: accentColor, color: accentFg }}
+                className={`w-full sm:w-auto px-5 py-3 ${radiusBtn} text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 tabular-nums`}
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Nuevo pedido ({ticketResetCountdown}s)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // =========================================================================
+  // MAIN RENDER: ADMIN BUILDER WORKSPACE vs STANDALONE /kiosco
+  // =========================================================================
+  return (
+    <div
+      onClick={touchActivity}
+      className={`w-full select-none ${
+        embeddedInAdmin
+          ? 'min-h-[calc(100dvh-4.5rem)] flex flex-col gap-4'
+          : 'h-dvh bg-[#0c0c0f] flex items-center justify-center overflow-hidden'
+      }`}
+      style={{ fontFamily: customization.fontFamily }}
+    >
+      {!embeddedInAdmin && <ToastContainer />}
+      {!embeddedInAdmin && <SystemNoticeModal />}
+      <SeasonalOverlay surface="kiosk" />
+
+      {embeddedInAdmin ? (
+        <>
+          {/* ERP Builder Top Header (Linear/Stripe System Style) */}
+          <div className="saas-card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20 flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-erp-text truncate">
+                    Constructor de Kiosco
+                  </h1>
+                  <StatusBadge
+                    tone="success"
+                    withDot
+                    label={`Culqi ${isLiveKeyConfigured ? 'Live' : 'Terminal v4'}`}
+                  />
+                  <StatusBadge
+                    tone="neutral"
+                    label={
+                      <span className="tabular-nums">Órdenes hoy: {kioskOrdersTodayCount}</span>
+                    }
+                  />
+                </div>
+                <p className="text-xs text-erp-muted truncate">
+                  Personaliza videos, slider, tema y modales con previsualización en tiempo real.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <OfflineStatusBadge />
+
+              {/* Branch Selector */}
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-semibold">
+                <Store className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                <select
+                  aria-label="Sucursal del Kiosco"
+                  value={activeTenant.id}
+                  onChange={(e) => switchTenant(e.target.value)}
+                  className="bg-transparent text-erp-text font-semibold focus:outline-none cursor-pointer"
+                >
+                  {tenants.map((t) => (
+                    <option
+                      key={t.id}
+                      value={t.id}
+                      className="bg-erp-card text-erp-text"
+                    >
+                      {t.name.replace('Gastro - ', '')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowBuilderPanel((v) => !v)}
+                className="saas-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                {showBuilderPanel ? (
+                  <>
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                    <span>Ocultar editor</span>
+                  </>
+                ) : (
+                  <>
+                    <PanelLeftOpen className="w-3.5 h-3.5" />
+                    <span>Mostrar editor</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFrameMode((m) => (m === 'totem' ? 'expanded' : 'totem'))}
+                className="saas-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                {frameMode === 'totem' ? (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span>Expandir</span>
+                  </>
+                ) : (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span>Tótem 9:16</span>
+                  </>
+                )}
+              </button>
+
+              {onOpenStandaloneKiosk && (
                 <button
                   type="button"
-                  onClick={() => setCustomizingProduct(null)}
-                  className="px-3.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-300 whitespace-nowrap shrink-0"
+                  onClick={onOpenStandaloneKiosk}
+                  className="saas-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  Cancelar
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir /kiosco</span>
                 </button>
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={handleConfirmAddProduct}
-                  style={{ backgroundColor: customization.primaryColor }}
-                  className="px-4 py-3 rounded-2xl text-xs sm:text-sm font-black text-white shadow-lg flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <span>Agregar • S/ {customizerPricing.totalPrice.toFixed(2)}</span>
-                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Split Workspace: Left Builder Controls + Right Live Preview */}
+          <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-0">
+            {showBuilderPanel && (
+              <div className="w-full lg:w-[390px] xl:w-[420px] shrink-0 lg:h-[min(860px,calc(100dvh-10rem))]">
+                <KioskBuilderSidebar
+                  config={kioskConfig}
+                  onChange={handleUpdateKioskConfig}
+                  scope={editorScope}
+                  hasBranchOverride={tenantResolution.isBranchOverride}
+                  branchName={branchShortName}
+                  onChangeScope={setEditorScope}
+                  onClearBranchOverride={handleClearBranchOverride}
+                  onResetDefaults={handleResetBuilderDefaults}
+                  onJumpToStep={(targetStep) => setStep(targetStep)}
+                  onPreviewModal={() => {
+                    const sample = availableProducts[0];
+                    if (sample) {
+                      setStep('catalog');
+                      openProductCustomizer(sample);
+                    }
+                  }}
+                  systemPrimaryColor={customization.primaryColor || '#ea580c'}
+                  systemModalStyle={customization.modalStyle || 'halo'}
+                />
+              </div>
+            )}
+
+            {/* Right Live Preview Stage */}
+            <div className="flex-1 saas-card p-3 sm:p-4 flex flex-col items-center gap-3 min-w-0 bg-erp-subcard/40">
+              {/* Live Screen Switcher Pills */}
+              <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-erp-border">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-semibold text-erp-muted mr-1">
+                    Vista en vivo:
+                  </span>
+                  {(
+                    [
+                      { id: 'attract', label: 'Inicio' },
+                      { id: 'catalog', label: 'Catálogo' },
+                      { id: 'checkout', label: 'Pago' },
+                      { id: 'ticket', label: 'Ticket' },
+                    ] as { id: KioskStep; label: string }[]
+                  ).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setStep(s.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                        step === s.id
+                          ? 'bg-brand-500 text-brand-foreground'
+                          : 'bg-erp-card border border-erp-border text-erp-muted hover:text-erp-text'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                  {availableProducts[0] && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('catalog');
+                        openProductCustomizer(availableProducts[0]);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-erp-card border border-erp-border text-erp-text hover:border-brand-500 transition-colors whitespace-nowrap"
+                    >
+                      Probar modal
+                    </button>
+                  )}
+                </div>
+
+                <StatusBadge
+                  tone="brand"
+                  withDot
+                  label={frameMode === 'totem' ? 'Tótem 9:16' : 'Pantalla completa'}
+                />
+              </div>
+
+              {/* Actual Live Kiosk Frame */}
+              <div className="flex-1 w-full flex items-center justify-center py-1">
+                {kioskScreenContent}
               </div>
             </div>
           </div>
-        )}
-      </dialog>
+        </>
+      ) : (
+        kioskScreenContent
+      )}
 
       {/* =========================================================
-          CULQI CHECKOUT V4 INTERACTIVE TERMINAL (TARJETA & YAPE QR)
+          REDESIGNED PRODUCT CUSTOMIZER MODAL
+         ========================================================= */}
+      <KioskProductCustomizerModal
+        product={customizingProduct}
+        tenantId={activeTenant.id}
+        standardPizzas={standardPizzas}
+        selectedSizeId={selectedSizeId}
+        onSelectSizeId={setSelectedSizeId}
+        selectedSubChoices={selectedSubChoices}
+        onSelectSubChoice={(groupId, choiceId) =>
+          setSelectedSubChoices((prev) => ({ ...prev, [groupId]: choiceId }))
+        }
+        selectedExtras={selectedExtras}
+        onChangeExtraQty={(extraId, delta) =>
+          setSelectedExtras((prev) => ({
+            ...prev,
+            [extraId]: Math.max(0, (prev[extraId] || 0) + delta),
+          }))
+        }
+        firstHalfId={firstHalfId}
+        onSelectFirstHalfId={setFirstHalfId}
+        secondHalfId={secondHalfId}
+        onSelectSecondHalfId={setSecondHalfId}
+        customQty={customQty}
+        onChangeQty={(delta) => setCustomQty((q) => Math.max(1, q + delta))}
+        customNotes={customNotes}
+        onChangeNotes={setCustomNotes}
+        unitPrice={customizerPricing.unitPrice}
+        totalPrice={customizerPricing.totalPrice}
+        accentColor={accentColor}
+        isLight={isLight}
+        modalStyle={resolvedModalStyle}
+        onClose={() => setCustomizingProduct(null)}
+        onConfirmAdd={handleConfirmAddProduct}
+      />
+
+      {/* =========================================================
+          CULQI CHECKOUT V4 INTERACTIVE TERMINAL
          ========================================================= */}
       <StoreCulqiSandboxDialog
         isOpen={isCulqiSandboxOpen}
@@ -1925,13 +2172,13 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
         amountSoles={kioskSubtotal}
         customerEmail="kiosco@gastroerp.com"
         yapeEnabled={culqiCfg?.yapeEnabled ?? true}
-        accentColor={customization.primaryColor || '#f97316'}
+        accentColor={accentColor}
         autoButtonContrast={true}
         onCancel={() => {
           setIsCulqiSandboxOpen(false);
           dispatchToast(
             'Pago en Culqi cancelado',
-            'Tu pedido aún no se ha enviado a cocina. Completa el pago en Culqi para confirmar.',
+            'Tu pedido aún no se ha enviado a cocina. Completa el pago para confirmar.',
             'warning'
           );
         }}
@@ -1940,16 +2187,17 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
         }}
       />
 
-      {(customization.enableOrderBot ?? true) && step === 'catalog' && (
+      {/* Optional OrderBot */}
+      {kioskConfig.enableOrderBot && (customization.enableOrderBot ?? true) && step === 'catalog' && (
         <Suspense fallback={null}>
           <StoreOrderBotDrawer
             products={availableProducts}
-            categories={kioskCategories.map(c => ({ id: c.id, name: c.label }))}
+            categories={kioskCategories.map((c) => ({ id: c.id, name: c.label }))}
             storeName={companyInfo.commercialName || customization.appName}
             branchName={activeTenant.name}
             branchAddress={activeTenant.operations?.address}
-            accentColor={customization.primaryColor || '#f97316'}
-            isLightTheme={false}
+            accentColor={accentColor}
+            isLightTheme={isLight}
             cartItems={kioskCart}
             cartSubtotal={kioskSubtotal}
             bottomOffsetClass={kioskCart.length > 0 ? 'bottom-24' : 'bottom-6'}
@@ -1959,7 +2207,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
             userKey={`kiosk-${activeTenant.id}`}
             defaultCustomerName={customerAlias}
             defaultCustomerPhone={customerPhone}
-            onSubmitOrder={payload => {
+            onSubmitOrder={(payload) => {
               touchActivity();
               setDiningMode(payload.orderMode === 'takeaway' ? 'takeaway' : 'salon');
               setCustomerAlias(payload.customerName);
@@ -1968,16 +2216,16 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
               setIsCulqiSandboxOpen(true);
               return null;
             }}
-            onAddToCart={item => {
+            onAddToCart={(item) => {
               touchActivity();
-              setKioskCart(prev => [...prev, item]);
+              setKioskCart((prev) => [...prev, item]);
               dispatchToast(
                 'Agregado al Kiosco',
                 `${item.quantity}× ${item.productName} sumado a tu pedido.`,
                 'success'
               );
             }}
-            onCustomizeProduct={prod => openProductCustomizer(prod)}
+            onCustomizeProduct={(prod) => openProductCustomizer(prod)}
             onOpenCart={() => {
               touchActivity();
               setStep('checkout');

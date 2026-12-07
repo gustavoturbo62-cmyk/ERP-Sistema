@@ -2,7 +2,12 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { PermissionGate } from '../common/PermissionGate';
-import { getServerToken, authenticateServer } from '../../utils/diskPersistence';
+import {
+  getServerToken,
+  authenticateServer,
+  forcePersistKeyToServer,
+  hasUnhydratedSettingsUsers,
+} from '../../utils/diskPersistence';
 import {
   GitBranch,
   GitCommit,
@@ -185,6 +190,20 @@ export const SystemUpdateTab: React.FC = () => {
         await authenticateServer(pinToSend, true);
       }
 
+      // Sincronizar configuración de usuarios y RBAC hacia MySQL ANTES del respaldo pre-actualización
+      // para garantizar que ningún colaborador recién creado en este navegador se pierda al recargar.
+      if (!hasUnhydratedSettingsUsers()) {
+        const localSettings = localStorage.getItem('gastro_erp_settings_v3');
+        if (localSettings) {
+          log('🛡️ Verificando respaldo de usuarios y ajustes en MySQL antes de actualizar...');
+          await forcePersistKeyToServer('gastro_erp_settings_v3', localSettings, pinToSend);
+        }
+      }
+      const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
+      if (localRbac) {
+        await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
+      }
+
       log('📦 Descargando manifiesto SHA-256 desde GitHub y sincronizando deltas (/api/system-update.php)...');
       const response = await fetch('/api/system-update.php?action=deploy', {
         method: 'POST',
@@ -250,6 +269,20 @@ export const SystemUpdateTab: React.FC = () => {
       const pinToSend = currentUser?.pin || '230825';
       if (!getServerToken()) {
         await authenticateServer(pinToSend, true);
+      }
+
+      // Sincronizar configuración de usuarios y RBAC hacia MySQL ANTES del respaldo pre-actualización
+      // para garantizar que ningún colaborador recién creado en este navegador se pierda al recargar.
+      if (!hasUnhydratedSettingsUsers()) {
+        const localSettings = localStorage.getItem('gastro_erp_settings_v3');
+        if (localSettings) {
+          log('🛡️ Verificando respaldo de usuarios y ajustes en MySQL antes de actualizar...');
+          await forcePersistKeyToServer('gastro_erp_settings_v3', localSettings, pinToSend);
+        }
+      }
+      const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
+      if (localRbac) {
+        await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
       }
       log('💾 Creando respaldo completo de kv_storage en MySQL...');
       const res = await fetch('/api/system-update.php?action=backup', {

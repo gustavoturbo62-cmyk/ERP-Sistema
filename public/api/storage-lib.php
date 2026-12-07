@@ -11,6 +11,7 @@ const KH_SYNC_KEYS = [
     'gastro_erp_audit_v1',
     'gastro_erp_complaints_v1',
     'kh_store_builder_v2',
+    'kh_kiosk_builder_v1',
     'kh_catalog_products',
     'kh_product_categories_v1',
     'kh_product_option_templates_v1',
@@ -61,6 +62,7 @@ const KH_SYNC_KEYS = [
 const KH_PUBLIC_READ_KEYS = [
     'gastro_erp_settings_v3',
     'kh_store_builder_v2',
+    'kh_kiosk_builder_v1',
     'kh_catalog_products',
     'kh_product_categories_v1',
     'kh_product_option_templates_v1',

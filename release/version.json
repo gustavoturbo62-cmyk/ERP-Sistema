@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207040844",
-  "builtAt": "2026-12-07T04:08:44.802Z",
-  "commitSha": "48f3edf",
-  "message": "fix(delivery): release v2026.12.06-28 - renderizar chat del motorizado en portal sobre cabecera y mapa Leaflet",
+  "buildId": "20261207043726",
+  "builtAt": "2026-12-07T04:37:26.662Z",
+  "commitSha": "247ab31",
+  "message": "feat(delivery): release v2026.12.06-29 - privacidad de chat temporal por entrega, cierre automatico al entregar y fix de logo sucursal en APK",
   "totalFiles": 142,
-  "manifestSha256": "dbd28414a1c4ba711f56f7d75f33dfe6ce17e2f29385d61c4de49823569b8571"
+  "manifestSha256": "c9406409898fdd2bd28a45e246b2f774dcb0becbe2795d350afadddd1180f983"
 }

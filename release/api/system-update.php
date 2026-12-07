@@ -537,11 +537,19 @@ switch ($action) {
                 if (!is_array($entry) || empty($entry['path']) || empty($entry['sha256'])) continue;
                 $relPath = ltrim(str_replace('\\', '/', (string)$entry['path']), '/');
 
-                // Seguridad: impedir path traversal y proteger config.local.php y uploads/
+                // Seguridad: impedir path traversal y proteger secretos, tokens, datos locales y uploads/
                 if (
                     strpos($relPath, '..') !== false ||
                     $relPath === 'api/config.local.php' ||
-                    strpos($relPath, 'uploads/') === 0
+                    $relPath === 'api/.token_secret.php' ||
+                    $relPath === 'api/install.lock' ||
+                    strpos($relPath, 'api/.rate_limit/') === 0 ||
+                    strpos($relPath, 'api/storage/') === 0 ||
+                    strpos($relPath, 'uploads/') === 0 ||
+                    $relPath === 'server/config.json' ||
+                    $relPath === 'server/.env' ||
+                    $relPath === 'server/whatsapp_state.json' ||
+                    strpos($relPath, 'server/whatsapp_media/') === 0
                 ) {
                     continue;
                 }

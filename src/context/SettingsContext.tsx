@@ -2163,6 +2163,41 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     });
   };
 
+  const persistUsersSnapshotToServer = (nextUsers: User[]) => {
+    try {
+      const snapshot: PersistedSnapshot & { __explicitUsersWrite?: boolean } = {
+        customization,
+        companyInfo,
+        tenants,
+        activeTenantId: activeTenant.id,
+        branchScope,
+        users: nextUsers,
+        driveConfig,
+        geminiConfig,
+        activeTab,
+        __explicitUsersWrite: true,
+      };
+      const cleanSnapshot: PersistedSnapshot = {
+        customization,
+        companyInfo,
+        tenants,
+        activeTenantId: activeTenant.id,
+        branchScope,
+        users: nextUsers,
+        driveConfig,
+        geminiConfig,
+        activeTab,
+      };
+      const cleanJson = JSON.stringify(cleanSnapshot);
+      lastSerializedPayloadRef.current = cleanJson;
+      localStorage.setItem(CHECKPOINT_KEY, cleanJson);
+      const activePin = currentUser.pin || '';
+      void forcePersistKeyToServer(STORAGE_KEY, JSON.stringify(snapshot), activePin);
+    } catch {
+      // ignore serialization error
+    }
+  };
+
   const addUser = (userData: Omit<User, 'id' | 'createdAt'>) => {
     const cleanPin = userData.pin.replace(/\D/g, '');
     const newUser: User = {
@@ -2178,7 +2213,9 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       id: `usr-${Date.now()}`,
       createdAt: new Date().toISOString().split('T')[0],
     };
-    setUsers(prev => [newUser, ...prev]);
+    const nextUsers = [newUser, ...users];
+    setUsers(nextUsers);
+    persistUsersSnapshotToServer(nextUsers);
     logAuditEvent(
       'users',
       'warning',
@@ -2195,7 +2232,9 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       pin: cleanPin,
       documentType: inferDocType(cleanPin, updatedUser.documentType),
     };
-    setUsers(prev => prev.map(u => (u.id === normalized.id ? normalized : u)));
+    const nextUsers = users.map(u => (u.id === normalized.id ? normalized : u));
+    setUsers(nextUsers);
+    persistUsersSnapshotToServer(nextUsers);
     if (currentUser.id === normalized.id) {
       setCurrentUser(normalized);
     }
@@ -2217,7 +2256,9 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       confirmLabel: 'Revocar Acceso',
       cancelLabel: 'Cancelar',
       onConfirm: () => {
-        setUsers(prev => prev.filter(u => u.id !== userId));
+        const nextUsers = users.filter(u => u.id !== userId);
+        setUsers(nextUsers);
+        persistUsersSnapshotToServer(nextUsers);
         logAuditEvent(
           'users',
           'critical',

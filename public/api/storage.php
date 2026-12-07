@@ -560,17 +560,55 @@ if ($method === 'POST' || $method === 'DELETE') {
         $data = json_encode($existingHr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
-    // Protección de ajustes sensibles: jamás sobreescribir usuarios/credenciales existentes con un payload público o vacío
+    // Protección de ajustes sensibles: jamás sobreescribir usuarios/credenciales existentes con un payload público, vacío o MOCK_USERS
     if ($key === KH_SETTINGS_KEY) {
         $existingSettingsRaw = kvGet($pdo, KH_SETTINGS_KEY);
         $existingSettings = $existingSettingsRaw ? json_decode($existingSettingsRaw, true) : null;
         $incomingSettings = is_array($input['data']) ? $input['data'] : json_decode($data, true);
         if (is_array($existingSettings) && is_array($incomingSettings)) {
             $isPublicPayload = !empty($incomingSettings['__public']);
-            unset($incomingSettings['__public']);
+            $preserveServerUsers = !empty($incomingSettings['__preserveServerUsers']);
+            $explicitUsersWrite = !empty($incomingSettings['__explicitUsersWrite']);
+            unset(
+                $incomingSettings['__public'],
+                $incomingSettings['__preserveServerUsers'],
+                $incomingSettings['__explicitUsersWrite']
+            );
             $existingUsers = isset($existingSettings['users']) && is_array($existingSettings['users']) ? $existingSettings['users'] : [];
             $incomingUsers = isset($incomingSettings['users']) && is_array($incomingSettings['users']) ? $incomingSettings['users'] : [];
-            if (count($existingUsers) > 0 && ($isPublicPayload || count($incomingUsers) === 0)) {
+
+            // Detectar si el cliente envió solo los usuarios demo por defecto (MOCK_USERS: usr-1..usr-5)
+            // mientras MySQL ya tiene usuarios reales personalizados de producción.
+            $mockUserIds = ['usr-1', 'usr-2', 'usr-3', 'usr-4', 'usr-5'];
+            $incomingIsPureMock = count($incomingUsers) > 0;
+            foreach ($incomingUsers as $iu) {
+                $id = is_array($iu) && isset($iu['id']) ? (string)$iu['id'] : '';
+                if ($id === '' || !in_array($id, $mockUserIds, true)) {
+                    $incomingIsPureMock = false;
+                    break;
+                }
+            }
+            $existingHasRealUsers = false;
+            foreach ($existingUsers as $eu) {
+                $id = is_array($eu) && isset($eu['id']) ? (string)$eu['id'] : '';
+                if ($id !== '' && !in_array($id, $mockUserIds, true)) {
+                    $existingHasRealUsers = true;
+                    break;
+                }
+            }
+            if (!$existingHasRealUsers && count($existingUsers) !== count($incomingUsers) && count($existingUsers) > 0) {
+                $existingHasRealUsers = true;
+            }
+
+            if (
+                count($existingUsers) > 0 &&
+                (
+                    $isPublicPayload ||
+                    $preserveServerUsers ||
+                    count($incomingUsers) === 0 ||
+                    (!$explicitUsersWrite && $incomingIsPureMock && $existingHasRealUsers)
+                )
+            ) {
                 $incomingSettings['users'] = $existingUsers;
             }
             if ($isPublicPayload || !isset($incomingSettings['driveConfig'])) {
@@ -603,6 +641,11 @@ if ($method === 'POST' || $method === 'DELETE') {
             }
             $data = json_encode($incomingSettings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         } elseif (is_array($incomingSettings)) {
+            unset(
+                $incomingSettings['__public'],
+                $incomingSettings['__preserveServerUsers'],
+                $incomingSettings['__explicitUsersWrite']
+            );
             if (isset($incomingSettings['customization']) && is_array($incomingSettings['customization'])) {
                 $incomingSettings['customization'] = khSanitizeCustomizationTokens($incomingSettings['customization']);
             }

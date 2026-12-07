@@ -1,1 +1,0 @@
-export{t as default}from"./OmnichannelInboxView-CDf1oY9m.js";

@@ -74,6 +74,7 @@ const SERVER_SYNC_KEYS = [
   'gastro_erp_audit_v1',
   'gastro_erp_complaints_v1',
   'kh_store_builder_v2',
+  'kh_kiosk_builder_v1',
   'kh_catalog_products',
   'kh_product_categories_v1',
   'kh_product_option_templates_v1',
@@ -136,6 +137,7 @@ const PUBLIC_WRITABLE_KEYS = new Set<string>([
 const PUBLIC_READ_KEYS = new Set<string>([
   'gastro_erp_settings_v3',
   'kh_store_builder_v2',
+  'kh_kiosk_builder_v1',
   'kh_catalog_products',
   'kh_product_categories_v1',
   'kh_product_option_templates_v1',
@@ -368,7 +370,14 @@ function mergePublicSettingsValue(remoteJson: string): string {
       delete remote.__public;
     }
     const localRaw = memoryMirror.get(SETTINGS_KEY) ?? originalGetItemFn?.(SETTINGS_KEY);
-    if (!localRaw) return isPublic ? JSON.stringify(remote) : remoteJson;
+    if (!localRaw) {
+      if (isPublic) {
+        // Sin caché local y respuesta pública (sin `users`): marcar como no hidratado
+        // para que jamás se suban MOCK_USERS al servidor antes de autenticarse.
+        settingsHasUnhydratedSensitiveFields = true;
+      }
+      return isPublic ? JSON.stringify(remote) : remoteJson;
+    }
     const local = JSON.parse(localRaw);
     if (isPublic) {
       const localHasUsers = Array.isArray(local?.users) && local.users.length > 0 && !settingsHasUnhydratedSensitiveFields;
@@ -985,7 +994,21 @@ export async function forcePersistKeyToServer(
   if (key === ORDERS_KEY) value = stripHeavyDataUris(value);
   memoryMirror.set(key, value);
   if (key === SETTINGS_KEY) {
-    settingsHasUnhydratedSensitiveFields = false;
+    // Si aún no hemos hidratado usuarios reales del servidor, marcar el payload para que
+    // storage.php conserve intactos los usuarios de producción en MySQL.
+    if (settingsHasUnhydratedSensitiveFields) {
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed && typeof parsed === 'object' && !parsed.__explicitUsersWrite) {
+          parsed.__preserveServerUsers = true;
+          value = JSON.stringify(parsed);
+        } else if (parsed && typeof parsed === 'object' && parsed.__explicitUsersWrite) {
+          settingsHasUnhydratedSensitiveFields = false;
+        }
+      } catch {
+        // ignore parse error
+      }
+    }
     cacheBrandSplashAssets(value);
   }
   writeLocalWithQuotaFallback(key, value, true);
