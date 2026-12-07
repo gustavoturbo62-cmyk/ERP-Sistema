@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gastro-pwa-v3';
+const CACHE_NAME = 'gastro-pwa-v4';
 const CORE_ASSETS = ['/', '/manifest.webmanifest', '/api/favicon.php'];
 
 self.addEventListener('install', (event) => {
@@ -33,13 +33,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navegación / HTML: Network-first con respaldo en caché
+  // Navegación / HTML: Network-first sin caché HTTP obsoleta, con respaldo en caché solo offline
   if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html')) {
     event.respondWith(
-      fetch(req)
+      fetch(new Request(req, { cache: 'no-cache' }))
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+          if (res && res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+          }
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached || caches.match('/')))
@@ -47,20 +49,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Assets estáticos con hash: Cache-first con actualización en segundo plano
+  // Assets estáticos con hash: Cache-first (solo cachea respuestas 200 válidas; nunca cachea 404/HTML)
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(req).then((cached) => {
-        const networkFetch = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          const ct = res.headers.get('content-type') || '';
+          if (res && res.ok && !ct.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+          }
+          return res;
+        });
       })
     );
   }

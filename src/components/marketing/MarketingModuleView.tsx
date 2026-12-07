@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   Megaphone,
   Bell,
@@ -58,7 +59,7 @@ import {
 } from '../../utils/webPushClient';
 import { sendGoogleWalletPromo } from '../../utils/googleWallet';
 
-const WhatsAppModuleView = lazy(() =>
+const WhatsAppModuleView = lazyWithRetry(() =>
   import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
 );
 

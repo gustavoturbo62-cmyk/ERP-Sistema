@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
   Bot,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  GraduationCap,
   RotateCcw,
   Send,
   ShoppingBag,
@@ -13,7 +15,14 @@ import {
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { WhatsAppAiToolTrace, WhatsAppModuleConfig } from '../../types/whatsapp';
-import { simulateWhatsAppAiTurn } from '../../utils/whatsappService';
+import {
+  applyCoachProposalsToAiConfig,
+  buildWhatsAppCompanyProfile,
+  createDefaultAiAgentConfig,
+  runWhatsAppAiCoachTurn,
+  serializeBranchesForWhatsAppAi,
+  simulateWhatsAppAiTurn,
+} from '../../utils/whatsappService';
 
 interface SimulatorMessage {
   id: string;
@@ -27,11 +36,13 @@ interface WhatsAppSimulatorDrawerProps {
   open: boolean;
   onClose: () => void;
   config: WhatsAppModuleConfig;
+  onUpdateConfig?: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
+  onSyncConfig?: (nextConfig: WhatsAppModuleConfig) => void;
 }
 
 const QUICK_PROMPTS = [
   '¿Qué pizzas tienen disponibles hoy?',
-  '¿Tienen pizza de sushi?',
+  '¿Qué métodos de pago y horarios manejan?',
   'Quiero pedir una pizza familiar con gaseosa',
   '¿En qué estado va mi último pedido?',
 ];
@@ -40,14 +51,20 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
   open,
   onClose,
   config,
+  onUpdateConfig,
+  onSyncConfig,
 }) => {
-  const { tenants, customization, geminiConfig, dispatchToast } = useSettings();
+  const { tenants, customization, companyInfo, geminiConfig, dispatchToast } = useSettings();
   const { products, orders } = useOrderCatalog();
 
   const [sessionId, setSessionId] = useState(() => `sim_${Date.now()}`);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [expandedTrace, setExpandedTrace] = useState<Record<string, boolean>>({});
+  const [correctingMsgId, setCorrectingMsgId] = useState<string | null>(null);
+  const [correctionText, setCorrectionText] = useState('');
+  const [isApplyingCorrection, setIsApplyingCorrection] = useState(false);
+  const [correctedMsgIds, setCorrectedMsgIds] = useState<Record<string, string>>({});
   const [cart, setCart] = useState<
     Array<{ productId: string; productName: string; unitPrice: number; quantity: number }>
   >([]);
@@ -55,7 +72,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
     {
       id: 'sim_welcome',
       sender: 'bot',
-      text: `¡Hola! Soy el simulador en vivo del Agente IA de *${customization.appName}*. Pregúntame por productos reales, stock, políticas o intenta hacer un pedido.`,
+      text: `¡Hola! Soy el simulador en vivo del Agente IA de *${customization.appName}*. Pregúntame por productos, sub-opciones, horarios, pagos o arma un pedido. Si algo no te convence, pulsa "Corregir respuesta" para entrenarme al instante.`,
       timestamp: new Date().toISOString(),
     },
   ]);
@@ -64,18 +81,86 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
   if (!open) return null;
 
-  const branchPayload = tenants.map((t) => ({
-    id: t.id,
-    name: t.name,
-    address: t.operations?.address,
-    lat: t.operations?.latitude,
-    lng: t.operations?.longitude,
-    deliveryRadiusKm: t.operations?.deliveryRadiusKm,
-    deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
-    polygon: Array.isArray(t.operations?.coveragePolygon)
-      ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
-      : undefined,
-  }));
+  const branchPayload = serializeBranchesForWhatsAppAi(tenants);
+  const companyProfile = buildWhatsAppCompanyProfile(companyInfo, customization);
+
+  const handleSubmitCorrection = async (botMsg: SimulatorMessage, msgIndex: number) => {
+    const clean = correctionText.trim();
+    if (!clean || isApplyingCorrection || !onUpdateConfig) return;
+
+    const prevCustomerMsg = [...messages.slice(0, msgIndex)].reverse().find((m) => m.sender === 'customer');
+    const promptForCoach = [
+      'CORRECCIÓN DESDE SIMULADOR EN VIVO:',
+      prevCustomerMsg ? `- Cliente escribió: "${prevCustomerMsg.text}"` : '',
+      `- El bot respondió: "${botMsg.text}"`,
+      `- Corrección del dueño (cómo debió responder / qué regla aplicar): ${clean}`,
+      'Genera las reglas (add_example y/o add_guardrail o add_knowledge) necesarias para que el bot aprenda esto.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    setIsApplyingCorrection(true);
+    const coachRes = await runWhatsAppAiCoachTurn({
+      config,
+      geminiConfig: {
+        apiKey: geminiConfig.apiKey,
+        defaultModel: geminiConfig.defaultModel,
+        temperature: geminiConfig.temperature,
+      },
+      companyProfile,
+      products,
+      branches: branchPayload,
+      coachHistory: [],
+      trainerMessage: promptForCoach,
+    });
+    setIsApplyingCorrection(false);
+
+    if (!coachRes.ok) {
+      dispatchToast('No se pudo aplicar la corrección', coachRes.error || 'Error del Coach IA', 'warning');
+      return;
+    }
+
+    const proposals =
+      coachRes.proposals.length > 0
+        ? coachRes.proposals
+        : [
+            {
+              id: `prop_manual_${Date.now().toString(36)}`,
+              type: 'add_example' as const,
+              summary: 'Corrección directa desde simulador',
+              userMessage: prevCustomerMsg?.text || 'Consulta del cliente',
+              idealReply: clean,
+            },
+          ];
+
+    let updatedConfigSnapshot: WhatsAppModuleConfig | null = null;
+    onUpdateConfig((prev) => {
+      const currentAi = prev.aiAgent || createDefaultAiAgentConfig();
+      const updatedAi = applyCoachProposalsToAiConfig(currentAi, proposals);
+      const nextCfg: WhatsAppModuleConfig = {
+        ...prev,
+        aiAgent: updatedAi,
+      };
+      updatedConfigSnapshot = nextCfg;
+      return nextCfg;
+    });
+
+    if (updatedConfigSnapshot && onSyncConfig) {
+      onSyncConfig(updatedConfigSnapshot);
+    }
+
+    setCorrectedMsgIds((prev) => ({
+      ...prev,
+      [botMsg.id]: `${proposals.length} aprendizaje(s) aplicado(s)`,
+    }));
+    setCorrectingMsgId(null);
+    setCorrectionText('');
+    dispatchToast(
+      'Bot entrenado en vivo',
+      `Se aplicaron ${proposals.length} regla(s) desde tu corrección. Puedes volver a probar ahora mismo.`,
+      'success'
+    );
+  };
 
   const handleReset = async () => {
     const nextSession = `sim_${Date.now()}`;
@@ -113,6 +198,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
         temperature: geminiConfig.temperature,
       },
       brandName: customization.appName,
+      companyProfile,
       sessionId,
       customerPhone: '51999888777',
       customerName: 'Cliente Simulador',
@@ -227,10 +313,13 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
           ref={scrollRef}
           className="flex-1 overflow-y-auto p-4 space-y-3 bg-zinc-50/70 dark:bg-zinc-950/40"
         >
-          {messages.map((msg) => {
+          {messages.map((msg, msgIndex) => {
             const isUser = msg.sender === 'customer';
             const hasTools = Boolean(msg.toolTrace && msg.toolTrace.length > 0);
             const showTrace = Boolean(expandedTrace[msg.id]);
+            const canCorrect = !isUser && Boolean(onUpdateConfig) && !msg.id.startsWith('sim_welcome');
+            const isCorrecting = correctingMsgId === msg.id;
+            const correctedLabel = correctedMsgIds[msg.id];
 
             return (
               <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
@@ -244,22 +333,47 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                   {msg.text}
                 </div>
 
-                {hasTools && (
-                  <div className="mt-1.5 max-w-[88%]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedTrace((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
-                      }
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 hover:bg-violet-500/25"
-                    >
-                      <Wrench className="w-2.5 h-2.5" />
-                      {msg.toolTrace!.length} herramienta(s) ERP consultada(s)
-                      {showTrace ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                    </button>
+                {(hasTools || canCorrect) && (
+                  <div className="mt-1.5 max-w-[92%] space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasTools && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedTrace((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                          }
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 hover:bg-violet-500/25 whitespace-nowrap shrink-0"
+                        >
+                          <Wrench className="w-2.5 h-2.5" />
+                          {msg.toolTrace!.length} herramienta(s) ERP
+                          {showTrace ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </button>
+                      )}
 
-                    {showTrace && (
-                      <div className="mt-1 p-2 rounded-xl border border-violet-500/20 bg-violet-500/5 space-y-1 text-[10px] font-mono">
+                      {canCorrect && !correctedLabel && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCorrectingMsgId(isCorrecting ? null : msg.id);
+                            setCorrectionText('');
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 whitespace-nowrap shrink-0"
+                        >
+                          <GraduationCap className="w-2.5 h-2.5" />
+                          {isCorrecting ? 'Cancelar' : 'Corregir respuesta'}
+                        </button>
+                      )}
+
+                      {correctedLabel && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          {correctedLabel}
+                        </span>
+                      )}
+                    </div>
+
+                    {showTrace && hasTools && (
+                      <div className="p-2 rounded-xl border border-violet-500/20 bg-violet-500/5 space-y-1 text-[10px] font-mono">
                         {msg.toolTrace!.map((t, i) => (
                           <div key={`${msg.id}_t_${i}`} className="text-zinc-700 dark:text-zinc-300">
                             <span className="font-bold text-violet-600 dark:text-violet-400">
@@ -268,6 +382,42 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                             <span className="text-zinc-500"> → {t.resultSummary}</span>
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {isCorrecting && (
+                      <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2">
+                        <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                          Explícale al bot cómo debió responder o qué regla faltó:
+                        </p>
+                        <textarea
+                          rows={2}
+                          value={correctionText}
+                          onChange={(e) => setCorrectionText(e.target.value)}
+                          placeholder="Ej: Aquí debió preguntar primero el tipo de masa y ofrecer borde de queso..."
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCorrectingMsgId(null);
+                              setCorrectionText('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isApplyingCorrection || !correctionText.trim()}
+                            onClick={() => void handleSubmitCorrection(msg, msgIndex)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            {isApplyingCorrection ? 'Entrenando...' : 'Aplicar corrección'}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

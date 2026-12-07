@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useId, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useId, useMemo, useCallback, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { flushSync } from 'react-dom';
 import { Product, PaymentMethod, InvoiceDocumentType, OrderItem } from '../../types/catalog';
 import {
@@ -74,17 +75,17 @@ const loadStorefrontFooter = () =>
 const loadStoreOrderBotDrawer = () =>
   import('./StoreOrderBotDrawer').then(m => ({ default: m.StoreOrderBotDrawer }));
 
-const StoreProductDetailPage = lazy(loadStoreProductDetailPage);
-const StoreCheckoutPage = lazy(loadStoreCheckoutPage);
-const StoreLocationModal = lazy(loadStoreLocationModal);
-const StoreCustomerProfileDrawer = lazy(loadStoreCustomerProfileDrawer);
-const StoreCustomerOrdersDrawer = lazy(loadStoreCustomerOrdersDrawer);
-const StoreSearchDrawer = lazy(loadStoreSearchDrawer);
-const StoreBenefitsDrawer = lazy(loadStoreBenefitsDrawer);
-const StoreCulqiSandboxDialog = lazy(loadStoreCulqiSandboxDialog);
-const ElementorBuilderSidebar = lazy(loadElementorBuilderSidebar);
-const StorefrontFooter = lazy(loadStorefrontFooter);
-const StoreOrderBotDrawer = lazy(loadStoreOrderBotDrawer);
+const StoreProductDetailPage = lazyWithRetry(loadStoreProductDetailPage);
+const StoreCheckoutPage = lazyWithRetry(loadStoreCheckoutPage);
+const StoreLocationModal = lazyWithRetry(loadStoreLocationModal);
+const StoreCustomerProfileDrawer = lazyWithRetry(loadStoreCustomerProfileDrawer);
+const StoreCustomerOrdersDrawer = lazyWithRetry(loadStoreCustomerOrdersDrawer);
+const StoreSearchDrawer = lazyWithRetry(loadStoreSearchDrawer);
+const StoreBenefitsDrawer = lazyWithRetry(loadStoreBenefitsDrawer);
+const StoreCulqiSandboxDialog = lazyWithRetry(loadStoreCulqiSandboxDialog);
+const ElementorBuilderSidebar = lazyWithRetry(loadElementorBuilderSidebar);
+const StorefrontFooter = lazyWithRetry(loadStorefrontFooter);
+const StoreOrderBotDrawer = lazyWithRetry(loadStoreOrderBotDrawer);
 
 function useHasOpened(isOpen: boolean): boolean {
   const [opened, setOpened] = useState(isOpen);

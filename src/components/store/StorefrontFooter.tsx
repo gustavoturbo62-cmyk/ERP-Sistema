@@ -1,13 +1,14 @@
-import React, { useState, useEffect, useRef, useId, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useId, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { ComplaintGoodType, ComplaintType } from '../../types/settings';
 
-const LazyHRProvider = lazy(() =>
+const LazyHRProvider = lazyWithRetry(() =>
   import('../../context/HRContext').then(m => ({ default: m.HRProvider }))
 );
-const LazyJobApplicationModal = lazy(() =>
+const LazyJobApplicationModal = lazyWithRetry(() =>
   import('../hr/UnifiedJobApplicationModal').then(m => ({
     default: m.UnifiedJobApplicationModal,
   }))

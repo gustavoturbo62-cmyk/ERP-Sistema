@@ -90,6 +90,93 @@ export interface WhatsAppAiTrainingExample {
 
 export type WhatsAppAiUnknownPolicy = 'ask_clarify' | 'handoff_human' | 'share_store_link';
 
+export type WhatsAppAiCoachProposalType =
+  | 'add_guardrail'
+  | 'add_knowledge'
+  | 'add_example'
+  | 'update_custom_instructions'
+  | 'update_tone';
+
+export interface WhatsAppAiCoachProposal {
+  id: string;
+  type: WhatsAppAiCoachProposalType;
+  summary: string;
+  /** Para add_guardrail */
+  guardrailText?: string;
+  /** Para add_knowledge */
+  knowledgeCategory?: WhatsAppKnowledgeCategory;
+  knowledgeTitle?: string;
+  knowledgeContent?: string;
+  /** Para add_example */
+  userMessage?: string;
+  idealReply?: string;
+  /** Para update_custom_instructions */
+  instructionsAppend?: string;
+  /** Para update_tone */
+  tone?: WhatsAppAiTone;
+}
+
+export interface WhatsAppAiCoachMessage {
+  id: string;
+  role: 'trainer' | 'coach';
+  text: string;
+  timestamp: string;
+  proposals?: WhatsAppAiCoachProposal[];
+  appliedProposalIds?: string[];
+}
+
+export interface WhatsAppCompanyProfile {
+  brandName: string;
+  slogan?: string;
+  businessVertical?: string;
+  legalName?: string;
+  taxId?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  currency?: string;
+  socialLinks?: {
+    facebook?: string;
+    instagram?: string;
+    tiktok?: string;
+    whatsapp?: string;
+    youtube?: string;
+  };
+  paymentMethods?: {
+    culqiEnabled?: boolean;
+    walletsEnabled?: boolean;
+    bankTransferEnabled?: boolean;
+    cashEnabled?: boolean;
+  };
+  wallets?: Array<{
+    provider: string;
+    holderName: string;
+    phone: string;
+    branchId?: string;
+  }>;
+  bankAccounts?: Array<{
+    bankName: string;
+    accountType: string;
+    accountNumber: string;
+    cci?: string;
+    currency: string;
+    holderName?: string;
+  }>;
+  deliveryTariff?: {
+    enabled: boolean;
+    baseFallbackFeeSoles: number;
+    extraPerKmSoles: number;
+    freeDeliveryMinSubtotal?: number;
+  };
+  orderWorkflowLabels?: {
+    stage1Label?: string;
+    stage2Label?: string;
+    readyLabel?: string;
+    warningMinutes?: number;
+    lateMinutes?: number;
+  };
+}
+
 export interface WhatsAppAiAgentConfig {
   enabled: boolean;
   /** Si es true, la IA responde automáticamente cuando el cliente escribe algo que no coincide con un botón o palabra clave de flujo */
@@ -107,6 +194,8 @@ export interface WhatsAppAiAgentConfig {
   aiGoals?: WhatsAppAiGoal[];
   /** Ejemplos reales de conversación (Few-Shot) para tono natural humano */
   trainingExamples?: WhatsAppAiTrainingExample[];
+  /** Historial persistente del Chat Entrenador (Modo Coach) */
+  coachHistory?: WhatsAppAiCoachMessage[];
   allowOrderCreation: boolean;
   allowOrderTracking: boolean;
   allowUpselling: boolean;

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useSettings } from '../context/SettingsContext';
 import { resolveOperationsWorkflow } from '../utils/businessVerticals';
 import { useRBAC, erpModuleToMainModuleId } from '../context/RBACContext';
@@ -63,28 +64,28 @@ const loadFinanceModuleView = () =>
 const loadBillingModuleView = () =>
   import('./billing/BillingModuleView').then(m => ({ default: m.BillingModuleView }));
 
-const DashboardView = lazy(loadDashboardView);
-const SettingsView = lazy(loadSettingsView);
-const HRModuleView = lazy(loadHRModuleView);
-const POSView = lazy(loadPOSView);
-const KitchenKDSView = lazy(loadKitchenKDSView);
-const KitchenStationView = lazy(loadKitchenStationView);
-const DeliveryView = lazy(loadDeliveryView);
-const OrdersManagementView = lazy(loadOrdersManagementView);
-const ClientsCRMView = lazy(loadClientsCRMView);
-const BenefitsModuleView = lazy(loadBenefitsModuleView);
-const MarketingModuleView = lazy(loadMarketingModuleView);
-const OmnichannelInboxView = lazy(loadOmnichannelInboxView);
-const WhatsAppModuleView = lazy(loadWhatsAppModuleView);
-const ProductCatalogView = lazy(loadProductCatalogView);
-const KioskSelfServiceView = lazy(loadKioskSelfServiceView);
-const PublicEmployeePortal = lazy(loadPublicEmployeePortal);
-const ThermalTicketBuilderModal = lazy(loadThermalTicketBuilderModal);
-const InventoryModuleView = lazy(loadInventoryModuleView);
-const MediaGalleryView = lazy(loadMediaGalleryView);
-const PagesModuleView = lazy(loadPagesModuleView);
-const FinanceModuleView = lazy(loadFinanceModuleView);
-const BillingModuleView = lazy(loadBillingModuleView);
+const DashboardView = lazyWithRetry(loadDashboardView);
+const SettingsView = lazyWithRetry(loadSettingsView);
+const HRModuleView = lazyWithRetry(loadHRModuleView);
+const POSView = lazyWithRetry(loadPOSView);
+const KitchenKDSView = lazyWithRetry(loadKitchenKDSView);
+const KitchenStationView = lazyWithRetry(loadKitchenStationView);
+const DeliveryView = lazyWithRetry(loadDeliveryView);
+const OrdersManagementView = lazyWithRetry(loadOrdersManagementView);
+const ClientsCRMView = lazyWithRetry(loadClientsCRMView);
+const BenefitsModuleView = lazyWithRetry(loadBenefitsModuleView);
+const MarketingModuleView = lazyWithRetry(loadMarketingModuleView);
+const OmnichannelInboxView = lazyWithRetry(loadOmnichannelInboxView);
+const WhatsAppModuleView = lazyWithRetry(loadWhatsAppModuleView);
+const ProductCatalogView = lazyWithRetry(loadProductCatalogView);
+const KioskSelfServiceView = lazyWithRetry(loadKioskSelfServiceView);
+const PublicEmployeePortal = lazyWithRetry(loadPublicEmployeePortal);
+const ThermalTicketBuilderModal = lazyWithRetry(loadThermalTicketBuilderModal);
+const InventoryModuleView = lazyWithRetry(loadInventoryModuleView);
+const MediaGalleryView = lazyWithRetry(loadMediaGalleryView);
+const PagesModuleView = lazyWithRetry(loadPagesModuleView);
+const FinanceModuleView = lazyWithRetry(loadFinanceModuleView);
+const BillingModuleView = lazyWithRetry(loadBillingModuleView);
 
 import {
   LayoutDashboard,

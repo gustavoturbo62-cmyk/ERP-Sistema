@@ -1,5 +1,5 @@
 import { Order, OrderStatus, Product } from '../types/catalog';
-import { GeminiAiConfig } from '../types/settings';
+import { CompanyInfo, GeminiAiConfig, Tenant, TenantCustomization } from '../types/settings';
 import { getAuthHeaders } from './diskPersistence';
 import {
   InboxNoteItem,
@@ -11,8 +11,11 @@ import {
   WhatsAppMessageLocation,
   OmnichannelType,
   WhatsAppAiAgentConfig,
+  WhatsAppAiCoachMessage,
+  WhatsAppAiCoachProposal,
   WhatsAppAiToolTrace,
   WhatsAppAutoReplySchedule,
+  WhatsAppCompanyProfile,
   WhatsAppConversation,
   WhatsAppDeliveryLog,
   WhatsAppFlowNode,
@@ -552,6 +555,214 @@ function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePath: str
   return cleaned ? `${cleaned}${routePath}` : routePath;
 }
 
+export function buildWhatsAppCompanyProfile(
+  company: CompanyInfo | null | undefined,
+  customization: TenantCustomization | null | undefined
+): WhatsAppCompanyProfile {
+  const wf = customization?.operationsWorkflow;
+  return {
+    brandName: customization?.appName || company?.commercialName || 'Nuestro Restaurante',
+    slogan: customization?.slogan || '',
+    businessVertical: customization?.businessVertical || 'pizzeria',
+    legalName: company?.legalName || '',
+    taxId: company?.taxId || '',
+    address: company?.address || '',
+    phone: company?.phone || '',
+    email: company?.email || '',
+    currency: company?.currency || 'PEN',
+    socialLinks: company?.socialLinks
+      ? {
+          facebook: company.socialLinks.facebook || '',
+          instagram: company.socialLinks.instagram || '',
+          tiktok: company.socialLinks.tiktok || '',
+          whatsapp: company.socialLinks.whatsapp || '',
+          youtube: company.socialLinks.youtube || '',
+        }
+      : undefined,
+    paymentMethods: company?.checkoutPaymentMethods
+      ? {
+          culqiEnabled: company.checkoutPaymentMethods.culqiEnabled,
+          walletsEnabled: company.checkoutPaymentMethods.walletsEnabled,
+          bankTransferEnabled: company.checkoutPaymentMethods.bankTransferEnabled,
+          cashEnabled: company.checkoutPaymentMethods.cashEnabled,
+        }
+      : undefined,
+    wallets: Array.isArray(company?.wallets)
+      ? company.wallets.map((w) => ({
+          provider: w.provider,
+          holderName: w.holderName,
+          phone: w.phone,
+          branchId: w.branchId,
+        }))
+      : [],
+    bankAccounts: Array.isArray(company?.bankAccounts)
+      ? company.bankAccounts.map((b) => ({
+          bankName: b.bankName,
+          accountType: b.accountType,
+          accountNumber: b.accountNumber,
+          cci: b.cci,
+          currency: b.currency,
+          holderName: b.holderName,
+        }))
+      : [],
+    deliveryTariff: company?.deliveryTariff
+      ? {
+          enabled: Boolean(company.deliveryTariff.enabled),
+          baseFallbackFeeSoles: Number(company.deliveryTariff.baseFallbackFeeSoles || 0),
+          extraPerKmSoles: Number(company.deliveryTariff.extraPerKmSoles || 0),
+          freeDeliveryMinSubtotal: company.deliveryTariff.freeDeliveryMinSubtotal,
+        }
+      : undefined,
+    orderWorkflowLabels: wf
+      ? {
+          stage1Label: wf.stage1?.statusLabel || 'En preparación',
+          stage2Label: wf.stage2?.enabled ? wf.stage2.statusLabel : undefined,
+          readyLabel: wf.readyShortLabel || 'Listo y empacado',
+          warningMinutes: wf.warningMinutes,
+          lateMinutes: wf.lateMinutes,
+        }
+      : undefined,
+  };
+}
+
+export function serializeBranchesForWhatsAppAi(tenants: Tenant[]) {
+  return tenants.map((t) => ({
+    id: t.id,
+    name: t.name,
+    address: t.operations?.address || '',
+    phone: t.operations?.phone || '',
+    schedule: t.operations?.schedule || '',
+    branchFormat: t.operations?.branchFormat || '',
+    hasDelivery: t.operations?.hasDelivery !== false,
+    lat: t.operations?.latitude,
+    lng: t.operations?.longitude,
+    deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+    deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+    freeDeliveryMinSubtotal: t.operations?.deliveryTariff?.freeDeliveryMinSubtotal,
+    polygon: Array.isArray(t.operations?.coveragePolygon)
+      ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
+      : undefined,
+  }));
+}
+
+export function serializeProductsForWhatsAppAi(products: Product[]) {
+  return products
+    .filter((p) => !p.hideInStorefront)
+    .slice(0, 200)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description || '',
+      category: p.category,
+      productType: p.productType || 'standard',
+      badge: p.badge || '',
+      dineInOnly: Boolean(p.dineInOnly),
+      isAvailable: p.isAvailable !== false,
+      price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
+      basePrice: p.basePrice,
+      hasSizes: Boolean(p.hasSizes),
+      branchPrices: p.branchPrices || undefined,
+      sizes: Array.isArray(p.sizes)
+        ? p.sizes
+            .filter((s) => s.enabled !== false)
+            .map((s) => ({
+              id: s.id,
+              name: s.name,
+              label: s.label || s.name,
+              slices: Number(s.slices || 0),
+              price: Number(s.price || 0),
+              isDefault: Boolean(s.isDefault),
+            }))
+        : [],
+      subOptions: Array.isArray(p.subOptions)
+        ? p.subOptions
+            .filter((g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0)
+            .map((g) => ({
+              id: g.id,
+              name: g.name,
+              required: Boolean(g.required),
+              maxSelection: Number(g.maxSelection || 1),
+              conditionOptionId: g.conditionOptionId || '',
+              choices: g.choices.map((c) => ({
+                id: c.id,
+                name: c.name,
+                description: c.description || '',
+                priceDelta: Number(c.priceDelta || 0),
+                isDefault: Boolean(c.isDefault),
+                isRecommended: Boolean(c.isRecommended),
+                isMultiple: Boolean(c.isMultiple),
+                isIncluded: Boolean(c.isIncluded),
+                freeQuantity: typeof c.freeQuantity === 'number' ? c.freeQuantity : undefined,
+                maxQuantity: typeof c.maxQuantity === 'number' ? c.maxQuantity : undefined,
+                subExtrasLimit: typeof c.subExtrasLimit === 'number' ? c.subExtrasLimit : undefined,
+                branchPriceDeltas: c.branchPriceDeltas || undefined,
+                nestedChoices: Array.isArray(c.nestedChoices)
+                  ? c.nestedChoices.map((nc) => ({
+                      id: nc.id,
+                      name: nc.name,
+                      priceDelta: Number(nc.priceDelta || 0),
+                      isMultiple: Boolean(nc.isMultiple),
+                      maxQty: typeof nc.maxQty === 'number' ? nc.maxQty : undefined,
+                    }))
+                  : [],
+              })),
+            }))
+        : [],
+      extras: Array.isArray(p.allowedExtras)
+        ? p.allowedExtras
+            .filter((e) => e.enabled !== false)
+            .map((e) => ({
+              id: e.id,
+              name: e.name,
+              price: Number(e.price || 0),
+              category: e.category || 'toppings',
+              isIncluded: Boolean(e.isIncluded),
+              conditionalRule: e.conditionalRule
+                ? {
+                    minQty: Number(e.conditionalRule.minQty || 0),
+                    discountedPrice: Number(e.conditionalRule.discountedPrice || 0),
+                  }
+                : undefined,
+            }))
+        : [],
+      apparelConfig: p.apparelConfig
+        ? {
+            sizes: (p.apparelConfig.sizes || []).filter((s) => s.enabled !== false).map((s) => ({ id: s.id, name: s.name, priceDelta: Number(s.priceDelta || 0) })),
+            colors: (p.apparelConfig.colors || []).filter((c) => c.enabled !== false).map((c) => ({ id: c.id, name: c.name, priceDelta: Number(c.priceDelta || 0) })),
+            models: (p.apparelConfig.models || []).filter((m) => m.enabled !== false).map((m) => ({ id: m.id, name: m.name, priceDelta: Number(m.priceDelta || 0) })),
+            material: p.apparelConfig.material || '',
+            brand: p.apparelConfig.brand || '',
+            sizeGuideText: p.apparelConfig.sizeGuideText || '',
+            allowGiftWrap: Boolean(p.apparelConfig.allowGiftWrap),
+            giftWrapPrice: Number(p.apparelConfig.giftWrapPrice || 0),
+            allowCustomPrint: Boolean(p.apparelConfig.allowCustomPrint),
+            customPrintLabel: p.apparelConfig.customPrintLabel || '',
+            customPrintPrice: Number(p.apparelConfig.customPrintPrice || 0),
+          }
+        : undefined,
+    }));
+}
+
+export function serializeOrdersForWhatsAppAi(orders: Order[]) {
+  return orders.slice(0, 80).map((o) => ({
+    id: o.id,
+    orderNumber: o.orderNumber,
+    status: o.status,
+    total: o.total,
+    customerName: o.customerName,
+    customerPhone: o.customerPhone,
+    tenantId: o.tenantId,
+    channel: o.channel,
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    deliveryAddress: o.deliveryAddress || '',
+    estimatedMinutes: o.estimatedMinutes || 35,
+    createdAt: o.createdAt,
+    driverName: o.assignedDriverName || '',
+    items: (o.items || []).map((i) => `${i.quantity}x ${i.productName}`),
+  }));
+}
+
 export async function syncWhatsAppConfigToServer(params: {
   config: WhatsAppModuleConfig;
   products: Product[];
@@ -559,15 +770,21 @@ export async function syncWhatsAppConfigToServer(params: {
     id: string;
     name: string;
     address?: string;
+    phone?: string;
+    schedule?: string;
+    branchFormat?: string;
+    hasDelivery?: boolean;
     lat?: number;
     lng?: number;
     deliveryRadiusKm?: number;
     deliveryFee?: number;
+    freeDeliveryMinSubtotal?: number;
     polygon?: Array<{ lat: number; lng: number }>;
   }>;
   orders: Order[];
   geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
   brandName?: string;
+  companyProfile?: WhatsAppCompanyProfile;
 }): Promise<{ ok: boolean; error?: string }> {
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/config');
   try {
@@ -578,6 +795,7 @@ export async function syncWhatsAppConfigToServer(params: {
       body: JSON.stringify({
         config: params.config,
         brandName: params.brandName || '',
+        companyProfile: params.companyProfile,
         geminiConfig: params.geminiConfig
           ? {
               apiKey: params.geminiConfig.apiKey || '',
@@ -589,74 +807,8 @@ export async function syncWhatsAppConfigToServer(params: {
             }
           : undefined,
         branches: params.branches,
-        catalog: params.products.filter((p) => !p.hideInStorefront).slice(0, 200).map((p) => ({
-          id: p.id,
-          name: p.name,
-          description: p.description || '',
-          isAvailable: p.isAvailable !== false,
-          price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
-          basePrice: p.basePrice,
-          category: p.category,
-          hasSizes: Boolean(p.hasSizes),
-          sizes: Array.isArray(p.sizes)
-            ? p.sizes
-                .filter((s) => s.enabled !== false)
-                .map((s) => ({
-                  id: s.id,
-                  name: s.name,
-                  label: s.label || s.name,
-                  slices: Number(s.slices || 0),
-                  price: Number(s.price || 0),
-                  isDefault: Boolean(s.isDefault),
-                }))
-            : [],
-          subOptions: Array.isArray(p.subOptions)
-            ? p.subOptions
-                .filter((g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0)
-                .map((g) => ({
-                  id: g.id,
-                  name: g.name,
-                  required: Boolean(g.required),
-                  maxSelection: Number(g.maxSelection || 1),
-                  conditionOptionId: g.conditionOptionId || '',
-                  choices: g.choices.map((c) => ({
-                    id: c.id,
-                    name: c.name,
-                    description: c.description || '',
-                    priceDelta: Number(c.priceDelta || 0),
-                    isDefault: Boolean(c.isDefault),
-                    nestedChoices: Array.isArray(c.nestedChoices)
-                      ? c.nestedChoices.map((nc) => ({
-                          id: nc.id,
-                          name: nc.name,
-                          priceDelta: Number(nc.priceDelta || 0),
-                        }))
-                      : [],
-                  })),
-                }))
-            : [],
-          extras: Array.isArray(p.allowedExtras)
-            ? p.allowedExtras
-                .filter((e) => e.enabled !== false)
-                .map((e) => ({
-                  id: e.id,
-                  name: e.name,
-                  price: Number(e.price || 0),
-                  category: e.category || 'toppings',
-                }))
-            : [],
-        })),
-        orders: params.orders.slice(0, 80).map((o) => ({
-          id: o.id,
-          orderNumber: o.orderNumber,
-          status: o.status,
-          total: o.total,
-          customerName: o.customerName,
-          customerPhone: o.customerPhone,
-          tenantId: o.tenantId,
-          driverName: o.assignedDriverName || '',
-          items: (o.items || []).map((i) => `${i.quantity}x ${i.productName}`),
-        })),
+        catalog: serializeProductsForWhatsAppAi(params.products),
+        orders: serializeOrdersForWhatsAppAi(params.orders),
       }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -676,6 +828,7 @@ export async function simulateWhatsAppAiTurn(params: {
   config: WhatsAppModuleConfig;
   geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
   brandName: string;
+  companyProfile?: WhatsAppCompanyProfile;
   sessionId: string;
   customerPhone: string;
   customerName: string;
@@ -686,10 +839,15 @@ export async function simulateWhatsAppAiTurn(params: {
     id: string;
     name: string;
     address?: string;
+    phone?: string;
+    schedule?: string;
+    branchFormat?: string;
+    hasDelivery?: boolean;
     lat?: number;
     lng?: number;
     deliveryRadiusKm?: number;
     deliveryFee?: number;
+    freeDeliveryMinSubtotal?: number;
     polygon?: Array<{ lat: number; lng: number }>;
   }>;
   orders: Order[];
@@ -718,77 +876,12 @@ export async function simulateWhatsAppAiTurn(params: {
         location: params.location,
         reset: params.reset,
         brandName: params.brandName,
+        companyProfile: params.companyProfile,
         config: params.config,
         geminiConfig: params.geminiConfig,
         branches: params.branches,
-        catalog: params.products.filter((p) => !p.hideInStorefront).slice(0, 200).map((p) => ({
-          id: p.id,
-          name: p.name,
-          description: p.description || '',
-          isAvailable: p.isAvailable !== false,
-          price: p.hasSizes && p.sizes.length > 0 ? p.sizes[0].price : p.basePrice,
-          basePrice: p.basePrice,
-          category: p.category,
-          hasSizes: Boolean(p.hasSizes),
-          sizes: Array.isArray(p.sizes)
-            ? p.sizes
-                .filter((s) => s.enabled !== false)
-                .map((s) => ({
-                  id: s.id,
-                  name: s.name,
-                  label: s.label || s.name,
-                  slices: Number(s.slices || 0),
-                  price: Number(s.price || 0),
-                  isDefault: Boolean(s.isDefault),
-                }))
-            : [],
-          subOptions: Array.isArray(p.subOptions)
-            ? p.subOptions
-                .filter((g) => g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0)
-                .map((g) => ({
-                  id: g.id,
-                  name: g.name,
-                  required: Boolean(g.required),
-                  maxSelection: Number(g.maxSelection || 1),
-                  conditionOptionId: g.conditionOptionId || '',
-                  choices: g.choices.map((c) => ({
-                    id: c.id,
-                    name: c.name,
-                    description: c.description || '',
-                    priceDelta: Number(c.priceDelta || 0),
-                    isDefault: Boolean(c.isDefault),
-                    nestedChoices: Array.isArray(c.nestedChoices)
-                      ? c.nestedChoices.map((nc) => ({
-                          id: nc.id,
-                          name: nc.name,
-                          priceDelta: Number(nc.priceDelta || 0),
-                        }))
-                      : [],
-                  })),
-                }))
-            : [],
-          extras: Array.isArray(p.allowedExtras)
-            ? p.allowedExtras
-                .filter((e) => e.enabled !== false)
-                .map((e) => ({
-                  id: e.id,
-                  name: e.name,
-                  price: Number(e.price || 0),
-                  category: e.category || 'toppings',
-                }))
-            : [],
-        })),
-        orders: params.orders.slice(0, 80).map((o) => ({
-          id: o.id,
-          orderNumber: o.orderNumber,
-          status: o.status,
-          total: o.total,
-          customerName: o.customerName,
-          customerPhone: o.customerPhone,
-          tenantId: o.tenantId,
-          driverName: o.assignedDriverName || '',
-          items: (o.items || []).map((i) => `${i.quantity}x ${i.productName}`),
-        })),
+        catalog: serializeProductsForWhatsAppAi(params.products),
+        orders: serializeOrdersForWhatsAppAi(params.orders),
       }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -822,6 +915,112 @@ export async function simulateWhatsAppAiTurn(params: {
       error: err instanceof Error ? err.message : 'Servidor no disponible',
     };
   }
+}
+
+export async function runWhatsAppAiCoachTurn(params: {
+  config: WhatsAppModuleConfig;
+  geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
+  companyProfile?: WhatsAppCompanyProfile;
+  products: Product[];
+  branches: ReturnType<typeof serializeBranchesForWhatsAppAi>;
+  coachHistory: WhatsAppAiCoachMessage[];
+  trainerMessage: string;
+}): Promise<{
+  ok: boolean;
+  replyText: string;
+  proposals: WhatsAppAiCoachProposal[];
+  error?: string;
+}> {
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/ai-coach');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({
+        trainerMessage: params.trainerMessage,
+        coachHistory: params.coachHistory.slice(-12).map((m) => ({
+          role: m.role,
+          text: m.text,
+        })),
+        aiConfig: params.config.aiAgent,
+        companyProfile: params.companyProfile,
+        geminiConfig: params.geminiConfig,
+        branches: params.branches,
+        catalog: serializeProductsForWhatsAppAi(params.products),
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.ok) {
+      return {
+        ok: true,
+        replyText: String(data.replyText || ''),
+        proposals: Array.isArray(data.proposals) ? data.proposals : [],
+      };
+    }
+    return {
+      ok: false,
+      replyText: data?.error || `Error del Coach IA (HTTP ${resp.status})`,
+      proposals: [],
+      error: data?.error || `HTTP ${resp.status}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      replyText:
+        'No se pudo conectar con el servidor Node.js para ejecutar el Coach IA. Verifica que el servidor esté activo en Configuración → Conexiones API.',
+      proposals: [],
+      error: err instanceof Error ? err.message : 'Servidor no disponible',
+    };
+  }
+}
+
+export function applyCoachProposalsToAiConfig(
+  currentAi: WhatsAppAiAgentConfig,
+  proposals: WhatsAppAiCoachProposal[]
+): WhatsAppAiAgentConfig {
+  let next: WhatsAppAiAgentConfig = {
+    ...currentAi,
+    guardrails: [...(currentAi.guardrails ?? [])],
+    knowledgeBase: [...(currentAi.knowledgeBase ?? [])],
+    trainingExamples: [...(currentAi.trainingExamples ?? [])],
+  };
+
+  for (const prop of proposals) {
+    if (prop.type === 'add_guardrail' && prop.guardrailText?.trim()) {
+      const clean = prop.guardrailText.trim();
+      if (!next.guardrails!.includes(clean)) {
+        next = { ...next, guardrails: [...next.guardrails!, clean] };
+      }
+    } else if (prop.type === 'add_knowledge' && (prop.knowledgeTitle?.trim() || prop.knowledgeContent?.trim())) {
+      const newEntry = {
+        id: `kb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        category: prop.knowledgeCategory || 'faq',
+        title: (prop.knowledgeTitle || prop.summary || 'Regla entrenada').trim(),
+        content: (prop.knowledgeContent || prop.summary || '').trim(),
+        enabled: true,
+      };
+      next = { ...next, knowledgeBase: [newEntry, ...next.knowledgeBase] };
+    } else if (prop.type === 'add_example' && prop.userMessage?.trim() && prop.idealReply?.trim()) {
+      const newEx = {
+        id: `ex_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        userMessage: prop.userMessage.trim(),
+        idealReply: prop.idealReply.trim(),
+      };
+      next = { ...next, trainingExamples: [newEx, ...next.trainingExamples!] };
+    } else if (prop.type === 'update_custom_instructions' && prop.instructionsAppend?.trim()) {
+      const prevTxt = (next.customInstructions || '').trim();
+      const addition = prop.instructionsAppend.trim();
+      next = {
+        ...next,
+        customInstructions: prevTxt ? `${prevTxt}\n- ${addition}` : `- ${addition}`,
+      };
+    } else if (prop.type === 'update_tone' && prop.tone) {
+      next = { ...next, tone: prop.tone };
+    }
+  }
+
+  return next;
 }
 
 export async function fetchWhatsAppServerState(

@@ -5,6 +5,10 @@ import App, { preloadInitialRouteChunk } from './App.tsx'
 import { installStorageInterceptor, initDiskPersistence } from './utils/diskPersistence'
 import { registerServiceWorker } from './utils/pwaManager'
 import { installServerApiBridge, isInboxAppMode, isNativeCapacitor } from './utils/serverUrl'
+import { installChunkErrorRecovery } from './utils/lazyWithRetry'
+
+// 0. Recuperación automática ante chunks JS obsoletos tras nuevos despliegues
+installChunkErrorRecovery()
 
 // 0. Enrutar /api y /realtime al servidor remoto cuando corre como APK / modo Bandeja
 installServerApiBridge()

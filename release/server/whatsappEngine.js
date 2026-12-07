@@ -6,7 +6,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { runAiAgentTurn } = require('./whatsappAiAgent');
+const { runAiAgentTurn, runAiCoachTurn } = require('./whatsappAiAgent');
 
 const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const OCTUVIA_MEDIA_DIR = path.join(__dirname, 'whatsapp_media');
@@ -153,6 +153,7 @@ function loadState() {
         return {
           config: parsed.config || null,
           brandName: parsed.brandName || '',
+          companyProfile: parsed.companyProfile || null,
           geminiConfig: parsed.geminiConfig || null,
           catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
           branches: Array.isArray(parsed.branches) ? parsed.branches : [],
@@ -171,6 +172,7 @@ function loadState() {
   return {
     config: null,
     brandName: '',
+    companyProfile: null,
     geminiConfig: null,
     catalog: [],
     branches: [],
@@ -3979,6 +3981,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
       if (payload.config) state.config = payload.config;
       if (typeof payload.brandName === 'string') state.brandName = payload.brandName;
+      if (payload.companyProfile && typeof payload.companyProfile === 'object') {
+        state.companyProfile = payload.companyProfile;
+      }
       if (payload.geminiConfig && typeof payload.geminiConfig === 'object') {
         state.geminiConfig = payload.geminiConfig;
       }
@@ -4032,6 +4037,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const simState = {
         config: payload.config || state.config,
         brandName: payload.brandName || state.brandName || 'GastroERP',
+        companyProfile: payload.companyProfile || state.companyProfile || null,
         geminiConfig: payload.geminiConfig || state.geminiConfig,
         catalog: Array.isArray(payload.catalog) ? payload.catalog : state.catalog,
         branches: Array.isArray(payload.branches) ? payload.branches : state.branches,
@@ -4067,6 +4073,42 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           cart: simConv.cart || [],
           createdOrder: aiRes.createdOrder || undefined,
           handoffTriggered: Boolean(aiRes.handoffTriggered),
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3C. Chat Entrenador Conversacional (Modo Coach IA)
+  if (pathname === '/api/whatsapp/ai-coach' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const coachRes = await runAiCoachTurn({
+        trainerMessage: String(payload.trainerMessage || '').trim(),
+        coachHistory: Array.isArray(payload.coachHistory) ? payload.coachHistory : [],
+        aiConfig: payload.aiConfig || (state.config && state.config.aiAgent) || {},
+        companyProfile: payload.companyProfile || state.companyProfile || null,
+        catalog: Array.isArray(payload.catalog) ? payload.catalog : state.catalog,
+        branches: Array.isArray(payload.branches) ? payload.branches : state.branches,
+        geminiConfig: payload.geminiConfig || state.geminiConfig,
+      });
+
+      if (!coachRes.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: coachRes.error || 'Error ejecutando Coach IA' }));
+        return true;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          replyText: coachRes.replyText,
+          proposals: coachRes.proposals || [],
         })
       );
     } catch (err) {

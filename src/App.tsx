@@ -1,4 +1,5 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { RBACProvider, useRBAC } from './context/RBACContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { OrderCatalogProvider } from './context/OrderCatalogContext';
@@ -39,17 +40,17 @@ const loadHRProvider = () =>
 const loadInboxAppView = () =>
   import('./components/inbox/InboxAppView').then(m => ({ default: m.InboxAppView }));
 
-const MainLayout = lazy(loadMainLayout);
-const LoginScreen = lazy(loadLoginScreen);
-const StorefrontView = lazy(loadStorefrontView);
-const CustomPagePublicView = lazy(loadCustomPagePublicView);
-const OrderPaymentPage = lazy(loadOrderPaymentPage);
-const KioskSelfServiceView = lazy(loadKioskSelfServiceView);
-const JobsLandingView = lazy(loadJobsLandingView);
-const ReservationsLandingView = lazy(loadReservationsLandingView);
-const InstallerWizardView = lazy(loadInstallerWizardView);
-const LazyHRProvider = lazy(loadHRProvider);
-const InboxAppView = lazy(loadInboxAppView);
+const MainLayout = lazyWithRetry(loadMainLayout);
+const LoginScreen = lazyWithRetry(loadLoginScreen);
+const StorefrontView = lazyWithRetry(loadStorefrontView);
+const CustomPagePublicView = lazyWithRetry(loadCustomPagePublicView);
+const OrderPaymentPage = lazyWithRetry(loadOrderPaymentPage);
+const KioskSelfServiceView = lazyWithRetry(loadKioskSelfServiceView);
+const JobsLandingView = lazyWithRetry(loadJobsLandingView);
+const ReservationsLandingView = lazyWithRetry(loadReservationsLandingView);
+const InstallerWizardView = lazyWithRetry(loadInstallerWizardView);
+const LazyHRProvider = lazyWithRetry(loadHRProvider);
+const InboxAppView = lazyWithRetry(loadInboxAppView);
 
 /**
  * Dispara en paralelo la descarga del chunk JS correspondiente a la ruta inicial

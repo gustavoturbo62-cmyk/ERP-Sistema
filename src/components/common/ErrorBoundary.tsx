@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
+import { forceCleanReload, isChunkLoadError, recoverFromChunkError } from '../../utils/lazyWithRetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -28,20 +29,26 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('[GastroERP ErrorBoundary]', error, errorInfo);
+    if (isChunkLoadError(error)) {
+      void recoverFromChunkError('error-boundary');
+    }
   }
 
   handleRetry = (): void => {
+    if (isChunkLoadError(this.state.error)) {
+      void forceCleanReload();
+      return;
+    }
     this.setState({ hasError: false, error: null });
   };
 
   handleHardReload = (): void => {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
+    void forceCleanReload();
   };
 
   render(): ReactNode {
     if (this.state.hasError) {
+      const chunkError = isChunkLoadError(this.state.error);
       return (
         <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
           <div className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-900/90 p-8 shadow-2xl space-y-6">
@@ -51,10 +58,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               </div>
               <div className="space-y-1">
                 <h2 className="text-lg font-black tracking-tight text-white">
-                  Se detectó una interrupción inesperada en la vista
+                  {chunkError
+                    ? 'Se detectó una nueva versión del sistema'
+                    : 'Se detectó una interrupción inesperada en la vista'}
                 </h2>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Los datos operativos y pedidos sincronizados están protegidos. Puedes reintentar montar el módulo actual o recargar la aplicación.
+                  {chunkError
+                    ? 'Tus datos operativos y pedidos sincronizados están protegidos. Recarga la aplicación para cargar el módulo actualizado y limpiar caché obsoleta.'
+                    : 'Los datos operativos y pedidos sincronizados están protegidos. Puedes reintentar montar el módulo actual o recargar la aplicación.'}
                 </p>
               </div>
             </div>

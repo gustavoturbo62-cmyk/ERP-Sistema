@@ -1,14 +1,20 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
   BrainCircuit,
+  Building2,
+  Check,
   CheckCircle2,
+  GraduationCap,
+  Layers,
   MessageSquareQuote,
   Mic,
   Plus,
   Receipt,
+  RotateCcw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -20,6 +26,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import {
   WhatsAppAiAgentConfig,
+  WhatsAppAiCoachMessage,
+  WhatsAppAiCoachProposal,
   WhatsAppAiGoal,
   WhatsAppAiTone,
   WhatsAppAiTrainingExample,
@@ -28,7 +36,13 @@ import {
   WhatsAppKnowledgeEntry,
   WhatsAppModuleConfig,
 } from '../../types/whatsapp';
-import { createDefaultAiAgentConfig } from '../../utils/whatsappService';
+import {
+  applyCoachProposalsToAiConfig,
+  buildWhatsAppCompanyProfile,
+  createDefaultAiAgentConfig,
+  runWhatsAppAiCoachTurn,
+  serializeBranchesForWhatsAppAi,
+} from '../../utils/whatsappService';
 
 interface WhatsAppAiKnowledgePanelProps {
   config: WhatsAppModuleConfig;
@@ -93,24 +107,66 @@ const RECOMMENDED_EXAMPLES: WhatsAppAiTrainingExample[] = [
   },
 ];
 
+const COACH_QUICK_PROMPTS: string[] = [
+  'Revisa mi carta actual con sus sub-opciones y sugiéreme 3 reglas clave para vender mejor.',
+  'Explícale al bot cómo ofrecer pizzas mitad y mitad, preguntar sub-opciones obligatorias y sugerir borde de queso.',
+  'Cuando el cliente elija pagar con Yape o Plin, dale nuestro número oficial y pídele captura del comprobante.',
+  'Si el cliente pide solo una pizza sin bebida ni entrada, recomienda brevemente 1 acompañamiento real disponible.',
+];
+
+const PROPOSAL_TYPE_META: Record<
+  WhatsAppAiCoachProposal['type'],
+  { label: string; badgeClass: string }
+> = {
+  add_guardrail: {
+    label: 'Guardrail Estricto',
+    badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  },
+  add_knowledge: {
+    label: 'Base de Conocimiento',
+    badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  },
+  add_example: {
+    label: 'Ejemplo de Chat',
+    badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  },
+  update_custom_instructions: {
+    label: 'Instrucción Operativa',
+    badgeClass: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  },
+  update_tone: {
+    label: 'Tono de Voz',
+    badgeClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  },
+};
+
 export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> = ({
   config,
   onUpdateConfig,
   onOpenSimulator,
 }) => {
-  const { geminiConfig, customization } = useSettings();
+  const { geminiConfig, customization, companyInfo, tenants, dispatchToast, openNoticeModal } = useSettings();
   const { products } = useOrderCatalog();
 
-  const [activeSubTab, setActiveSubTab] = useState<'behavior' | 'goals' | 'knowledge'>('behavior');
+  const [activeSubTab, setActiveSubTab] = useState<'coach' | 'behavior' | 'goals' | 'knowledge'>('coach');
   const [newGuardrail, setNewGuardrail] = useState('');
+  const [coachInput, setCoachInput] = useState('');
+  const [isCoachLoading, setIsCoachLoading] = useState(false);
+  const coachScrollRef = useRef<HTMLDivElement | null>(null);
 
   const ai: WhatsAppAiAgentConfig = config.aiAgent || createDefaultAiAgentConfig();
   const hasGeminiKey = Boolean(geminiConfig?.apiKey && geminiConfig.apiKey.trim().length > 10);
   const availableCount = products.filter((p) => p.isAvailable !== false).length;
+  const subOptionProductsCount = products.filter(
+    (p) => Array.isArray(p.subOptions) && p.subOptions.some((g) => g.enabled !== false && g.choices.length > 0)
+  ).length;
+  const walletsCount = Array.isArray(companyInfo?.wallets) ? companyInfo.wallets.length : 0;
+  const banksCount = Array.isArray(companyInfo?.bankAccounts) ? companyInfo.bankAccounts.length : 0;
 
   const guardrails = ai.guardrails ?? RECOMMENDED_GUARDRAILS;
   const aiGoals = ai.aiGoals && ai.aiGoals.length > 0 ? ai.aiGoals : DEFAULT_AI_GOALS;
   const trainingExamples = ai.trainingExamples ?? [];
+  const coachHistory: WhatsAppAiCoachMessage[] = ai.coachHistory ?? [];
 
   const updateAi = (patch: Partial<WhatsAppAiAgentConfig>) => {
     onUpdateConfig((prev) => ({
@@ -120,6 +176,104 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
         ...patch,
       },
     }));
+  };
+
+  const handleSendCoachMessage = async (overrideText?: string) => {
+    const clean = (overrideText ?? coachInput).trim();
+    if (!clean || isCoachLoading) return;
+    setCoachInput('');
+
+    const trainerMsg: WhatsAppAiCoachMessage = {
+      id: `cm_t_${Date.now().toString(36)}`,
+      role: 'trainer',
+      text: clean,
+      timestamp: new Date().toISOString(),
+    };
+    const nextHistory = [...coachHistory, trainerMsg];
+    updateAi({ coachHistory: nextHistory });
+    setIsCoachLoading(true);
+
+    setTimeout(() => {
+      coachScrollRef.current?.scrollTo({ top: coachScrollRef.current.scrollHeight, behavior: 'smooth' });
+    }, 30);
+
+    const res = await runWhatsAppAiCoachTurn({
+      config,
+      geminiConfig: {
+        apiKey: geminiConfig.apiKey,
+        defaultModel: geminiConfig.defaultModel,
+        temperature: geminiConfig.temperature,
+      },
+      companyProfile: buildWhatsAppCompanyProfile(companyInfo, customization),
+      products,
+      branches: serializeBranchesForWhatsAppAi(tenants),
+      coachHistory: nextHistory.slice(0, -1),
+      trainerMessage: clean,
+    });
+
+    setIsCoachLoading(false);
+
+    const coachMsg: WhatsAppAiCoachMessage = {
+      id: `cm_c_${Date.now().toString(36)}`,
+      role: 'coach',
+      text: res.replyText,
+      timestamp: new Date().toISOString(),
+      proposals: res.proposals,
+      appliedProposalIds: [],
+    };
+    updateAi({ coachHistory: [...nextHistory, coachMsg] });
+
+    if (!res.ok) {
+      dispatchToast('Coach IA no disponible', res.error || 'Revisa la conexión con el servidor y Gemini.', 'warning');
+    }
+
+    setTimeout(() => {
+      coachScrollRef.current?.scrollTo({ top: coachScrollRef.current.scrollHeight, behavior: 'smooth' });
+    }, 50);
+  };
+
+  const handleApplyProposals = (messageId: string, proposalsToApply: WhatsAppAiCoachProposal[]) => {
+    if (proposalsToApply.length === 0) return;
+    const idsToMark = proposalsToApply.map((p) => p.id);
+    onUpdateConfig((prev) => {
+      const currentAi = prev.aiAgent || createDefaultAiAgentConfig();
+      const updatedAi = applyCoachProposalsToAiConfig(currentAi, proposalsToApply);
+      const updatedHistory = (currentAi.coachHistory ?? []).map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              appliedProposalIds: Array.from(new Set([...(m.appliedProposalIds ?? []), ...idsToMark])),
+            }
+          : m
+      );
+      return {
+        ...prev,
+        aiAgent: {
+          ...updatedAi,
+          coachHistory: updatedHistory,
+        },
+      };
+    });
+    dispatchToast(
+      'Entrenamiento aplicado al bot',
+      `${proposalsToApply.length} regla(s) guardada(s). Recuerda pulsar "Guardar y Sincronizar" para actualizar WhatsApp en vivo.`,
+      'success'
+    );
+  };
+
+  const handleClearCoachHistory = () => {
+    openNoticeModal({
+      title: 'Limpiar conversación del Chat Entrenador',
+      message:
+        'Se borrará únicamente el historial visual del chat con el Coach. Todas las reglas, ejemplos y fichas de conocimiento que ya aplicaste al bot se mantendrán intactas.',
+      tone: 'warning',
+      confirmLabel: 'Limpiar Chat',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        updateAi({ coachHistory: [] });
+        dispatchToast('Historial limpiado', 'Puedes iniciar una nueva sesión de entrenamiento.', 'info');
+      },
+    });
   };
 
   const handleAddGuardrail = () => {
@@ -213,9 +367,10 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
         </div>
       </div>
 
-      {/* Sub-pestañas estilo ManyChat AI */}
+      {/* Sub-pestañas estilo ManyChat AI + Modo Coach Conversacional */}
       <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
         {[
+          { id: 'coach', label: 'Chat Entrenador (Modo Coach)', icon: GraduationCap },
           { id: 'behavior', label: 'Comportamiento y Guardrails', icon: ShieldCheck },
           { id: 'goals', label: 'Metas y Ejemplos Naturales', icon: Target },
           { id: 'knowledge', label: `Base de Conocimiento (${ai.knowledgeBase.length})`, icon: BookOpen },
@@ -239,6 +394,215 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
           );
         })}
       </div>
+
+      {/* TAB 0: CHAT ENTRENADOR CONVERSACIONAL (MODO COACH) */}
+      {activeSubTab === 'coach' && (
+        <div className="saas-card overflow-hidden flex flex-col">
+          {/* Contexto vivo conectado al Coach */}
+          <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold">
+                <Layers className="w-3 h-3" />
+                {availableCount} productos ({subOptionProductsCount} con sub-opciones)
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                <Building2 className="w-3 h-3" />
+                {tenants.length} sede(s) · {walletsCount} Yape/Plin · {banksCount} cuentas
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-medium">
+                {guardrails.length} guardrails · {trainingExamples.length} ejemplos · {ai.knowledgeBase.length} fichas KB
+              </span>
+            </div>
+
+            {coachHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearCoachHistory}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Limpiar chat
+              </button>
+            )}
+          </div>
+
+          {/* Prompts rápidos */}
+          <div className="px-5 py-2.5 border-b border-zinc-100 dark:border-zinc-800/80 flex gap-1.5 overflow-x-auto bg-white dark:bg-zinc-900">
+            {COACH_QUICK_PROMPTS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={isCoachLoading}
+                onClick={() => void handleSendCoachMessage(q)}
+                className="text-[11px] px-2.5 py-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 hover:border-violet-500 whitespace-nowrap shrink-0 transition-colors"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
+          {/* Área de mensajes del Coach */}
+          <div
+            ref={coachScrollRef}
+            className="h-[420px] overflow-y-auto p-5 space-y-4 bg-zinc-50/50 dark:bg-zinc-950/30"
+          >
+            {coachHistory.length === 0 && (
+              <div className="max-w-xl mx-auto text-center py-8 space-y-2.5">
+                <div className="w-11 h-11 rounded-2xl bg-violet-600/15 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
+                  Entrena a tu bot conversando en lenguaje natural
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Cuéntame cómo debe atender, explicar tus productos con sus tamaños/sub-opciones/extras, manejar pagos, delivery o estados de pedido. Yo convertiré tus indicaciones en <strong>reglas estructuradas listas para aplicar con 1 clic</strong>.
+                </p>
+              </div>
+            )}
+
+            {coachHistory.map((msg) => {
+              const isTrainer = msg.role === 'trainer';
+              const appliedSet = new Set(msg.appliedProposalIds ?? []);
+              const pendingProposals = (msg.proposals ?? []).filter((p) => !appliedSet.has(p.id));
+
+              return (
+                <div key={msg.id} className={`flex flex-col ${isTrainer ? 'items-end' : 'items-start'}`}>
+                  <div
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs whitespace-pre-wrap leading-relaxed shadow-xs ${
+                      isTrainer
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+
+                  {!isTrainer && Array.isArray(msg.proposals) && msg.proposals.length > 0 && (
+                    <div className="mt-2 w-full max-w-[90%] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                          Propuestas de entrenamiento ({msg.proposals.length})
+                        </span>
+                        {pendingProposals.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleApplyProposals(msg.id, pendingProposals)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap shrink-0"
+                          >
+                            <Check className="w-3 h-3" />
+                            Aplicar todo ({pendingProposals.length})
+                          </button>
+                        )}
+                      </div>
+
+                      {msg.proposals.map((prop) => {
+                        const isApplied = appliedSet.has(prop.id);
+                        const meta = PROPOSAL_TYPE_META[prop.type] || PROPOSAL_TYPE_META.add_knowledge;
+                        return (
+                          <div
+                            key={prop.id}
+                            className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                          >
+                            <div className="space-y-1 min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${meta.badgeClass}`}>
+                                  {meta.label}
+                                </span>
+                                <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                                  {prop.summary}
+                                </span>
+                              </div>
+
+                              {prop.type === 'add_guardrail' && prop.guardrailText && (
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-300">{prop.guardrailText}</p>
+                              )}
+                              {prop.type === 'add_knowledge' && (
+                                <div className="text-[11px] text-zinc-600 dark:text-zinc-300 space-y-0.5">
+                                  {prop.knowledgeTitle && <p className="font-semibold">{prop.knowledgeTitle}</p>}
+                                  {prop.knowledgeContent && <p>{prop.knowledgeContent}</p>}
+                                </div>
+                              )}
+                              {prop.type === 'add_example' && (
+                                <div className="text-[11px] space-y-0.5 bg-zinc-50 dark:bg-zinc-800/70 p-2 rounded-lg">
+                                  <p className="text-zinc-500 dark:text-zinc-400">
+                                    <strong>Cliente:</strong> {prop.userMessage}
+                                  </p>
+                                  <p className="text-zinc-800 dark:text-zinc-200">
+                                    <strong>Bot ideal:</strong> {prop.idealReply}
+                                  </p>
+                                </div>
+                              )}
+                              {prop.type === 'update_custom_instructions' && prop.instructionsAppend && (
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-300">{prop.instructionsAppend}</p>
+                              )}
+                              {prop.type === 'update_tone' && prop.tone && (
+                                <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                                  Cambiar tono del bot a: <strong>{prop.tone}</strong>
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="shrink-0">
+                              {isApplied ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Aplicado
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyProposals(msg.id, [prop])}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-violet-600 hover:bg-violet-700 text-white whitespace-nowrap shrink-0"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Aplicar al Bot
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {isCoachLoading && (
+              <div className="flex items-center gap-2 text-xs text-violet-600 dark:text-violet-400">
+                <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                Analizando tu catálogo, empresa y preparando reglas de entrenamiento...
+              </div>
+            )}
+          </div>
+
+          {/* Input del Chat Entrenador */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSendCoachMessage();
+            }}
+            className="p-3.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-2 bg-white dark:bg-zinc-900"
+          >
+            <input
+              type="text"
+              value={coachInput}
+              onChange={(e) => setCoachInput(e.target.value)}
+              placeholder="Ej: Cuando pidan combo familiar pregúntales qué bebida y qué sabores de pizza desean..."
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            />
+            <button
+              type="submit"
+              disabled={isCoachLoading || !coachInput.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-white disabled:opacity-50 whitespace-nowrap shrink-0"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <Send className="w-3.5 h-3.5" />
+              Entrenar
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* TAB 1: COMPORTAMIENTO, ANTI-ALUCINACIÓN Y GUARDRAILS */}
       {activeSubTab === 'behavior' && (

@@ -18,11 +18,13 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { WhatsAppFlowNode, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   DEFAULT_CHATBOT_FLOW_NODES,
+  buildWhatsAppCompanyProfile,
   createDefaultOtpConfig,
   createOctuviaTemplate,
   loadWhatsAppConfig,
   resolveActiveCredentials,
   saveWhatsAppConfig,
+  serializeBranchesForWhatsAppAi,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
 import {
@@ -54,7 +56,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
   onOpenInbox,
   externalSection,
 }) => {
-  const { activeTenant, tenants, customization, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
+  const { activeTenant, tenants, customization, companyInfo, geminiConfig, dispatchToast, openNoticeModal } = useSettings();
   const { products, orders } = useOrderCatalog();
 
   const [internalSection, setInternalSection] = useState<WorkspaceSection>('canvas');
@@ -288,23 +290,13 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
       config: overrideConfig ?? config,
       products,
       brandName: customization.appName,
+      companyProfile: buildWhatsAppCompanyProfile(companyInfo, customization),
       geminiConfig: {
         apiKey: geminiConfig.apiKey,
         defaultModel: geminiConfig.defaultModel,
         temperature: geminiConfig.temperature,
       },
-      branches: tenants.map((t) => ({
-        id: t.id,
-        name: t.name,
-        address: t.operations?.address,
-        lat: t.operations?.latitude,
-        lng: t.operations?.longitude,
-        deliveryRadiusKm: t.operations?.deliveryRadiusKm,
-        deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
-        polygon: Array.isArray(t.operations?.coveragePolygon)
-          ? t.operations.coveragePolygon.map(([lng, lat]) => ({ lat, lng }))
-          : undefined,
-      })),
+      branches: serializeBranchesForWhatsAppAi(tenants),
       orders,
     });
     setIsSyncingServer(false);
@@ -1140,6 +1132,8 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
         open={simulatorOpen}
         onClose={() => setSimulatorOpen(false)}
         config={config}
+        onUpdateConfig={updateConfig}
+        onSyncConfig={(nextConfig) => void handleSyncServer(nextConfig)}
       />
     </div>
   );

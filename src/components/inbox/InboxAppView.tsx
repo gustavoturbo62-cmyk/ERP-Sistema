@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useId, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useId, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   ArrowRight,
   Delete,
@@ -40,7 +41,7 @@ import inboxAppIcon from '../../assets/inbox-app-icon.png';
 import { ToastContainer } from '../common/ToastContainer';
 import { SystemNoticeModal } from '../common/SystemNoticeModal';
 
-const OmnichannelInboxView = lazy(() =>
+const OmnichannelInboxView = lazyWithRetry(() =>
   import('./OmnichannelInboxView').then((m) => ({ default: m.OmnichannelInboxView }))
 );
 

@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useRef, useEffect, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { TabId } from '../../types/settings';
@@ -6,49 +7,49 @@ import { ModuleWorkspaceSkeleton } from '../common/AppSurfaceSkeleton';
 import { PermissionGate } from '../common/PermissionGate';
 
 // Lazy-loaded Settings Tabs (splits heavy Company, Tenants, Users & RBAC tabs)
-const IdentityTab = lazy(() =>
+const IdentityTab = lazyWithRetry(() =>
   import('../tabs/IdentityTab').then(m => ({ default: m.IdentityTab }))
 );
-const AppearanceTab = lazy(() =>
+const AppearanceTab = lazyWithRetry(() =>
   import('../tabs/AppearanceTab').then(m => ({ default: m.AppearanceTab }))
 );
-const StoreDesignTab = lazy(() =>
+const StoreDesignTab = lazyWithRetry(() =>
   import('../tabs/StoreDesignTab').then(m => ({ default: m.StoreDesignTab }))
 );
-const SeasonalThemesTab = lazy(() =>
+const SeasonalThemesTab = lazyWithRetry(() =>
   import('../tabs/SeasonalThemesTab').then(m => ({ default: m.SeasonalThemesTab }))
 );
-const SeoTab = lazy(() =>
+const SeoTab = lazyWithRetry(() =>
   import('../tabs/SeoTab').then(m => ({ default: m.SeoTab }))
 );
-const DialogsTab = lazy(() =>
+const DialogsTab = lazyWithRetry(() =>
   import('../tabs/DialogsTab').then(m => ({ default: m.DialogsTab }))
 );
-const LoginTab = lazy(() =>
+const LoginTab = lazyWithRetry(() =>
   import('../tabs/LoginTab').then(m => ({ default: m.LoginTab }))
 );
-const CompanyTab = lazy(() =>
+const CompanyTab = lazyWithRetry(() =>
   import('../tabs/CompanyTab').then(m => ({ default: m.CompanyTab }))
 );
-const UsersTab = lazy(() =>
+const UsersTab = lazyWithRetry(() =>
   import('../tabs/UsersTab').then(m => ({ default: m.UsersTab }))
 );
-const RolesTab = lazy(() =>
+const RolesTab = lazyWithRetry(() =>
   import('../tabs/RolesTab').then(m => ({ default: m.RolesTab }))
 );
-const TenantsTab = lazy(() =>
+const TenantsTab = lazyWithRetry(() =>
   import('../tabs/TenantsTab').then(m => ({ default: m.TenantsTab }))
 );
-const AuditHealthTab = lazy(() =>
+const AuditHealthTab = lazyWithRetry(() =>
   import('../tabs/AuditHealthTab').then(m => ({ default: m.AuditHealthTab }))
 );
-const ApiConnectionsTab = lazy(() =>
+const ApiConnectionsTab = lazyWithRetry(() =>
   import('../tabs/ApiConnectionsTab').then(m => ({ default: m.ApiConnectionsTab }))
 );
-const ConnectionsTab = lazy(() =>
+const ConnectionsTab = lazyWithRetry(() =>
   import('../tabs/ConnectionsTab').then(m => ({ default: m.ConnectionsTab }))
 );
-const SystemUpdateTab = lazy(() =>
+const SystemUpdateTab = lazyWithRetry(() =>
   import('../tabs/SystemUpdateTab').then(m => ({ default: m.SystemUpdateTab }))
 );
 

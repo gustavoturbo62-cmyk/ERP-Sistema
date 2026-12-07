@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   Product,
   OrderItem,
@@ -44,7 +45,7 @@ import { StatusBadge } from '../common/DesignPrimitives';
 import { KioskProductCustomizerModal } from './KioskProductCustomizerModal';
 import { KioskBuilderSidebar } from './KioskBuilderSidebar';
 
-const StoreOrderBotDrawer = lazy(() =>
+const StoreOrderBotDrawer = lazyWithRetry(() =>
   import('../store/StoreOrderBotDrawer').then((m) => ({ default: m.StoreOrderBotDrawer }))
 );
 

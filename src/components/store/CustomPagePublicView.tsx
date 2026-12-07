@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState, Suspense, lazy } from 'react';
+import React, { useEffect, useRef, useState, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -8,7 +9,7 @@ import { DynamicStorefrontHeader } from './DynamicStorefrontHeader';
 import { DynamicStorefrontFooter } from './DynamicStorefrontFooter';
 import { ArrowLeft, Globe, Shield } from 'lucide-react';
 
-const StorefrontFooter = lazy(() =>
+const StorefrontFooter = lazyWithRetry(() =>
   import('./StorefrontFooter').then(m => ({ default: m.StorefrontFooter }))
 );
 

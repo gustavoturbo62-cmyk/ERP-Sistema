@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useRef, useEffect, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -47,13 +48,13 @@ import {
   TenantReservationConfig,
 } from '../../utils/posOperations';
 
-const ElementorBuilderSidebar = lazy(() =>
+const ElementorBuilderSidebar = lazyWithRetry(() =>
   import('../store/ElementorBuilderSidebar').then(m => ({
     default: m.ElementorBuilderSidebar,
   }))
 );
 
-const StorefrontFooter = lazy(() =>
+const StorefrontFooter = lazyWithRetry(() =>
   import('../store/StorefrontFooter').then(m => ({
     default: m.StorefrontFooter,
   }))

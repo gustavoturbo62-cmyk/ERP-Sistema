@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, Suspense } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   Wallet,
   Plus,
@@ -38,7 +39,7 @@ import {
   toLocalIsoDate,
 } from '../../utils/financeOperations';
 
-const BillingModuleView = lazy(() =>
+const BillingModuleView = lazyWithRetry(() =>
   import('../billing/BillingModuleView').then((m) => ({ default: m.BillingModuleView }))
 );
 
