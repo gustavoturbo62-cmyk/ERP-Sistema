@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   AlertCircle,
   UserCheck,
+  Navigation,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -39,10 +40,16 @@ import {
 } from '../../utils/productPricing';
 import { buildWhatsAppEndpoint, loadWhatsAppConfig } from '../../utils/whatsappService';
 import {
+  calculateDynamicDeliveryFee,
   isRealCulqiPublicKey,
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
+import {
+  calculateHaversineKm,
+  evaluateBranchCoverage,
+  findBestBranchForPoint,
+} from '../../utils/geofence';
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
@@ -119,6 +126,78 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [paymentRefUsed, setPaymentRefUsed] = useState<string>('');
+
+  // Geolocalización GPS del cliente (para cobertura delivery, tarifa por zona y recomendación de local cercano)
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [autoLocateAttempted, setAutoLocateAttempted] = useState(false);
+
+  const requestUserLocation = (silent = false) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (!silent) setGeoError('Tu navegador no soporta geolocalización GPS.');
+      return;
+    }
+    setIsLocating(true);
+    setGeoError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setUserCoords({ lat, lng });
+        setIsLocating(false);
+
+        // Evaluar automáticamente si otra sucursal cubre esta zona para delivery
+        const best = findBestBranchForPoint([lng, lat], availableTenants);
+        if (best.anyCovered && best.matchedTenant && best.matchedTenant.id !== selectedTenantId) {
+          const currentEval = best.evaluations.get(selectedTenantId);
+          if (!currentEval?.covered) {
+            setSelectedTenantId(best.matchedTenant.id);
+          }
+        }
+
+        // Reverse geocoding suave para sugerir dirección si el campo está vacío
+        try {
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es`
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            const road = data?.address?.road || data?.address?.pedestrian || '';
+            const houseNum = data?.address?.house_number || '';
+            const suburb = data?.address?.suburb || data?.address?.city_district || data?.address?.town || '';
+            const formatted = [road && houseNum ? `${road} ${houseNum}` : road, suburb]
+              .filter(Boolean)
+              .join(', ') || data?.display_name?.split(',').slice(0, 3).join(',') || '';
+            if (formatted) {
+              setAddress((prev) => prev || formatted.trim());
+            }
+          }
+        } catch {
+          // silencioso si Nominatim no responde
+        }
+      },
+      (err) => {
+        setIsLocating(false);
+        if (!silent) {
+          setGeoError(
+            err.code === 1
+              ? 'Permiso de ubicación denegado. Actívalo en tu celular para calcular tu zona.'
+              : 'No pudimos obtener tu ubicación GPS. Intenta nuevamente.'
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  // Solicitar geolocalización automáticamente al abrir el cajón de comanda por primera vez
+  useEffect(() => {
+    if (drawerOpen && !userCoords && !autoLocateAttempted) {
+      setAutoLocateAttempted(true);
+      requestUserLocation(true);
+    }
+  }, [drawerOpen, userCoords, autoLocateAttempted]);
 
   // Auto-detectar datos registrados del cliente (desde cuentas locales, CRM o servidor Node.js)
   useEffect(() => {
@@ -406,6 +485,75 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     [cart]
   );
 
+  // Ranking de sucursales por cercanía GPS y evaluación de cobertura delivery
+  const branchesByDistance = useMemo(() => {
+    return availableTenants
+      .map((tenant) => {
+        const branchLat = tenant.operations?.latitude ?? -11.93605;
+        const branchLng = tenant.operations?.longitude ?? -77.05432;
+        const distanceKm = userCoords
+          ? calculateHaversineKm(userCoords.lat, userCoords.lng, branchLat, branchLng)
+          : null;
+        const coverage = userCoords
+          ? evaluateBranchCoverage([userCoords.lng, userCoords.lat], tenant)
+          : null;
+        return { tenant, distanceKm, coverage };
+      })
+      .sort((a, b) => {
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          return a.distanceKm - b.distanceKm;
+        }
+        return 0;
+      });
+  }, [availableTenants, userCoords]);
+
+  const nearestBranchInfo = branchesByDistance[0] || null;
+  const activeBranchDistanceInfo = useMemo(
+    () => branchesByDistance.find((b) => b.tenant.id === selectedTenantId) || null,
+    [branchesByDistance, selectedTenantId]
+  );
+
+  const deliveryComputation = useMemo(() => {
+    const comp = calculateDynamicDeliveryFee({
+      orderMode: deliveryType === 'recojo' ? 'pickup' : 'delivery',
+      distanceKm: activeBranchDistanceInfo?.distanceKm ?? null,
+      branchMaxRadiusKm: currentBranch?.operations?.deliveryRadiusKm || 6,
+      cartSubtotal: subtotal,
+      tariff: currentBranch?.operations?.deliveryTariff || companyInfo.deliveryTariff,
+      hasDelivery: currentBranch?.operations?.hasDelivery,
+      shippingScope: currentBranch?.operations?.shippingScope,
+    });
+    // Si hay evaluación por polígono en geofence.ts, respetarla estrictamente
+    if (deliveryType === 'delivery' && activeBranchDistanceInfo?.coverage) {
+      if (!activeBranchDistanceInfo.coverage.covered) {
+        return {
+          ...comp,
+          isOutOfRange: true,
+          matchedBracketLabel:
+            activeBranchDistanceInfo.coverage.matchType === 'disabled'
+              ? 'Esta sede no ofrece delivery (solo recojo)'
+              : `Fuera de zona de cobertura (${activeBranchDistanceInfo.coverage.distanceKm.toFixed(1)} km)`,
+        };
+      }
+      return { ...comp, isOutOfRange: false };
+    }
+    return comp;
+  }, [
+    deliveryType,
+    activeBranchDistanceInfo,
+    currentBranch,
+    subtotal,
+    companyInfo.deliveryTariff,
+  ]);
+
+  const effectiveDeliveryFee =
+    deliveryType === 'recojo' || deliveryComputation.isOutOfRange
+      ? 0
+      : Number(deliveryComputation.feeSoles || 0);
+  const grandTotal = Number((subtotal + effectiveDeliveryFee).toFixed(2));
+  const isDeliveryBlockedByCoverage =
+    deliveryType === 'delivery' && Boolean(userCoords) && deliveryComputation.isOutOfRange;
+
   const brandName = customization.appName || companyInfo.commercialName || 'Carta Express';
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
   const primaryColor = customization.primaryColor || '#e11d48';
@@ -440,7 +588,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         it.subOptions.forEach((so) => {
           const qtyStr = so.quantity && so.quantity > 1 ? ` x${so.quantity}` : '';
           const deltaStr = so.priceDelta > 0 ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})` : '';
-          lines.push(`   • ${so.groupName}: ${so.choiceName}${qtyStr}${deltaStr}`);
+          lines.push(`   • ${so.groupName.replace(/:+$/, '')}: ${so.choiceName}${qtyStr}${deltaStr}`);
         });
       }
       if (it.extras.length > 0) {
@@ -465,6 +613,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       efectivo: 'Efectivo (Confirmado)',
     };
     lines.push(`💳 Pago: *${payLabels[order.paymentMethod] || order.paymentMethod}*${refCode ? ` · Op: ${refCode}` : ''}`);
+    if (order.deliveryFee > 0) {
+      lines.push(`🛵 Delivery: ${formatSoles(order.deliveryFee)}`);
+    }
     lines.push(`💰 *TOTAL: ${formatSoles(order.total)}*`);
     return lines.join('\n');
   };
@@ -483,6 +634,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (cart.length === 0 || isPaying) return;
     setPaymentError(null);
 
+    if (deliveryType === 'delivery' && isDeliveryBlockedByCoverage) {
+      setPaymentError('Tu ubicación está fuera de nuestra zona de cobertura de delivery. Puedes elegir Recojo en local.');
+      return;
+    }
     if (deliveryType === 'delivery' && !address.trim()) {
       setPaymentError('Ingresa tu dirección de entrega para continuar con el pago.');
       return;
@@ -506,7 +661,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           const res = await openOfficialCulqiCheckout({
             config: culqiConfig,
             storeTitle: `${brandName} · Carta Express`,
-            amountSoles: subtotal,
+            amountSoles: grandTotal,
             accentColor: primaryColor,
             logoUrl: brandLogoUrl || undefined,
             skipBackendCharge: true,
@@ -536,6 +691,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const resolvedAddress = deliveryType === 'recojo' ? 'Recojo en Sucursal' : address.trim();
       const resolvedRef = [
         reference.trim(),
+        userCoords ? `GPS: https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}` : '',
         paymentRef ? `Pago: ${paymentRef}` : '',
       ]
         .filter(Boolean)
@@ -554,9 +710,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         paymentStatus: isPaidNow ? 'pagado' : 'pendiente',
         culqiReference: paymentRef || undefined,
         subtotal,
-        deliveryFee: 0,
+        deliveryFee: effectiveDeliveryFee,
         discount: 0,
-        total: subtotal,
+        total: grandTotal,
         estimatedMinutes: 35,
         items: cart,
       });
@@ -1109,7 +1265,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                               <div className="mt-0.5 space-y-0.5">
                                 {it.subOptions.map((so, idx) => (
                                   <div key={idx} className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                                    • <span className="font-semibold">{so.groupName}:</span> {so.choiceName}
+                                    • <span className="font-semibold">{so.groupName.replace(/:+$/, '')}:</span> {so.choiceName}
                                     {so.quantity && so.quantity > 1 ? ` x${so.quantity}` : ''}
                                     {so.priceDelta > 0 ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})` : ''}
                                   </div>
@@ -1211,6 +1367,84 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                       {deliveryType === 'delivery' && (
                         <div className="space-y-2">
+                          {/* Tarjeta de Geolocalización y Cobertura Delivery */}
+                          <div
+                            className={`p-3 rounded-2xl border space-y-2 ${
+                              isDeliveryBlockedByCoverage
+                                ? 'bg-rose-500/10 border-rose-500/30'
+                                : userCoords
+                                  ? 'bg-emerald-500/10 border-emerald-500/25'
+                                  : 'bg-zinc-100/80 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold">
+                                <Navigation
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isDeliveryBlockedByCoverage
+                                      ? 'text-rose-500'
+                                      : userCoords
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-zinc-500'
+                                  }`}
+                                />
+                                <span className="truncate">
+                                  {isLocating
+                                    ? 'Detectando tu ubicación...'
+                                    : isDeliveryBlockedByCoverage
+                                      ? 'Sin cobertura delivery en tu zona'
+                                      : userCoords
+                                        ? `Cobertura confirmada (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
+                                        : 'Calcula el envío con tu GPS'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isLocating}
+                                onClick={() => requestUserLocation(false)}
+                                className="px-2.5 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                              >
+                                {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar GPS' : 'Usar mi GPS'}
+                              </button>
+                            </div>
+
+                            {geoError && (
+                              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                                {geoError}
+                              </p>
+                            )}
+
+                            {userCoords && !isDeliveryBlockedByCoverage && (
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                                <span className="truncate">
+                                  Sede asignada: <strong>{currentBranch?.name}</strong> · {deliveryComputation.matchedBracketLabel}
+                                </span>
+                                <span className="font-black shrink-0">
+                                  {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
+                                </span>
+                              </div>
+                            )}
+
+                            {isDeliveryBlockedByCoverage && (
+                              <div className="space-y-1.5">
+                                <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                                  {deliveryComputation.matchedBracketLabel}. Ninguna sede cercana llega por delivery hasta tu ubicación actual.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeliveryType('recojo');
+                                    setPaymentError(null);
+                                  }}
+                                  className="h-8 px-3 rounded-xl bg-rose-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                                >
+                                  <Store className="w-3.5 h-3.5" />
+                                  Cambiar a Recojo en local cercano
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
                           <input
                             type="text"
                             value={address}
@@ -1225,6 +1459,82 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             placeholder="Referencia (opcional)"
                             className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                           />
+                        </div>
+                      )}
+
+                      {deliveryType === 'recojo' && (
+                        <div className="p-3 rounded-2xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-zinc-900 dark:text-white">
+                              <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: primaryColor }} />
+                              <span className="truncate">
+                                {userCoords && nearestBranchInfo
+                                  ? `Más cercano: ${nearestBranchInfo.tenant.name} (${nearestBranchInfo.distanceKm?.toFixed(1)} km)`
+                                  : 'Elige el local para recoger'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isLocating}
+                              onClick={() => requestUserLocation(false)}
+                              className="px-2.5 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                            >
+                              {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar GPS' : 'Ver más cercano'}
+                            </button>
+                          </div>
+
+                          {geoError && (
+                            <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                              {geoError}
+                            </p>
+                          )}
+
+                          <div className="space-y-1.5">
+                            {branchesByDistance.map(({ tenant, distanceKm }, bIdx) => {
+                              const isSelected = tenant.id === selectedTenantId;
+                              const isRecommended = Boolean(userCoords) && bIdx === 0;
+                              return (
+                                <button
+                                  key={tenant.id}
+                                  type="button"
+                                  onClick={() => setSelectedTenantId(tenant.id)}
+                                  className={`w-full p-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                                    isSelected
+                                      ? 'border-emerald-500 bg-emerald-500/10'
+                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                                        {tenant.name}
+                                      </span>
+                                      {isRecommended && (
+                                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black uppercase">
+                                          Recomendado
+                                        </span>
+                                      )}
+                                    </div>
+                                    {tenant.operations?.address && (
+                                      <div className="text-[10px] text-zinc-500 truncate mt-0.5">
+                                        {tenant.operations.address}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    {distanceKm !== null && (
+                                      <div className="text-[11px] font-black text-zinc-700 dark:text-zinc-200">
+                                        {distanceKm.toFixed(1)} km
+                                      </div>
+                                    )}
+                                    <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                      {isSelected ? 'Elegido ✓' : 'Elegir'}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
@@ -1348,19 +1658,35 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
             {/* Footer: Compuerta de pago + Enviar a WhatsApp (sin botón Copiar) */}
             {cart.length > 0 && (
-              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5">
-                <div className="flex items-center justify-between text-sm font-black">
-                  <span>Total a pagar</span>
-                  <span>{formatSoles(subtotal)}</span>
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2">
+                <div className="space-y-0.5 text-xs">
+                  <div className="flex items-center justify-between text-zinc-500">
+                    <span>Subtotal</span>
+                    <span>{formatSoles(subtotal)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-zinc-500">
+                    <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
+                    <span className={effectiveDeliveryFee === 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
+                      {isDeliveryBlockedByCoverage
+                        ? 'Sin cobertura'
+                        : effectiveDeliveryFee > 0
+                          ? formatSoles(effectiveDeliveryFee)
+                          : 'Gratis'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm font-black text-zinc-900 dark:text-white pt-1">
+                    <span>Total a pagar</span>
+                    <span>{formatSoles(grandTotal)}</span>
+                  </div>
                 </div>
 
                 {!confirmedOrder ? (
                   <div className="space-y-2">
                     <button
                       type="button"
-                      disabled={isPaying}
+                      disabled={isPaying || isDeliveryBlockedByCoverage}
                       onClick={handlePayAndConfirm}
-                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-60"
+                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ backgroundColor: primaryColor }}
                     >
                       {isPaying ? (
@@ -1368,13 +1694,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           <Loader2 className="w-4 h-4 animate-spin" />
                           <span>Procesando pago...</span>
                         </>
+                      ) : isDeliveryBlockedByCoverage ? (
+                        <>
+                          <AlertCircle className="w-4 h-4" />
+                          <span>Fuera de zona de delivery</span>
+                        </>
                       ) : (
                         <>
                           <CreditCard className="w-4 h-4" />
                           <span>
                             {selectedPayment === 'culqi'
-                              ? `Pagar ${formatSoles(subtotal)} ahora`
-                              : `Confirmar pago (${formatSoles(subtotal)})`}
+                              ? `Pagar ${formatSoles(grandTotal)} ahora`
+                              : `Confirmar pago (${formatSoles(grandTotal)})`}
                           </span>
                         </>
                       )}

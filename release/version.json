@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207230135",
-  "builtAt": "2026-12-07T23:01:35.289Z",
-  "commitSha": "0938716",
-  "message": "feat(whatsapp): release 20261207223425 - fix BSUID iPhone, registro clientes bot, comanda virtual, webview /carta y logica multiples/incluidos",
+  "buildId": "20261207231252",
+  "builtAt": "2026-12-07T23:12:52.147Z",
+  "commitSha": "9143ea1",
+  "message": "feat(carta-webview): release 20261207230135 - pagos configurados obligatorios, auto-asignacion cliente y redireccion confirmada a WhatsApp",
   "totalFiles": 143,
-  "manifestSha256": "27c40cfd88c10b6ca214196db995410d9cf45d0e9c207a3b7f30fac2e25e5322"
+  "manifestSha256": "c979d40aaf79bc57f319eb78d71bd8747c1694b16396a47eb4c1c6395980f7dc"
 }
