@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207223425",
-  "builtAt": "2026-12-07T22:34:25.263Z",
-  "commitSha": "f73895e",
-  "message": "feat(whatsapp): release 20261207214325 - disparador al iniciar conversacion o con cualquier mensaje",
+  "buildId": "20261207230135",
+  "builtAt": "2026-12-07T23:01:35.289Z",
+  "commitSha": "0938716",
+  "message": "feat(whatsapp): release 20261207223425 - fix BSUID iPhone, registro clientes bot, comanda virtual, webview /carta y logica multiples/incluidos",
   "totalFiles": 143,
-  "manifestSha256": "7580cf4c979106ba27f9daca3016f5cc82baeba2d0c77695e2fb7c8bdbae1052"
+  "manifestSha256": "27c40cfd88c10b6ca214196db995410d9cf45d0e9c207a3b7f30fac2e25e5322"
 }

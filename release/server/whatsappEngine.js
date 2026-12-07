@@ -4351,7 +4351,54 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 3A-ter. Sincronizar Comanda Virtual llenada desde el Webview móvil (/carta)
+  // 3A-bis2. Consultar datos registrados del cliente para auto-rellenar el Webview (/carta)
+  if (pathname === '/api/whatsapp/webview-customer' && req.method === 'GET') {
+    const rawPhone = String(parsedUrl.searchParams.get('phone') || '').trim();
+    const cleanPhone = normalizePhone(rawPhone);
+    let customer = null;
+    if (cleanPhone) {
+      const matchedConv = Object.values(state.conversations).find((c) => {
+        if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
+        const cp = normalizePhone(c.customerPhone);
+        return isWhatsAppUserId(cleanPhone) ? cp === cleanPhone : cp && cp.slice(-9) === cleanPhone.slice(-9);
+      });
+      const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
+      const matchedAcc = accounts.find((a) => {
+        if (!a) return false;
+        if (matchedConv?.customerAccountId && a.id === matchedConv.customerAccountId) return true;
+        const ad = String(a.phone || '').replace(/\D/g, '');
+        return !isWhatsAppUserId(cleanPhone) && ad.length >= 9 && ad.slice(-9) === cleanPhone.slice(-9);
+      });
+      if (matchedAcc) {
+        const defAddr = Array.isArray(matchedAcc.addresses)
+          ? matchedAcc.addresses.find((a) => a.isDefault) || matchedAcc.addresses[0]
+          : null;
+        customer = {
+          id: matchedAcc.id,
+          fullName: matchedAcc.fullName || matchedConv?.customerName || '',
+          phone: matchedAcc.phone || '',
+          dni: matchedAcc.dni || '',
+          email: matchedAcc.email || '',
+          address: defAddr?.streetAddress || matchedConv?.savedAddresses?.[0]?.address || '',
+          reference: defAddr?.reference || matchedConv?.savedAddresses?.[0]?.reference || '',
+        };
+      } else if (matchedConv) {
+        customer = {
+          fullName: matchedConv.customerAccount?.fullName || matchedConv.customerName || '',
+          phone: matchedConv.customerAccount?.phone || (isWhatsAppUserId(cleanPhone) ? '' : cleanPhone),
+          dni: matchedConv.customerAccount?.dni || '',
+          email: matchedConv.customerAccount?.email || '',
+          address: matchedConv.comandaVirtual?.address || matchedConv.savedAddresses?.[0]?.address || '',
+          reference: matchedConv.comandaVirtual?.reference || matchedConv.savedAddresses?.[0]?.reference || '',
+        };
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, customer }));
+    return true;
+  }
+
+  // 3A-ter. Sincronizar Comanda Virtual y Pedido Confirmado desde el Webview móvil (/carta)
   if (pathname === '/api/whatsapp/webview-comanda' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
@@ -4368,7 +4415,6 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const convKey = `${targetBranch}:${cleanPhone}`;
       let conv = state.conversations[convKey];
       if (!conv) {
-        // Buscar conversación existente por teléfono en cualquier sede
         conv = Object.values(state.conversations).find((c) => {
           if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
           const cp = normalizePhone(c.customerPhone);
@@ -4395,7 +4441,39 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         state.conversations[convKey] = conv;
       }
 
-      conv.cart = incomingItems.slice(0, 40).map((it, idx) => ({
+      // Completar con datos registrados del cliente si existen en state.customerAccounts
+      const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
+      const registeredAcc = accounts.find((a) => {
+        if (!a) return false;
+        if (conv.customerAccountId && a.id === conv.customerAccountId) return true;
+        const ad = String(a.phone || '').replace(/\D/g, '');
+        const reqDigits = String(body.customerPhone || cleanPhone || '').replace(/\D/g, '');
+        return ad.length >= 9 && reqDigits.length >= 9 && ad.slice(-9) === reqDigits.slice(-9);
+      });
+
+      const resolvedName = String(
+        registeredAcc?.fullName || body.customerName || conv.customerAccount?.fullName || conv.customerName || 'Cliente WhatsApp'
+      ).trim();
+      const resolvedPhone = String(
+        registeredAcc?.phone || body.customerPhone || conv.customerAccount?.phone || cleanPhone
+      ).trim();
+      const resolvedDni = String(registeredAcc?.dni || body.customerDni || conv.customerAccount?.dni || '').trim();
+
+      conv.customerName = resolvedName;
+      if (registeredAcc && !conv.customerAccountId) {
+        conv.customerAccountId = registeredAcc.id;
+        conv.customerAccount = {
+          id: registeredAcc.id,
+          fullName: registeredAcc.fullName,
+          phone: registeredAcc.phone,
+          dni: registeredAcc.dni || undefined,
+          email: registeredAcc.email || undefined,
+          points: Number(registeredAcc.points || 0),
+          createdAt: registeredAcc.createdAt,
+        };
+      }
+
+      const normalizedItems = incomingItems.slice(0, 40).map((it, idx) => ({
         id: String(it.id || `wv_${Date.now()}_${idx}`),
         productId: String(it.productId || ''),
         baseProductName: String(it.baseProductName || it.productName || 'Producto'),
@@ -4410,27 +4488,99 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }));
 
       const subtotal = Number(
-        conv.cart.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0).toFixed(2)
+        normalizedItems.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0).toFixed(2)
       );
       const deliveryType = body.deliveryType === 'recojo' ? 'recojo' : 'delivery';
       const deliveryFee = deliveryType === 'recojo' ? 0 : Number(conv.deliveryFee || 0);
+      const isConfirmed = Boolean(body.confirmedOrder && body.confirmedOrder.orderNumber);
+
+      conv.cart = isConfirmed ? [] : normalizedItems;
       conv.comandaVirtual = {
-        status: 'ready_to_confirm',
+        status: isConfirmed ? 'confirmed' : 'ready_to_confirm',
         deliveryType,
         address: body.address ? String(body.address).trim() : conv.comandaVirtual?.address,
         reference: body.reference ? String(body.reference).trim() : conv.comandaVirtual?.reference,
-        paymentMethod: ['yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(body.paymentMethod)
+        paymentMethod: ['culqi', 'yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(body.paymentMethod)
           ? body.paymentMethod
           : conv.comandaVirtual?.paymentMethod || 'yape_plin',
         deliveryFee,
         subtotal,
         total: Number((subtotal + deliveryFee).toFixed(2)),
+        ...(isConfirmed ? { confirmedOrderNumber: String(body.confirmedOrder.orderNumber) } : {}),
         updatedAt: nowIso,
       };
-      if (body.customerName && String(body.customerName).trim()) {
-        conv.customerName = String(body.customerName).trim();
-      }
       conv.lastMessageAt = nowIso;
+
+      if (isConfirmed) {
+        const finalOrder = {
+          ...body.confirmedOrder,
+          customerName: resolvedName,
+          customerPhone: resolvedPhone,
+          ...(resolvedDni ? { customerDni: resolvedDni } : {}),
+          paymentStatus: body.paymentStatus || body.confirmedOrder.paymentStatus || 'pagado',
+        };
+        conv.linkedOrderNumber = String(finalOrder.orderNumber);
+        if (!state.orders.some((o) => o.orderNumber === finalOrder.orderNumber)) {
+          state.orders.unshift({
+            id: finalOrder.id,
+            orderNumber: finalOrder.orderNumber,
+            status: finalOrder.status || 'recibido',
+            total: Number(finalOrder.total || subtotal),
+            customerName: finalOrder.customerName,
+            customerPhone: finalOrder.customerPhone,
+            tenantId: finalOrder.tenantId || targetBranch,
+            driverName: '',
+            items: normalizedItems.map((i) => `${i.quantity}x ${i.productName}`),
+          });
+        }
+        void persistWhatsAppOrderToPhp(finalOrder);
+
+        // Enviar confirmación automática al chat de WhatsApp del cliente con sus datos registrados
+        const confirmText = [
+          `✅ *¡Pedido Confirmado #${finalOrder.orderNumber}!*`,
+          `👤 Cliente: *${resolvedName}*${resolvedDni ? ` (DNI ${resolvedDni})` : ''}`,
+          `💳 Pago: *${String(body.paymentStatus || 'pagado').toUpperCase()}*${body.paymentReference ? ` · Ref: ${body.paymentReference}` : ''}`,
+          `💰 Total: *S/ ${Number(finalOrder.total || subtotal).toFixed(2)}*`,
+          deliveryType === 'recojo'
+            ? `🏪 Modalidad: *Recojo en sucursal*`
+            : `📍 Entrega: *${body.address || 'Por confirmar'}*`,
+          '',
+          `Ya enviamos tu pedido a cocina. Te avisaremos cada etapa por aquí 🍕`,
+        ].join('\n');
+
+        const resolvedCreds = resolveCredentials(
+          conv.branchId || targetBranch,
+          conv.phoneNumberId || null,
+          conv.octuviaAccountId || null
+        );
+        const creds = resolvedCreds
+          ? withIncomingAccountOverride(
+              resolvedCreds.creds,
+              conv.phoneNumberId || null,
+              conv.octuviaAccountId || null
+            )
+          : null;
+        if (creds && hasValidCredentials(creds)) {
+          const sendRes = await sendInteractiveOrText(creds, conv.customerPhone, confirmText, 'text', []);
+          conv.messages.push({
+            id: sendRes?.messageId || `wv_conf_${Date.now()}`,
+            sender: 'bot',
+            senderName: 'Bot Carta Express',
+            text: confirmText,
+            timestamp: nowIso,
+            status: sendRes?.ok ? 'sent' : 'failed',
+          });
+        }
+
+        if (typeof broadcastSseEvent === 'function') {
+          broadcastSseEvent({
+            action: 'whatsapp_order_created',
+            branchId: finalOrder.tenantId || 'all',
+            order: finalOrder,
+          });
+        }
+      }
+
       persistState();
 
       if (typeof broadcastSseEvent === 'function') {

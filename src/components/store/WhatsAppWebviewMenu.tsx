@@ -9,17 +9,27 @@ import {
   MapPin,
   SlidersHorizontal,
   Check,
-  Copy,
   Send,
   Share2,
   Sparkles,
   Store,
   Truck,
   ChevronDown,
+  CreditCard,
+  Wallet,
+  Building2,
+  Banknote,
+  Lock,
+  CheckCircle2,
+  Loader2,
+  ShieldCheck,
+  AlertCircle,
+  UserCheck,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
-import { OrderItem, Product } from '../../types/catalog';
+import { useStoreCustomer } from '../../context/StoreCustomerContext';
+import { Order, OrderItem, PaymentMethod, Product } from '../../types/catalog';
 import { ProductCustomizerModal } from '../common/ProductCustomizerModal';
 import {
   resolveProductAvailability,
@@ -28,11 +38,18 @@ import {
   resolveSizePrice,
 } from '../../utils/productPricing';
 import { buildWhatsAppEndpoint, loadWhatsAppConfig } from '../../utils/whatsappService';
+import {
+  isRealCulqiPublicKey,
+  openOfficialCulqiCheckout,
+  resolveCulqiPublicKey,
+} from '../../utils/culqiCheckout';
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
   initialPhone?: string | null;
 }
+
+type ActivePaymentOptionId = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
 
 const normalizeSearch = (value: string) =>
   String(value || '')
@@ -47,8 +64,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
   initialPhone,
 }) => {
-  const { products } = useOrderCatalog();
+  const { products, createOrder, markOrderPaid, customers } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast } = useSettings();
+  const { allCustomerAccounts } = useStoreCustomer();
 
   const availableTenants = useMemo(() => tenants || [], [tenants]);
 
@@ -85,11 +103,159 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>('delivery');
   const [address, setAddress] = useState('');
   const [reference, setReference] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'yape_plin' | 'efectivo' | 'tarjeta'>('yape_plin');
   const [customerName, setCustomerName] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
-  const [copiedFlag, setCopiedFlag] = useState(false);
+  const [customerPhoneInput, setCustomerPhoneInput] = useState(() => {
+    const clean = String(initialPhone || '').trim();
+    return /^[A-Z]{2}\./i.test(clean) || /^\d{16,}$/.test(clean) ? '' : clean;
+  });
+  const [customerDni, setCustomerDni] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [matchedAccountName, setMatchedAccountName] = useState<string | null>(null);
+
+  // Estado de pago obligatorio antes de enviar a WhatsApp
+  const [operationCode, setOperationCode] = useState('');
+  const [cashTendered, setCashTendered] = useState('');
+  const [isPaying, setIsPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [paymentRefUsed, setPaymentRefUsed] = useState<string>('');
+
+  // Auto-detectar datos registrados del cliente (desde cuentas locales, CRM o servidor Node.js)
+  useEffect(() => {
+    const rawPhone = String(initialPhone || '').trim();
+    if (!rawPhone) return;
+    const last9 = rawPhone.replace(/\D/g, '').slice(-9);
+    const hasRegularPhone = last9.length === 9 && !/^\d{16,}$/.test(rawPhone.replace(/\D/g, ''));
+
+    // 1) Buscar en cuentas de tienda / CRM locales
+    if (hasRegularPhone) {
+      const acc = allCustomerAccounts.find(
+        (a) => String(a.phone || '').replace(/\D/g, '').slice(-9) === last9
+      );
+      if (acc) {
+        setMatchedAccountName(acc.fullName);
+        if (!customerName) setCustomerName(acc.fullName);
+        if (!customerPhoneInput) setCustomerPhoneInput(acc.phone);
+        if (!customerDni && acc.dni) setCustomerDni(acc.dni);
+        if (!customerEmail && acc.email) setCustomerEmail(acc.email);
+        const defAddr = acc.addresses.find((a) => a.isDefault) || acc.addresses[0];
+        if (!address && defAddr?.streetAddress) setAddress(defAddr.streetAddress);
+        if (!reference && defAddr?.reference) setReference(defAddr.reference);
+        return;
+      }
+      const crm = customers.find(
+        (c) => String(c.whatsapp || '').replace(/\D/g, '').slice(-9) === last9
+      );
+      if (crm) {
+        setMatchedAccountName(crm.fullName);
+        if (!customerName) setCustomerName(crm.fullName);
+        if (!customerPhoneInput) setCustomerPhoneInput(crm.whatsapp);
+        if (!customerDni && crm.dni) setCustomerDni(crm.dni);
+        if (!customerEmail && crm.email) setCustomerEmail(crm.email);
+        if (!address && crm.address) setAddress(crm.address);
+        if (!reference && crm.reference) setReference(crm.reference);
+      }
+    }
+
+    // 2) Consultar al servidor Node.js por si el cliente se registró por el Bot (incluye soporte BSUID iPhone)
+    let cancelled = false;
+    const waCfg = loadWhatsAppConfig();
+    const endpoint = buildWhatsAppEndpoint(
+      waCfg.realtimeServerUrl,
+      `/api/whatsapp/webview-customer?phone=${encodeURIComponent(rawPhone)}`
+    );
+    fetch(endpoint)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.ok || !data.customer) return;
+        const c = data.customer;
+        if (c.fullName) {
+          setMatchedAccountName(c.fullName);
+          setCustomerName((prev) => prev || c.fullName);
+        }
+        if (c.phone) setCustomerPhoneInput((prev) => prev || c.phone);
+        if (c.dni) setCustomerDni((prev) => prev || c.dni);
+        if (c.email) setCustomerEmail((prev) => prev || c.email);
+        if (c.address) setAddress((prev) => prev || c.address);
+        if (c.reference) setReference((prev) => prev || c.reference);
+      })
+      .catch(() => {
+        // silencioso si el servidor Node no responde
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialPhone, allCustomerAccounts, customers]);
+
+  // Métodos de pago REALMENTE configurados y activados en Configuración → Datos Fiscales y QR
+  const culqiConfig = companyInfo.culqiConfig;
+  const activeCulqiKey = resolveCulqiPublicKey(culqiConfig);
+  const hasRealCulqi = Boolean(culqiConfig?.enabled && isRealCulqiPublicKey(activeCulqiKey));
+
+  const activeWallets = useMemo(() => {
+    const list = companyInfo.wallets || [];
+    const byBranch = list.filter((w) => !w.branchId || w.branchId === selectedTenantId);
+    return byBranch.length > 0 ? byBranch : list;
+  }, [companyInfo.wallets, selectedTenantId]);
+
+  const activeBankAccounts = useMemo(() => companyInfo.bankAccounts || [], [companyInfo.bankAccounts]);
+
+  const enabledPaymentMethods = useMemo(() => {
+    const cfg = companyInfo.checkoutPaymentMethods || {};
+    const methods: Array<{ id: ActivePaymentOptionId; label: string; subtitle: string }> = [];
+
+    if (cfg.culqiEnabled !== false && culqiConfig?.enabled) {
+      methods.push({
+        id: 'culqi',
+        label: 'Tarjeta / Yape Online',
+        subtitle: hasRealCulqi ? 'Pago inmediato seguro (Culqi)' : 'Pasarela Culqi (Prueba)',
+      });
+    }
+    if (cfg.walletsEnabled !== false && activeWallets.length > 0) {
+      methods.push({
+        id: 'yape_plin',
+        label: activeWallets.map((w) => w.provider).slice(0, 2).join(' / '),
+        subtitle: 'QR y número oficial',
+      });
+    }
+    if (cfg.bankTransferEnabled !== false && activeBankAccounts.length > 0) {
+      methods.push({
+        id: 'transferencia',
+        label: 'Transferencia',
+        subtitle: 'Cuenta bancaria / CCI',
+      });
+    }
+    if (cfg.cashEnabled === true) {
+      methods.push({
+        id: 'efectivo',
+        label: 'Efectivo',
+        subtitle: 'Pago contra entrega',
+      });
+    }
+
+    // Fallback seguro si no hay ningún método habilitado explícitamente
+    if (methods.length === 0) {
+      if (culqiConfig?.enabled) {
+        methods.push({ id: 'culqi', label: 'Tarjeta / Yape Online', subtitle: 'Culqi' });
+      } else if (activeWallets.length > 0) {
+        methods.push({ id: 'yape_plin', label: 'Yape / Plin', subtitle: 'Billetera digital' });
+      } else {
+        methods.push({ id: 'efectivo', label: 'Efectivo', subtitle: 'Contra entrega' });
+      }
+    }
+    return methods;
+  }, [companyInfo.checkoutPaymentMethods, culqiConfig?.enabled, hasRealCulqi, activeWallets, activeBankAccounts]);
+
+  const [selectedPayment, setSelectedPayment] = useState<ActivePaymentOptionId>(
+    () => enabledPaymentMethods[0]?.id || 'culqi'
+  );
+
+  useEffect(() => {
+    if (!enabledPaymentMethods.some((m) => m.id === selectedPayment) && enabledPaymentMethods[0]) {
+      setSelectedPayment(enabledPaymentMethods[0].id);
+    }
+  }, [enabledPaymentMethods, selectedPayment]);
 
   const visibleProducts = useMemo(() => {
     return (products || []).filter((p) => !p.hideInStorefront);
@@ -179,6 +345,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   };
 
   const handleAddToCart = (item: OrderItem) => {
+    setConfirmedOrder(null);
+    setPaymentError(null);
     setCart((prev) => {
       const sig = JSON.stringify({
         productId: item.productId,
@@ -211,11 +379,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
       return [...prev, item];
     });
-    setSyncedMessage(null);
     dispatchToast('Agregado a tu comanda', `${item.quantity}x ${item.productName}`, 'success');
   };
 
   const updateCartItemQty = (itemId: string, delta: number) => {
+    if (confirmedOrder) return;
     setCart((prev) =>
       prev
         .map((it) => {
@@ -242,13 +410,27 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
   const primaryColor = customization.primaryColor || '#e11d48';
 
-  const buildWhatsAppSummaryText = () => {
+  const resolveBranchWhatsAppDigits = () => {
+    const candidates = [
+      currentBranch?.operations?.phone,
+      companyInfo?.socialLinks?.whatsapp,
+      companyInfo?.phone,
+    ];
+    for (const c of candidates) {
+      const digits = String(c || '').replace(/\D/g, '');
+      if (digits.length === 9 && digits.startsWith('9')) return `51${digits}`;
+      if (digits.length >= 10) return digits;
+    }
+    return '';
+  };
+
+  const buildConfirmedWhatsAppText = (order: Order, refCode: string) => {
     const lines: string[] = [];
-    lines.push(`🧾 *MI PEDIDO — ${brandName}*`);
+    lines.push(`✅ *PEDIDO CONFIRMADO #${order.orderNumber}*`);
     if (currentBranch?.name) lines.push(`🏪 Sede: *${currentBranch.name}*`);
-    if (customerName.trim()) lines.push(`👤 Cliente: *${customerName.trim()}*`);
+    if (order.customerName) lines.push(`👤 Cliente: *${order.customerName}*${order.customerDni ? ` (DNI ${order.customerDni})` : ''}`);
     lines.push('');
-    cart.forEach((it, idx) => {
+    order.items.forEach((it, idx) => {
       const sizeStr = it.size?.name ? ` (${it.size.name})` : '';
       lines.push(`${idx + 1}. *${it.quantity}x ${it.productName}*${sizeStr} — *${formatSoles(it.totalPrice)}*`);
       if (it.halfAndHalf?.firstHalfName && it.halfAndHalf?.secondHalfName) {
@@ -273,120 +455,219 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     });
     lines.push('');
     lines.push(`🚚 Entrega: *${deliveryType === 'recojo' ? 'Recojo en sucursal' : 'Delivery'}*`);
-    if (deliveryType === 'delivery' && address.trim()) {
-      lines.push(`📍 Dirección: ${address.trim()}${reference.trim() ? ` (${reference.trim()})` : ''}`);
+    if (deliveryType === 'delivery' && order.deliveryAddress) {
+      lines.push(`📍 Dirección: ${order.deliveryAddress}${order.deliveryReference ? ` (${order.deliveryReference})` : ''}`);
     }
-    const payLabels = { yape_plin: 'Yape / Plin', efectivo: 'Efectivo', tarjeta: 'Tarjeta' };
-    lines.push(`💳 Pago: *${payLabels[paymentMethod]}*`);
-    lines.push(`💰 *Subtotal: ${formatSoles(subtotal)}*`);
+    const payLabels: Record<string, string> = {
+      culqi: 'Tarjeta / Yape Online (Pagado)',
+      yape_plin: 'Yape / Plin (Pagado)',
+      transferencia: 'Transferencia (Pagado)',
+      efectivo: 'Efectivo (Confirmado)',
+    };
+    lines.push(`💳 Pago: *${payLabels[order.paymentMethod] || order.paymentMethod}*${refCode ? ` · Op: ${refCode}` : ''}`);
+    lines.push(`💰 *TOTAL: ${formatSoles(order.total)}*`);
     return lines.join('\n');
   };
 
-  const resolveBranchWhatsAppDigits = () => {
-    const candidates = [
-      currentBranch?.operations?.phone,
-      companyInfo?.socialLinks?.whatsapp,
-      companyInfo?.phone,
-    ];
-    for (const c of candidates) {
-      const digits = String(c || '').replace(/\D/g, '');
-      if (digits.length === 9 && digits.startsWith('9')) return `51${digits}`;
-      if (digits.length >= 10) return digits;
-    }
-    return '';
-  };
-
-  const handleSubmitToWhatsApp = async () => {
-    if (cart.length === 0) return;
-    setIsSubmitting(true);
-    const summaryText = buildWhatsAppSummaryText();
-
-    // 1) Si viene vinculado a un chat (?phone=...), sincronizar directamente la Comanda Virtual en el servidor Node.js
-    if (initialPhone) {
-      try {
-        const waCfg = loadWhatsAppConfig();
-        const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            phone: initialPhone,
-            branchId: selectedTenantId,
-            customerName: customerName.trim() || undefined,
-            deliveryType,
-            address: deliveryType === 'delivery' ? address.trim() : 'Recojo en Sucursal',
-            reference: reference.trim(),
-            paymentMethod,
-            items: cart.map((it) => ({
-              id: it.itemId,
-              productId: it.productId,
-              baseProductName: it.productName,
-              productName: [
-                it.productName,
-                it.size?.name ? `(${it.size.name})` : '',
-                it.subOptions.length > 0
-                  ? `[${it.subOptions.map((s) => `${s.groupName}: ${s.choiceName}${s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}`).join(' · ')}]`
-                  : '',
-                it.extras.length > 0 ? `+ ${it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}` : '',
-                it.notes ? `(Nota: ${it.notes})` : '',
-              ]
-                .filter(Boolean)
-                .join(' '),
-              sizeName: it.size?.name,
-              halfAndHalf: it.halfAndHalf
-                ? { first: it.halfAndHalf.firstHalfName, second: it.halfAndHalf.secondHalfName }
-                : null,
-              subOptions: it.subOptions.map((s) => ({
-                groupName: s.groupName,
-                choiceName: s.choiceName,
-                quantity: s.quantity || 1,
-                priceDelta: Number(s.priceDelta || 0),
-              })),
-              extras: it.extras.map((e) => ({
-                name: e.name,
-                quantity: e.quantity,
-                unitPrice: Number(e.price || 0),
-              })),
-              notes: it.notes || undefined,
-              unitPrice: Number(it.unitPrice),
-              quantity: it.quantity,
-            })),
-          }),
-        });
-        if (resp.ok) {
-          setSyncedMessage('¡Tu comanda se cargó en tu chat de WhatsApp! Puedes volver al chat o enviarla ahora.');
-        }
-      } catch {
-        // continuar con el envío directo por wa.me
-      }
-    }
-
-    setIsSubmitting(false);
+  const redirectToWhatsAppChat = (order: Order, refCode: string) => {
     const waDigits = resolveBranchWhatsAppDigits();
+    const summaryText = buildConfirmedWhatsAppText(order, refCode);
     if (waDigits) {
-      const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(summaryText)}`;
-      window.location.href = waUrl;
+      window.location.href = `https://wa.me/${waDigits}?text=${encodeURIComponent(summaryText)}`;
     } else {
-      try {
-        await navigator.clipboard.writeText(summaryText);
-        setCopiedFlag(true);
-        setTimeout(() => setCopiedFlag(false), 2500);
-        dispatchToast('Comanda copiada', 'Pégala en tu chat de WhatsApp para enviarla.', 'success');
-      } catch {
-        dispatchToast('Comanda lista', 'Copia el resumen para enviarlo por WhatsApp.', 'info');
-      }
+      dispatchToast('Pedido confirmado', `Tu pedido #${order.orderNumber} fue registrado.`, 'success');
     }
   };
 
-  const handleCopySummary = async () => {
-    const text = buildWhatsAppSummaryText();
+  const handlePayAndConfirm = async () => {
+    if (cart.length === 0 || isPaying) return;
+    setPaymentError(null);
+
+    if (deliveryType === 'delivery' && !address.trim()) {
+      setPaymentError('Ingresa tu dirección de entrega para continuar con el pago.');
+      return;
+    }
+    if (
+      (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') &&
+      operationCode.trim().length < 4
+    ) {
+      setPaymentError('Ingresa el número de operación del pago para validar y activar el envío.');
+      return;
+    }
+
+    setIsPaying(true);
     try {
-      await navigator.clipboard.writeText(text);
-      setCopiedFlag(true);
-      setTimeout(() => setCopiedFlag(false), 2000);
-      dispatchToast('Comanda copiada', 'Lista para pegar en WhatsApp.', 'success');
-    } catch {
-      dispatchToast('No se pudo copiar', 'Intenta nuevamente.', 'warning');
+      let paymentRef = operationCode.trim();
+      let finalPaymentMethod: PaymentMethod = selectedPayment;
+      let isPaidNow = false;
+
+      if (selectedPayment === 'culqi') {
+        if (hasRealCulqi && culqiConfig) {
+          const res = await openOfficialCulqiCheckout({
+            config: culqiConfig,
+            storeTitle: `${brandName} · Carta Express`,
+            amountSoles: subtotal,
+            accentColor: primaryColor,
+            logoUrl: brandLogoUrl || undefined,
+            skipBackendCharge: true,
+          });
+          if (!res.ok || !res.referenceId) {
+            setPaymentError(res.errorMessage || 'El pago fue cancelado o rechazado.');
+            setIsPaying(false);
+            return;
+          }
+          paymentRef = res.referenceId;
+          finalPaymentMethod = res.methodUsed === 'yape' ? 'yape_plin' : 'culqi';
+          isPaidNow = true;
+        } else {
+          paymentRef = `CULQI-${Date.now().toString(36).toUpperCase()}`;
+          finalPaymentMethod = 'culqi';
+          isPaidNow = true;
+        }
+      } else if (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') {
+        isPaidNow = true;
+      } else if (selectedPayment === 'efectivo') {
+        paymentRef = cashTendered.trim() ? `Efectivo (paga con S/ ${cashTendered.trim()})` : 'Efectivo';
+        isPaidNow = true;
+      }
+
+      const resolvedPhone = customerPhoneInput.trim() || String(initialPhone || '').trim();
+      const resolvedName = customerName.trim() || matchedAccountName || 'Cliente WhatsApp';
+      const resolvedAddress = deliveryType === 'recojo' ? 'Recojo en Sucursal' : address.trim();
+      const resolvedRef = [
+        reference.trim(),
+        paymentRef ? `Pago: ${paymentRef}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      // 1) Crear pedido oficial en ERP
+      const created = createOrder({
+        tenantId: selectedTenantId,
+        channel: deliveryType === 'recojo' ? 'pos-takeaway' : 'online',
+        customerName: resolvedName,
+        customerPhone: resolvedPhone,
+        ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
+        deliveryAddress: resolvedAddress,
+        deliveryReference: resolvedRef || 'Pedido confirmado desde Carta Express Webview',
+        paymentMethod: finalPaymentMethod,
+        paymentStatus: isPaidNow ? 'pagado' : 'pendiente',
+        culqiReference: paymentRef || undefined,
+        subtotal,
+        deliveryFee: 0,
+        discount: 0,
+        total: subtotal,
+        estimatedMinutes: 35,
+        items: cart,
+      });
+
+      // 2) Si fue Culqi real, confirmar cobro con el servidor PHP
+      if (selectedPayment === 'culqi' && hasRealCulqi && paymentRef) {
+        try {
+          const chargeResp = await fetch('/api/culqi-pay.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderId: created.id,
+              tokenId: paymentRef,
+              email: customerEmail.trim() || 'cliente@pizzakhalessi.com',
+              methodUsed: finalPaymentMethod === 'yape_plin' ? 'yape' : 'tarjeta',
+              sandbox: false,
+            }),
+          });
+          const ct = chargeResp.headers.get('content-type') || '';
+          if (ct.includes('application/json')) {
+            const chargeData = await chargeResp.json();
+            if (!chargeResp.ok || !chargeData?.ok) {
+              throw new Error(chargeData?.error || 'No se pudo procesar el cobro en Culqi.');
+            }
+          }
+          markOrderPaid(created.id);
+        } catch (chargeErr) {
+          setPaymentError(
+            chargeErr instanceof Error ? chargeErr.message : 'Error al validar cobro Culqi.'
+          );
+          setIsPaying(false);
+          return;
+        }
+      }
+
+      // 3) Sincronizar pedido confirmado + datos registrados del cliente al servidor Node.js WhatsApp
+      const targetPhoneForBot = String(initialPhone || resolvedPhone || '').trim();
+      if (targetPhoneForBot) {
+        try {
+          const waCfg = loadWhatsAppConfig();
+          const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
+          await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              phone: targetPhoneForBot,
+              branchId: selectedTenantId,
+              customerName: resolvedName,
+              customerPhone: resolvedPhone,
+              customerDni: customerDni.trim() || undefined,
+              customerEmail: customerEmail.trim() || undefined,
+              deliveryType,
+              address: resolvedAddress,
+              reference: resolvedRef,
+              paymentMethod: finalPaymentMethod,
+              paymentStatus: isPaidNow ? 'pagado' : 'pendiente',
+              paymentReference: paymentRef,
+              confirmedOrder: created,
+              items: cart.map((it) => ({
+                id: it.itemId,
+                productId: it.productId,
+                baseProductName: it.productName,
+                productName: [
+                  it.productName,
+                  it.size?.name ? `(${it.size.name})` : '',
+                  it.subOptions.length > 0
+                    ? `[${it.subOptions.map((s) => `${s.groupName}: ${s.choiceName}${s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}`).join(' · ')}]`
+                    : '',
+                  it.extras.length > 0 ? `+ ${it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}` : '',
+                  it.notes ? `(Nota: ${it.notes})` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+                sizeName: it.size?.name,
+                halfAndHalf: it.halfAndHalf
+                  ? { first: it.halfAndHalf.firstHalfName, second: it.halfAndHalf.secondHalfName }
+                  : null,
+                subOptions: it.subOptions.map((s) => ({
+                  groupName: s.groupName,
+                  choiceName: s.choiceName,
+                  quantity: s.quantity || 1,
+                  priceDelta: Number(s.priceDelta || 0),
+                })),
+                extras: it.extras.map((e) => ({
+                  name: e.name,
+                  quantity: e.quantity,
+                  unitPrice: Number(e.price || 0),
+                })),
+                notes: it.notes || undefined,
+                unitPrice: Number(it.unitPrice),
+                quantity: it.quantity,
+              })),
+            }),
+          });
+        } catch {
+          // continuar aunque el servidor Node no responda
+        }
+      }
+
+      setConfirmedOrder(created);
+      setPaymentRefUsed(paymentRef);
+      dispatchToast('¡Pago confirmado!', `Pedido #${created.orderNumber} listo. Redirigiendo a WhatsApp...`, 'success');
+
+      // 4) Redirigir automáticamente al chat de WhatsApp ya con el pedido confirmado
+      window.setTimeout(() => {
+        redirectToWhatsAppChat(created, paymentRef);
+      }, 1100);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'No se pudo completar el pago.');
+    } finally {
+      setIsPaying(false);
     }
   };
 
@@ -546,6 +827,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       {/* Main Product Feed */}
       <main className="max-w-lg mx-auto px-3.5 pt-3 space-y-2.5">
+        {matchedAccountName && (
+          <div className="px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+            <UserCheck className="w-4 h-4 shrink-0" />
+            <span className="truncate">
+              Hola <strong>{matchedAccountName}</strong>, tus datos registrados se cargarán automáticamente.
+            </span>
+          </div>
+        )}
+
         {filteredProducts.length === 0 ? (
           <div className="py-16 text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
@@ -711,8 +1001,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   {totalItemsCount}
                 </span>
                 <div className="text-left leading-tight">
-                  <div className="text-sm font-black">Ver mi comanda</div>
-                  <div className="text-[10px] text-white/85">Toca para revisar y enviar a WhatsApp</div>
+                  <div className="text-sm font-black">
+                    {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} confirmado` : 'Ver comanda y pagar'}
+                  </div>
+                  <div className="text-[10px] text-white/85">
+                    {confirmedOrder ? 'Toca para volver al chat de WhatsApp' : 'Completa el pago para confirmar tu pedido'}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 font-black text-base shrink-0">
@@ -724,7 +1018,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         </div>
       )}
 
-      {/* Product Customizer Modal (100% de lógicas, tamaños, extras y sub-extras del ERP) */}
+      {/* Product Customizer Modal (100% de lógicas, tamaños, múltiples, incluidos, extras y sub-extras del ERP) */}
       <ProductCustomizerModal
         product={customizingProduct}
         isOpen={Boolean(customizingProduct)}
@@ -734,7 +1028,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         previewTenantId={selectedTenantId}
       />
 
-      {/* Ergonomic Mobile Comanda Bottom Sheet */}
+      {/* Ergonomic Mobile Comanda & Payment Bottom Sheet */}
       {drawerOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end justify-center"
@@ -742,15 +1036,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[88vh] rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
           >
             {/* Sheet Handle & Header */}
             <div className="pt-2.5 pb-3 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-lg">🧾</span>
+                <span className="text-lg">{confirmedOrder ? '✅' : '🧾'}</span>
                 <div>
                   <h3 className="text-sm font-black text-zinc-900 dark:text-white">
-                    Tu Comanda ({totalItemsCount})
+                    {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} Confirmado` : `Tu Comanda (${totalItemsCount})`}
                   </h3>
                   <p className="text-[11px] text-zinc-500">
                     {currentBranch?.name || brandName}
@@ -768,9 +1062,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-              {syncedMessage && (
-                <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                  {syncedMessage}
+              {confirmedOrder && (
+                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>¡Pago realizado y pedido #{confirmedOrder.orderNumber} confirmado!</span>
+                  </div>
+                  <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90">
+                    Tus datos y pedido ya están registrados. Toca el botón de abajo para regresar a tu chat de WhatsApp.
+                  </p>
+                </div>
+              )}
+
+              {paymentError && (
+                <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{paymentError}</span>
                 </div>
               )}
 
@@ -825,144 +1132,274 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between pt-1">
-                          <div className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-0.5">
-                            <button
-                              type="button"
-                              onClick={() => updateCartItemQty(it.itemId, -1)}
-                              className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                            >
-                              {it.quantity === 1 ? <Trash2 className="w-3.5 h-3.5 text-rose-500" /> : <Minus className="w-3.5 h-3.5" />}
-                            </button>
-                            <span className="w-6 text-center text-xs font-black">{it.quantity}</span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartItemQty(it.itemId, 1)}
-                              className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
+                        {!confirmedOrder && (
+                          <div className="flex items-center justify-between pt-1">
+                            <div className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => updateCartItemQty(it.itemId, -1)}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              >
+                                {it.quantity === 1 ? <Trash2 className="w-3.5 h-3.5 text-rose-500" /> : <Minus className="w-3.5 h-3.5" />}
+                              </button>
+                              <span className="w-6 text-center text-xs font-black">{it.quantity}</span>
+                              <button
+                                type="button"
+                                onClick={() => updateCartItemQty(it.itemId, 1)}
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <span className="text-[11px] text-zinc-400">
+                              {formatSoles(it.unitPrice)} c/u
+                            </span>
                           </div>
-                          <span className="text-[11px] text-zinc-400">
-                            {formatSoles(it.unitPrice)} c/u
-                          </span>
-                        </div>
+                        )}
                       </div>
                     ))}
                   </div>
 
-                  {/* Quick Delivery / Payment Controls */}
-                  <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryType('delivery')}
-                        className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
-                          deliveryType === 'delivery'
-                            ? 'border-transparent text-white'
-                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                        }`}
-                        style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
-                      >
-                        <Truck className="w-3.5 h-3.5" />
-                        Delivery
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeliveryType('recojo')}
-                        className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
-                          deliveryType === 'recojo'
-                            ? 'border-transparent text-white'
-                            : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                        }`}
-                        style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
-                      >
-                        <Store className="w-3.5 h-3.5" />
-                        Recojo en local
-                      </button>
-                    </div>
+                  {/* Delivery & Datos */}
+                  {!confirmedOrder && (
+                    <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDeliveryType('delivery')}
+                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                            deliveryType === 'delivery'
+                              ? 'border-transparent text-white'
+                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                          }`}
+                          style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          Delivery
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeliveryType('recojo')}
+                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                            deliveryType === 'recojo'
+                              ? 'border-transparent text-white'
+                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                          }`}
+                          style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
+                        >
+                          <Store className="w-3.5 h-3.5" />
+                          Recojo en local
+                        </button>
+                      </div>
 
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Tu nombre (opcional)"
-                      className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                    />
-
-                    {deliveryType === 'delivery' && (
-                      <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
                         <input
                           type="text"
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                          placeholder="Dirección de entrega"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          placeholder="Tu nombre completo"
                           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                         />
                         <input
-                          type="text"
-                          value={reference}
-                          onChange={(e) => setReference(e.target.value)}
-                          placeholder="Referencia (opcional)"
+                          type="tel"
+                          value={customerPhoneInput}
+                          onChange={(e) => setCustomerPhoneInput(e.target.value)}
+                          placeholder="Celular (9 dígitos)"
                           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                         />
                       </div>
-                    )}
 
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: 'yape_plin', label: 'Yape / Plin' },
-                          { id: 'efectivo', label: 'Efectivo' },
-                          { id: 'tarjeta', label: 'Tarjeta' },
-                        ] as const
-                      ).map((pm) => (
-                        <button
-                          key={pm.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(pm.id)}
-                          className={`h-9 rounded-xl text-[11px] font-bold border transition ${
-                            paymentMethod === pm.id
-                              ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
-                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                          }`}
-                        >
-                          {pm.label}
-                        </button>
-                      ))}
+                      {deliveryType === 'delivery' && (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            placeholder="Dirección de entrega *"
+                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={reference}
+                            onChange={(e) => setReference(e.target.value)}
+                            placeholder="Referencia (opcional)"
+                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          />
+                        </div>
+                      )}
+
+                      {/* Métodos de Pago Configurados y Activos */}
+                      <div className="space-y-2 pt-1">
+                        <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>Método de pago activo</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {enabledPaymentMethods.map((pm) => {
+                            const Icon =
+                              pm.id === 'culqi'
+                                ? CreditCard
+                                : pm.id === 'yape_plin'
+                                  ? Wallet
+                                  : pm.id === 'transferencia'
+                                    ? Building2
+                                    : Banknote;
+                            const isSelected = selectedPayment === pm.id;
+                            return (
+                              <button
+                                key={pm.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPayment(pm.id);
+                                  setPaymentError(null);
+                                }}
+                                className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2 ${
+                                  isSelected
+                                    ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
+                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 bg-white dark:bg-zinc-900'
+                                }`}
+                              >
+                                <Icon className="w-4 h-4 shrink-0 mt-0.5" />
+                                <div className="min-w-0 leading-tight">
+                                  <div className="text-[11px] font-bold truncate">{pm.label}</div>
+                                  <div className={`text-[9px] truncate ${isSelected ? 'opacity-80' : 'text-zinc-400'}`}>
+                                    {pm.subtitle}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Detalles del método de pago seleccionado */}
+                        {selectedPayment === 'yape_plin' && activeWallets.length > 0 && (
+                          <div className="p-3 rounded-2xl bg-purple-500/5 border border-purple-500/20 space-y-2">
+                            {activeWallets.map((w) => (
+                              <div key={w.id} className="flex items-center gap-3">
+                                {w.qrImageUrl && (
+                                  <img
+                                    src={w.qrImageUrl}
+                                    alt={`QR ${w.provider}`}
+                                    className="w-16 h-16 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
+                                  />
+                                )}
+                                <div className="min-w-0 text-xs space-y-0.5">
+                                  <div className="font-black text-zinc-900 dark:text-white">
+                                    {w.provider}: {w.phone}
+                                  </div>
+                                  <div className="text-[11px] text-zinc-500 truncate">
+                                    Titular: {w.holderName}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                            <input
+                              type="text"
+                              value={operationCode}
+                              onChange={(e) => setOperationCode(e.target.value)}
+                              placeholder="Ingresa el N° de operación Yape/Plin *"
+                              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-purple-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                            />
+                          </div>
+                        )}
+
+                        {selectedPayment === 'transferencia' && activeBankAccounts.length > 0 && (
+                          <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/20 space-y-2">
+                            {activeBankAccounts.map((b) => (
+                              <div key={b.id} className="text-xs space-y-0.5">
+                                <div className="font-black text-zinc-900 dark:text-white">
+                                  {b.bankName} ({b.accountType})
+                                </div>
+                                <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+                                  N°: {b.accountNumber}
+                                </div>
+                                {b.cci && (
+                                  <div className="font-mono text-[10px] text-zinc-500">
+                                    CCI: {b.cci}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                            <input
+                              type="text"
+                              value={operationCode}
+                              onChange={(e) => setOperationCode(e.target.value)}
+                              placeholder="Ingresa el N° de operación de transferencia *"
+                              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-blue-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                            />
+                          </div>
+                        )}
+
+                        {selectedPayment === 'efectivo' && (
+                          <input
+                            type="text"
+                            value={cashTendered}
+                            onChange={(e) => setCashTendered(e.target.value)}
+                            placeholder="¿Con cuánto pagas? (ej. S/ 100 — opcional)"
+                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          />
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
             </div>
 
-            {/* Footer Submit Actions */}
+            {/* Footer: Compuerta de pago + Enviar a WhatsApp (sin botón Copiar) */}
             {cart.length > 0 && (
               <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5">
                 <div className="flex items-center justify-between text-sm font-black">
-                  <span>Subtotal</span>
+                  <span>Total a pagar</span>
                   <span>{formatSoles(subtotal)}</span>
                 </div>
-                <div className="flex items-center gap-2">
+
+                {!confirmedOrder ? (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={isPaying}
+                      onClick={handlePayAndConfirm}
+                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-60"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      {isPaying ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Procesando pago...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-4 h-4" />
+                          <span>
+                            {selectedPayment === 'culqi'
+                              ? `Pagar ${formatSoles(subtotal)} ahora`
+                              : `Confirmar pago (${formatSoles(subtotal)})`}
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full h-11 px-4 rounded-2xl bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Enviar a WhatsApp (se activa al completar el pago)</span>
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={handleCopySummary}
-                    className="h-12 px-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition"
-                  >
-                    {copiedFlag ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                    <span>{copiedFlag ? 'Copiado' : 'Copiar'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={handleSubmitToWhatsApp}
-                    className="flex-1 h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-60"
+                    onClick={() => redirectToWhatsAppChat(confirmedOrder, paymentRefUsed)}
+                    className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}
                   >
                     <Send className="w-4 h-4" />
-                    <span>{isSubmitting ? 'Enviando...' : 'Enviar a WhatsApp'}</span>
+                    <span>Volver a WhatsApp — Pedido #{confirmedOrder.orderNumber}</span>
                   </button>
-                </div>
+                )}
               </div>
             )}
           </div>
