@@ -42,6 +42,7 @@ import {
   Zap,
   List,
   Phone,
+  PackageCheck,
   Workflow,
   UserRound,
   Images,
@@ -87,6 +88,8 @@ interface WhatsAppFlowCanvasProps {
 interface TriggerNodeData extends Record<string, unknown> {
   keywords: string[];
   triggerMode: WhatsAppTriggerMode;
+  detectActivePaidOrder: boolean;
+  requestContactPhoneForBsuid: boolean;
   isSelected: boolean;
   onSelectTrigger: () => void;
 }
@@ -144,7 +147,7 @@ export function getNodeVisualMeta(type: WhatsAppFlowNodeType) {
  * NODO DISPARADOR ESTILO MANYCHAT ("⚡ Cuando...")
  * ============================================================================ */
 const TriggerNodeComponent: React.FC<NodeProps<TriggerRFNode>> = ({ data }) => {
-  const { keywords, triggerMode, isSelected, onSelectTrigger } = data;
+  const { keywords, triggerMode, detectActivePaidOrder, requestContactPhoneForBsuid, isSelected, onSelectTrigger } = data;
   return (
     <div
       onClick={onSelectTrigger}
@@ -174,6 +177,20 @@ const TriggerNodeComponent: React.FC<NodeProps<TriggerRFNode>> = ({ data }) => {
               ? 'Un cliente envía cualquier mensaje en WhatsApp (sin depender de palabras exactas).'
               : 'Un cliente envía una palabra clave en WhatsApp para iniciar el flujo.'}
         </p>
+
+        {detectActivePaidOrder && (
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+            <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Si tiene pedido pagado activo → ver estado</span>
+          </div>
+        )}
+
+        {requestContactPhoneForBsuid && (
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
+            <Phone className="w-3.5 h-3.5 shrink-0" />
+            <span>Si usa @usuario → pedir celular nativo</span>
+          </div>
+        )}
 
         {keywords.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -429,6 +446,8 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
       data: {
         keywords: welcomeNode?.triggerKeywords || [],
         triggerMode: welcomeNode?.triggerMode || 'keywords',
+        detectActivePaidOrder: welcomeNode?.detectActivePaidOrder !== false,
+        requestContactPhoneForBsuid: welcomeNode?.requestContactPhoneForBsuid !== false,
         isSelected: sidebarTarget === 'trigger',
         onSelectTrigger: handleSelectTrigger,
       },
@@ -908,6 +927,62 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={welcomeNode.detectActivePaidOrder !== false}
+                    onChange={(e) =>
+                      onUpdateNode(welcomeNode.id, { detectActivePaidOrder: e.target.checked })
+                    }
+                    className="mt-0.5 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                      Detectar pedido pagado activo
+                    </span>
+                    <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                      Si el cliente ya pagó un pedido y vuelve a escribir, el bot no reinicia el flujo: le muestra el estado real de su pedido con opción de actualizar o hacer otro pedido.
+                    </span>
+                  </div>
+                </label>
+
+                <div className="mt-2.5 p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/30 space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={welcomeNode.requestContactPhoneForBsuid !== false}
+                      onChange={(e) =>
+                        onUpdateNode(welcomeNode.id, { requestContactPhoneForBsuid: e.target.checked })
+                      }
+                      className="mt-0.5 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                        Pedir celular a usuarios con @usuario
+                      </span>
+                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                        Envía el botón nativo de WhatsApp (&quot;Compartir info. de contacto&quot;) cuando el cliente oculta su número (BSUID). Al enviarlo, guarda su celular y continúa automáticamente el flujo.
+                      </span>
+                    </div>
+                  </label>
+                  {welcomeNode.requestContactPhoneForBsuid !== false && (
+                    <textarea
+                      rows={3}
+                      value={
+                        welcomeNode.requestContactMessage ??
+                        'Para continuar, necesitamos tu número celular. 📱\n\nSelecciona *"Compartir info. de contacto"* y luego *"Enviar"* para poder atender tu pedido y avisarte su estado.'
+                      }
+                      onChange={(e) =>
+                        onUpdateNode(welcomeNode.id, { requestContactMessage: e.target.value })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-zinc-900 text-[11px] text-zinc-800 dark:text-zinc-200 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      placeholder="Mensaje para solicitar el número celular..."
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">

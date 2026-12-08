@@ -14,7 +14,8 @@ export type WhatsAppInteractionType =
   | 'call'
   | 'product'
   | 'catalog'
-  | 'carousel';
+  | 'carousel'
+  | 'request_contact_info';
 
 export type WhatsAppScheduleMode = '24_7' | '24_6' | 'custom';
 export type WhatsAppOffHoursBehavior = 'away_once_per_day' | 'away_always' | 'silent';
@@ -379,6 +380,12 @@ export interface WhatsAppFlowNode {
   type: WhatsAppFlowNodeType;
   enabled: boolean;
   triggerMode?: WhatsAppTriggerMode;
+  /** Si es true (por defecto), cuando el cliente ya tiene un pedido pagado activo, muestra el estado del pedido en lugar de reiniciar el flujo */
+  detectActivePaidOrder?: boolean;
+  /** Si es true (por defecto), cuando un cliente escribe con @usuario (BSUID sin número), solicita su celular con el botón nativo de WhatsApp antes de iniciar el flujo */
+  requestContactPhoneForBsuid?: boolean;
+  /** Texto personalizado para solicitar el número celular a usuarios con @usuario (BSUID) */
+  requestContactMessage?: string;
   triggerKeywords: string[];
   messageBody: string;
   interactionType: WhatsAppInteractionType;
@@ -575,6 +582,8 @@ export interface WhatsAppConversation {
   comandaVirtual?: WhatsAppVirtualComanda | null;
   customerAccountId?: string;
   customerAccount?: WhatsAppCustomerAccountSummary | null;
+  /** Número celular real compartido por un cliente que inició el chat con @usuario (BSUID) */
+  sharedPhone?: string;
   linkedOrderNumber?: string;
   tags: string[];
   assignedUserId?: string;

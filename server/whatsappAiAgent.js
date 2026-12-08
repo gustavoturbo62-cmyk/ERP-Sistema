@@ -632,17 +632,29 @@ function executeErpTool(toolName, args, ctx) {
       };
     }
     const rawNum = normalizeText(safeArgs.numero_pedido || '').replace(/[^a-z0-9-]/g, '');
-    const phoneDigits = String(conv.customerPhone || '').replace(/\D/g, '').slice(-9);
+    const rawConvPhone = String(conv.customerPhone || '').trim();
+    const isBsuid = /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(rawConvPhone.replace(/^\+/, ''));
+    const phoneDigits = !isBsuid ? rawConvPhone.replace(/\D/g, '').slice(-9) : '';
+    const sharedPhoneDigits = String(conv.sharedPhone || '').replace(/\D/g, '').slice(-9);
+    const accPhoneDigits = String(conv.customerAccount?.phone || '').replace(/\D/g, '').slice(-9);
+    const linkedNum = normalizeText(conv.linkedOrderNumber || '').replace(/[^a-z0-9-]/g, '');
 
     let matches = [];
     if (rawNum) {
       matches = orders.filter((o) => normalizeText(o.orderNumber || '').includes(rawNum));
-    } else if (phoneDigits.length >= 7) {
-      matches = orders.filter((o) =>
-        String(o.customerPhone || '')
-          .replace(/\D/g, '')
-          .endsWith(phoneDigits)
-      );
+    } else {
+      matches = orders.filter((o) => {
+        if (!o) return false;
+        const oPhoneRaw = String(o.customerPhone || '').trim();
+        const oDigits = oPhoneRaw.replace(/\D/g, '');
+        const oNum = normalizeText(o.orderNumber || '').replace(/[^a-z0-9-]/g, '');
+        if (linkedNum && oNum && oNum === linkedNum) return true;
+        if (rawConvPhone && oPhoneRaw && oPhoneRaw.replace(/^\+/, '') === rawConvPhone.replace(/^\+/, '')) return true;
+        if (phoneDigits.length >= 7 && oDigits.endsWith(phoneDigits)) return true;
+        if (sharedPhoneDigits.length >= 7 && oDigits.endsWith(sharedPhoneDigits)) return true;
+        if (accPhoneDigits.length >= 7 && oDigits.endsWith(accPhoneDigits)) return true;
+        return false;
+      });
     }
 
     const mapped = matches.slice(0, 5).map((o) => {
@@ -1649,9 +1661,46 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
         ? `Si el cliente pregunta algo que NO está en tu Base de Conocimiento ni en buscar_productos, dilo con honestidad sin adivinar y haz 1 pregunta breve para aclarar qué necesita.`
         : `Si el cliente pregunta algo que NO está en tu Base de Conocimiento ni en buscar_productos, NUNCA adivines ni inventes: dilo con honestidad y ofrece conectarlo con un asesor humano (usa derivar_a_asesor si acepta o insiste).`;
 
+  // Detectar si el cliente ya tiene un pedido activo pagado para informarle al instante sin reiniciar el flujo
+  const activePaidOrdersSection = (() => {
+    const orders = Array.isArray(state.orders) ? state.orders : [];
+    const rawConvPhone = String(conv.customerPhone || '').trim().replace(/^\+/, '');
+    const isBsuid = /^[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(rawConvPhone);
+    const phoneDigits = !isBsuid ? rawConvPhone.replace(/\D/g, '').slice(-9) : '';
+    const sharedPhoneDigits = String(conv.sharedPhone || '').replace(/\D/g, '').slice(-9);
+    const accPhoneDigits = String(conv.customerAccount?.phone || '').replace(/\D/g, '').slice(-9);
+    const linkedNum = String(conv.linkedOrderNumber || '').replace(/^#+/, '');
+
+    const activePaid = orders.filter((o) => {
+      if (!o) return false;
+      const st = String(o.status || '').toLowerCase();
+      if (['entregado', 'cancelado'].includes(st)) return false;
+      const ps = String(o.paymentStatus || '').toLowerCase();
+      const isPaid = ['pagado', 'paid', 'confirmado', 'approved'].includes(ps) ||
+        (['recibido', 'en_cocina', 'en_horno', 'listo', 'en_ruta'].includes(st) && ps !== 'pendiente');
+      if (!isPaid) return false;
+      const oPhoneRaw = String(o.customerPhone || '').trim().replace(/^\+/, '');
+      const oDigits = oPhoneRaw.replace(/\D/g, '');
+      const oNum = String(o.orderNumber || '').replace(/^#+/, '');
+      if (linkedNum && oNum && oNum === linkedNum) return true;
+      if (rawConvPhone && oPhoneRaw && oPhoneRaw === rawConvPhone) return true;
+      if (phoneDigits.length >= 7 && oDigits.endsWith(phoneDigits)) return true;
+      if (sharedPhoneDigits.length >= 7 && oDigits.endsWith(sharedPhoneDigits)) return true;
+      if (accPhoneDigits.length >= 7 && oDigits.endsWith(accPhoneDigits)) return true;
+      return false;
+    }).slice(0, 2);
+
+    if (activePaid.length === 0) return '';
+    const summary = activePaid
+      .map((o) => `#${o.orderNumber} (${getEffectiveOrderStatusLabel(o.status, cp)}, Total S/ ${Number(o.total || 0).toFixed(2)})`)
+      .join(' | ');
+    return `PEDIDO ACTIVO PAGADO DETECTADO DEL CLIENTE: ${summary}. REGLA: Si el cliente vuelve a saludar o escribir sin pedir explicitamente un nuevo producto, infórmale proactivamente el estado de su pedido activo en lugar de reiniciar el menú desde cero; pregúntale si desea ver más detalles o hacer un pedido adicional.`;
+  })();
+
   const parts = [
     `Eres ${persona}, asistente de ventas y atención por WhatsApp de *${brand}*.`,
     `Tono y personalidad: ${toneDesc}.`,
+    activePaidOrdersSection,
     `Sucursales activas:\n${branchesSection}`,
     companySummaryLines.length > 0 ? `Datos configurados de la empresa:\n${companySummaryLines.map((l) => `- ${l}`).join('\n')}` : '',
     storeUrl ? `Enlace de tienda online: ${storeUrl}` : '',

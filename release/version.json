@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208003350",
-  "builtAt": "2026-12-08T00:33:50.609Z",
-  "commitSha": "eae6797",
-  "message": "fix(carta-webview): release 20261208002812 - detectar subOptions/extras con enabled !== false para abrir siempre el personalizador de sabores + comanda termica",
+  "buildId": "20261208021814",
+  "builtAt": "2026-12-08T02:18:14.518Z",
+  "commitSha": "3227fa0",
+  "message": "feat(customizer): release 20261208003350 - incluir sub-opciones anidadas (nestedChoices) en TU SELECCION del personalizador",
   "totalFiles": 143,
-  "manifestSha256": "0574f08250ffc950daec11b215fa6948688d877f3e6846983417aac95a7e4a1c"
+  "manifestSha256": "7ec63627916d462460c2417c5e1404010989bb0327be1791fc5bf73e6a2b1f30"
 }

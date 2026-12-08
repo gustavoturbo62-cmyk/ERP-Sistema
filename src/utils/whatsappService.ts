@@ -189,6 +189,8 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     title: 'Bienvenida',
     type: 'welcome',
     enabled: true,
+    detectActivePaidOrder: true,
+    requestContactPhoneForBsuid: true,
     triggerKeywords: ['hola', 'buenas', 'inicio', 'menu', 'menú', 'hi'],
     messageBody:
       '¡Hola! Bienvenido a *{{marca}}* 🍕🔥\n¿Qué deseas hacer hoy?',
@@ -2391,7 +2393,10 @@ export function runLocalChatbotTurn(params: {
   );
 
   let targetNode: WhatsAppFlowNode | undefined;
-  if (buttonId?.startsWith('node:')) {
+  const forceWelcome = buttonId === 'action:force_welcome';
+  if (forceWelcome) {
+    targetNode = welcomeNode;
+  } else if (buttonId?.startsWith('node:')) {
     const id = buttonId.slice('node:'.length);
     targetNode = activeNodes.find((n) => n.id === id || n.type === id);
   }
@@ -2421,6 +2426,52 @@ export function runLocalChatbotTurn(params: {
       };
     }
     targetNode = welcomeNode;
+  }
+
+  // Condicional inteligente en simulador: si el cliente tiene pedido pagado activo, mostrar estado en lugar de reiniciar flujo
+  const shouldDetectActivePaidOrder = welcomeNode?.detectActivePaidOrder !== false;
+  if (
+    shouldDetectActivePaidOrder &&
+    !forceWelcome &&
+    !buttonId &&
+    targetNode &&
+    welcomeNode &&
+    targetNode.id === welcomeNode.id
+  ) {
+    const cleanPhone = conv.customerPhone.replace(/\D/g, '').slice(-9);
+    const linked = String(conv.linkedOrderNumber || '').replace(/^#+/, '');
+    const activePaidOrders = orders.filter((o) => {
+      const st = String(o.status || '').toLowerCase();
+      if (['entregado', 'cancelado'].includes(st)) return false;
+      const ps = String(o.paymentStatus || '').toLowerCase();
+      const isPaid =
+        ['pagado', 'paid', 'confirmado', 'approved'].includes(ps) ||
+        (['recibido', 'en_cocina', 'en_horno', 'listo', 'en_ruta'].includes(st) && ps !== 'pendiente');
+      if (!isPaid) return false;
+      const oPhone = String(o.customerPhone || '').replace(/\D/g, '').slice(-9);
+      const oNum = String(o.orderNumber || '').replace(/^#+/, '');
+      if (linked && oNum && oNum === linked) return true;
+      if (cleanPhone.length >= 7 && oPhone === cleanPhone) return true;
+      return false;
+    });
+    if (activePaidOrders.length > 0) {
+      conv.currentNodeId = 'order_status';
+      conv.pendingStep = null;
+      const statusText = activePaidOrders
+        .slice(0, 2)
+        .map((o) => `• *#${o.orderNumber}* — ${String(o.status || 'recibido').replace(/_/g, ' ').toUpperCase()}\n  💰 Total: S/ ${Number(o.total || 0).toFixed(2)}`)
+        .join('\n\n');
+      return {
+        replyText: `👋 ¡Hola *${conv.customerName}*! Detectamos que ya tienes un *pedido activo* en curso:\n\n${statusText}\n\nTe avisaremos por aquí en cada avance. ¿Qué deseas hacer?`,
+        interactiveType: 'buttons',
+        buttons: [
+          { id: 'node:order_status', label: '🔄 Actualizar estado' },
+          { id: 'action:force_welcome', label: '🍕 Hacer otro pedido' },
+          { id: 'node:handoff', label: 'Hablar con asesor' },
+        ],
+        updatedConversation: conv,
+      };
+    }
   }
 
   if (!targetNode) {

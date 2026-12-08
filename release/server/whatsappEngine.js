@@ -146,21 +146,35 @@ function toE164(raw) {
   return `+${normalized}`;
 }
 
+function isPhoneLikeCandidate(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  // Solo aceptar formatos que realmente parecen teléfono (+51 999 888 777), nunca IDs como cnt_12345678
+  return /^\+?[\d\s().-]{7,20}$/.test(s);
+}
+
 /**
  * Extrae el mejor identificador de contacto desde un objeto Octuvia (webhook o API):
- * 1) Teléfono E.164 válido (7-15 dígitos) si existe (wa_id / from / to)
- * 2) user_id / BSUID oficial de WhatsApp (p. ej. PE.29633735419581864) si existe
- * 3) Respaldo normalizado del primer valor no vacío
+ * 1) Teléfono E.164 válido (7-15 dígitos) del CLIENTE si existe
+ * 2) user_id / BSUID oficial de WhatsApp (p. ej. PE.29633735419581864) si el cliente usa @usuario
+ * IMPORTANTE: En mensajes entrantes (preferField='from') NUNCA incluir obj.to (es el número de la empresa),
+ * y en mensajes salientes (preferField='to') NUNCA incluir obj.from (es el número de la empresa).
  */
 function extractOctuviaContactTarget(obj, preferField = 'from') {
   if (!obj || typeof obj !== 'object') return '';
+  const directionCandidates =
+    preferField === 'to'
+      ? [obj.to, obj.to_user_id, obj.recipient, obj.recipient_id]
+      : [obj.from, obj.from_user_id, obj.sender, obj.sender_id];
+
   const rawCandidates = [
     obj.contact?.whatsapp?.wa_id,
     obj.contact?.whatsapp?.user_id,
-    preferField === 'to' ? obj.to : obj.from,
-    preferField === 'to' ? obj.from : obj.to,
+    obj.contact?.whatsapp?.bsuid,
+    ...directionCandidates,
+    obj.contact?.user_id,
+    obj.contact?.bsuid,
     obj.contact?.phone,
-    obj.contact?.id,
   ];
   const seen = [];
   for (const cand of rawCandidates) {
@@ -168,15 +182,19 @@ function extractOctuviaContactTarget(obj, preferField = 'from') {
     if (!s || seen.includes(s)) continue;
     seen.push(s);
   }
-  // 1) Preferir BSUID explícito o teléfono E.164 válido (7-15 dígitos)
+  // 1) Preferir teléfono E.164 real del cliente (solo candidatos con formato telefónico)
   for (const cand of seen) {
+    if (!isPhoneLikeCandidate(cand)) continue;
     const norm = normalizePhone(cand);
     if (isValidE164Digits(norm)) return norm;
   }
+  // 2) Siguiente prioridad: BSUID / user_id oficial de WhatsApp (clientes con @usuario)
   for (const cand of seen) {
     if (isWhatsAppUserId(cand)) return normalizePhone(cand);
   }
+  // 3) Respaldo: cualquier otro candidato normalizable que no sea un ID interno (cnt_, conv_, etc.)
   for (const cand of seen) {
+    if (/^(cnt|conv|msg|acc|evt)_/i.test(cand)) continue;
     const norm = normalizePhone(cand);
     if (norm) return norm;
   }
@@ -727,6 +745,14 @@ function normalizeOctuviaInteractive(interactive) {
     };
   }
 
+  // Solicitud nativa de información de contacto (celular) para clientes con @usuario / BSUID
+  if (rawType === 'request_contact_info' || rawType === 'contact_request') {
+    return {
+      type: 'request_contact_info',
+      body: bodyText.slice(0, 1024),
+    };
+  }
+
   // Otros tipos interactivos nativos de Octuvia (call_permission, etc.)
   return {
     ...interactive,
@@ -850,14 +876,20 @@ async function sendMetaGraphPayload(creds, payload) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${creds.accessToken}`,
       };
+  const graphBody = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    ...payload,
+  };
+  // Meta Cloud API (v25+) usa el campo "recipient" en lugar de "to" cuando el destino es un BSUID (@usuario)
+  if (!use360 && graphBody.to && isWhatsAppUserId(graphBody.to)) {
+    graphBody.recipient = normalizePhone(graphBody.to);
+    delete graphBody.to;
+  }
   const resp = await fetch(endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      ...payload,
-    }),
+    body: JSON.stringify(graphBody),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
@@ -996,6 +1028,42 @@ function stripLooseUrlsForCta(rawText) {
       },
     });
     if (flowRes && flowRes.ok) return flowRes;
+  }
+
+  if (interactiveType === 'request_contact_info') {
+    const reqText = String(
+      text ||
+        'Para continuar, necesitamos tu número celular. 📱\n\nSelecciona *"Compartir info. de contacto"* y luego *"Enviar"*.'
+    ).slice(0, 1024);
+    const reqContactRes = await sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'interactive',
+      ...replyPatch,
+      interactive: {
+        type: 'request_contact_info',
+        body: { text: reqText },
+        action: { name: 'request_contact_info' },
+      },
+    });
+    if (reqContactRes && reqContactRes.ok) return reqContactRes;
+    appendLog({
+      direction: 'outbound',
+      channelType: 'chatbot_flow',
+      branchId: 'central',
+      toPhone: cleanTo,
+      summary: `request_contact_info rechazado (${reqContactRes?.error || 'sin detalle'}), enviando solicitud en texto`,
+      status: 'failed',
+      errorMessage: reqContactRes?.error || 'request_contact_info rejected',
+    });
+    return sendMetaGraphPayload(creds, {
+      to: cleanTo,
+      type: 'text',
+      ...replyPatch,
+      text: {
+        preview_url: false,
+        body: `${reqText}\n\n_(También puedes escribir tu número de celular de 9 dígitos para continuar)_`.slice(0, 4096),
+      },
+    });
   }
 
   if (interactiveType === 'location' && extra) {
@@ -1559,7 +1627,8 @@ function buildPersonalizedStoreUrl(conv, baseStoreUrl) {
   try {
     const u = new URL(cleanBase.startsWith('http') ? cleanBase : `https://${cleanBase}`);
     u.searchParams.set('wa', '1');
-    if (conv?.customerPhone) u.searchParams.set('wa_phone', String(conv.customerPhone));
+    const effectivePhone = conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
+    if (effectivePhone) u.searchParams.set('wa_phone', String(effectivePhone));
     if (conv?.customerName && !String(conv.customerName).startsWith('+')) {
       u.searchParams.set('wa_name', String(conv.customerName).slice(0, 60));
     }
@@ -1576,10 +1645,60 @@ function buildPersonalizedStoreUrl(conv, baseStoreUrl) {
   }
 }
 
+function applySharedContactToConversation(conv, contactCard, rawText) {
+  if (!conv) return null;
+  let candidatePhone = '';
+  if (contactCard && contactCard.phone) {
+    candidatePhone = normalizePhone(contactCard.phone);
+  } else if (conv.pendingStep === 'awaiting_contact_phone' && rawText) {
+    const digits = String(rawText).replace(/\D/g, '');
+    if (digits.length >= 7 && digits.length <= 15) {
+      candidatePhone = normalizePhone(digits);
+    }
+  }
+  if (!candidatePhone || !isValidE164Digits(candidatePhone)) return null;
+
+  conv.sharedPhone = candidatePhone;
+  if (
+    contactCard &&
+    contactCard.name &&
+    contactCard.name !== 'Contacto compartido' &&
+    (!conv.customerName || isWhatsAppUserId(conv.customerName) || conv.customerName.startsWith('+'))
+  ) {
+    conv.customerName = String(contactCard.name).trim();
+  }
+  // Auto-vincular con cuenta de cliente existente en el ERP si coincide el celular
+  const last9 = candidatePhone.slice(-9);
+  if (last9.length >= 9 && Array.isArray(state.customerAccounts)) {
+    const matchedAcc = state.customerAccounts.find((a) => {
+      const ad = String(a?.phone || '').replace(/\D/g, '');
+      return ad.length >= 9 && ad.slice(-9) === last9;
+    });
+    if (matchedAcc) {
+      conv.customerAccountId = matchedAcc.id;
+      conv.customerAccount = {
+        id: matchedAcc.id,
+        fullName: matchedAcc.fullName,
+        phone: matchedAcc.phone,
+        dni: matchedAcc.dni,
+        email: matchedAcc.email,
+        points: matchedAcc.points,
+      };
+      if (matchedAcc.fullName) conv.customerName = matchedAcc.fullName;
+    }
+  }
+  const wasWaiting = conv.pendingStep === 'awaiting_contact_phone';
+  if (wasWaiting) {
+    conv.pendingStep = null;
+  }
+  return { sharedPhone: candidatePhone, wasWaiting };
+}
+
 function buildBotReply(conv, userInput, buttonId) {
   const cfg = state.config || {};
   const nodes = Array.isArray(cfg.flowNodes) ? cfg.flowNodes.filter((n) => n.enabled) : [];
-  const lower = String(userInput || '').trim().toLowerCase();
+  const rawText = String(userInput || '').trim();
+  const lower = rawText.toLowerCase();
   const salesMode = cfg.salesMode || 'in_chat_order';
   const storeUrl = cfg.storefrontBaseUrl || 'https://tu-tienda.com';
 
@@ -2015,18 +2134,39 @@ function buildBotReply(conv, userInput, buttonId) {
 
   const findCustomerOrders = () => {
     const myPhone = normalizePhone(conv.customerPhone);
-    const myLast9 = myPhone.slice(-9);
+    const myIsBsuid = isWhatsAppUserId(myPhone);
+    const myLast9 = !myIsBsuid && myPhone.length >= 7 ? myPhone.slice(-9) : '';
+    const sharedPhoneNorm = normalizePhone(conv.sharedPhone || '');
+    const sharedLast9 = !isWhatsAppUserId(sharedPhoneNorm) && sharedPhoneNorm.length >= 7 ? sharedPhoneNorm.slice(-9) : '';
+    const accPhone = normalizePhone(conv.customerAccount?.phone || '');
+    const accLast9 = !isWhatsAppUserId(accPhone) && accPhone.length >= 7 ? accPhone.slice(-9) : '';
     const linked = String(conv.linkedOrderNumber || '').replace(/^#+/, '');
     const allMatches = (Array.isArray(state.orders) ? state.orders : []).filter((o) => {
       if (!o) return false;
       const oPhone = normalizePhone(o.customerPhone);
       const oNum = String(o.orderNumber || '').replace(/^#+/, '');
       if (linked && oNum && oNum === linked) return true;
-      if (myLast9.length >= 7 && oPhone && oPhone.slice(-9) === myLast9) return true;
+      if (myPhone && oPhone && oPhone === myPhone) return true;
+      if (myLast9 && oPhone && !isWhatsAppUserId(oPhone) && oPhone.slice(-9) === myLast9) return true;
+      if (sharedLast9 && oPhone && !isWhatsAppUserId(oPhone) && oPhone.slice(-9) === sharedLast9) return true;
+      if (accLast9 && oPhone && !isWhatsAppUserId(oPhone) && oPhone.slice(-9) === accLast9) return true;
       return false;
     });
-    const active = allMatches.filter((o) => !['entregado', 'cancelado'].includes(String(o.status || '')));
+    const active = allMatches.filter((o) => !['entregado', 'cancelado'].includes(String(o.status || '').toLowerCase()));
     return active.length > 0 ? active.slice(0, 3) : allMatches.slice(0, 2);
+  };
+
+  const findActivePaidOrders = () => {
+    const matches = findCustomerOrders();
+    return matches.filter((o) => {
+      const st = String(o.status || '').toLowerCase();
+      if (['entregado', 'cancelado'].includes(st)) return false;
+      const ps = String(o.paymentStatus || '').toLowerCase();
+      const isPaid = ['pagado', 'paid', 'confirmado', 'approved'].includes(ps);
+      const isInProgressPaid =
+        ['recibido', 'en_cocina', 'en_horno', 'listo', 'en_ruta'].includes(st) && ps !== 'pendiente';
+      return isPaid || isInProgressPaid;
+    });
   };
 
   // 3. Consulta de estado de pedido
@@ -2090,6 +2230,25 @@ function buildBotReply(conv, userInput, buttonId) {
   // 4. Navegación por nodo explícito, inicio de conversación, cualquier mensaje o palabras clave
   const welcomeNode = nodes.find((n) => n.type === 'welcome') || nodes[0] || null;
   const welcomeTriggerMode = welcomeNode?.triggerMode || 'keywords';
+
+  // Condicional BSUID (@usuario): si el cliente escribe con nombre de usuario (sin número telefónico)
+  // y aún no ha compartido su celular, solicitarlo primero con el botón nativo "Compartir info. de contacto".
+  const hasRealPhone = Boolean(
+    !isWhatsAppUserId(conv.customerPhone) ||
+      isValidE164Digits(normalizePhone(conv.sharedPhone || '')) ||
+      isValidE164Digits(normalizePhone(conv.customerAccount?.phone || ''))
+  );
+  const shouldRequestContactPhone = welcomeNode?.requestContactPhoneForBsuid !== false;
+  if (shouldRequestContactPhone && !hasRealPhone) {
+    conv.pendingStep = 'awaiting_contact_phone';
+    const defaultReqMsg =
+      'Para continuar, necesitamos tu número celular. 📱\n\nSelecciona *"Compartir info. de contacto"* y luego *"Enviar"* para poder atender tu pedido y avisarte su estado.';
+    return {
+      text: interpolateNodeText(welcomeNode?.requestContactMessage || defaultReqMsg),
+      interactiveType: 'request_contact_info',
+      options: [],
+    };
+  }
   const hasRecentBotReply = (() => {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     if (conv.lastBotWelcomeAt && Date.parse(conv.lastBotWelcomeAt) >= cutoff) return true;
@@ -2098,7 +2257,10 @@ function buildBotReply(conv, userInput, buttonId) {
   })();
 
   let targetNode = null;
-  if (buttonId && buttonId.startsWith('node:')) {
+  const forceWelcome = buttonId === 'action:force_welcome';
+  if (forceWelcome) {
+    targetNode = welcomeNode;
+  } else if (buttonId && buttonId.startsWith('node:')) {
     const nodeId = buttonId.slice('node:'.length);
     targetNode = nodes.find((n) => n.id === nodeId || n.type === nodeId);
   }
@@ -2133,6 +2295,38 @@ function buildBotReply(conv, userInput, buttonId) {
       };
     }
     targetNode = welcomeNode;
+  }
+
+  // Condicional inteligente: si el cliente vuelve a escribir y ya tiene un pedido PAGADO activo,
+  // no reiniciar el flujo de bienvenida; mostrar directamente el estado de su pedido activo.
+  const shouldDetectActivePaidOrder = welcomeNode?.detectActivePaidOrder !== false;
+  if (
+    shouldDetectActivePaidOrder &&
+    !forceWelcome &&
+    !buttonId &&
+    targetNode &&
+    welcomeNode &&
+    targetNode.id === welcomeNode.id
+  ) {
+    const activePaidOrders = findActivePaidOrders();
+    if (activePaidOrders.length > 0) {
+      conv.currentNodeId = 'order_status';
+      conv.pendingStep = null;
+      const lines = activePaidOrders.map((o) => {
+        const br = state.branches.find((b) => b.id === o.tenantId);
+        const branchLine = br?.name ? `\n  🏪 Sucursal: ${br.name}` : '';
+        return `${formatOrderStatusLine(o)}${branchLine}`;
+      }).join('\n\n');
+      return {
+        text: `👋 ¡Hola *${customerFirstName}*! Detectamos que ya tienes un *pedido activo* en curso:\n\n${lines}\n\nTe avisaremos por aquí en cada avance. ¿Qué deseas hacer?`,
+        interactiveType: 'buttons',
+        options: [
+          { id: 'node:order_status', label: '🔄 Actualizar estado' },
+          { id: 'action:force_welcome', label: '🍕 Hacer otro pedido' },
+          { id: 'node:handoff', label: 'Hablar con asesor' },
+        ],
+      };
+    }
   }
 
   if (targetNode && welcomeNode && targetNode.id === welcomeNode.id) {
@@ -2519,10 +2713,20 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
       }
 
       for (const msg of messages) {
-        const fromPhone = normalizePhone(msg.from);
+        const matchedContact = contacts.find((c) => {
+          const cWa = normalizePhone(c.wa_id);
+          const cUid = normalizePhone(c.user_id);
+          const mFrom = normalizePhone(msg.from);
+          const mUid = normalizePhone(msg.from_user_id);
+          return (mFrom && (cWa === mFrom || cUid === mFrom)) || (mUid && (cUid === mUid || cWa === mUid));
+        }) || (messages.length === 1 && contacts.length === 1 ? contacts[0] : null);
+        const fromPhone = normalizePhone(
+          msg.from || msg.from_user_id || matchedContact?.wa_id || matchedContact?.user_id || ''
+        );
         if (!fromPhone) continue;
         const profileName =
-          (contacts.find((c) => normalizePhone(c.wa_id) === fromPhone)?.profile?.name) || `Cliente ${fromPhone.slice(-4)}`;
+          matchedContact?.profile?.name ||
+          (isWhatsAppUserId(fromPhone) ? fromPhone : `Cliente ${fromPhone.slice(-4)}`);
 
         let userText = '';
         let buttonId = '';
@@ -2531,6 +2735,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
         let mediaFilename;
         let incomingMediaId = '';
         let incomingLocation = null;
+        let contactCard = null;
         if (msg.type === 'text') {
           userText = msg.text?.body || '';
         } else if (msg.type === 'interactive') {
@@ -2572,6 +2777,17 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           mediaUrl = buildMediaProxyUrl(msg.document.id, resolved?.branchId);
           mediaFilename = msg.document.filename || 'documento';
           userText = msg.document.caption || '';
+        } else if (msg.type === 'contacts' && Array.isArray(msg.contacts) && msg.contacts.length > 0) {
+          const c0 = msg.contacts[0];
+          const cName = c0?.name?.formatted_name || c0?.name?.first_name || 'Contacto compartido';
+          const cPhone = Array.isArray(c0?.phones) ? c0.phones[0]?.wa_id || c0.phones[0]?.phone || '' : '';
+          const cOrg = c0?.org?.company || '';
+          contactCard = {
+            name: String(cName),
+            ...(cPhone ? { phone: String(cPhone) } : {}),
+            ...(cOrg ? { organization: String(cOrg) } : {}),
+          };
+          userText = `Contacto compartido: ${contactCard.name}${contactCard.phone ? ` (${contactCard.phone})` : ''}`;
         } else {
           userText = `[${msg.type || 'mensaje'}]`;
         }
@@ -2619,7 +2835,9 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           ...(mediaType ? { mediaType } : {}),
           ...(mediaUrl ? { mediaUrl } : {}),
           ...(mediaFilename ? { mediaFilename } : {}),
+          ...(contactCard ? { contactCard } : {}),
         });
+        const capturedContact = applySharedContactToConversation(conv, contactCard, userText);
         if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
           conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
         }
@@ -2644,7 +2862,10 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
 
             const flowReply = wantsMultimodalAi
               ? { useAiAgent: true, nodeInstruction: '' }
-              : buildBotReply(conv, userText, buttonId);
+              : buildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
+            if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
+              flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
+            }
 
             if (flowReply && flowReply.useAiAgent) {
               let mediaData = null;
@@ -3744,6 +3965,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       ...(incomingLocation ? { location: incomingLocation } : {}),
       ...(contactCard ? { contactCard } : {}),
     });
+    const capturedContact = applySharedContactToConversation(conv, contactCard, userText);
     if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
       conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
     }
@@ -3828,7 +4050,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           ? null
           : wantsMultimodalAi
           ? { useAiAgent: true, nodeInstruction: '' }
-          : buildBotReply(conv, userText, buttonId);
+          : buildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
+        if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
+          flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
+        }
 
         if (flowReply && flowReply.useAiAgent) {
           let mediaData = null;
@@ -4549,12 +4774,15 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             id: finalOrder.id,
             orderNumber: finalOrder.orderNumber,
             status: finalOrder.status || 'recibido',
+            paymentStatus: finalOrder.paymentStatus || 'pagado',
+            paymentMethod: finalOrder.paymentMethod || body.paymentMethod || '',
             total: Number(finalOrder.total || subtotal),
             customerName: finalOrder.customerName,
             customerPhone: finalOrder.customerPhone,
             tenantId: finalOrder.tenantId || targetBranch,
             driverName: '',
             items: normalizedItems.map((i) => `${i.quantity}x ${i.productName}`),
+            createdAt: finalOrder.createdAt || nowIso,
           });
         }
         void persistWhatsAppOrderToPhp(finalOrder);
