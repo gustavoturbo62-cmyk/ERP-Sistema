@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208225856",
-  "builtAt": "2026-12-08T22:58:56.232Z",
-  "commitSha": "a50560e8",
-  "message": "fix(inbox-octuvia): release - modal copiable de diagnostico completo para media Octuvia",
-  "totalFiles": 148,
-  "manifestSha256": "cf304fb72ce33ecdc190121ae035ca39b818a052744533840c2259a8614d4f57"
+  "buildId": "20261208230515",
+  "builtAt": "2026-12-08T23:05:15.256Z",
+  "commitSha": "4e92e449",
+  "message": "fix(inbox-octuvia): release - guardar mediaId, probar /media/content y /accounts/media y reportar HTTP status",
+  "totalFiles": 150,
+  "manifestSha256": "239e66efc59bac3e4cd9fe95d13e517c83b9191338da4cd0a849e04099f7dfe8"
 }

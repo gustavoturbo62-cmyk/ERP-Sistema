@@ -15,9 +15,13 @@ import {
   Check,
   Store,
   Sparkles,
+  Flame,
+  Video,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { fetchWebviewMetrics, WebviewMetricsReport } from '../../utils/webviewMetrics';
+import { WebviewHeatmapPanel } from './WebviewHeatmapPanel';
+import { WebviewRecordingsPanel } from './WebviewRecordingsPanel';
 
 const RANGE_OPTIONS: Array<{ days: number; label: string }> = [
   { days: 1, label: 'Hoy' },
@@ -38,6 +42,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export const WebviewMetricsPanel: React.FC = () => {
   const { activeTenant, tenants, branchScope, customization, dispatchToast } = useSettings();
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'heatmap' | 'recordings'>('overview');
   const [days, setDays] = useState<number>(7);
   const [report, setReport] = useState<WebviewMetricsReport | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -208,7 +213,49 @@ export const WebviewMetricsPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* Sub-navigation: Resumen | Mapa de Calor | Grabaciones */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'overview' as const, label: 'Resumen y Embudo', icon: BarChart3 },
+          { id: 'heatmap' as const, label: 'Mapa de Calor', icon: Flame },
+          { id: 'recordings' as const, label: 'Grabaciones de Pantalla', icon: Video },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSubTab(tab.id)}
+              style={active ? { backgroundColor: customization.primaryColor } : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap border ${
+                active
+                  ? 'text-white border-transparent shadow-sm'
+                  : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSubTab === 'heatmap' && (
+        <WebviewHeatmapPanel days={days} branchId={effectiveBranchId} />
+      )}
+
+      {activeSubTab === 'recordings' && (
+        <WebviewRecordingsPanel
+          days={days}
+          branchId={effectiveBranchId}
+          branchNameById={branchNameById}
+        />
+      )}
+
+      {activeSubTab === 'overview' && (
+        <>
+          {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
           <div className="flex items-center justify-between">
@@ -546,6 +593,8 @@ export const WebviewMetricsPanel: React.FC = () => {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
