@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208224455",
-  "builtAt": "2026-12-08T22:44:55.273Z",
-  "commitSha": "ed0e1d93",
-  "message": "feat(metrics-inbox): release 20261208223901 - metricas Carta WebView en MySQL y correccion multimedia/ubicacion en Bandeja",
+  "buildId": "20261208225000",
+  "builtAt": "2026-12-08T22:50:00.463Z",
+  "commitSha": "7dc688dc",
+  "message": "fix(inbox-octuvia): release 20261208224455 - resolucion multi-endpoint de media Octuvia, boton Reintentar y log diagnostico",
   "totalFiles": 146,
-  "manifestSha256": "4eb512cd8d5e7a63e7f4cd8137d5e7926800495128cca1271dcb1e1823b17961"
+  "manifestSha256": "e9f32f1aec1fa6c1491af4d0eddaeed8ffc221a8d205c6838e7609275ff6e0d8"
 }

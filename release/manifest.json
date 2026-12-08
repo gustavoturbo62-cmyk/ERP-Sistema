@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208224455",
-  "builtAt": "2026-12-08T22:44:55.273Z",
-  "commitSha": "ed0e1d93",
-  "message": "feat(metrics-inbox): release 20261208223901 - metricas Carta WebView en MySQL y correccion multimedia/ubicacion en Bandeja",
+  "buildId": "20261208225000",
+  "builtAt": "2026-12-08T22:50:00.463Z",
+  "commitSha": "7dc688dc",
+  "message": "fix(inbox-octuvia): release 20261208224455 - resolucion multi-endpoint de media Octuvia, boton Reintentar y log diagnostico",
   "totalFiles": 146,
   "files": [
     {
@@ -727,8 +727,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "ce227d5aa516671051de019d7de105e185da48b8904db56b26250774bc8ca315",
-      "size": 319300
+      "sha256": "fcd479bd43e92f79c078319de3161db7c09f612d16bb159f24f28e7a94d07109",
+      "size": 322654
     },
     {
       "path": "sw.js",

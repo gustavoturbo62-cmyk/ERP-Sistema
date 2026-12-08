@@ -4311,6 +4311,15 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       } else {
         userText = `[${msgType}]`;
       }
+    } else if (msgType === 'unsupported') {
+      const errDetail =
+        content?.errors?.[0]?.title ||
+        content?.errors?.[0]?.message ||
+        obj?.errors?.[0]?.title ||
+        '';
+      userText = errDetail
+        ? `⚠️ Tipo de mensaje no soportado por WhatsApp API (${errDetail})`
+        : '⚠️ Mensaje no soportado por WhatsApp API (ej. ubicación en tiempo real o archivo de ver una sola vez)';
     } else {
       userText = `[${msgType}]`;
     }
@@ -5092,13 +5101,70 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
+      const apiKey = String(creds.octuviaApiKey).trim();
+      let candidateUrl = targetMsg?.mediaUrl || '';
+      let candidateMediaId = null;
+      let rawOctuviaSample = null;
+      const probeStatuses = [];
+
+      // 1) Si conocemos octuviaConversationId, consultar GET /v1/conversations/{id}/messages?limit=50
+      if (!candidateUrl && conv?.octuviaConversationId) {
+        try {
+          const cmResp = await fetchOctuvia(
+            `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(conv.octuviaConversationId))}/messages?limit=50`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+            10000
+          );
+          probeStatuses.push(`conv_msgs:${cmResp.status}`);
+          if (cmResp.ok) {
+            const cmJson = await cmResp.json().catch(() => ({}));
+            const list = Array.isArray(cmJson?.data) ? cmJson.data : [];
+            const matchedRm = list.find((rm) => String(rm?.id || '') === msgId);
+            if (matchedRm) {
+              rawOctuviaSample = matchedRm;
+              const ext = extractOctuviaMessageMedia(matchedRm);
+              if (ext?.mediaUrl) candidateUrl = ext.mediaUrl;
+              if (ext?.mediaId) candidateMediaId = ext.mediaId;
+            }
+          }
+        } catch {
+          probeStatuses.push('conv_msgs:err');
+        }
+      }
+
+      // 2) Si aún no hay URL, buscar el evento original en GET /v1/events?limit=50
+      if (!candidateUrl) {
+        try {
+          const evResp = await fetchOctuvia(
+            `${OCTUVIA_API_BASE}/events?limit=50`,
+            { headers: { Authorization: `Bearer ${apiKey}` } },
+            10000
+          );
+          probeStatuses.push(`events:${evResp.status}`);
+          if (evResp.ok) {
+            const evJson = await evResp.json().catch(() => ({}));
+            const evList = Array.isArray(evJson?.data) ? evJson.data : [];
+            const matchedEv = evList.find((ev) => String(ev?.data?.object?.id || ev?.object?.id || '') === msgId);
+            if (matchedEv) {
+              const evObj = matchedEv?.data?.object || matchedEv?.object || matchedEv;
+              rawOctuviaSample = rawOctuviaSample || evObj;
+              const ext = extractOctuviaMessageMedia(evObj);
+              if (ext?.mediaUrl) candidateUrl = ext.mediaUrl;
+              if (ext?.mediaId) candidateMediaId = ext.mediaId;
+            }
+          }
+        } catch {
+          probeStatuses.push('events:err');
+        }
+      }
+
       const resolvedUrl = await cacheOctuviaMediaToDisk(
         creds,
-        targetMsg?.mediaUrl || '',
+        candidateUrl,
         targetMsg?.mediaType || body.mediaType || 'document',
         targetMsg?.mediaFilename || body.mediaFilename || null,
         msgId,
-        null
+        candidateMediaId
       );
 
       if (resolvedUrl) {
@@ -5118,8 +5184,23 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
+      const debugSnippet = rawOctuviaSample
+        ? JSON.stringify({
+            type: rawOctuviaSample.type,
+            content: rawOctuviaSample.content,
+            attachments: rawOctuviaSample.attachments,
+            media: rawOctuviaSample.media,
+          }).slice(0, 280)
+        : `msgId=${msgId} convOctId=${conv?.octuviaConversationId || 'none'} probes=${probeStatuses.join(',')}`;
+
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: 'Octuvia no devolvió enlace descargable para este mensaje.' }));
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: `Octuvia no devolvió enlace descargable (${debugSnippet})`,
+          debug: debugSnippet,
+        })
+      );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err?.message || 'Error resolviendo media' }));
