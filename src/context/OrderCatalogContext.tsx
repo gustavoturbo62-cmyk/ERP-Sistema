@@ -615,15 +615,111 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return DEFAULT_PRODUCTS;
   });
 
+  // Normaliza pedidos antiguos o externos (Bot WhatsApp / Webview) para evitar campos undefined en Pedidos, KDS, POS y Tienda
+  const sanitizeOrderRecord = (raw: any): Order => {
+    const o = raw && typeof raw === 'object' ? raw : {};
+    const rawItems = Array.isArray(o.items) ? o.items : [];
+    const safeItems: OrderItem[] = rawItems.map((it: any, idx: number) => {
+      if (typeof it === 'string') {
+        const match = it.match(/^(\d+)\s*[x×]\s*(.+)$/i);
+        const qty = match ? Math.max(1, parseInt(match[1], 10) || 1) : 1;
+        const name = match ? match[2].trim() : it.trim() || 'Producto';
+        return {
+          itemId: `norm_it_${o.id || 'ord'}_${idx}`,
+          productId: `norm_prod_${idx}`,
+          productName: name,
+          productImage: '',
+          subOptions: [],
+          extras: [],
+          unitPrice: 0,
+          quantity: qty,
+          totalPrice: 0,
+        };
+      }
+      const obj = it && typeof it === 'object' ? it : {};
+      const qty = Math.max(1, Number(obj.quantity || 1));
+      const unitP = Number(obj.unitPrice ?? obj.price ?? 0);
+      const totalP = Number(obj.totalPrice ?? unitP * qty);
+      const safeSubOptions = Array.isArray(obj.subOptions)
+        ? obj.subOptions
+            .filter((s: any) => s && typeof s === 'object')
+            .map((s: any, sIdx: number) => ({
+              groupId: String(s.groupId || `grp_${sIdx}`),
+              groupName: String(s.groupName || s.group || 'Opción'),
+              choiceId: String(s.choiceId || `ch_${sIdx}`),
+              choiceName: String(s.choiceName || s.name || s.label || ''),
+              priceDelta: Number(s.priceDelta || 0),
+              ...(typeof s.quantity === 'number' ? { quantity: s.quantity } : {}),
+            }))
+            .filter((s: any) => s.choiceName)
+        : [];
+      const safeExtras = Array.isArray(obj.extras)
+        ? obj.extras
+            .filter((e: any) => e && (typeof e === 'object' || typeof e === 'string'))
+            .map((e: any, eIdx: number) =>
+              typeof e === 'string'
+                ? { id: `ext_${eIdx}`, name: e, price: 0, quantity: 1 }
+                : {
+                    id: String(e.id || `ext_${eIdx}`),
+                    name: String(e.name || e.label || 'Extra'),
+                    price: Number(e.price ?? e.unitPrice ?? 0),
+                    quantity: Math.max(1, Number(e.quantity || 1)),
+                  }
+            )
+        : [];
+      return {
+        ...obj,
+        itemId: String(obj.itemId || obj.id || `norm_it_${o.id || 'ord'}_${idx}`),
+        productId: String(obj.productId || `norm_prod_${idx}`),
+        productName: String(obj.productName || obj.baseProductName || obj.name || 'Producto'),
+        productImage: String(obj.productImage || ''),
+        subOptions: safeSubOptions,
+        extras: safeExtras,
+        unitPrice: Number.isFinite(unitP) ? unitP : 0,
+        quantity: Number.isFinite(qty) ? qty : 1,
+        totalPrice: Number.isFinite(totalP) ? totalP : 0,
+      };
+    });
+
+    const computedSub = safeItems.reduce((s, i) => s + Number(i.totalPrice || 0), 0);
+    const subtotal = Number.isFinite(Number(o.subtotal)) ? Number(o.subtotal) : computedSub;
+    const deliveryFee = Number.isFinite(Number(o.deliveryFee)) ? Number(o.deliveryFee) : 0;
+    const discount = Number.isFinite(Number(o.discount)) ? Number(o.discount) : 0;
+    const total = Number.isFinite(Number(o.total)) ? Number(o.total) : Math.max(0, subtotal + deliveryFee - discount);
+
+    return {
+      ...o,
+      id: String(o.id || `ord_${Date.now()}`),
+      orderNumber: String(o.orderNumber || o.id || 'KH-0000'),
+      tenantId: o.tenantId === 'sucursal-centro' ? activeTenant?.id || 'tenant-1' : String(o.tenantId || activeTenant?.id || 'tenant-1'),
+      channel: o.channel || 'online',
+      status: o.status || 'recibido',
+      customerName: String(o.customerName || 'Cliente'),
+      customerPhone: String(o.customerPhone || ''),
+      deliveryAddress: String(o.deliveryAddress || 'Recojo en Sucursal'),
+      deliveryReference: String(o.deliveryReference || ''),
+      paymentMethod: o.paymentMethod || 'yape_plin',
+      paymentStatus: o.paymentStatus || 'pendiente',
+      subtotal,
+      deliveryFee,
+      discount,
+      total,
+      estimatedMinutes: Number.isFinite(Number(o.estimatedMinutes)) ? Number(o.estimatedMinutes) : 35,
+      createdAt: String(o.createdAt || new Date().toISOString()),
+      items: safeItems,
+    } as Order;
+  };
+
+  const sanitizeOrdersList = (list: any): Order[] =>
+    Array.isArray(list) ? list.filter(Boolean).map(sanitizeOrderRecord) : [];
+
   // Orders state (persisted, migrating legacy sucursal-centro -> tenant-1)
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.orders);
       if (saved) {
-        const parsed: Order[] = JSON.parse(saved);
-        return parsed.map((o) =>
-          o.tenantId === 'sucursal-centro' ? { ...o, tenantId: activeTenant?.id || 'tenant-1' } : o
-        );
+        const parsed = JSON.parse(saved);
+        return sanitizeOrdersList(parsed);
       }
     } catch {
       // fallback
@@ -760,7 +856,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (entity === 'orders') {
           const raw = localStorage.getItem(STORAGE_KEYS.orders);
           if (raw) {
-            const parsed: Order[] = JSON.parse(raw);
+            const parsed: Order[] = sanitizeOrdersList(JSON.parse(raw));
             const prevOrders = ordersRef.current;
             const prevIds = new Set(prevOrders.map((o) => o.id));
             const newlyArrived = parsed.filter((o) => !prevIds.has(o.id));
@@ -900,7 +996,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     updater: (prev: Order[]) => Order[],
     hint?: Pick<RealtimeMessage, 'eventHint' | 'orderNumber' | 'orderStatus'>
   ) => {
-    const next = updater(ordersRef.current);
+    const next = sanitizeOrdersList(updater(ordersRef.current));
     ordersRef.current = next;
     try {
       localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(next));

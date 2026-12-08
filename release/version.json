@@ -1,8 +1,8 @@
 {
-  "buildId": "20261207234844",
-  "builtAt": "2026-12-07T23:48:44.227Z",
-  "commitSha": "15762f0",
-  "message": "fix(carta-webview): release 20261207234537 - blindar lecturas .length en choices/subOptions/extras/addresses",
+  "buildId": "20261208000309",
+  "builtAt": "2026-12-08T00:03:09.073Z",
+  "commitSha": "bd28067",
+  "message": "fix(orders): release 20261207234844 - blindar subOptions/extras en Pedidos, KDS y POS + normalizar items creados por bot",
   "totalFiles": 143,
-  "manifestSha256": "d49359cb9fddd5c970dc99ae1a0cd136570f7d37f0bc54d55c536292035c938b"
+  "manifestSha256": "0c8576c4f1190cd67b73c6fe7982dcb57fd168b5e7dc87e8b74c05c648aefa42"
 }

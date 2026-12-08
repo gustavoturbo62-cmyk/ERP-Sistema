@@ -3,6 +3,7 @@ import { showBrowserNotification } from '../../utils/pwaManager';
 import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   ArrowLeft,
+  Eye,
   Inbox,
   Mail,
   Search,
@@ -349,6 +350,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   );
   const [metricsModalOpen, setMetricsModalOpen] = useState(false);
   const [orderBuilderOpen, setOrderBuilderOpen] = useState(false);
+  const [inspectedInboxOrder, setInspectedInboxOrder] = useState<(typeof orders)[number] | null>(null);
   const [orderBuilderPreselect, setOrderBuilderPreselect] = useState<
     Array<{ product: (typeof products)[number]; quantity: number; unitPrice: number }>
   >([]);
@@ -4856,6 +4858,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
 
                           {/* Acciones operativas KDS / Delivery / Pago */}
                           <div className="flex flex-wrap gap-1 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedInboxOrder(ord)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                            >
+                              <Eye className="w-3 h-3" />
+                              Ver detalle
+                            </button>
                             {ord.paymentStatus !== 'pagado' && (
                               <button
                                 type="button"
@@ -5648,6 +5658,162 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           />
         );
       })()}
+
+      {/* Modal de Detalle Completo de Pedido desde el Perfil de la Bandeja */}
+      {inspectedInboxOrder && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInspectedInboxOrder(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[86vh] rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-black text-sm text-zinc-900 dark:text-white">
+                    {inspectedInboxOrder.orderNumber}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 uppercase">
+                    {inspectedInboxOrder.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                  {inspectedInboxOrder.customerName}
+                  {inspectedInboxOrder.customerPhone ? ` · ${inspectedInboxOrder.customerPhone}` : ''}
+                  {inspectedInboxOrder.customerDni ? ` · DNI ${inspectedInboxOrder.customerDni}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedInboxOrder(null)}
+                className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {/* Entrega y Pago */}
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/80 dark:border-zinc-700/60 space-y-1 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-zinc-500">Entrega:</span>
+                  <span className="font-semibold text-zinc-900 dark:text-white text-right">
+                    {inspectedInboxOrder.deliveryAddress || 'Recojo en Sucursal'}
+                  </span>
+                </div>
+                {inspectedInboxOrder.deliveryReference && (
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-zinc-500">Referencia:</span>
+                    <span className="text-zinc-700 dark:text-zinc-300 text-right">
+                      {inspectedInboxOrder.deliveryReference}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-200/70 dark:border-zinc-700/60">
+                  <span className="text-zinc-500">Pago:</span>
+                  <span className="font-bold uppercase text-zinc-900 dark:text-white">
+                    {String(inspectedInboxOrder.paymentMethod || '').replace(/_/g, ' / ')} ·{' '}
+                    <span className={inspectedInboxOrder.paymentStatus === 'pagado' ? 'text-emerald-600' : 'text-amber-600'}>
+                      {inspectedInboxOrder.paymentStatus === 'pagado' ? 'Pagado' : 'Pendiente'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Ítems del pedido */}
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800 overflow-hidden">
+                {(inspectedInboxOrder.items || []).map((it, idx) => (
+                  <div key={it.itemId || idx} className="p-3 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-bold text-zinc-900 dark:text-white">
+                        {it.quantity}× {it.productName}
+                        {it.size?.name ? ` (${it.size.name})` : ''}
+                      </div>
+                      {it.halfAndHalf && (
+                        <div className="text-[11px] text-zinc-500">
+                          • 1/2 {it.halfAndHalf.firstHalfName} + 1/2 {it.halfAndHalf.secondHalfName}
+                        </div>
+                      )}
+                      {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
+                        <div className="space-y-0.5">
+                          {it.subOptions.map((s, sIdx) => (
+                            <div key={sIdx} className="text-[11px] text-zinc-500">
+                              • <span className="font-medium">{String(s.groupName || 'Opción').replace(/:+$/, '')}:</span>{' '}
+                              {s.choiceName}
+                              {s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {Array.isArray(it.extras) && it.extras.length > 0 && (
+                        <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                          + Extras: {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
+                        </div>
+                      )}
+                      {it.notes && (
+                        <div className="text-[11px] italic text-zinc-500">
+                          Nota: {it.notes}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-bold text-zinc-900 dark:text-white shrink-0 tabular-nums">
+                      S/ {Number(it.totalPrice ?? Number(it.unitPrice || 0) * Number(it.quantity || 1)).toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Totales */}
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 space-y-1 text-xs">
+                <div className="flex justify-between text-zinc-500">
+                  <span>Subtotal</span>
+                  <span>S/ {Number(inspectedInboxOrder.subtotal || 0).toFixed(2)}</span>
+                </div>
+                {Number(inspectedInboxOrder.deliveryFee || 0) > 0 && (
+                  <div className="flex justify-between text-zinc-500">
+                    <span>Delivery</span>
+                    <span>S/ {Number(inspectedInboxOrder.deliveryFee).toFixed(2)}</span>
+                  </div>
+                )}
+                {Number(inspectedInboxOrder.discount || 0) > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <span>Descuento</span>
+                    <span>- S/ {Number(inspectedInboxOrder.discount).toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-black text-zinc-900 dark:text-white pt-1 border-t border-zinc-200 dark:border-zinc-700">
+                  <span>Total</span>
+                  <span>S/ {Number(inspectedInboxOrder.total || 0).toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2">
+              {inspectedInboxOrder.paymentStatus !== 'pagado' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    markOrderPaid(inspectedInboxOrder.id);
+                    setInspectedInboxOrder({ ...inspectedInboxOrder, paymentStatus: 'pagado' });
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                >
+                  Marcar Pagado
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInspectedInboxOrder(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
