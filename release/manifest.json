@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208034834",
-  "builtAt": "2026-12-08T03:48:34.270Z",
-  "commitSha": "1e04c2a",
-  "message": "fix(octuvia): release 20261208034419 - tolerar reintentos de webhook con timestamp antiguo, diagnostico claro de firma y API Key rechazada",
+  "buildId": "20261208040348",
+  "builtAt": "2026-12-08T04:03:48.307Z",
+  "commitSha": "53bcd93",
+  "message": "fix(whatsapp-bot): release 20261208034834 - respaldo seguro si el flujo falla, registrar pausa por asesor y no tomar preguntas como direccion",
   "totalFiles": 143,
   "files": [
     {
