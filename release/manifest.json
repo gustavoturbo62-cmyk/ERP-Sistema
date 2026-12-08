@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208040348",
-  "builtAt": "2026-12-08T04:03:48.307Z",
-  "commitSha": "53bcd93",
-  "message": "fix(whatsapp-bot): release 20261208034834 - respaldo seguro si el flujo falla, registrar pausa por asesor y no tomar preguntas como direccion",
+  "buildId": "20261208040443",
+  "builtAt": "2026-12-08T04:04:43.614Z",
+  "commitSha": "02b7406",
+  "message": "fix(octuvia): release - mensaje correcto cuando la conexion WhatsApp de Octuvia rechaza el service key",
   "totalFiles": 143,
   "files": [
     {
@@ -712,8 +712,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "bb17fd3393941d20e12a5c4dccf9e53114f7c057a3a9d95f7cd55254266b8562",
-      "size": 281617
+      "sha256": "2aaffb344f7c6bad24225e88ab18ee5fb757bfe6737146321f2b20870dcbb88e",
+      "size": 281852
     },
     {
       "path": "sw.js",

@@ -854,7 +854,9 @@ async function sendOctuviaPayload(creds, payload) {
     return {
       ok: false,
       simulated: false,
-      error: isAuthError
+      error: /service key/i.test(rawErr)
+        ? `Octuvia no pudo enviar con la conexión de WhatsApp (${rawErr}). En Octuvia → WhatsApp pulsa "Reconectar"; luego en el ERP pulsa "Probar y Cargar Números" y "Guardar y Sincronizar".`
+        : isAuthError
         ? `API Key de Octuvia rechazada (${rawErr}). Genera una nueva API Key en el panel de Octuvia, pégala en Conexiones API y pulsa Guardar y Sincronizar.`
         : rawErr,
       raw: data,
