@@ -237,6 +237,7 @@ function diskStoragePlugin(): Plugin {
                     state,
                     paid: state === 'paid',
                     paymentCode: j.payment_code ? String(j.payment_code) : null,
+                    qr: j.qr ? String(j.qr) : null,
                     amountCents: Number(j.amount || 0),
                     environment: env,
                   })

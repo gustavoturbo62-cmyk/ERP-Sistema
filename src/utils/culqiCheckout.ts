@@ -35,7 +35,7 @@ declare global {
       open: () => void;
       close: () => void;
       token?: { id: string; email?: string; type?: string };
-      order?: { id: string; payment_code?: string };
+      order?: { id: string; payment_code?: string; qr?: string };
       error?: { user_message?: string; merchant_message?: string };
     };
     culqi?: () => void;
@@ -248,6 +248,7 @@ export interface CulqiCheckoutParams {
 function waitForCulqiOrderPayment(opts: {
   orderId: string;
   paymentCode?: string;
+  qrString?: string;
   amountSoles: number;
   accentColor?: string;
   checkEndpoint: string;
@@ -369,6 +370,39 @@ function waitForCulqiOrderPayment(opts: {
     card.appendChild(spinnerWrap);
     card.appendChild(titleEl);
     card.appendChild(statusEl);
+
+    // Si la orden trae cadena QR interoperable, renderizarla como imagen QR escaneable
+    if (opts.qrString) {
+      const qrBox = document.createElement('div');
+      Object.assign(qrBox.style, {
+        marginTop: '14px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: '6px',
+      });
+      const qrImg = document.createElement('img');
+      qrImg.alt = 'Código QR de pago Culqi';
+      Object.assign(qrImg.style, {
+        width: '188px',
+        height: '188px',
+        borderRadius: '14px',
+        background: '#ffffff',
+        padding: '8px',
+        border: '1px solid #e4e4e7',
+      });
+      qrBox.appendChild(qrImg);
+      card.appendChild(qrBox);
+
+      import('qrcode')
+        .then(QRCode => QRCode.toDataURL(opts.qrString!, { width: 220, margin: 1 }))
+        .then(dataUrl => {
+          qrImg.src = dataUrl;
+        })
+        .catch(() => {
+          qrBox.remove();
+        });
+    }
 
     if (opts.paymentCode) {
       const codeBox = document.createElement('div');
@@ -720,12 +754,19 @@ export async function openClassicCulqiCheckout(
     let settled = false;
     let frameSeen = false;
     let closeWatcher: number | null = null;
+    let bgOrderPollTimer: number | null = null;
+    let activeOrderWaiting: { orderId: string; paymentCode?: string; qrString?: string } | null = null;
+
     const finish = (result: CulqiCheckoutResult) => {
       if (settled) return;
       settled = true;
       if (closeWatcher !== null) {
         window.clearInterval(closeWatcher);
         closeWatcher = null;
+      }
+      if (bgOrderPollTimer !== null) {
+        window.clearInterval(bgOrderPollTimer);
+        bgOrderPollTimer = null;
       }
       resolve(result);
     };
@@ -813,24 +854,75 @@ export async function openClassicCulqiCheckout(
       }
 
       if (culqi.order) {
-        if (closeWatcher !== null) {
-          window.clearInterval(closeWatcher);
-          closeWatcher = null;
-        }
+        // IMPORTANTE: NO llamar a culqi.close() aquí.
+        // Culqi Checkout v4 muestra el código QR interoperable (Plin, Yape, BBVA, etc.)
+        // DENTRO de su propio iframe justo cuando dispara `culqi.order`.
+        // Dejamos el QR visible y verificamos el pago en segundo plano cada 3 segundos.
         const orderId = culqi.order.id;
         const paymentCode = culqi.order.payment_code || culqiOrderPaymentCode;
-        culqi.close();
+        const qrString = culqi.order.qr || undefined;
+        activeOrderWaiting = { orderId, paymentCode, qrString };
 
-        // Confirmar que la orden QR / Billetera realmente pasó a estado `paid` antes de emitir el pedido
         const checkEndpoint = params.config.backendOrderEndpoint?.trim() || '/api/culqi-pay.php';
-        const verified = await waitForCulqiOrderPayment({
-          orderId,
-          paymentCode,
-          amountSoles: params.amountSoles,
-          accentColor: params.accentColor,
-          checkEndpoint,
-        });
-        finish(verified);
+        let checkingBg = false;
+
+        const pollOrderInBackground = async () => {
+          if (settled || checkingBg) return;
+          checkingBg = true;
+          try {
+            const resp = await fetch(checkEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ mode: 'check_order', orderId }),
+            });
+            const ct = resp.headers.get('content-type') || '';
+            const data = ct.includes('application/json') ? await resp.json() : null;
+            if (data?.ok) {
+              if (data.qr && activeOrderWaiting && !activeOrderWaiting.qrString) {
+                activeOrderWaiting.qrString = String(data.qr);
+              }
+              if (data.paymentCode && activeOrderWaiting && !activeOrderWaiting.paymentCode) {
+                activeOrderWaiting.paymentCode = String(data.paymentCode);
+              }
+              if (data.paid || data.state === 'paid') {
+                try {
+                  culqi.close();
+                } catch {
+                  /* noop */
+                }
+                finish({
+                  ok: true,
+                  referenceId: orderId,
+                  methodUsed: 'billetera',
+                  alreadyCharged: true,
+                });
+                return;
+              }
+              if (data.state === 'expired' || data.state === 'deleted') {
+                try {
+                  culqi.close();
+                } catch {
+                  /* noop */
+                }
+                finish({
+                  ok: false,
+                  errorMessage: 'El código QR expiró antes de confirmarse. Intenta nuevamente.',
+                });
+              }
+            }
+          } catch {
+            // Reintentar en el siguiente tick
+          } finally {
+            checkingBg = false;
+          }
+        };
+
+        if (bgOrderPollTimer !== null) {
+          window.clearInterval(bgOrderPollTimer);
+        }
+        bgOrderPollTimer = window.setInterval(() => {
+          void pollOrderInBackground();
+        }, 3000);
         return;
       }
 
@@ -936,6 +1028,30 @@ export async function openClassicCulqiCheckout(
       if (isVisible) {
         frameSeen = true;
       } else if (frameSeen && Date.now() - openedAt > 1200) {
+        if (activeOrderWaiting) {
+          // El cliente cerró la ventana de Culqi después de generar el QR (p. ej. tras escanear o copiar el CIP).
+          // Mostrar nuestro modal con el QR + CIP y verificación en vivo hasta confirmar o cancelar.
+          const pending = activeOrderWaiting;
+          activeOrderWaiting = null;
+          if (closeWatcher !== null) {
+            window.clearInterval(closeWatcher);
+            closeWatcher = null;
+          }
+          if (bgOrderPollTimer !== null) {
+            window.clearInterval(bgOrderPollTimer);
+            bgOrderPollTimer = null;
+          }
+          const checkEndpoint = params.config.backendOrderEndpoint?.trim() || '/api/culqi-pay.php';
+          waitForCulqiOrderPayment({
+            orderId: pending.orderId,
+            paymentCode: pending.paymentCode,
+            qrString: pending.qrString,
+            amountSoles: params.amountSoles,
+            accentColor: params.accentColor,
+            checkEndpoint,
+          }).then(finish);
+          return;
+        }
         finish({ ok: false, errorMessage: 'Ventana de pago cerrada por el usuario.' });
       }
     }, 600);

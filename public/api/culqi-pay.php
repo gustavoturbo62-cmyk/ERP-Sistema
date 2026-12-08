@@ -794,6 +794,7 @@ if (($payload['mode'] ?? '') === 'check_order') {
         'state'       => $state,
         'paid'        => $isPaid,
         'paymentCode' => isset($respJson['payment_code']) ? (string)$respJson['payment_code'] : null,
+        'qr'          => isset($respJson['qr']) ? (string)$respJson['qr'] : null,
         'amountCents' => $amountCents,
         'environment' => $env,
     ]);
