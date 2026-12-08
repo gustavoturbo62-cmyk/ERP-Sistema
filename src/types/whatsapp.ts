@@ -227,6 +227,12 @@ export interface WhatsAppAiAgentConfig {
   enablePaymentVoucherVision: boolean;
   autoHandoffOnComplaint: boolean;
   maxHistoryTurns: number;
+  /** Ventana de agrupación de ráfagas en ms (por defecto 2800ms) */
+  debounceMs?: number;
+  /** Activa el filtro anti-parafraseo en salida (por defecto true) */
+  antiParaphraseEnabled?: boolean;
+  /** Horas tras las cuales un carrito inactivo se considera antiguo (por defecto 6h) */
+  staleCartHours?: number;
   knowledgeBase: WhatsAppKnowledgeEntry[];
 }
 

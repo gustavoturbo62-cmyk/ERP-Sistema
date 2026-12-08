@@ -34,7 +34,6 @@ import {
 } from '../../utils/serverUrl';
 import {
   consumePendingNativeConversation,
-  startNativeInboxRealtime,
   stopNativeInboxRealtime,
 } from '../../utils/inboxNativeBridge';
 import inboxAppIcon from '../../assets/inbox-app-icon.png';
@@ -346,10 +345,9 @@ export const InboxAppView: React.FC = () => {
 
   const canAccessInbox = hasPermission('inbox:view');
 
-  // Iniciar servicio nativo de notificaciones en tiempo real y en segundo plano al estar autenticado
+  // Consumir conversación pendiente al abrir la app desde una notificación nativa
   useEffect(() => {
     if (isAuthenticated && canAccessInbox) {
-      void startNativeInboxRealtime();
       void consumePendingNativeConversation();
     }
   }, [isAuthenticated, canAccessInbox]);

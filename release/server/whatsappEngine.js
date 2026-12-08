@@ -7,6 +7,124 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { runAiAgentTurn, runAiCoachTurn } = require('./whatsappAiAgent');
+const {
+  isParaphrasedDuplicateReply,
+  isNonActionableAck,
+  sanitizeWhatsAppReply,
+  InboundDeduplicator,
+  ConversationTurnCoordinator,
+} = require('./whatsappBotStability');
+
+const inboundMessageDedup = new InboundDeduplicator({ maxEntries: 5000, ttlMs: 24 * 60 * 60 * 1000 });
+const turnCoordinator = new ConversationTurnCoordinator({ debounceMs: 2800 });
+
+function getEffectiveDebounceMs() {
+  const raw = state?.config?.aiAgent?.debounceMs;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(8000, Math.round(raw)));
+  }
+  return 2800;
+}
+
+function isAntiParaphraseEnabled() {
+  return state?.config?.aiAgent?.antiParaphraseEnabled !== false;
+}
+
+function isRecentActiveConversation(conv) {
+  const msgs = Array.isArray(conv?.messages) ? conv.messages : [];
+  if (msgs.length < 2) return false;
+  const prev = msgs[msgs.length - 2];
+  const ts = Date.parse(prev?.timestamp || '');
+  return Number.isFinite(ts) && Date.now() - ts <= 30 * 60 * 1000;
+}
+
+function buildSmartAiErrorFallback(conv) {
+  if (isRecentActiveConversation(conv)) {
+    return {
+      text: 'Dame un segundito que el sistema se puso un poco lento 🙏 ¿Me confirmas eso último por favor?',
+      interactiveType: 'text',
+      options: [],
+    };
+  }
+  const fallbackNode =
+    (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) ||
+    (state.config?.flowNodes || []).find((n) => n.enabled) ||
+    null;
+  if (!fallbackNode) return null;
+  const fbStoreUrl = state.config?.storefrontBaseUrl || '';
+  const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
+  const interp = (s) =>
+    String(s || '')
+      .replace(/\{\{marca\}\}/gi, fbBrand)
+      .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
+      .replace(/\{\{link_tienda\}\}/gi, fbStoreUrl);
+  const fbType = fallbackNode.interactionType || 'buttons';
+  const wantsOptions = fbType === 'buttons' || fbType === 'list';
+  return {
+    text: interp(fallbackNode.messageBody),
+    interactiveType: fbType,
+    headerText: fallbackNode.headerText,
+    footerText: fallbackNode.footerText,
+    listButtonText: fallbackNode.listButtonText,
+    ctaLabel: fallbackNode.ctaLabel || (fbType === 'cta_url' ? 'Ver tienda' : undefined),
+    ctaUrl: fallbackNode.ctaUrl ? interp(fallbackNode.ctaUrl) : fbType === 'cta_url' ? fbStoreUrl : undefined,
+    carouselCards: fallbackNode.carouselCards,
+    flowMeta: fallbackNode.flowMeta,
+    callMeta: fallbackNode.callMeta,
+    productMeta: fallbackNode.productMeta,
+    catalogMeta: fallbackNode.catalogMeta,
+    options: wantsOptions
+      ? (fallbackNode.options || []).map((o) => ({
+          id: `node:${o.nextNodeId}`,
+          label: o.label,
+          description: o.description,
+        }))
+      : [],
+  };
+}
+
+function mergeBatchedIncomingItems(items) {
+  const list = Array.isArray(items) ? items : [];
+  const mergedTexts = list
+    .map((it) => String(it?.userText || '').trim())
+    .filter(Boolean);
+  const last = list[list.length - 1] || {};
+  const lastWithButton = [...list].reverse().find((it) => it?.buttonId);
+  const lastWithLocation = [...list].reverse().find((it) => it?.incomingLocation);
+  const lastWithMedia = [...list].reverse().find((it) => it?.mediaType && (it?.incomingMediaId || it?.mediaUrl));
+  const lastWithContact = [...list].reverse().find((it) => it?.capturedContact);
+  return {
+    userText: mergedTexts.join('\n'),
+    buttonId: lastWithButton?.buttonId || '',
+    incomingLocation: lastWithLocation?.incomingLocation || null,
+    mediaType: lastWithMedia?.mediaType || last.mediaType || null,
+    mediaUrl: lastWithMedia?.mediaUrl || last.mediaUrl || null,
+    incomingMediaId: lastWithMedia?.incomingMediaId || last.incomingMediaId || '',
+    content: lastWithMedia?.content || last.content || {},
+    capturedContact: lastWithContact?.capturedContact || null,
+    isSticker: Boolean(last.isSticker) && mergedTexts.length === 0 && !lastWithMedia,
+  };
+}
+
+function markMetaMessageAsRead(creds, messageId) {
+  if (!creds || !messageId || isOctuvia(creds) || is360Dialog(creds)) return;
+  if (!creds.phoneNumberId || !creds.accessToken) return;
+  const apiVer = creds.apiVersion || 'v22.0';
+  const url = `https://graph.facebook.com/${apiVer}/${creds.phoneNumberId}/messages`;
+  void fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${creds.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      status: 'read',
+      message_id: messageId,
+    }),
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
+}
 
 const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const OCTUVIA_MEDIA_DIR = path.join(__dirname, 'whatsapp_media');
@@ -2875,6 +2993,9 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
       }
 
       for (const msg of messages) {
+        if (msg.id && inboundMessageDedup.hasOrMark(`meta:${msg.id}`)) {
+          continue;
+        }
         const matchedContact = contacts.find((c) => {
           const cWa = normalizePhone(c.wa_id);
           const cUid = normalizePhone(c.user_id);
@@ -2990,10 +3111,17 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           conv.phoneNumberId = incomingPhoneNumberId;
         }
 
+        if (msg.id && conv.messages.some((m) => m.id === msg.id)) {
+          continue;
+        }
+
         conv.customerName = profileName;
         conv.lastMessageAt = nowIso;
         conv.lastCustomerMessageAt = nowIso;
-        conv.unreadCount = (conv.unreadCount || 0) + 1;
+        if (obj.id && conv.messages.some((m) => m.id === obj.id)) {
+      return;
+    }
+    conv.unreadCount = (conv.unreadCount || 0) + 1;
         conv.messages.push({
           id: msg.id || `in_${Date.now()}`,
           sender: 'customer',
@@ -3010,6 +3138,19 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
         }
 
+        // Persistir, emitir al Inbox SSE y marcar leído de inmediato antes de esperar la ventana de agrupación
+        persistState();
+        if (typeof broadcastSseEvent === 'function') {
+          broadcastSseEvent({
+            action: 'whatsapp_message',
+            branchId: conv.branchId || 'all',
+            conversation: conv,
+          });
+        }
+        if (msg.id) {
+          markMetaMessageAsRead(creds, msg.id);
+        }
+
         // Verificar si la pausa humana expiró
         if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
           conv.controlMode = 'bot';
@@ -3018,212 +3159,279 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
 
         // Auto-respuesta del chatbot (respeta esquema 24/7, 24/6 o horario personalizado)
         if (conv.controlMode === 'bot') {
-          const decision = evaluateAutoReplySchedule(state.config, conv);
-          let reply = null;
-          if (decision.action === 'bot_flow') {
-            const aiCfg = (state.config && state.config.aiAgent) || {};
-            const wantsMultimodalAi =
-              aiCfg.enabled &&
-              (incomingLocation ||
-                (mediaType === 'audio' && aiCfg.enableVoiceNotes && incomingMediaId) ||
-                (mediaType === 'image' && aiCfg.enablePaymentVoucherVision && incomingMediaId));
-
-            const flowReply = wantsMultimodalAi
-              ? { useAiAgent: true, nodeInstruction: '' }
-              : safeBuildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
-            if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
-              flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
-            }
-
-            if (flowReply && flowReply.useAiAgent) {
-              let mediaData = null;
-              if (incomingMediaId && (mediaType === 'audio' || mediaType === 'image')) {
-                mediaData = await downloadMediaAsBase64(creds, incomingMediaId);
-              }
-              try {
-                const aiRes = await runAiAgentTurn({
-                  conv,
-                  userText,
-                  mediaData,
-                  location: incomingLocation,
-                  state,
-                  nodeInstruction: flowReply.nodeInstruction || '',
-                  onOrderCreated: (newOrder) => {
-                    if (typeof broadcastSseEvent === 'function') {
-                      broadcastSseEvent({
-                        action: 'whatsapp_order_created',
-                        branchId: newOrder.tenantId || 'all',
-                        order: newOrder,
-                      });
-                    }
-                  },
-                  onInvoiceEmitted: (invoiceRecord) => {
-                    if (typeof broadcastSseEvent === 'function') {
-                      broadcastSseEvent({
-                        action: 'facturalo_invoice_emitted',
-                        branchId: invoiceRecord.tenantId || 'all',
-                        invoice: invoiceRecord,
-                      });
-                    }
-                    const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
-                    if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
-                      void sendMediaMessage(creds, conv.customerPhone, {
-                        mediaType: 'document',
-                        mediaUrl: pdfLink,
-                        mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
-                        caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
-                      }).catch(() => {});
-                    }
-                  },
-                  onCustomerAccountCreated: (account) => {
-                    persistState();
-                    if (typeof broadcastSseEvent === 'function') {
-                      broadcastSseEvent({
-                        action: 'whatsapp_customer_created',
-                        branchId: conv.branchId || 'all',
-                        account,
-                      });
-                    }
-                  },
-                });
-                if (aiRes.ok && aiRes.replyText) {
-                  const ir = aiRes.interactiveReply || null;
-                  reply = {
-                    text: aiRes.replyText,
-                    interactiveType: (ir && ir.interactiveType) || 'text',
-                    options: (ir && Array.isArray(ir.options) ? ir.options : []),
-                    ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
-                    ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
-                    ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
-                    ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
-                    ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
-                  };
-                }
-              } catch (aiErr) {
-                console.warn('[WhatsAppAiAgent] Fallback por error Gemini:', aiErr.message);
-              }
-              if (!reply) {
-                // Respaldo seguro al nodo bienvenida (o primer nodo activo) si Gemini falla o falta API key
-                const fallbackNode =
-                  (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) ||
-                  (state.config?.flowNodes || []).find((n) => n.enabled) ||
-                  null;
-                const fbStoreUrl = state.config?.storefrontBaseUrl || '';
-                const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
-                const interp = (s) =>
-                  String(s || '')
-                    .replace(/\{\{marca\}\}/gi, fbBrand)
-                    .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
-                    .replace(/\{\{link_tienda\}\}/gi, fbStoreUrl);
-                if (fallbackNode) {
-                  const fbType = fallbackNode.interactionType || 'buttons';
-                  const wantsOptions = fbType === 'buttons' || fbType === 'list';
-                  reply = {
-                    text: interp(fallbackNode.messageBody),
-                    interactiveType: fbType,
-                    headerText: fallbackNode.headerText,
-                    footerText: fallbackNode.footerText,
-                    listButtonText: fallbackNode.listButtonText,
-                    ctaLabel: fallbackNode.ctaLabel || (fbType === 'cta_url' ? 'Ver tienda' : undefined),
-                    ctaUrl: fallbackNode.ctaUrl ? interp(fallbackNode.ctaUrl) : fbType === 'cta_url' ? fbStoreUrl : undefined,
-                    carouselCards: fallbackNode.carouselCards,
-                    flowMeta: fallbackNode.flowMeta,
-                    callMeta: fallbackNode.callMeta,
-                    productMeta: fallbackNode.productMeta,
-                    catalogMeta: fallbackNode.catalogMeta,
-                    options: wantsOptions
-                      ? (fallbackNode.options || []).map((o) => ({
-                          id: `node:${o.nextNodeId}`,
-                          label: o.label,
-                          description: o.description,
-                        }))
-                      : [],
-                  };
-                }
-              }
-            } else {
-              reply = flowReply;
-            }
-          } else if (decision.action === 'away_reply') {
-            conv.lastOffHoursReplyAt = decision.stampIso;
-            reply = {
-              text: decision.replyText,
-              interactiveType: 'text',
-              options: [],
-            };
-          }
-
-          if (reply) {
-            let sendRes;
-            try {
-              sendRes = await sendInteractiveOrText(
-                creds,
-                fromPhone,
-                reply.text,
-                reply.interactiveType,
-                reply.options,
-                null,
-                {
-                  ctaUrl: reply.ctaUrl,
-                  ctaLabel: reply.ctaLabel,
-                  headerText: reply.headerText,
-                  footerText: reply.footerText,
-                  carouselCards: reply.carouselCards,
-                  flowMeta: reply.flowMeta,
-                  locationMode: reply.locationMode,
-                  location: reply.location,
-                  contactCard: reply.contactCard,
-                  callMeta: reply.callMeta,
-                  productMeta: reply.productMeta,
-                  catalogMeta: reply.catalogMeta,
-                }
-              );
-            } catch (sendErr) {
-              sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta del flujo' };
-            }
-
-            conv.messages.push({
-              id: sendRes.messageId || `bot_${Date.now()}`,
-              sender: 'bot',
-              text: reply.text,
-              timestamp: new Date().toISOString(),
-              status: sendRes.ok ? 'sent' : 'failed',
-              ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
-              interactiveType: reply.interactiveType,
-              headerText: reply.headerText,
-              footerText: reply.footerText,
-              listButtonText: reply.listButtonText,
-              buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
-              ctaUrl: reply.ctaUrl,
-              ctaLabel: reply.ctaLabel,
-              carouselCards: reply.carouselCards,
-              flowMeta: reply.flowMeta,
-              location: reply.location,
-              contactCard: reply.contactCard,
-              callMeta: reply.callMeta,
-              productMeta: reply.productMeta,
-              catalogMeta: reply.catalogMeta,
-            });
-
+          const isStickerMsg = msg.type === 'sticker';
+          if (
+            isNonActionableAck({
+              userText,
+              buttonId,
+              mediaType,
+              isSticker: isStickerMsg,
+              location: incomingLocation,
+              conv,
+            })
+          ) {
             appendLog({
               direction: 'outbound',
-              channelType: 'chatbot_flow',
+              channelType: 'bot_guard',
               branchId: conv.branchId || 'central',
               toPhone: fromPhone,
-              summary: reply.text.slice(0, 120),
-              status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
-              errorMessage: sendRes.ok ? undefined : sendRes.error,
+              summary: `Silenciado (acuse corto / sticker): "${String(userText || '[sticker]').slice(0, 60)}"`,
+              status: 'received',
             });
+            persistState();
+            continue;
           }
-        }
 
-        persistState();
-        if (typeof broadcastSseEvent === 'function') {
-          broadcastSseEvent({
-            action: 'whatsapp_message',
-            branchId: conv.branchId || 'all',
-            conversation: conv,
-          });
+          turnCoordinator.enqueue(
+            convKey,
+            {
+              userText,
+              buttonId,
+              mediaType,
+              mediaUrl,
+              incomingMediaId,
+              incomingLocation,
+              capturedContact,
+              isSticker: isStickerMsg,
+            },
+            async ({ items, isCurrent }) => {
+              if (!isCurrent() || conv.controlMode !== 'bot') return;
+              const batch = mergeBatchedIncomingItems(items);
+              const decision = evaluateAutoReplySchedule(state.config, conv);
+              let reply = null;
+              let stateMutated = false;
+
+              if (decision.action === 'bot_flow') {
+                const aiCfg = (state.config && state.config.aiAgent) || {};
+                const wantsMultimodalAi =
+                  aiCfg.enabled &&
+                  (batch.incomingLocation ||
+                    (batch.mediaType === 'audio' && aiCfg.enableVoiceNotes && batch.incomingMediaId) ||
+                    (batch.mediaType === 'image' && aiCfg.enablePaymentVoucherVision && batch.incomingMediaId));
+
+                const flowReply = wantsMultimodalAi
+                  ? { useAiAgent: true, nodeInstruction: '' }
+                  : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+                if (batch.capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
+                  flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${batch.capturedContact.sharedPhone}).\n\n${flowReply.text}`;
+                }
+
+                if (flowReply && flowReply.useAiAgent) {
+                  let mediaData = null;
+                  if (batch.incomingMediaId && (batch.mediaType === 'audio' || batch.mediaType === 'image')) {
+                    mediaData = await downloadMediaAsBase64(creds, batch.incomingMediaId);
+                  }
+                  const invokeAi = () =>
+                    runAiAgentTurn({
+                      conv,
+                      userText: batch.userText,
+                      mediaData,
+                      location: batch.incomingLocation,
+                      state,
+                      nodeInstruction: flowReply.nodeInstruction || '',
+                      onOrderCreated: (newOrder) => {
+                        if (typeof broadcastSseEvent === 'function') {
+                          broadcastSseEvent({
+                            action: 'whatsapp_order_created',
+                            branchId: newOrder.tenantId || 'all',
+                            order: newOrder,
+                          });
+                        }
+                      },
+                      onInvoiceEmitted: (invoiceRecord) => {
+                        if (typeof broadcastSseEvent === 'function') {
+                          broadcastSseEvent({
+                            action: 'facturalo_invoice_emitted',
+                            branchId: invoiceRecord.tenantId || 'all',
+                            invoice: invoiceRecord,
+                          });
+                        }
+                        const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
+                        if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
+                          void sendMediaMessage(creds, conv.customerPhone, {
+                            mediaType: 'document',
+                            mediaUrl: pdfLink,
+                            mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
+                            caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
+                          }).catch(() => {});
+                        }
+                      },
+                      onCustomerAccountCreated: (account) => {
+                        persistState();
+                        if (typeof broadcastSseEvent === 'function') {
+                          broadcastSseEvent({
+                            action: 'whatsapp_customer_created',
+                            branchId: conv.branchId || 'all',
+                            account,
+                          });
+                        }
+                      },
+                    });
+
+                  let aiRes = null;
+                  try {
+                    aiRes = await invokeAi();
+                  } catch (aiErr) {
+                    console.warn('[WhatsAppAiAgent] Reintentando tras error Gemini:', aiErr.message);
+                    if (isCurrent() && conv.controlMode === 'bot') {
+                      await new Promise((r) => setTimeout(r, 600));
+                      try {
+                        aiRes = await invokeAi();
+                      } catch (retryErr) {
+                        console.warn('[WhatsAppAiAgent] Fallback por error Gemini:', retryErr.message);
+                      }
+                    }
+                  }
+
+                  if (!isCurrent() || conv.controlMode !== 'bot') {
+                    appendLog({
+                      direction: 'outbound',
+                      channelType: 'bot_guard',
+                      branchId: conv.branchId || 'central',
+                      toPhone: fromPhone,
+                      summary: 'Respuesta descartada: llegó un nuevo mensaje o intervino un asesor',
+                      status: 'received',
+                    });
+                    persistState();
+                    return;
+                  }
+
+                  if (aiRes && aiRes.ok && aiRes.noReply) {
+                    appendLog({
+                      direction: 'outbound',
+                      channelType: 'bot_guard',
+                      branchId: conv.branchId || 'central',
+                      toPhone: fromPhone,
+                      summary: 'Silenciado por IA ([NO_REPLY] en cierre conversacional)',
+                      status: 'received',
+                    });
+                    persistState();
+                    return;
+                  }
+
+                  if (aiRes && aiRes.ok && aiRes.replyText) {
+                    stateMutated = Boolean(aiRes.stateMutated);
+                    const ir = aiRes.interactiveReply || null;
+                    reply = {
+                      text: aiRes.replyText,
+                      interactiveType: (ir && ir.interactiveType) || 'text',
+                      options: ir && Array.isArray(ir.options) ? ir.options : [],
+                      ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
+                      ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
+                      ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
+                      ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
+                      ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
+                    };
+                  }
+                  if (!reply) {
+                    reply = buildSmartAiErrorFallback(conv);
+                  }
+                } else {
+                  reply = flowReply;
+                }
+              } else if (decision.action === 'away_reply') {
+                conv.lastOffHoursReplyAt = decision.stampIso;
+                reply = {
+                  text: decision.replyText,
+                  interactiveType: 'text',
+                  options: [],
+                };
+              }
+
+              if (!reply || !isCurrent() || conv.controlMode !== 'bot') return;
+
+              reply.text = sanitizeWhatsAppReply(reply.text);
+              if (isAntiParaphraseEnabled()) {
+                const dupCheck = isParaphrasedDuplicateReply(reply.text, conv, { stateMutated });
+                if (dupCheck.blocked) {
+                  appendLog({
+                    direction: 'outbound',
+                    channelType: 'bot_guard',
+                    branchId: conv.branchId || 'central',
+                    toPhone: fromPhone,
+                    summary: `Bloqueado por anti-parafraseo (${dupCheck.reason}, similitud ${Math.round(dupCheck.score * 100)}%)`,
+                    status: 'received',
+                  });
+                  persistState();
+                  return;
+                }
+              }
+
+              let sendRes;
+              try {
+                sendRes = await sendInteractiveOrText(
+                  creds,
+                  fromPhone,
+                  reply.text,
+                  reply.interactiveType,
+                  reply.options,
+                  null,
+                  {
+                    ctaUrl: reply.ctaUrl,
+                    ctaLabel: reply.ctaLabel,
+                    headerText: reply.headerText,
+                    footerText: reply.footerText,
+                    carouselCards: reply.carouselCards,
+                    flowMeta: reply.flowMeta,
+                    locationMode: reply.locationMode,
+                    location: reply.location,
+                    contactCard: reply.contactCard,
+                    callMeta: reply.callMeta,
+                    productMeta: reply.productMeta,
+                    catalogMeta: reply.catalogMeta,
+                  }
+                );
+              } catch (sendErr) {
+                sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta del flujo' };
+              }
+
+              conv.messages.push({
+                id: sendRes.messageId || `bot_${Date.now()}`,
+                sender: 'bot',
+                text: reply.text,
+                timestamp: new Date().toISOString(),
+                status: sendRes.ok ? 'sent' : 'failed',
+                ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
+                interactiveType: reply.interactiveType,
+                headerText: reply.headerText,
+                footerText: reply.footerText,
+                listButtonText: reply.listButtonText,
+                buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
+                ctaUrl: reply.ctaUrl,
+                ctaLabel: reply.ctaLabel,
+                carouselCards: reply.carouselCards,
+                flowMeta: reply.flowMeta,
+                location: reply.location,
+                contactCard: reply.contactCard,
+                callMeta: reply.callMeta,
+                productMeta: reply.productMeta,
+                catalogMeta: reply.catalogMeta,
+              });
+
+              appendLog({
+                direction: 'outbound',
+                channelType: 'chatbot_flow',
+                branchId: conv.branchId || 'central',
+                toPhone: fromPhone,
+                summary: reply.text.slice(0, 120),
+                status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+                errorMessage: sendRes.ok ? undefined : sendRes.error,
+              });
+
+              persistState();
+              if (typeof broadcastSseEvent === 'function') {
+                broadcastSseEvent({
+                  action: 'whatsapp_message',
+                  branchId: conv.branchId || 'all',
+                  conversation: conv,
+                });
+              }
+            },
+            {
+              immediate: Boolean(buttonId || incomingLocation),
+              debounceMs: getEffectiveDebounceMs(),
+            }
+          );
         }
       }
     }
@@ -3343,7 +3551,10 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
 
       conv.lastMessageAt = nowIso;
       conv.lastCustomerMessageAt = nowIso;
-      conv.unreadCount = (conv.unreadCount || 0) + 1;
+      if (obj.id && conv.messages.some((m) => m.id === obj.id)) {
+      return;
+    }
+    conv.unreadCount = (conv.unreadCount || 0) + 1;
       conv.messages.push({
         id: incomingId,
         sender: 'customer',
@@ -3373,8 +3584,33 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
       }
 
       if (conv.controlMode === 'bot') {
+        if (
+          isNonActionableAck({
+            userText,
+            buttonId,
+            mediaType,
+            isSticker: false,
+            location: null,
+            conv,
+          })
+        ) {
+          appendLog({
+            direction: 'outbound',
+            channelType: 'bot_guard',
+            branchId: conv.branchId || defaultBranchId,
+            toPhone: senderId,
+            summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] Silenciado (acuse corto): "${String(userText || '').slice(0, 60)}"`,
+            status: 'received',
+          });
+          persistState();
+          if (typeof broadcastSseEvent === 'function') {
+            broadcastSseEvent({ action: 'whatsapp_message', branchId: 'all', conversation: conv });
+          }
+          continue;
+        }
         const decision = evaluateAutoReplySchedule(state.config, conv);
         let reply = null;
+        let stateMutated = false;
         if (decision.action === 'bot_flow') {
           const flowReply = safeBuildBotReply(conv, userText, buttonId);
           if (flowReply && flowReply.useAiAgent) {
@@ -3406,7 +3642,17 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
                   }
                 },
               });
-              if (aiRes.ok && aiRes.replyText) {
+              if (aiRes.ok && aiRes.noReply) {
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'bot_guard',
+                  branchId: conv.branchId || defaultBranchId,
+                  toPhone: senderId,
+                  summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] Silenciado por IA ([NO_REPLY])`,
+                  status: 'received',
+                });
+              } else if (aiRes.ok && aiRes.replyText) {
+                stateMutated = Boolean(aiRes.stateMutated);
                 reply = { text: aiRes.replyText, interactiveType: 'text', options: [] };
               }
             } catch (aiErr) {
@@ -3421,24 +3667,39 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
         }
 
         if (reply && reply.text) {
-          const sendRes = await sendMetaSocialMessage(channel, senderId, { text: reply.text });
-          conv.messages.push({
-            id: sendRes.messageId || `bot_${channel}_${Date.now()}`,
-            sender: 'bot',
-            text: reply.text,
-            timestamp: new Date().toISOString(),
-            status: sendRes.ok ? 'sent' : 'failed',
-            errorMessage: sendRes.ok ? undefined : sendRes.error,
-          });
-          appendLog({
-            direction: 'outbound',
-            channelType: 'chatbot_flow',
-            branchId: conv.branchId || defaultBranchId,
-            toPhone: senderId,
-            summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ${reply.text.slice(0, 100)}`,
-            status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
-            errorMessage: sendRes.ok ? undefined : sendRes.error,
-          });
+          reply.text = sanitizeWhatsAppReply(reply.text);
+          const dupCheck = isAntiParaphraseEnabled()
+            ? isParaphrasedDuplicateReply(reply.text, conv, { stateMutated })
+            : { blocked: false, score: 0 };
+          if (dupCheck.blocked) {
+            appendLog({
+              direction: 'outbound',
+              channelType: 'bot_guard',
+              branchId: conv.branchId || defaultBranchId,
+              toPhone: senderId,
+              summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] Bloqueado por anti-parafraseo (${Math.round(dupCheck.score * 100)}%)`,
+              status: 'received',
+            });
+          } else {
+            const sendRes = await sendMetaSocialMessage(channel, senderId, { text: reply.text });
+            conv.messages.push({
+              id: sendRes.messageId || `bot_${channel}_${Date.now()}`,
+              sender: 'bot',
+              text: reply.text,
+              timestamp: new Date().toISOString(),
+              status: sendRes.ok ? 'sent' : 'failed',
+              errorMessage: sendRes.ok ? undefined : sendRes.error,
+            });
+            appendLog({
+              direction: 'outbound',
+              channelType: 'chatbot_flow',
+              branchId: conv.branchId || defaultBranchId,
+              toPhone: senderId,
+              summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ${reply.text.slice(0, 100)}`,
+              status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+              errorMessage: sendRes.ok ? undefined : sendRes.error,
+            });
+          }
         }
       }
 
@@ -4203,6 +4464,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             ? ''
             : `[${obj.type || 'mensaje'}]`);
       conv.controlMode = 'human';
+      turnCoordinator.cancelConversation(convKey);
       const handoffMins = Number(state.config?.humanHandoffMinutes ?? 30);
       if (handoffMins > 0) {
         conv.pausedUntil = new Date(Date.now() + handoffMins * 60 * 1000).toISOString();
@@ -4241,6 +4503,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   // Mensaje entrante de cliente
   if (eventType === 'message.received') {
     const obj = event.data?.object || {};
+    if (obj.id && inboundMessageDedup.hasOrMark(`oct:${obj.id}`)) {
+      return;
+    }
     const fromPhone = extractOctuviaContactTarget(obj, 'from');
     if (!fromPhone) return;
     migrateCorruptedBsuidConversation(branchId, fromPhone, obj.conversation_id || null);
@@ -4430,6 +4695,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         conv.nearestBranchInfo = gpsCov;
       }
     }
+    if (obj.id && conv.messages.some((m) => m.id === obj.id)) {
+      return;
+    }
     conv.unreadCount = (conv.unreadCount || 0) + 1;
     conv.messages.push({
       id: obj.id || `oct_in_${Date.now()}`,
@@ -4481,280 +4749,359 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     }
 
     if (conv.controlMode === 'bot' && !options.skipBotReply) {
-      const decision = evaluateAutoReplySchedule(state.config, conv);
-      let reply = null;
-      if (decision.action === 'bot_flow') {
-        const aiCfg = (state.config && state.config.aiAgent) || {};
-        const wantsMultimodalAi =
-          aiCfg.enabled &&
-          ((mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(mediaUrl)) ||
-            (mediaType === 'image' && Boolean(aiCfg.enablePaymentVoucherVision) && Boolean(mediaUrl)));
-
-        if (incomingLocation) {
-          const gpsCov = evaluateGpsAgainstBranches(incomingLocation.lat, incomingLocation.lng);
-          const readableAddr =
-            incomingLocation.address ||
-            incomingLocation.name ||
-            `${incomingLocation.lat.toFixed(5)}, ${incomingLocation.lng.toFixed(5)}`;
-          const isPickupMode = conv.deliveryMode === 'pickup';
-          conv.deliveryAddress = readableAddr;
-          conv.lastGps = { lat: incomingLocation.lat, lng: incomingLocation.lng };
-          conv.pendingStep = null;
-          if (gpsCov) {
-            conv.branchId = gpsCov.branchId;
-            conv.deliveryFee = isPickupMode ? 0 : gpsCov.estimatedFee;
-          }
-          const altLines =
-            gpsCov && Array.isArray(gpsCov.alternatives) && gpsCov.alternatives.length > 0
-              ? `\n📍 *Otras sedes:* ${gpsCov.alternatives.map((a) => `${a.branchName} (${a.km} km)`).join(' · ')}`
-              : '';
-          const covText = gpsCov
-            ? isPickupMode
-              ? `\n🏪 *Local más cercano para recojo:* *${gpsCov.branchName}* (${gpsCov.km} km)${gpsCov.branchAddress ? `\n📌 ${gpsCov.branchAddress}` : ''}${altLines}`
-              : gpsCov.withinCoverage
-                ? `\n✅ *Sucursal sugerida:* *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}${altLines}`
-                : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera del radio habitual de ${gpsCov.maxKm} km). Un asesor puede confirmar cobertura.${altLines}`
-            : '';
-
-          if (Array.isArray(conv.cart) && conv.cart.length > 0) {
-            const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0);
-            const fee = isPickupMode ? 0 : Number(conv.deliveryFee || 0);
-            const total = subtotal + fee;
-            reply = {
-              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n🧾 *Resumen de tu pedido:*\nSubtotal: S/ ${subtotal.toFixed(2)}${fee > 0 ? `\nDelivery: S/ ${fee.toFixed(2)}` : ''}\n💰 *Total: S/ ${total.toFixed(2)}*\n\nToca *Confirmar y Pagar* para generar tu link de pago.`,
-              interactiveType: 'buttons',
-              options: [
-                { id: 'action:finalize_order', label: '✅ Confirmar y Pagar' },
-                { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
-                { id: 'node:order_catalog', label: 'Agregar más' },
-              ],
-            };
-          } else {
-            const personalizedUrl = buildPersonalizedStoreUrl(conv, state.config?.storefrontBaseUrl);
-            reply = {
-              text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\nToca el botón para abrir nuestra *Tienda Online* con tu sucursal y dirección ya cargadas, elegir tus pizzas y pagar con *Tarjeta o Yape/Plin* 🍕🔥.`,
-              interactiveType: 'cta_url',
-              ctaUrl: personalizedUrl,
-              ctaLabel: '🍕 Abrir Tienda',
-              options: [],
-            };
-          }
-        }
-
-        const flowReply = reply
-          ? null
-          : wantsMultimodalAi
-          ? { useAiAgent: true, nodeInstruction: '' }
-          : safeBuildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
-        if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
-          flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
-        }
-
-        if (flowReply && flowReply.useAiAgent) {
-          let mediaData = null;
-          if (mediaUrl && (mediaType === 'audio' || mediaType === 'image')) {
-            const fallbackMime =
-              content[mediaType]?.mime_type ||
-              (mediaType === 'audio' ? 'audio/ogg' : 'image/jpeg');
-            mediaData = await downloadOctuviaMediaAsBase64(creds, mediaUrl, fallbackMime);
-          }
-          try {
-            const aiRes = await runAiAgentTurn({
-              conv,
-              userText,
-              mediaData,
-              location: incomingLocation,
-              state,
-              nodeInstruction: flowReply.nodeInstruction || '',
-              onOrderCreated: (newOrder) => {
-                void persistWhatsAppOrderToPhp(newOrder);
-                if (typeof broadcastSseEvent === 'function') {
-                  broadcastSseEvent({
-                    action: 'whatsapp_order_created',
-                    branchId: newOrder.tenantId || 'all',
-                    order: newOrder,
-                  });
-                }
-              },
-              onInvoiceEmitted: (invoiceRecord) => {
-                if (typeof broadcastSseEvent === 'function') {
-                  broadcastSseEvent({
-                    action: 'facturalo_invoice_emitted',
-                    branchId: invoiceRecord.tenantId || 'all',
-                    invoice: invoiceRecord,
-                  });
-                }
-                const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
-                if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
-                  void sendMediaMessage(creds, conv.customerPhone, {
-                    mediaType: 'document',
-                    mediaUrl: pdfLink,
-                    mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
-                    caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
-                  }).catch(() => {});
-                }
-              },
-              onCustomerAccountCreated: (account) => {
-                persistState();
-                appendLog({
-                  direction: 'inbound',
-                  channelType: 'webhook',
-                  branchId: conv.branchId || branchId,
-                  toPhone: account.phone || conv.customerPhone,
-                  summary: `Cuenta cliente registrada por bot: ${account.fullName}${account.dni ? ` (DNI ${account.dni})` : ''}`,
-                  status: 'received',
-                });
-                if (typeof broadcastSseEvent === 'function') {
-                  broadcastSseEvent({
-                    action: 'whatsapp_customer_created',
-                    branchId: conv.branchId || 'all',
-                    account,
-                  });
-                }
-              },
-            });
-            if (aiRes.ok && aiRes.replyText) {
-              const ir = aiRes.interactiveReply || null;
-              reply = {
-                text: aiRes.replyText,
-                interactiveType: (ir && ir.interactiveType) || 'text',
-                options: (ir && Array.isArray(ir.options) ? ir.options : []),
-                ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
-                ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
-                ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
-                ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
-                ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
-              };
-            }
-          } catch (aiErr) {
-            console.warn('[OctuviaAiAgent] Fallback por error Gemini:', aiErr.message);
-          }
-          if (!reply) {
-            const fallbackNode =
-              (state.config?.flowNodes || []).find((n) => n.type === 'welcome' && n.enabled) ||
-              (state.config?.flowNodes || []).find((n) => n.enabled) ||
-              null;
-            const fbStoreUrl = state.config?.storefrontBaseUrl || '';
-            const fbBrand = String(state.brandName || (state.branches[0] && state.branches[0].name) || 'Nuestra Tienda').trim();
-            const interp = (s) =>
-              String(s || '')
-                .replace(/\{\{marca\}\}/gi, fbBrand)
-                .replace(/\{\{cliente\}\}/gi, String(conv.customerName || 'Cliente'))
-                .replace(/\{\{link_tienda\}\}/gi, fbStoreUrl);
-            if (fallbackNode) {
-              const fbType = fallbackNode.interactionType || 'buttons';
-              const wantsOptions = fbType === 'buttons' || fbType === 'list';
-              reply = {
-                text: interp(fallbackNode.messageBody),
-                interactiveType: fbType,
-                headerText: fallbackNode.headerText,
-                footerText: fallbackNode.footerText,
-                listButtonText: fallbackNode.listButtonText,
-                ctaLabel: fallbackNode.ctaLabel || (fbType === 'cta_url' ? 'Ver tienda' : undefined),
-                ctaUrl: fallbackNode.ctaUrl ? interp(fallbackNode.ctaUrl) : fbType === 'cta_url' ? fbStoreUrl : undefined,
-                carouselCards: fallbackNode.carouselCards,
-                flowMeta: fallbackNode.flowMeta,
-                callMeta: fallbackNode.callMeta,
-                productMeta: fallbackNode.productMeta,
-                catalogMeta: fallbackNode.catalogMeta,
-                options: wantsOptions
-                  ? (fallbackNode.options || []).map((o) => ({
-                      id: `node:${o.nextNodeId}`,
-                      label: o.label,
-                      description: o.description,
-                    }))
-                  : [],
-              };
-            }
-          }
-        } else if (!reply && flowReply) {
-          reply = flowReply;
-        }
-      } else if (decision.action === 'away_reply') {
-        conv.lastOffHoursReplyAt = decision.stampIso;
-        reply = { text: decision.replyText, interactiveType: 'text', options: [] };
-      } else if (decision.action === 'skip') {
-        appendLog({
-          direction: 'inbound',
-          channelType: 'chatbot_flow',
-          branchId: conv.branchId || branchId,
-          toPhone: fromPhone,
-          summary: `Flujo omitido (${decision.reason || 'auto_reply_disabled'}) — revisa Bot 24/7 y Sincronizar con servidor`,
-          status: 'received',
-        });
-      }
-
-      if (reply) {
-        let sendRes;
-        try {
-          sendRes = await sendInteractiveOrText(
-            creds,
-            fromPhone,
-            reply.text,
-            reply.interactiveType,
-            reply.options,
-            null,
-            {
-              ctaUrl: reply.ctaUrl,
-              ctaLabel: reply.ctaLabel,
-              headerText: reply.headerText,
-              footerText: reply.footerText,
-              carouselCards: reply.carouselCards,
-              flowMeta: reply.flowMeta,
-              locationMode: reply.locationMode,
-              location: reply.location,
-              contactCard: reply.contactCard,
-              callMeta: reply.callMeta,
-              productMeta: reply.productMeta,
-              catalogMeta: reply.catalogMeta,
-            }
-          );
-        } catch (sendErr) {
-          sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta por Octuvia' };
-        }
-        conv.messages.push({
-          id: sendRes.messageId || `bot_${Date.now()}`,
-          sender: 'bot',
-          text: reply.text,
-          timestamp: new Date().toISOString(),
-          status: sendRes.ok ? 'sent' : 'failed',
-          ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
-          interactiveType: reply.interactiveType,
-          headerText: reply.headerText,
-          footerText: reply.footerText,
-          listButtonText: reply.listButtonText,
-          buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
-          ctaUrl: reply.ctaUrl,
-          ctaLabel: reply.ctaLabel,
-          carouselCards: reply.carouselCards,
-          flowMeta: reply.flowMeta,
-          location: reply.location,
-          contactCard: reply.contactCard,
-          callMeta: reply.callMeta,
-          productMeta: reply.productMeta,
-          catalogMeta: reply.catalogMeta,
-        });
-        if (reply.createdOrder) {
-          state.orders = [reply.createdOrder, ...(Array.isArray(state.orders) ? state.orders : [])].slice(0, 120);
-          void persistWhatsAppOrderToPhp(reply.createdOrder);
-          if (typeof broadcastSseEvent === 'function') {
-            broadcastSseEvent({
-              action: 'whatsapp_order_created',
-              branchId: sseBranchId,
-              order: reply.createdOrder,
-            });
-          }
-        }
+      if (
+        isNonActionableAck({
+          userText,
+          buttonId,
+          mediaType,
+          isSticker,
+          location: incomingLocation,
+          conv,
+        })
+      ) {
         appendLog({
           direction: 'outbound',
-          channelType: 'chatbot_flow',
+          channelType: 'bot_guard',
           branchId: conv.branchId || branchId,
           toPhone: fromPhone,
-          summary: reply.text.slice(0, 120),
-          status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
-          errorMessage: sendRes.ok ? undefined : sendRes.error,
+          summary: `Silenciado (acuse corto / sticker): "${String(userText || '[sticker]').slice(0, 60)}"`,
+          status: 'received',
         });
+        persistState();
+        return;
       }
+
+      turnCoordinator.enqueue(
+        convKey,
+        {
+          userText,
+          buttonId,
+          mediaType,
+          mediaUrl,
+          incomingLocation,
+          content,
+          capturedContact,
+          isSticker,
+        },
+        async ({ items, isCurrent }) => {
+          if (!isCurrent() || conv.controlMode !== 'bot') return;
+          const batch = mergeBatchedIncomingItems(items);
+          const decision = evaluateAutoReplySchedule(state.config, conv);
+          let reply = null;
+          let stateMutated = false;
+
+          if (decision.action === 'bot_flow') {
+            const aiCfg = (state.config && state.config.aiAgent) || {};
+            const wantsMultimodalAi =
+              aiCfg.enabled &&
+              ((batch.mediaType === 'audio' && Boolean(aiCfg.enableVoiceNotes) && Boolean(batch.mediaUrl)) ||
+                (batch.mediaType === 'image' && Boolean(aiCfg.enablePaymentVoucherVision) && Boolean(batch.mediaUrl)));
+
+            if (batch.incomingLocation) {
+              const gpsCov = evaluateGpsAgainstBranches(batch.incomingLocation.lat, batch.incomingLocation.lng);
+              const readableAddr =
+                batch.incomingLocation.address ||
+                batch.incomingLocation.name ||
+                `${batch.incomingLocation.lat.toFixed(5)}, ${batch.incomingLocation.lng.toFixed(5)}`;
+              const isPickupMode = conv.deliveryMode === 'pickup';
+              conv.deliveryAddress = readableAddr;
+              conv.lastGps = { lat: batch.incomingLocation.lat, lng: batch.incomingLocation.lng };
+              conv.pendingStep = null;
+              stateMutated = true;
+              if (gpsCov) {
+                conv.branchId = gpsCov.branchId;
+                conv.deliveryFee = isPickupMode ? 0 : gpsCov.estimatedFee;
+              }
+              const altLines =
+                gpsCov && Array.isArray(gpsCov.alternatives) && gpsCov.alternatives.length > 0
+                  ? `\n📍 *Otras sedes:* ${gpsCov.alternatives.map((a) => `${a.branchName} (${a.km} km)`).join(' · ')}`
+                  : '';
+              const covText = gpsCov
+                ? isPickupMode
+                  ? `\n🏪 *Local más cercano para recojo:* *${gpsCov.branchName}* (${gpsCov.km} km)${gpsCov.branchAddress ? `\n📌 ${gpsCov.branchAddress}` : ''}${altLines}`
+                  : gpsCov.withinCoverage
+                    ? `\n✅ *Sucursal sugerida:* *${gpsCov.branchName}* (${gpsCov.km} km)\n🛵 *Delivery estimado:* S/ ${gpsCov.estimatedFee.toFixed(2)}${altLines}`
+                    : `\n⚠️ Tu ubicación está a *${gpsCov.km} km* de *${gpsCov.branchName}* (fuera del radio habitual de ${gpsCov.maxKm} km). Un asesor puede confirmar cobertura.${altLines}`
+                : '';
+
+              if (Array.isArray(conv.cart) && conv.cart.length > 0) {
+                const subtotal = conv.cart.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.quantity || 1), 0);
+                const fee = isPickupMode ? 0 : Number(conv.deliveryFee || 0);
+                const total = subtotal + fee;
+                reply = {
+                  text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\n🧾 *Resumen de tu pedido:*\nSubtotal: S/ ${subtotal.toFixed(2)}${fee > 0 ? `\nDelivery: S/ ${fee.toFixed(2)}` : ''}\n💰 *Total: S/ ${total.toFixed(2)}*\n\nToca *Confirmar y Pagar* para generar tu link de pago.`,
+                  interactiveType: 'buttons',
+                  options: [
+                    { id: 'action:finalize_order', label: '✅ Confirmar y Pagar' },
+                    { id: 'node:branch_select', label: '🔄 Cambiar sucursal' },
+                    { id: 'node:order_catalog', label: 'Agregar más' },
+                  ],
+                };
+              } else {
+                const personalizedUrl = buildPersonalizedStoreUrl(conv, state.config?.storefrontBaseUrl);
+                reply = {
+                  text: `📍 *¡Ubicación detectada y guardada!*\n*Dirección:* ${readableAddr}${covText}\n\nToca el botón para abrir nuestra *Tienda Online* con tu sucursal y dirección ya cargadas, elegir tus pizzas y pagar con *Tarjeta o Yape/Plin* 🍕🔥.`,
+                  interactiveType: 'cta_url',
+                  ctaUrl: personalizedUrl,
+                  ctaLabel: '🍕 Abrir Tienda',
+                  options: [],
+                };
+              }
+            }
+
+            const flowReply = reply
+              ? null
+              : wantsMultimodalAi
+                ? { useAiAgent: true, nodeInstruction: '' }
+                : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+            if (batch.capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
+              flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${batch.capturedContact.sharedPhone}).\n\n${flowReply.text}`;
+            }
+
+            if (flowReply && flowReply.useAiAgent) {
+              let mediaData = null;
+              if (batch.mediaUrl && (batch.mediaType === 'audio' || batch.mediaType === 'image')) {
+                const fallbackMime =
+                  batch.content?.[batch.mediaType]?.mime_type ||
+                  (batch.mediaType === 'audio' ? 'audio/ogg' : 'image/jpeg');
+                mediaData = await downloadOctuviaMediaAsBase64(creds, batch.mediaUrl, fallbackMime);
+              }
+              const invokeAi = () =>
+                runAiAgentTurn({
+                  conv,
+                  userText: batch.userText,
+                  mediaData,
+                  location: batch.incomingLocation,
+                  state,
+                  nodeInstruction: flowReply.nodeInstruction || '',
+                  onOrderCreated: (newOrder) => {
+                    void persistWhatsAppOrderToPhp(newOrder);
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'whatsapp_order_created',
+                        branchId: newOrder.tenantId || 'all',
+                        order: newOrder,
+                      });
+                    }
+                  },
+                  onInvoiceEmitted: (invoiceRecord) => {
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'facturalo_invoice_emitted',
+                        branchId: invoiceRecord.tenantId || 'all',
+                        invoice: invoiceRecord,
+                      });
+                    }
+                    const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
+                    if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
+                      void sendMediaMessage(creds, conv.customerPhone, {
+                        mediaType: 'document',
+                        mediaUrl: pdfLink,
+                        mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
+                        caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
+                      }).catch(() => {});
+                    }
+                  },
+                  onCustomerAccountCreated: (account) => {
+                    persistState();
+                    appendLog({
+                      direction: 'inbound',
+                      channelType: 'webhook',
+                      branchId: conv.branchId || branchId,
+                      toPhone: account.phone || conv.customerPhone,
+                      summary: `Cuenta cliente registrada por bot: ${account.fullName}${account.dni ? ` (DNI ${account.dni})` : ''}`,
+                      status: 'received',
+                    });
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'whatsapp_customer_created',
+                        branchId: conv.branchId || 'all',
+                        account,
+                      });
+                    }
+                  },
+                });
+
+              let aiRes = null;
+              try {
+                aiRes = await invokeAi();
+              } catch (aiErr) {
+                console.warn('[OctuviaAiAgent] Reintentando tras error Gemini:', aiErr.message);
+                if (isCurrent() && conv.controlMode === 'bot') {
+                  await new Promise((r) => setTimeout(r, 600));
+                  try {
+                    aiRes = await invokeAi();
+                  } catch (retryErr) {
+                    console.warn('[OctuviaAiAgent] Fallback por error Gemini:', retryErr.message);
+                  }
+                }
+              }
+
+              if (!isCurrent() || conv.controlMode !== 'bot') {
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'bot_guard',
+                  branchId: conv.branchId || branchId,
+                  toPhone: fromPhone,
+                  summary: 'Respuesta descartada: llegó un nuevo mensaje o intervino un asesor',
+                  status: 'received',
+                });
+                persistState();
+                return;
+              }
+
+              if (aiRes && aiRes.ok && aiRes.noReply) {
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'bot_guard',
+                  branchId: conv.branchId || branchId,
+                  toPhone: fromPhone,
+                  summary: 'Silenciado por IA ([NO_REPLY] en cierre conversacional)',
+                  status: 'received',
+                });
+                persistState();
+                return;
+              }
+
+              if (aiRes && aiRes.ok && aiRes.replyText) {
+                stateMutated = stateMutated || Boolean(aiRes.stateMutated);
+                const ir = aiRes.interactiveReply || null;
+                reply = {
+                  text: aiRes.replyText,
+                  interactiveType: (ir && ir.interactiveType) || 'text',
+                  options: ir && Array.isArray(ir.options) ? ir.options : [],
+                  ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
+                  ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
+                  ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
+                  ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
+                  ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
+                };
+              }
+              if (!reply) {
+                reply = buildSmartAiErrorFallback(conv);
+              }
+            } else if (!reply && flowReply) {
+              reply = flowReply;
+            }
+          } else if (decision.action === 'away_reply') {
+            conv.lastOffHoursReplyAt = decision.stampIso;
+            reply = { text: decision.replyText, interactiveType: 'text', options: [] };
+          } else if (decision.action === 'skip') {
+            appendLog({
+              direction: 'inbound',
+              channelType: 'chatbot_flow',
+              branchId: conv.branchId || branchId,
+              toPhone: fromPhone,
+              summary: `Flujo omitido (${decision.reason || 'auto_reply_disabled'}) — revisa Bot 24/7 y Sincronizar con servidor`,
+              status: 'received',
+            });
+          }
+
+          if (!reply || !isCurrent() || conv.controlMode !== 'bot') {
+            persistState();
+            return;
+          }
+
+          reply.text = sanitizeWhatsAppReply(reply.text);
+          if (isAntiParaphraseEnabled()) {
+            const dupCheck = isParaphrasedDuplicateReply(reply.text, conv, { stateMutated });
+            if (dupCheck.blocked) {
+              appendLog({
+                direction: 'outbound',
+                channelType: 'bot_guard',
+                branchId: conv.branchId || branchId,
+                toPhone: fromPhone,
+                summary: `Bloqueado por anti-parafraseo (${dupCheck.reason}, similitud ${Math.round(dupCheck.score * 100)}%)`,
+                status: 'received',
+              });
+              persistState();
+              return;
+            }
+          }
+
+          let sendRes;
+          try {
+            sendRes = await sendInteractiveOrText(
+              creds,
+              fromPhone,
+              reply.text,
+              reply.interactiveType,
+              reply.options,
+              null,
+              {
+                ctaUrl: reply.ctaUrl,
+                ctaLabel: reply.ctaLabel,
+                headerText: reply.headerText,
+                footerText: reply.footerText,
+                carouselCards: reply.carouselCards,
+                flowMeta: reply.flowMeta,
+                locationMode: reply.locationMode,
+                location: reply.location,
+                contactCard: reply.contactCard,
+                callMeta: reply.callMeta,
+                productMeta: reply.productMeta,
+                catalogMeta: reply.catalogMeta,
+              }
+            );
+          } catch (sendErr) {
+            sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta por Octuvia' };
+          }
+          conv.messages.push({
+            id: sendRes.messageId || `bot_${Date.now()}`,
+            sender: 'bot',
+            text: reply.text,
+            timestamp: new Date().toISOString(),
+            status: sendRes.ok ? 'sent' : 'failed',
+            ...(sendRes.ok ? {} : { errorMessage: sendRes.error || 'Error al entregar por WhatsApp API' }),
+            interactiveType: reply.interactiveType,
+            headerText: reply.headerText,
+            footerText: reply.footerText,
+            listButtonText: reply.listButtonText,
+            buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
+            ctaUrl: reply.ctaUrl,
+            ctaLabel: reply.ctaLabel,
+            carouselCards: reply.carouselCards,
+            flowMeta: reply.flowMeta,
+            location: reply.location,
+            contactCard: reply.contactCard,
+            callMeta: reply.callMeta,
+            productMeta: reply.productMeta,
+            catalogMeta: reply.catalogMeta,
+          });
+          if (reply.createdOrder) {
+            state.orders = [reply.createdOrder, ...(Array.isArray(state.orders) ? state.orders : [])].slice(0, 120);
+            void persistWhatsAppOrderToPhp(reply.createdOrder);
+            if (typeof broadcastSseEvent === 'function') {
+              broadcastSseEvent({
+                action: 'whatsapp_order_created',
+                branchId: sseBranchId,
+                order: reply.createdOrder,
+              });
+            }
+          }
+          appendLog({
+            direction: 'outbound',
+            channelType: 'chatbot_flow',
+            branchId: conv.branchId || branchId,
+            toPhone: fromPhone,
+            summary: reply.text.slice(0, 120),
+            status: sendRes.ok ? 'sent' : sendRes.simulated ? 'simulated' : 'failed',
+            errorMessage: sendRes.ok ? undefined : sendRes.error,
+          });
+          persistState();
+          if (typeof broadcastSseEvent === 'function') {
+            broadcastSseEvent({
+              action: 'whatsapp_message',
+              branchId: sseBranchId,
+              conversation: conv,
+            });
+          }
+        },
+        {
+          immediate: Boolean(buttonId || incomingLocation),
+          debounceMs: getEffectiveDebounceMs(),
+        }
+      );
     } else if (!options.skipBotReply && conv.controlMode !== 'bot') {
       appendLog({
         direction: 'inbound',
@@ -6089,6 +6436,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           : mediaUrl;
       if (matchedConv) {
         matchedConv.controlMode = 'human';
+        turnCoordinator.cancelConversation(matchedConv.id);
         matchedConv.lastMessageAt = nowIso;
         if (!Array.isArray(matchedConv.messages)) matchedConv.messages = [];
         matchedConv.messages.push({

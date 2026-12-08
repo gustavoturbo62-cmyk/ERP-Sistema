@@ -692,34 +692,58 @@ export const DriverModeView: React.FC = () => {
     activeTenant.id,
   ]);
 
-  // Native Android background GPS Foreground Service sync
+  const driverMetaRef = useRef({
+    driverStatus,
+    driverId: currentUser.id,
+    driverName: currentUser.name,
+    tenantId: activeTenant.id,
+    activeOrderId: myActiveOrder?.id,
+    driverHeading,
+  });
+  driverMetaRef.current = {
+    driverStatus,
+    driverId: currentUser.id,
+    driverName: currentUser.name,
+    tenantId: activeTenant.id,
+    activeOrderId: myActiveOrder?.id,
+    driverHeading,
+  };
+  const nativeDriverStartedRef = useRef(false);
+
+  // Native Android background GPS Foreground Service sync (solo pide permiso una vez; actualizaciones posteriores son silenciosas)
   useEffect(() => {
     if (driverStatus === 'offline') {
+      nativeDriverStartedRef.current = false;
       void stopNativeDriverLocation();
       return;
     }
+    const isUpdate = nativeDriverStartedRef.current;
+    nativeDriverStartedRef.current = true;
     void startNativeDriverLocation({
       driverId: currentUser.id,
       driverName: currentUser.name,
       tenantId: activeTenant.id,
       status: driverStatus,
       activeOrderId: myActiveOrder?.id,
+      silentUpdate: isUpdate,
     });
   }, [driverStatus, currentUser.id, currentUser.name, activeTenant.id, myActiveOrder?.id]);
 
-  // Real-time GPS watchPosition when online
+  // Real-time GPS watchPosition when online (no reiniciar en cada cambio de pedido/estado para evitar re-pedir permiso en el WebView)
+  const isDriverOnline = driverStatus !== 'offline';
   useEffect(() => {
-    if (driverStatus === 'offline' || typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (!isDriverOnline || typeof navigator === 'undefined' || !navigator.geolocation) {
       return;
     }
 
     const handleCoords = (pos: GeolocationPosition) => {
+      const meta = driverMetaRef.current;
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
       const heading =
         typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)
           ? pos.coords.heading
-          : driverHeading;
+          : meta.driverHeading;
       const speedKmh =
         typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed)
           ? Math.round(pos.coords.speed * 3.6)
@@ -729,16 +753,16 @@ export const DriverModeView: React.FC = () => {
       setDriverHeading(heading);
 
       const ping = {
-        driverId: currentUser.id,
-        driverName: currentUser.name,
-        tenantId: activeTenant.id,
+        driverId: meta.driverId,
+        driverName: meta.driverName,
+        tenantId: meta.tenantId,
         lat,
         lng,
         heading,
         speedKmh,
         accuracyM: Math.round(pos.coords.accuracy || 0),
-        status: driverStatus,
-        activeOrderId: myActiveOrder?.id,
+        status: meta.driverStatus,
+        activeOrderId: meta.activeOrderId,
         timestamp: new Date().toISOString(),
       };
       recordDriverLocationPing(ping);
@@ -752,7 +776,7 @@ export const DriverModeView: React.FC = () => {
     });
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [driverStatus, currentUser.id, currentUser.name, activeTenant.id, myActiveOrder?.id]);
+  }, [isDriverOnline]);
 
   // Compute in-app route whenever active order changes
   useEffect(() => {

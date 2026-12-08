@@ -11,7 +11,12 @@ import { MediaGalleryProvider } from './context/MediaGalleryContext';
 import { BrandBootSplash } from './components/common/AppSurfaceSkeleton';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { clearLocalCacheKey } from './utils/diskPersistence';
-import { isInboxAppMode } from './utils/serverUrl';
+import { isInboxAppMode, isNativeCapacitor } from './utils/serverUrl';
+import {
+  startNativeInboxRealtime,
+  stopNativeInboxRealtime,
+  type NativeRealtimeRoleScope,
+} from './utils/inboxNativeBridge';
 import {
   checkAdminRouteWithServer,
   matchesConfiguredAdminLocation,
@@ -159,9 +164,66 @@ const AppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk 
  *   abre MainLayout directamente en su apartado asignado.
  */
 const NativeAppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk }) => {
-  const { isAuthenticated } = useSettings();
-  const { resolvedDefaultModule } = useRBAC();
+  const { isAuthenticated, customization, companyInfo, activeTenant } = useSettings();
+  const { currentUser, resolvedDefaultModule, hasPermission } = useRBAC();
   const openInboxOnly = !isAuthenticated || resolvedDefaultModule === 'inbox';
+
+  // Iniciar el servicio nativo de notificaciones en tiempo real para TODOS los roles de la APK
+  // (Superadmin, Motorizado, POS, Cocina KDS, Bandeja) con el favicon del dominio registrado.
+  useEffect(() => {
+    if (!isNativeCapacitor()) return;
+    if (!isAuthenticated || !currentUser?.id) {
+      void stopNativeInboxRealtime();
+      return;
+    }
+
+    let roleScope: NativeRealtimeRoleScope = 'all';
+    const roleIdLower = String(currentUser.roleId || '').toLowerCase();
+    const roleNameLower = String(currentUser.roleName || '').toLowerCase();
+    if (
+      roleIdLower === 'role-admin' ||
+      roleNameLower.includes('super') ||
+      roleNameLower.includes('admin') ||
+      hasPermission('settings:roles')
+    ) {
+      roleScope = 'superadmin';
+    } else if (resolvedDefaultModule === 'delivery') {
+      roleScope = 'delivery';
+    } else if (resolvedDefaultModule === 'kds') {
+      roleScope = 'kds';
+    } else if (resolvedDefaultModule === 'pos') {
+      roleScope = 'pos';
+    } else if (resolvedDefaultModule === 'inbox') {
+      roleScope = 'inbox';
+    }
+
+    const brandFavicon =
+      customization.favicon ||
+      customization.logoDark ||
+      customization.logoLight ||
+      '';
+
+    void startNativeInboxRealtime({
+      roleScope,
+      userId: currentUser.id,
+      branchId: activeTenant?.id || 'all',
+      brandName: companyInfo?.commercialName || companyInfo?.legalName || 'Khalessi ERP',
+      faviconUrl: brandFavicon,
+    });
+  }, [
+    isAuthenticated,
+    currentUser?.id,
+    currentUser?.roleId,
+    currentUser?.roleName,
+    resolvedDefaultModule,
+    activeTenant?.id,
+    companyInfo?.commercialName,
+    companyInfo?.legalName,
+    customization.favicon,
+    customization.logoDark,
+    customization.logoLight,
+    hasPermission,
+  ]);
 
   return (
     <LazyHRProvider>
