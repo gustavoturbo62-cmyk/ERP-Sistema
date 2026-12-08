@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208001539",
-  "builtAt": "2026-12-08T00:15:39.795Z",
-  "commitSha": "8de1e5b",
-  "message": "fix(orders): release 20261208000309 - sanitizar items/pedidos para eliminar undefined y agregar modal Ver detalle en perfil de Bandeja",
+  "buildId": "20261208002303",
+  "builtAt": "2026-12-08T00:23:03.667Z",
+  "commitSha": "4628893",
+  "message": "fix(payments): release 20261208001539 - cobrar primero en Culqi antes de emitir pedido en /carta y Tienda + persistencia keepalive",
   "totalFiles": 143,
-  "manifestSha256": "0b933d76d003cf5ee95fa4269d619331c1e46929a6cf93bee492e5b2985fd23c"
+  "manifestSha256": "8d533a19809dbb4af5e0d01899d73e0e39d9afec7e2e0153a78dd2bc76b1de5b"
 }

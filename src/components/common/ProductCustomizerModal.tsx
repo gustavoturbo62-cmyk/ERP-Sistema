@@ -592,7 +592,8 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
         const effectiveDelta = resolveSubOptionPriceDelta(choice, activeTenantId);
         if (choice.isMultiple) {
           const qty = subOptionQuantities[choice.id] || 0;
-          const billableQty = Math.max(0, qty - (choice.freeQuantity || 0));
+          const includedFree = choice.isIncluded ? Math.max(1, choice.freeQuantity || 0) : choice.freeQuantity || 0;
+          const billableQty = Math.max(0, qty - includedFree);
           const baseDelta = billableQty * effectiveDelta;
           let choiceName = choice.name;
           if (qty > 1) choiceName += ` (x${qty})`;
@@ -607,7 +608,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             quantity: qty,
           });
         } else {
-          const baseDelta = effectiveDelta;
+          const baseDelta = choice.isIncluded ? 0 : effectiveDelta;
           const choiceName =
             nestedNames.length > 0 ? `${choice.name} (${nestedNames.join(', ')})` : choice.name;
 
