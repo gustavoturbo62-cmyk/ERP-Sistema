@@ -107,7 +107,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   );
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
+  useEffect(() => {
+    if (!searchModalOpen) return;
+    const t = window.setTimeout(() => searchInputRef.current?.focus(), 60);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [searchModalOpen]);
 
   // Producto actualmente abierto en el personalizador (con todas sus lógicas, extras y sub-extras)
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -833,9 +848,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       {/* Sticky Mobile-First Native Header */}
       <header className="sticky top-0 z-30 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_12px_rgba(0,0,0,0.03)]">
         <div className="max-w-lg mx-auto px-3.5 pt-2.5 pb-2.5 space-y-2.5">
-          {/* Top Row: Brand Logo/Name + Inline Search (replaces Compartir & branch selector) */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 shrink-0 min-w-0 max-w-[44%]">
+          {/* Top Row: Brand Logo/Name + Modern Circular Search Button */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               {brandLogoUrl ? (
                 <img
                   src={brandLogoUrl}
@@ -850,34 +865,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   {brandName.slice(0, 1).toUpperCase()}
                 </div>
               )}
-              <h1 className="text-sm font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
+              <h1 className="text-[15px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
                 {brandName}
               </h1>
             </div>
 
-            {/* Inline Search Input (16px on mobile to prevent iOS Safari zoom) */}
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                enterKeyHint="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar..."
-                className="w-full h-10 pl-9 pr-8 rounded-full bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 focus:border-zinc-400 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-900 text-[16px] sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="Limpiar búsqueda"
-                  onClick={() => setSearchQuery('')}
-                  style={{ touchAction: 'manipulation' }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+            <button
+              type="button"
+              onClick={() => setSearchModalOpen(true)}
+              aria-label="Buscar productos"
+              style={{ touchAction: 'manipulation' }}
+              className="relative w-10 h-10 rounded-full bg-zinc-100/95 dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 flex items-center justify-center shadow-2xs active:scale-[0.92] transition-transform duration-150 shrink-0 select-none"
+            >
+              <Search className="w-[18px] h-[18px]" />
+              {searchQuery.trim().length > 0 && (
+                <span
+                  style={{ backgroundColor: primaryColor }}
+                  className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950"
+                />
               )}
-            </div>
+            </button>
           </div>
 
           {/* Horizontal Category Pills */}
@@ -1115,6 +1122,176 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
         )}
       </main>
+
+      {/* Animated Modern Search Modal */}
+      {searchModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Buscar productos"
+          onClick={() => setSearchModalOpen(false)}
+          className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-md flex items-start justify-center p-3 sm:p-5 pt-[max(1rem,env(safe-area-inset-top))]"
+          style={{ animation: 'khWebviewFadeIn 180ms cubic-bezier(0.23, 1, 0.32, 1) forwards' }}
+        >
+          <style>{`
+            @keyframes khWebviewFadeIn {
+              from { opacity: 0; }
+              to { opacity: 1; }
+            }
+            @keyframes khWebviewSearchPop {
+              from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+              to { opacity: 1; transform: translateY(0) scale(1); }
+            }
+          `}</style>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ animation: 'khWebviewSearchPop 220ms cubic-bezier(0.23, 1, 0.32, 1) forwards' }}
+            className="w-full max-w-lg rounded-[26px] bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.35)] overflow-hidden flex flex-col max-h-[82dvh]"
+          >
+            {/* Modal Search Input Header */}
+            <div className="p-3.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: primaryColor }}
+                />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  enterKeyHint="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="¿Qué te provoca hoy?"
+                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-zinc-100/90 dark:bg-zinc-800 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-950 text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Limpiar búsqueda"
+                    onClick={() => {
+                      setSearchQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSearchModalOpen(false)}
+                style={{ touchAction: 'manipulation' }}
+                className="h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-xs font-extrabold text-zinc-700 dark:text-zinc-200 active:scale-[0.95] transition-transform duration-150 whitespace-nowrap shrink-0 select-none"
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {/* Modal Live Body */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              {!searchQuery.trim() ? (
+                <div className="space-y-3">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 px-1">
+                    Explorar categorías
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('all');
+                        setSearchModalOpen(false);
+                      }}
+                      style={{ touchAction: 'manipulation' }}
+                      className="px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-800 dark:text-zinc-100 active:scale-95 transition-transform whitespace-nowrap shrink-0 select-none"
+                    >
+                      Toda la carta ({visibleProducts.length})
+                    </button>
+                    {activeCategories.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat.id);
+                          setSearchModalOpen(false);
+                        }}
+                        style={{ touchAction: 'manipulation' }}
+                        className="px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-800 dark:text-zinc-100 active:scale-95 transition-transform whitespace-nowrap shrink-0 select-none"
+                      >
+                        {cat.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="py-10 text-center space-y-1.5">
+                  <p className="text-sm font-extrabold text-zinc-800 dark:text-zinc-100">
+                    Sin resultados para "{searchQuery}"
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    Intenta con otro nombre o ingrediente.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 px-1">
+                    {filteredProducts.length}{' '}
+                    {filteredProducts.length === 1 ? 'resultado' : 'resultados'}
+                  </p>
+                  {filteredProducts.map((product) => {
+                    const isAvailable = resolveProductAvailability(product, selectedTenantId);
+                    const { price, isFrom } = getProductDisplayPrice(product);
+                    const customizable = productNeedsCustomizer(product);
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        disabled={!isAvailable}
+                        onClick={() => {
+                          setSearchModalOpen(false);
+                          handleQuickAddOrCustomize(product, true);
+                        }}
+                        style={{ touchAction: 'manipulation' }}
+                        className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700/60 text-left active:scale-[0.98] transition-transform duration-150 disabled:opacity-50"
+                      >
+                        <div className="w-14 h-14 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700 overflow-hidden shrink-0 p-1 flex items-center justify-center">
+                          {product.imageUrl ? (
+                            <img
+                              src={product.imageUrl}
+                              alt={product.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-sm">🍽️</span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="block text-[13px] font-extrabold text-zinc-950 dark:text-white truncate">
+                            {product.name}
+                          </span>
+                          <span className="block text-xs font-black tabular-nums mt-0.5" style={{ color: primaryColor }}>
+                            {isFrom ? 'Desde ' : ''}
+                            {formatSoles(price)}
+                          </span>
+                        </div>
+                        <span
+                          style={{ backgroundColor: primaryColor }}
+                          className="h-8 px-3 rounded-full text-[11px] font-extrabold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          <Plus className="w-3 h-3 stroke-[2.5]" />
+                          <span>{customizable ? 'Elegir' : 'Agregar'}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Sticky Bottom Thumb-Zone Cart Bar */}
       {totalItemsCount > 0 && (

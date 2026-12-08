@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208211429",
-  "builtAt": "2026-12-08T21:14:29.684Z",
-  "commitSha": "ece374f1",
-  "message": "feat(themes-webview): release 20261208210914 - 6 temas exclusivos con scoping y PDP, selector de logos, Preseleccionado/Incluido y UX nativa en WhatsApp Webview",
+  "buildId": "20261208211720",
+  "builtAt": "2026-12-08T21:17:20.704Z",
+  "commitSha": "ce75cc59",
+  "message": "feat(webview-menu): release 20261208211429 - grilla 2 columnas con imagen completa, buscador en cabecera y sin selector de local",
   "totalFiles": 143,
-  "manifestSha256": "dffe26b595d3d2d218af7218eec70d44ff5bc6b5d698cafaca9374184476552c"
+  "manifestSha256": "aef88cc89ed994d898b7fa9f143bd6e7774fd88d329daf89876c12514112df2d"
 }
