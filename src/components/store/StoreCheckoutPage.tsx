@@ -11,6 +11,7 @@ import { lookupPersonByDni } from '../../utils/dniLookup';
 import { lookupRucFacturalo, emitInvoiceFacturalo } from '../../utils/facturaloApi';
 import {
   chargeSavedCulqiCard,
+  CulqiPreferredFlow,
   isRealCulqiPublicKey,
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
@@ -268,6 +269,11 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     [currentCustomer?.paymentMethods]
   );
   const [selectedSavedCardId, setSelectedSavedCardId] = useState<string | null>(null);
+  const culqiYapeEnabled = companyInfo.culqiConfig?.yapeEnabled !== false;
+  const culqiBilleteraEnabled = Boolean(companyInfo.culqiConfig?.billeteraEnabled);
+  const [culqiFlow, setCulqiFlow] = useState<CulqiPreferredFlow>(() =>
+    culqiYapeEnabled ? 'yape_express' : 'tarjeta'
+  );
 
   useEffect(() => {
     if (savedCulqiCards.length === 0) {
@@ -514,9 +520,10 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     // Culqi Checkout Integration (1-Click Saved Card OR Official Checkout v4 Modal)
     if (paymentMethod === 'culqi' && payableTotal > 0) {
       const culqiCfg = companyInfo.culqiConfig;
-      const chosenSavedCard = selectedSavedCardId
-        ? savedCulqiCards.find(c => c.id === selectedSavedCardId)
-        : undefined;
+      const chosenSavedCard =
+        culqiFlow === 'tarjeta' && selectedSavedCardId
+          ? savedCulqiCards.find(c => c.id === selectedSavedCardId)
+          : undefined;
 
       if (chosenSavedCard) {
         const chargeRes = await chargeSavedCulqiCard({
@@ -548,9 +555,10 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
           amountSoles: payableTotal,
           accentColor,
           logoUrl: customization.storeHeaderLogo || customization.logoDark,
-          customerEmail: currentCustomer?.email || undefined,
+          customerEmail: customerEmail.trim() || currentCustomer?.email || undefined,
           customerName,
           customerPhone,
+          preferredFlow: culqiFlow,
         });
 
         if (!res.ok || !res.referenceId) {
@@ -1243,8 +1251,12 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       {paymentMethod === 'culqi' && <CheckCircle2 className="w-4 h-4 text-rose-600" />}
                     </div>
                     <div>
-                      <span className="block font-black text-xs sm:text-sm">Tarjeta / Culqi</span>
-                      <span className="text-[10px] text-zinc-500 dark:text-neutral-400">Crédito, Débito</span>
+                      <span className="block font-black text-xs sm:text-sm">Pago en Línea</span>
+                      <span className="text-[10px] text-zinc-500 dark:text-neutral-400">
+                        {culqiYapeEnabled || culqiBilleteraEnabled
+                          ? 'Yape, Plin QR y Tarjeta'
+                          : 'Crédito, Débito'}
+                      </span>
                     </div>
                   </button>
                 )}
@@ -1323,7 +1335,115 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               </div>
 
               {/* Payment Details Accordion */}
-              {paymentMethod === 'culqi' && savedCulqiCards.length > 0 && (
+              {paymentMethod === 'culqi' && (culqiYapeEnabled || culqiBilleteraEnabled) && (
+                <div
+                  className={`p-4 rounded-2xl border space-y-3 mb-3 ${
+                    isLightTheme
+                      ? 'bg-zinc-50/90 border-zinc-200 text-zinc-900'
+                      : 'bg-neutral-950/70 border-neutral-800 text-zinc-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black tracking-tight">
+                      Elige cómo pagar al instante con Culqi
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      Confirmación automática
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {culqiYapeEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCulqiFlow('yape_express');
+                          setSelectedSavedCardId(null);
+                        }}
+                        className={`p-3 rounded-xl border-2 text-left transition-all ${
+                          culqiFlow === 'yape_express'
+                            ? 'border-[#742384] bg-[#742384]/10 dark:bg-[#742384]/25 shadow-sm'
+                            : isLightTheme
+                            ? 'border-zinc-200 bg-white hover:border-zinc-300'
+                            : 'border-neutral-800 bg-neutral-900 hover:border-neutral-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black bg-[#742384] text-white">
+                            Yape
+                          </span>
+                          {culqiFlow === 'yape_express' && (
+                            <CheckCircle2 className="w-4 h-4 text-[#742384] dark:text-purple-300 shrink-0" />
+                          )}
+                        </div>
+                        <span className="block text-xs font-extrabold">Yape al instante</span>
+                        <span className="block text-[10px] text-zinc-500 dark:text-neutral-400">
+                          Código de 6 dígitos en 1 paso
+                        </span>
+                      </button>
+                    )}
+
+                    {culqiBilleteraEnabled && (
+                      <button
+                        type="button"
+                        disabled={payableTotal < 6}
+                        onClick={() => {
+                          setCulqiFlow('billetera_qr');
+                          setSelectedSavedCardId(null);
+                        }}
+                        className={`p-3 rounded-xl border-2 text-left transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                          culqiFlow === 'billetera_qr'
+                            ? 'border-cyan-500 bg-cyan-500/10 dark:bg-cyan-500/20 shadow-sm'
+                            : isLightTheme
+                            ? 'border-zinc-200 bg-white hover:border-zinc-300'
+                            : 'border-neutral-800 bg-neutral-900 hover:border-neutral-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-cyan-600 text-white">
+                            <QrCode className="w-3 h-3" /> QR
+                          </span>
+                          {culqiFlow === 'billetera_qr' && (
+                            <CheckCircle2 className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                          )}
+                        </div>
+                        <span className="block text-xs font-extrabold">Plin / Billeteras QR</span>
+                        <span className="block text-[10px] text-zinc-500 dark:text-neutral-400">
+                          {payableTotal < 6 ? 'Disponible desde S/ 6.00' : 'Escanea con Plin, Yape o banco'}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setCulqiFlow('tarjeta')}
+                      className={`p-3 rounded-xl border-2 text-left transition-all ${
+                        culqiFlow === 'tarjeta'
+                          ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/25 shadow-sm'
+                          : isLightTheme
+                          ? 'border-zinc-200 bg-white hover:border-zinc-300'
+                          : 'border-neutral-800 bg-neutral-900 hover:border-neutral-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <CreditCard
+                          className={`w-4 h-4 ${
+                            culqiFlow === 'tarjeta' ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-400'
+                          }`}
+                        />
+                        {culqiFlow === 'tarjeta' && (
+                          <CheckCircle2 className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                        )}
+                      </div>
+                      <span className="block text-xs font-extrabold">Tarjeta</span>
+                      <span className="block text-[10px] text-zinc-500 dark:text-neutral-400">
+                        Visa, Mastercard, Amex
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === 'culqi' && culqiFlow === 'tarjeta' && savedCulqiCards.length > 0 && (
                 <div className={`p-4 rounded-2xl border space-y-2.5 mb-3 ${isLightTheme ? 'bg-rose-50/40 border-rose-200/80 text-zinc-900' : 'bg-rose-950/20 border-rose-900/50 text-zinc-100'}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-black uppercase tracking-wider text-rose-600 dark:text-rose-400">

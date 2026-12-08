@@ -2,12 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardPaste,
   CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
   Loader2,
   Lock,
+  QrCode,
   ShieldCheck,
   Smartphone,
   X,
@@ -26,8 +28,10 @@ export interface CulqiCustomModalProps {
   customerEmail?: string;
   customerName?: string;
   customerPhone?: string;
+  initialTab?: 'tarjeta' | 'yape';
+  yapeOnly?: boolean;
   onResolve: (result: CulqiCheckoutResult) => void;
-  onFallbackClassic?: () => void;
+  onFallbackClassic?: (flow?: 'auto' | 'billetera_qr' | 'yape_classic') => void;
 }
 
 type PaymentTab = 'tarjeta' | 'yape';
@@ -115,11 +119,15 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
   customerEmail,
   customerName,
   customerPhone,
+  initialTab,
+  yapeOnly,
   onResolve,
   onFallbackClassic,
 }) => {
   const yapeEnabled = config.yapeEnabled !== false;
-  const [activeTab, setActiveTab] = useState<PaymentTab>('tarjeta');
+  const [activeTab, setActiveTab] = useState<PaymentTab>(() =>
+    yapeOnly || (initialTab === 'yape' && yapeEnabled) ? 'yape' : 'tarjeta'
+  );
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingLabel, setProcessingLabel] = useState('Procesando tu pago...');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -135,8 +143,11 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
   // Campos de Yape
   const [yapePhone, setYapePhone] = useState(() => extractLocalPhone9(customerPhone));
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const cardInputRef = useRef<HTMLInputElement | null>(null);
+  const yapePhoneInputRef = useRef<HTMLInputElement | null>(null);
+  const autoSubmittedOtpRef = useRef<string>('');
 
   const amountCents = Math.max(100, Math.round(amountSoles * 100));
   const amountFormatted = amountSoles.toFixed(2);
@@ -144,6 +155,8 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
   const networkInfo = NETWORK_META[network];
   const expectedCvvLen = network === 'amex' ? 4 : 3;
 
+  const canSwitchToWalletQr =
+    Boolean(onFallbackClassic) && amountSoles >= 6 && Boolean(config.billeteraEnabled);
   const showClassicMultipayLink =
     Boolean(onFallbackClassic) &&
     amountSoles >= 6 &&
@@ -169,6 +182,14 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
   useEffect(() => {
     if (activeTab === 'tarjeta') {
       setTimeout(() => cardInputRef.current?.focus(), 60);
+    } else if (activeTab === 'yape') {
+      setTimeout(() => {
+        if (yapePhone.replace(/\D/g, '').length === 9) {
+          otpRefs.current[0]?.focus();
+        } else {
+          yapePhoneInputRef.current?.focus();
+        }
+      }, 60);
     }
   }, [activeTab]);
 
@@ -368,9 +389,36 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
     }
   };
 
-  const handleSubmitYape = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePasteOtpFromClipboard = async () => {
+    if (isProcessing) return;
     setErrorMsg(null);
+    setPasteHint(null);
+    try {
+      if (!navigator.clipboard?.readText) {
+        setPasteHint('Mantén presionada la primera casilla para pegar tu código.');
+        otpRefs.current[0]?.focus();
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      const digits = (clipText || '').replace(/\D/g, '').slice(0, 6);
+      if (digits.length !== 6) {
+        setPasteHint('No encontramos un código de 6 dígitos en tu portapapeles.');
+        otpRefs.current[0]?.focus();
+        return;
+      }
+      const next = digits.split('');
+      setOtpDigits(next);
+      otpRefs.current[5]?.focus();
+    } catch {
+      setPasteHint('Toca la primera casilla y pega el código de 6 dígitos.');
+      otpRefs.current[0]?.focus();
+    }
+  };
+
+  const executeYapeCharge = async (overrideOtp?: string) => {
+    if (isProcessing) return;
+    setErrorMsg(null);
+    setPasteHint(null);
 
     const cleanPhone = yapePhone.replace(/\D/g, '');
     if (cleanPhone.length !== 9 || !cleanPhone.startsWith('9')) {
@@ -378,7 +426,7 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
       return;
     }
 
-    const otp = otpDigits.join('');
+    const otp = (overrideOtp ?? otpDigits.join('')).replace(/\D/g, '');
     if (otp.length !== 6) {
       setErrorMsg('Ingresa los 6 dígitos del código de aprobación generado en tu app Yape.');
       return;
@@ -390,6 +438,7 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
       return;
     }
 
+    autoSubmittedOtpRef.current = `${cleanPhone}:${otp}`;
     setIsProcessing(true);
     setProcessingLabel('Validando y confirmando tu Yape...');
 
@@ -441,6 +490,27 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
       setIsProcessing(false);
     }
   };
+
+  const handleSubmitYape = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeYapeCharge();
+  };
+
+  // Auto-enviar en 1 paso cuando el usuario completa/pega los 6 dígitos y su celular ya es válido
+  useEffect(() => {
+    if (activeTab !== 'yape' || isProcessing) return;
+    const cleanPhone = yapePhone.replace(/\D/g, '');
+    const otp = otpDigits.join('');
+    if (cleanPhone.length === 9 && cleanPhone.startsWith('9') && otp.length === 6) {
+      const sig = `${cleanPhone}:${otp}`;
+      if (autoSubmittedOtpRef.current !== sig) {
+        const timer = window.setTimeout(() => {
+          void executeYapeCharge(otp);
+        }, 180);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [activeTab, yapePhone, otpDigits, isProcessing]);
 
   const displayCardPreview = useMemo(() => {
     const formatted = formatCardNumber(cardDigits, network);
@@ -511,7 +581,7 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
           </div>
 
           {/* Selector de método: Tarjeta / Yape */}
-          {yapeEnabled && (
+          {yapeEnabled && !yapeOnly && (
             <div className="grid grid-cols-2 gap-1.5 p-1 mt-4 rounded-2xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
               <button
                 type="button"
@@ -734,6 +804,7 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
                     +51
                   </span>
                   <input
+                    ref={yapePhoneInputRef}
                     type="tel"
                     inputMode="numeric"
                     disabled={isProcessing}
@@ -749,9 +820,20 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
 
               {/* 6 casillas del código de aprobación */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
-                  Código de aprobación Yape
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
+                    Código de aprobación Yape
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={handlePasteOtpFromClipboard}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#742384]/10 text-[#742384] dark:text-purple-300 hover:bg-[#742384]/20 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ClipboardPaste className="w-3 h-3 shrink-0" />
+                    <span>Pegar código</span>
+                  </button>
+                </div>
                 <div className="grid grid-cols-6 gap-2">
                   {otpDigits.map((digit, idx) => (
                     <input
@@ -771,6 +853,12 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
                     />
                   ))}
                 </div>
+                {pasteHint && (
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{pasteHint}</p>
+                )}
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Al completar el 6.º dígito confirmaremos tu Yape automáticamente.
+                </p>
               </div>
 
               {/* Correo opcional para comprobante */}
@@ -810,20 +898,36 @@ export const CulqiCustomCheckoutModal: React.FC<CulqiCustomModalProps> = ({
             </form>
           )}
 
-          {/* Pie de seguridad + enlace opcional PagoEfectivo */}
+          {/* Pie de seguridad + accesos rápidos a QR / Checkout clásico */}
           <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-2 text-center">
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
               <Lock className="w-3 h-3 text-emerald-500 shrink-0" />
               <span>Pago cifrado de extremo a extremo vía <strong>Culqi · PCI-DSS</strong></span>
             </div>
-            {showClassicMultipayLink && !isProcessing && (
-              <button
-                type="button"
-                onClick={() => onFallbackClassic?.()}
-                className="text-[11px] font-bold text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white underline underline-offset-2 transition-colors"
-              >
-                ¿Prefieres PagoEfectivo, Banca Móvil o Agentes?
-              </button>
+            {!isProcessing && (canSwitchToWalletQr || onFallbackClassic) && (
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
+                {canSwitchToWalletQr && (
+                  <button
+                    type="button"
+                    onClick={() => onFallbackClassic?.('billetera_qr')}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#742384] dark:text-purple-300 hover:underline underline-offset-2 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <QrCode className="w-3.5 h-3.5 shrink-0" />
+                    <span>Pagar con Plin / QR Interoperable</span>
+                  </button>
+                )}
+                {onFallbackClassic && (
+                  <button
+                    type="button"
+                    onClick={() => onFallbackClassic(showClassicMultipayLink ? 'auto' : 'yape_classic')}
+                    className="text-[11px] font-bold text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white underline underline-offset-2 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {activeTab === 'yape'
+                      ? 'Usar ventana clásica de Culqi'
+                      : '¿Prefieres PagoEfectivo, Banca Móvil o Agentes?'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208042117",
-  "builtAt": "2026-12-08T04:21:17.114Z",
-  "commitSha": "c52372f",
-  "message": "fix(octuvia): diferenciar error de conexion WhatsApp (service key) de API Key invalida",
-  "totalFiles": 143,
-  "manifestSha256": "84f8409949e2633149593e25a5ce1cbf6da543581e3080ca1082b34351553067"
+  "buildId": "20261208061546",
+  "builtAt": "2026-12-08T06:15:46.677Z",
+  "commitSha": "ef3e682c",
+  "message": "fix(octuvia): release 20261208042117 - auto-curar account_id tras Reconectar y diagnosticar fallo interno de Messaging API",
+  "totalFiles": 144,
+  "manifestSha256": "cba527a0850f1c7c0bb8935d86bdf9609f03b3df8436121b261a91f4135fd651"
 }

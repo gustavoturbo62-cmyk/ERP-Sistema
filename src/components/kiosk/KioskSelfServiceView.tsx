@@ -35,7 +35,12 @@ import {
   resolveSubOptionPriceDelta,
 } from '../../utils/productPricing';
 import { getAccessibleForeground } from '../../utils/themeTokens';
-import { isRealCulqiPublicKey, openOfficialCulqiCheckout, resolveCulqiPublicKey } from '../../utils/culqiCheckout';
+import {
+  CulqiPreferredFlow,
+  isRealCulqiPublicKey,
+  openOfficialCulqiCheckout,
+  resolveCulqiPublicKey,
+} from '../../utils/culqiCheckout';
 import { StoreCulqiSandboxDialog } from '../store/StoreCulqiSandboxDialog';
 import { getStoreCategories } from '../store/StorefrontWidgets';
 import { ToastContainer } from '../common/ToastContainer';
@@ -317,13 +322,18 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
   const [invoiceBusinessName, setInvoiceBusinessName] = useState<string>('');
   const [isCulqiSandboxOpen, setIsCulqiSandboxOpen] = useState<boolean>(false);
   const [isProcessingCulqi, setIsProcessingCulqi] = useState<boolean>(false);
+  const [kioskCulqiFlow, setKioskCulqiFlow] = useState<CulqiPreferredFlow>(() => {
+    if (companyInfo.culqiConfig?.billeteraEnabled) return 'billetera_qr';
+    if (companyInfo.culqiConfig?.yapeEnabled !== false) return 'yape_express';
+    return 'tarjeta';
+  });
 
   // Confirmed Order Ticket state
   const [confirmedOrder, setConfirmedOrder] = useState<{
     order: Order;
     turnCode: string;
     culqiReference: string;
-    methodUsed: 'tarjeta' | 'yape';
+    methodUsed: 'tarjeta' | 'yape' | 'billetera';
   } | null>(null);
   const [ticketResetCountdown, setTicketResetCountdown] = useState<number>(kioskConfig.ticketResetSec);
 
@@ -753,7 +763,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
   // STRICT CULQI SYNCHRONIZATION
   const finalizeKioskOrderAfterCulqi = (culqiResult: {
     referenceId: string;
-    methodUsed: 'tarjeta' | 'yape';
+    methodUsed: 'tarjeta' | 'yape' | 'billetera';
   }) => {
     const cleanAlias = customerAlias.trim() || 'Cliente Kiosco';
     const turnNumber = `K-${String((orders.length % 900) + 101).padStart(3, '0')}`;
@@ -840,12 +850,21 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
 
     if (hasRealKey && culqiCfg) {
       setIsProcessingCulqi(true);
+      const effectiveFlow: CulqiPreferredFlow =
+        kioskCulqiFlow === 'billetera_qr' && kioskSubtotal < 6
+          ? culqiCfg.yapeEnabled !== false
+            ? 'yape_express'
+            : 'tarjeta'
+          : kioskCulqiFlow;
       const res = await openOfficialCulqiCheckout({
         config: culqiCfg,
         storeTitle: `${companyInfo.commercialName || customization.appName} — Kiosco`,
         amountSoles: kioskSubtotal,
         accentColor,
         logoUrl: customization.storeHeaderLogo || customization.logoDark,
+        customerName: customerAlias.trim() || undefined,
+        customerPhone: customerPhone.trim() || undefined,
+        preferredFlow: effectiveFlow,
       });
       setIsProcessingCulqi(false);
 
@@ -894,7 +913,7 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     order: Pick<Order, 'orderNumber' | 'items' | 'total'>;
     turnCode: string;
     culqiReference: string;
-    methodUsed: 'tarjeta' | 'yape';
+    methodUsed: 'tarjeta' | 'yape' | 'billetera';
   } | null = useMemo(() => {
     if (confirmedOrder) return confirmedOrder;
     if (embeddedInAdmin && step === 'ticket') {
@@ -1787,17 +1806,60 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
               )}
             </section>
 
-            {/* 4. Culqi Gate Notice */}
-            <section className={`${radiusCard} bg-emerald-500/10 border border-emerald-500/25 p-3.5 flex items-start gap-2.5`}>
-              <Lock className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-              <div className="text-xs space-y-0.5">
-                <span className="font-bold text-emerald-700 dark:text-emerald-300 block">
-                  Pago seguro con Culqi (Tarjeta o Yape QR)
+            {/* 4. Selector rápido de método Culqi en Kiosco */}
+            <section className={`${radiusCard} border p-3.5 space-y-2.5 ${kBgSubcard}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span className="text-xs font-bold">Elige cómo pagar en Culqi</span>
+                </div>
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                  Confirmación al instante
                 </span>
-                <p className={`leading-relaxed ${kTextMuted}`}>
-                  Tu pedido ingresa a cocina al instante cuando se confirma el pago.
-                </p>
               </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {Boolean(companyInfo.culqiConfig?.billeteraEnabled) && (
+                  <button
+                    type="button"
+                    disabled={kioskSubtotal < 6}
+                    onClick={() => setKioskCulqiFlow('billetera_qr')}
+                    className={`py-2.5 px-2 ${radiusBtn} text-xs font-extrabold border transition-all whitespace-nowrap disabled:opacity-45 ${
+                      kioskCulqiFlow === 'billetera_qr' && kioskSubtotal >= 6
+                        ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
+                        : kBgSubcard
+                    }`}
+                  >
+                    Plin / QR
+                  </button>
+                )}
+                {companyInfo.culqiConfig?.yapeEnabled !== false && (
+                  <button
+                    type="button"
+                    onClick={() => setKioskCulqiFlow('yape_express')}
+                    className={`py-2.5 px-2 ${radiusBtn} text-xs font-extrabold border transition-all whitespace-nowrap ${
+                      kioskCulqiFlow === 'yape_express'
+                        ? 'bg-[#742384] text-white border-[#742384] shadow-sm'
+                        : kBgSubcard
+                    }`}
+                  >
+                    Yape Rápido
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setKioskCulqiFlow('tarjeta')}
+                  className={`py-2.5 px-2 ${radiusBtn} text-xs font-extrabold border transition-all whitespace-nowrap ${
+                    kioskCulqiFlow === 'tarjeta'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-zinc-900 dark:border-white shadow-sm'
+                      : kBgSubcard
+                  }`}
+                >
+                  Tarjeta
+                </button>
+              </div>
+              <p className={`text-[11px] leading-relaxed ${kTextMuted}`}>
+                Tu pedido ingresa a cocina automáticamente apenas se confirma el pago.
+              </p>
             </section>
           </form>
 

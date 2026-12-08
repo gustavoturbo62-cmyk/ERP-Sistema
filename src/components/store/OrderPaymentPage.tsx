@@ -8,6 +8,7 @@ import {
   MapPin,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Store,
   AlertCircle,
@@ -17,6 +18,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { Order } from '../../types/catalog';
 import {
+  CulqiPreferredFlow,
   isRealCulqiPublicKey,
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
@@ -90,7 +92,7 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
   const confirmPaymentWithServer = async (
     order: Order,
     tokenId: string,
-    methodUsed: 'tarjeta' | 'yape',
+    methodUsed: 'tarjeta' | 'yape' | 'billetera',
     sandbox: boolean
   ) => {
     try {
@@ -127,12 +129,15 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
     setFetchedOrder({
       ...order,
       paymentStatus: 'pagado',
-      paymentMethod: methodUsed === 'yape' ? 'yape_plin' : 'culqi',
+      paymentMethod: methodUsed === 'yape' || methodUsed === 'billetera' ? 'yape_plin' : 'culqi',
       culqiReference: tokenId,
     });
   };
 
-  const handlePayNow = async (sandboxMethod?: 'tarjeta' | 'yape') => {
+  const handlePayNow = async (
+    sandboxMethod?: 'tarjeta' | 'yape',
+    preferredFlow: CulqiPreferredFlow = 'auto'
+  ) => {
     if (!liveOrder) return;
     setErrorMsg(null);
     setPaying(true);
@@ -144,7 +149,11 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
           amountSoles: liveOrder.total,
           accentColor: customization.primaryColor,
           logoUrl: customization.logoLight || undefined,
+          customerEmail: customerEmail.trim() || undefined,
+          customerName: liveOrder.customerName || undefined,
+          customerPhone: liveOrder.customerPhone || undefined,
           skipBackendCharge: true,
+          preferredFlow,
         });
         if (!res.ok || !res.referenceId) {
           setErrorMsg(res.errorMessage || 'El pago fue cancelado o rechazado.');
@@ -154,7 +163,7 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
         await confirmPaymentWithServer(
           liveOrder,
           res.referenceId,
-          res.methodUsed || 'tarjeta',
+          res.methodUsed || (preferredFlow === 'billetera_qr' ? 'billetera' : preferredFlow === 'yape_express' ? 'yape' : 'tarjeta'),
           false
         );
       } else {
@@ -394,22 +403,62 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
                     )}
 
                     {hasRealCulqi ? (
-                      <button
-                        type="button"
-                        disabled={paying}
-                        onClick={() => handlePayNow()}
-                        className="w-full py-3 px-4 rounded-xl text-sm font-bold text-white shadow-md flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.98] disabled:opacity-60 cursor-pointer"
-                        style={{ backgroundColor: customization.primaryColor }}
-                      >
-                        {paying ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <CreditCard className="h-4 w-4" />
+                      <div className="space-y-2.5">
+                        {culqiConfig?.yapeEnabled !== false && (
+                          <button
+                            type="button"
+                            disabled={paying}
+                            onClick={() => handlePayNow(undefined, 'yape_express')}
+                            className="w-full py-3 px-4 rounded-xl text-sm font-extrabold text-white bg-[#742384] hover:bg-[#5e1b6c] shadow-md flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                          >
+                            {paying ? (
+                              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                            ) : (
+                              <Smartphone className="h-4 w-4 shrink-0" />
+                            )}
+                            <span>
+                              {paying
+                                ? 'Confirmando pago...'
+                                : `Yapear S/ ${liveOrder.total.toFixed(2)} al instante`}
+                            </span>
+                          </button>
                         )}
-                        {paying
-                          ? 'Confirmando pago...'
-                          : `Pagar S/ ${liveOrder.total.toFixed(2)} con Tarjeta o Yape`}
-                      </button>
+
+                        <div
+                          className={`grid gap-2 ${
+                            culqiConfig?.billeteraEnabled && liveOrder.total >= 6
+                              ? 'grid-cols-2'
+                              : 'grid-cols-1'
+                          }`}
+                        >
+                          {culqiConfig?.billeteraEnabled && liveOrder.total >= 6 && (
+                            <button
+                              type="button"
+                              disabled={paying}
+                              onClick={() => handlePayNow(undefined, 'billetera_qr')}
+                              className="w-full py-2.5 px-3 rounded-xl text-xs font-extrabold text-cyan-800 dark:text-cyan-200 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 flex items-center justify-center gap-1.5 transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            >
+                              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                              <span>Plin / QR Billeteras</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={paying}
+                            onClick={() => handlePayNow(undefined, 'tarjeta')}
+                            className="w-full py-2.5 px-3 rounded-xl text-xs font-extrabold text-white shadow-sm flex items-center justify-center gap-1.5 transition-transform duration-150 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                            style={{ backgroundColor: customization.primaryColor }}
+                          >
+                            {paying ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <CreditCard className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span>Pagar con Tarjeta</span>
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <div className="space-y-2">
                         <div className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 flex items-center gap-2">

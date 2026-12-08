@@ -42,6 +42,7 @@ import { buildWhatsAppEndpoint, loadWhatsAppConfig } from '../../utils/whatsappS
 import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   calculateDynamicDeliveryFee,
+  CulqiPreferredFlow,
   isRealCulqiPublicKey,
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
@@ -329,6 +330,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const [selectedPayment, setSelectedPayment] = useState<ActivePaymentOptionId>(
     () => enabledPaymentMethods[0]?.id || 'culqi'
+  );
+  const [culqiFlow, setCulqiFlow] = useState<CulqiPreferredFlow>(() =>
+    culqiConfig?.yapeEnabled !== false ? 'yape_express' : 'tarjeta'
   );
 
   useEffect(() => {
@@ -675,6 +679,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           customerEmail: customerEmail.trim() || 'cliente@pizzakhalessi.com',
           customerName: customerName.trim() || matchedAccountName || 'Cliente WhatsApp',
           customerPhone: customerPhoneInput.trim() || String(initialPhone || '').trim(),
+          preferredFlow: culqiFlow,
         });
         if (!res.ok || !res.referenceId) {
           setPaymentError(res.errorMessage || 'El pago no se completó. No se generó ningún pedido.');
@@ -682,7 +687,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           return;
         }
         paymentRef = res.referenceId;
-        finalPaymentMethod = res.methodUsed === 'yape' ? 'yape_plin' : 'culqi';
+        finalPaymentMethod =
+          res.methodUsed === 'yape' || res.methodUsed === 'billetera' ? 'yape_plin' : 'culqi';
         isPaidNow = true;
       } else if (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') {
         isPaidNow = true;
@@ -1571,6 +1577,59 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </div>
 
                         {/* Detalles del método de pago seleccionado */}
+                        {selectedPayment === 'culqi' && (
+                          <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-extrabold text-zinc-700 dark:text-zinc-200">
+                                ¿Cómo deseas pagar con Culqi?
+                              </span>
+                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                Confirmación automática
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {culqiConfig?.yapeEnabled !== false && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCulqiFlow('yape_express')}
+                                  className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
+                                    culqiFlow === 'yape_express'
+                                      ? 'border-[#742384] bg-[#742384] text-white'
+                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  Yape Rápido
+                                </button>
+                              )}
+                              {Boolean(culqiConfig?.billeteraEnabled) && (
+                                <button
+                                  type="button"
+                                  disabled={grandTotal < 6}
+                                  onClick={() => setCulqiFlow('billetera_qr')}
+                                  className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap disabled:opacity-45 ${
+                                    culqiFlow === 'billetera_qr'
+                                      ? 'border-cyan-600 bg-cyan-600 text-white'
+                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  Plin / QR
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setCulqiFlow('tarjeta')}
+                                className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
+                                  culqiFlow === 'tarjeta'
+                                    ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
+                                    : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                }`}
+                              >
+                                Tarjeta
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         {selectedPayment === 'yape_plin' && activeWallets.length > 0 && (
                           <div className="p-3 rounded-2xl bg-purple-500/5 border border-purple-500/20 space-y-2">
                             {activeWallets.map((w) => (

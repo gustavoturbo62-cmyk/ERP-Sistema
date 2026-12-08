@@ -215,10 +215,12 @@ function hideCulqiProcessingOverlay(): void {
   }
 }
 
+export type CulqiPreferredFlow = 'auto' | 'yape_express' | 'billetera_qr' | 'tarjeta';
+
 export interface CulqiCheckoutResult {
   ok: boolean;
   referenceId?: string;
-  methodUsed?: 'tarjeta' | 'yape';
+  methodUsed?: 'tarjeta' | 'yape' | 'billetera';
   errorMessage?: string;
   alreadyCharged?: boolean;
 }
@@ -233,16 +235,311 @@ export interface CulqiCheckoutParams {
   customerEmail?: string;
   customerName?: string;
   customerPhone?: string;
+  preferredFlow?: CulqiPreferredFlow;
+  initialTab?: 'tarjeta' | 'yape';
+  yapeOnly?: boolean;
 }
 
 /**
- * Abre la pasarela oficial de Culqi Checkout v4 estilizada con el logo y paleta de la marca.
- * Funciona con 100% de los comercios Culqi (Tarjeta, Yape, Billeteras, Banca Móvil y Agentes)
- * sin requerir habilitación adicional de Culqi Custom.
+ * Espera y verifica en tiempo real que una orden Culqi (QR / Billetera / Plin / PagoEfectivo)
+ * pase a estado `paid` consultando `mode: 'check_order'` en `/api/culqi-pay.php`.
+ * Evita marcar un pedido como pagado antes de que el cliente escanee y confirme el abono.
+ */
+function waitForCulqiOrderPayment(opts: {
+  orderId: string;
+  paymentCode?: string;
+  amountSoles: number;
+  accentColor?: string;
+  checkEndpoint: string;
+}): Promise<CulqiCheckoutResult> {
+  if (typeof document === 'undefined') {
+    return Promise.resolve({
+      ok: false,
+      errorMessage: 'Entorno de navegador no disponible para verificar el pago.',
+    });
+  }
+
+  return new Promise(resolve => {
+    let settled = false;
+    let pollTimer: number | null = null;
+    let isChecking = false;
+
+    const cleanup = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      hideCulqiProcessingOverlay();
+    };
+
+    const finish = (result: CulqiCheckoutResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const accent = /^#[0-9a-fA-F]{3,8}$/.test(opts.accentColor || '') ? opts.accentColor! : '#742384';
+
+    if (!document.getElementById(CULQI_OVERLAY_STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = CULQI_OVERLAY_STYLE_ID;
+      style.textContent = `
+        @keyframes khCulqiSpin { to { transform: rotate(360deg); } }
+        @keyframes khCulqiPop { from { opacity: 0; transform: scale(0.95) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+      `;
+      document.head.appendChild(style);
+    }
+
+    let overlay = document.getElementById(CULQI_OVERLAY_ID);
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = CULQI_OVERLAY_ID;
+      overlay.setAttribute('role', 'alertdialog');
+      overlay.setAttribute('aria-modal', 'true');
+      Object.assign(overlay.style, {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '2147483647',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px',
+        background: 'rgba(9, 9, 11, 0.78)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      });
+      document.body.appendChild(overlay);
+    }
+
+    overlay.innerHTML = '';
+    const card = document.createElement('div');
+    Object.assign(card.style, {
+      width: '100%',
+      maxWidth: '420px',
+      borderRadius: '24px',
+      padding: '28px 24px',
+      textAlign: 'center',
+      background: isDark ? '#18181b' : '#ffffff',
+      color: isDark ? '#f4f4f5' : '#18181b',
+      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid rgba(24,24,27,0.08)',
+      boxShadow: '0 24px 60px -12px rgba(0,0,0,0.45)',
+      animation: 'khCulqiPop 180ms ease-out forwards',
+    });
+
+    const spinnerWrap = document.createElement('div');
+    Object.assign(spinnerWrap.style, {
+      width: '54px',
+      height: '54px',
+      margin: '0 auto 16px',
+      position: 'relative',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    });
+    const ring = document.createElement('div');
+    Object.assign(ring.style, {
+      position: 'absolute',
+      inset: '0',
+      borderRadius: '9999px',
+      border: `3.5px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.1)'}`,
+      borderTopColor: accent,
+      animation: 'khCulqiSpin 850ms linear infinite',
+    });
+    spinnerWrap.appendChild(ring);
+
+    const titleEl = document.createElement('div');
+    titleEl.textContent = `Esperando pago de S/ ${opts.amountSoles.toFixed(2)}`;
+    Object.assign(titleEl.style, {
+      fontSize: '16px',
+      fontWeight: '800',
+      marginBottom: '6px',
+    });
+
+    const statusEl = document.createElement('div');
+    statusEl.textContent = 'Completa el pago en tu billetera (Plin, Yape o banco). Verificamos automáticamente cada 3 segundos.';
+    Object.assign(statusEl.style, {
+      fontSize: '12.5px',
+      lineHeight: '1.45',
+      color: isDark ? '#a1a1aa' : '#52525b',
+    });
+
+    card.appendChild(spinnerWrap);
+    card.appendChild(titleEl);
+    card.appendChild(statusEl);
+
+    if (opts.paymentCode) {
+      const codeBox = document.createElement('div');
+      Object.assign(codeBox.style, {
+        marginTop: '14px',
+        padding: '10px 14px',
+        borderRadius: '14px',
+        background: isDark ? 'rgba(255,255,255,0.06)' : '#f4f4f5',
+        border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e4e4e7',
+      });
+      const codeLabel = document.createElement('div');
+      codeLabel.textContent = 'Código de pago CIP / Billetera';
+      Object.assign(codeLabel.style, {
+        fontSize: '10.5px',
+        fontWeight: '700',
+        textTransform: 'uppercase',
+        color: isDark ? '#a1a1aa' : '#71717a',
+      });
+      const codeVal = document.createElement('div');
+      codeVal.textContent = opts.paymentCode;
+      Object.assign(codeVal.style, {
+        fontSize: '18px',
+        fontWeight: '900',
+        fontFamily: 'monospace',
+        letterSpacing: '0.08em',
+        marginTop: '2px',
+      });
+      codeBox.appendChild(codeLabel);
+      codeBox.appendChild(codeVal);
+      card.appendChild(codeBox);
+    }
+
+    const actions = document.createElement('div');
+    Object.assign(actions.style, {
+      marginTop: '18px',
+      display: 'flex',
+      gap: '10px',
+      justifyContent: 'center',
+    });
+
+    const verifyBtn = document.createElement('button');
+    verifyBtn.type = 'button';
+    verifyBtn.textContent = 'Ya pagué, verificar';
+    Object.assign(verifyBtn.style, {
+      padding: '10px 16px',
+      borderRadius: '12px',
+      border: 'none',
+      background: accent,
+      color: '#ffffff',
+      fontSize: '12.5px',
+      fontWeight: '800',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+      flexShrink: '0',
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancelar';
+    Object.assign(cancelBtn.style, {
+      padding: '10px 16px',
+      borderRadius: '12px',
+      border: isDark ? '1px solid rgba(255,255,255,0.16)' : '1px solid #d4d4d8',
+      background: 'transparent',
+      color: isDark ? '#e4e4e7' : '#3f3f46',
+      fontSize: '12.5px',
+      fontWeight: '700',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+      flexShrink: '0',
+    });
+
+    const checkNow = async (manual = false) => {
+      if (settled || isChecking) return;
+      isChecking = true;
+      if (manual) {
+        verifyBtn.textContent = 'Verificando...';
+        verifyBtn.disabled = true;
+      }
+      try {
+        const resp = await fetch(opts.checkEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'check_order', orderId: opts.orderId }),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        const data = ct.includes('application/json') ? await resp.json() : null;
+        if (data?.ok) {
+          if (data.paid || data.state === 'paid') {
+            finish({
+              ok: true,
+              referenceId: opts.orderId,
+              methodUsed: 'billetera',
+              alreadyCharged: true,
+            });
+            return;
+          }
+          if (data.state === 'expired' || data.state === 'deleted') {
+            finish({
+              ok: false,
+              errorMessage: 'El código QR / orden de billetera expiró antes de confirmarse. Intenta nuevamente.',
+            });
+            return;
+          }
+          if (manual) {
+            statusEl.textContent = 'Aún no recibimos la confirmación de tu banco o billetera. Seguimos verificando automáticamente...';
+          }
+        }
+      } catch {
+        if (manual) {
+          statusEl.textContent = 'Error temporal de conexión al verificar. Reintentaremos automáticamente...';
+        }
+      } finally {
+        isChecking = false;
+        if (!settled && manual) {
+          verifyBtn.textContent = 'Ya pagué, verificar';
+          verifyBtn.disabled = false;
+        }
+      }
+    };
+
+    verifyBtn.addEventListener('click', () => {
+      void checkNow(true);
+    });
+    cancelBtn.addEventListener('click', () => {
+      finish({
+        ok: false,
+        errorMessage: 'Pago con billetera QR cancelado antes de confirmarse.',
+      });
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(verifyBtn);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+
+    // Primera verificación inmediata + polling cada 3s (máximo 10 minutos)
+    const startedAt = Date.now();
+    void checkNow(false);
+    pollTimer = window.setInterval(() => {
+      if (Date.now() - startedAt > 10 * 60 * 1000) {
+        finish({
+          ok: false,
+          errorMessage: 'Tiempo de espera agotado para confirmar el pago con billetera QR.',
+        });
+        return;
+      }
+      void checkNow(false);
+    }, 3000);
+  });
+}
+
+/**
+ * Punto de entrada unificado (Flujo Híbrido Inteligente):
+ * - `yape_express`: Abre el modal directo de Yape en 1 paso (celular pre-llenado + 6 dígitos con auto-envío)
+ *   con respaldo instantáneo a QR interoperable o Culqi Checkout v4.
+ * - `billetera_qr`: Abre Culqi Checkout v4 enfocado directamente en QR / Billeteras (Plin, Yape, BBVA, Interbank)
+ *   con confirmación real vía polling de orden.
+ * - `tarjeta`: Abre Culqi Checkout v4 enfocado en Tarjetas.
+ * - `auto`: Abre Culqi Checkout v4 oficial con todos los métodos habilitados (incluido `billetera` si aplica).
  */
 export async function openOfficialCulqiCheckout(
   params: CulqiCheckoutParams
 ): Promise<CulqiCheckoutResult> {
+  if (params.preferredFlow === 'yape_express' && params.config.yapeEnabled !== false) {
+    return openCustomCulqiCheckout({
+      ...params,
+      initialTab: 'yape',
+      yapeOnly: true,
+    });
+  }
   return openClassicCulqiCheckout(params);
 }
 
@@ -296,11 +593,13 @@ export async function openCustomCulqiCheckout(
       resolve(result);
     };
 
-    const handleFallbackClassic = () => {
+    const handleFallbackClassic = (flow?: 'auto' | 'billetera_qr' | 'yape_classic') => {
       if (settled) return;
       settled = true;
       cleanup();
-      openClassicCulqiCheckout(params).then(resolve);
+      const nextPreferred: CulqiPreferredFlow =
+        flow === 'billetera_qr' ? 'billetera_qr' : 'auto';
+      openClassicCulqiCheckout({ ...params, preferredFlow: nextPreferred }).then(resolve);
     };
 
     root.render(
@@ -315,6 +614,8 @@ export async function openCustomCulqiCheckout(
         customerEmail: params.customerEmail,
         customerName: params.customerName,
         customerPhone: params.customerPhone,
+        initialTab: params.initialTab,
+        yapeOnly: params.yapeOnly,
         onResolve: finish,
         onFallbackClassic: handleFallbackClassic,
       })
@@ -334,18 +635,29 @@ export async function openClassicCulqiCheckout(
   }
 
   const amountCents = Math.max(100, Math.round(params.amountSoles * 100));
+  const preferredFlow: CulqiPreferredFlow = params.preferredFlow || 'auto';
 
-  // En Culqi Checkout v4, pasar `order` (ord_live_... / ord_test_...) en Culqi.settings habilita Yape y Multipagos
+  // En Culqi Checkout v4, pasar `order` (ord_live_... / ord_test_...) en Culqi.settings habilita Billeteras QR (Plin/Yape QR) y Multipagos (mínimo S/ 6.00)
   let culqiOrderId: string | undefined;
+  let culqiOrderPaymentCode: string | undefined;
   const wantsOrderMethods =
-    Boolean(params.config.yapeEnabled) ||
-    Boolean(params.config.billeteraEnabled) ||
-    Boolean(params.config.multipayEnabled);
+    preferredFlow !== 'tarjeta' &&
+    params.amountSoles >= 6 &&
+    (preferredFlow === 'billetera_qr' ||
+      Boolean(params.config.yapeEnabled) ||
+      Boolean(params.config.billeteraEnabled) ||
+      Boolean(params.config.multipayEnabled));
 
   if (wantsOrderMethods) {
     showCulqiProcessingOverlay({
-      title: 'Abriendo pasarela segura...',
-      subtitle: 'Habilitando Tarjeta y Yape en Culqi Checkout.',
+      title:
+        preferredFlow === 'billetera_qr'
+          ? 'Generando código QR interoperable...'
+          : 'Abriendo pasarela segura...',
+      subtitle:
+        preferredFlow === 'billetera_qr'
+          ? 'Preparando pago con Plin, Yape y billeteras digitales en Culqi.'
+          : 'Habilitando Tarjeta, Yape y Billeteras en Culqi Checkout.',
       accentColor: params.accentColor,
     });
     try {
@@ -369,6 +681,9 @@ export async function openClassicCulqiCheckout(
         const orderData = await orderRes.json();
         if (orderData?.ok && typeof orderData.orderId === 'string' && orderData.orderId.startsWith('ord_')) {
           culqiOrderId = orderData.orderId;
+          if (typeof orderData.paymentCode === 'string' && orderData.paymentCode.trim()) {
+            culqiOrderPaymentCode = orderData.paymentCode.trim();
+          }
         }
       }
     } catch {
@@ -378,17 +693,25 @@ export async function openClassicCulqiCheckout(
     }
   }
 
+  if (preferredFlow === 'billetera_qr' && params.amountSoles < 6) {
+    return {
+      ok: false,
+      errorMessage: 'El pago con QR interoperable (Plin / Billeteras) en Culqi requiere un monto mínimo de S/ 6.00. Puedes pagar con Yape al instante o Tarjeta.',
+    };
+  }
+
+  if (preferredFlow === 'billetera_qr' && !culqiOrderId) {
+    return {
+      ok: false,
+      errorMessage: 'No se pudo generar la orden QR en Culqi. Verifica que tu cuenta Culqi tenga habilitado Multipagos / Billeteras o paga con Yape al instante.',
+    };
+  }
+
   return new Promise(resolve => {
     let settled = false;
     let frameSeen = false;
     let closeWatcher: number | null = null;
-    const finish = (result: {
-      ok: boolean;
-      referenceId?: string;
-      methodUsed?: 'tarjeta' | 'yape';
-      errorMessage?: string;
-      alreadyCharged?: boolean;
-    }) => {
+    const finish = (result: CulqiCheckoutResult) => {
       if (settled) return;
       settled = true;
       if (closeWatcher !== null) {
@@ -486,12 +809,19 @@ export async function openClassicCulqiCheckout(
           closeWatcher = null;
         }
         const orderId = culqi.order.id;
+        const paymentCode = culqi.order.payment_code || culqiOrderPaymentCode;
         culqi.close();
-        finish({
-          ok: true,
-          referenceId: orderId,
-          methodUsed: 'yape',
+
+        // Confirmar que la orden QR / Billetera realmente pasó a estado `paid` antes de emitir el pedido
+        const checkEndpoint = params.config.backendOrderEndpoint?.trim() || '/api/culqi-pay.php';
+        const verified = await waitForCulqiOrderPayment({
+          orderId,
+          paymentCode,
+          amountSoles: params.amountSoles,
+          accentColor: params.accentColor,
+          checkEndpoint,
         });
+        finish(verified);
         return;
       }
 
@@ -534,17 +864,43 @@ export async function openClassicCulqiCheckout(
     const publicLogoUrl = resolvePublicLogoUrl(params.logoUrl);
     const brandAccent = params.accentColor || '#dc2626';
 
+    const canEnableWalletQr =
+      Boolean(culqiOrderId) &&
+      params.amountSoles >= 6 &&
+      (preferredFlow === 'billetera_qr' || Boolean(params.config.billeteraEnabled));
+
+    const paymentMethods =
+      preferredFlow === 'billetera_qr'
+        ? {
+            tarjeta: false,
+            yape: false,
+            billetera: true,
+            bancaMovil: false,
+            agente: false,
+            cuotealo: false,
+          }
+        : preferredFlow === 'tarjeta'
+        ? {
+            tarjeta: true,
+            yape: false,
+            billetera: false,
+            bancaMovil: false,
+            agente: false,
+            cuotealo: false,
+          }
+        : {
+            tarjeta: true,
+            yape: Boolean(params.config.yapeEnabled),
+            billetera: canEnableWalletQr,
+            bancaMovil: false,
+            agente: false,
+            cuotealo: false,
+          };
+
     window.Culqi!.options({
       lang: 'es',
       installments: false,
-      paymentMethods: {
-        tarjeta: true,
-        yape: Boolean(params.config.yapeEnabled),
-        billetera: false,
-        bancaMovil: false,
-        agente: false,
-        cuotealo: false,
-      },
+      paymentMethods,
       style: {
         logo: publicLogoUrl,
         bannerColor: '#18181b',

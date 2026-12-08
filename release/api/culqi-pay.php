@@ -319,7 +319,7 @@ function markOrderPaidInStorage(PDO $pdo, string $orderId, string $orderNumber, 
                 return $ord;
             }
             $ord['paymentStatus'] = 'pagado';
-            $ord['paymentMethod'] = $methodUsed === 'yape' ? 'yape_plin' : 'culqi';
+            $ord['paymentMethod'] = ($methodUsed === 'yape' || $methodUsed === 'billetera') ? 'yape_plin' : 'culqi';
             $ord['culqiReference'] = $ref;
             $ord['paidAt'] = $nowIso;
             $ord['updatedAt'] = $nowIso;
@@ -709,9 +709,76 @@ if (($payload['mode'] ?? '') === 'create_order') {
     }
 
     sendResponse([
+        'ok'             => true,
+        'orderId'        => (string)$respJson['id'],
+        'orderNumber'    => $orderNumber,
+        'paymentCode'    => isset($respJson['payment_code']) ? (string)$respJson['payment_code'] : null,
+        'qr'             => isset($respJson['qr']) ? (string)$respJson['qr'] : null,
+        'expirationDate' => isset($respJson['expiration_date']) ? (int)$respJson['expiration_date'] : ($orderBody['expiration_date'] ?? null),
+        'environment'    => $env,
+    ]);
+}
+
+// =========================================================================
+// MODO 1A-CHECK: CONSULTAR ESTADO REAL DE ORDEN CULQI (GET /v2/orders/{id})
+// =========================================================================
+if (($payload['mode'] ?? '') === 'check_order') {
+    $culqiOrderId = trim((string)($payload['orderId'] ?? $payload['culqiOrderId'] ?? ''));
+    if ($culqiOrderId === '' || strpos($culqiOrderId, 'ord_') !== 0) {
+        sendResponse(['ok' => false, 'error' => 'Identificador de orden Culqi inválido.'], 400);
+    }
+
+    $auth = resolveCulqiServerAuth($pdo);
+    $secretKey = $auth['secretKey'];
+    $env = $auth['env'];
+
+    if (preg_match('/^sk_(test|live)_[A-Za-z0-9]{12,}$/', $secretKey) !== 1) {
+        sendResponse(['ok' => false, 'error' => 'Falta configurar una llave secreta válida de Culqi en el servidor.'], 500);
+    }
+    if (!function_exists('curl_init')) {
+        sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
+    }
+
+    $ch = curl_init('https://api.culqi.com/v2/orders/' . urlencode($culqiOrderId));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 15,
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . $secretKey,
+        ],
+    ]);
+    $respBody = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($respBody === false) {
+        sendResponse(['ok' => false, 'error' => 'Error consultando orden en Culqi: ' . $curlErr], 502);
+    }
+
+    $respJson = json_decode((string)$respBody, true);
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($respJson)) {
+        $errMsg = is_array($respJson)
+            ? (string)($respJson['user_message'] ?? $respJson['merchant_message'] ?? 'No se pudo consultar la orden en Culqi.')
+            : 'No se pudo consultar la orden en Culqi.';
+        sendResponse(['ok' => false, 'error' => $errMsg], 402);
+    }
+
+    $state = strtolower((string)($respJson['state'] ?? 'created'));
+    $isPaid = ($state === 'paid');
+    $amountCents = (int)($respJson['amount'] ?? 0);
+
+    if ($isPaid && $amountCents >= 100) {
+        khRecordVerifiedPayment($pdo, $culqiOrderId, $amountCents);
+    }
+
+    sendResponse([
         'ok'          => true,
-        'orderId'     => (string)$respJson['id'],
-        'orderNumber' => $orderNumber,
+        'orderId'     => $culqiOrderId,
+        'state'       => $state,
+        'paid'        => $isPaid,
+        'paymentCode' => isset($respJson['payment_code']) ? (string)$respJson['payment_code'] : null,
+        'amountCents' => $amountCents,
         'environment' => $env,
     ]);
 }
@@ -1147,43 +1214,74 @@ if ($env === 'live' || $hasRealSecret) {
     if ($isSandbox) {
         sendResponse(['ok' => false, 'error' => 'El modo sandbox está deshabilitado cuando existe una llave secreta de Culqi configurada.'], 400);
     }
-    if ($tokenId === '' || (strpos($tokenId, 'tkn_') !== 0 && strpos($tokenId, 'ype_') !== 0)) {
-        sendResponse(['ok' => false, 'error' => 'Token de pago Culqi inválido o ausente.'], 400);
+    $isCulqiOrderRef = (strpos($tokenId, 'ord_') === 0);
+    $isCulqiTokenRef = (strpos($tokenId, 'tkn_') === 0 || strpos($tokenId, 'ype_') === 0);
+    if ($tokenId === '' || (!$isCulqiTokenRef && !$isCulqiOrderRef)) {
+        sendResponse(['ok' => false, 'error' => 'Token u orden de pago Culqi inválido o ausente.'], 400);
     }
     if (!$hasRealSecret) {
         sendResponse(['ok' => false, 'error' => 'Falta configurar la llave secreta de producción de Culqi.'], 500);
     }
-    // Cobro real contra Culqi Charges API v2 usando el monto autoritativo del pedido
     $amountCents = max(100, (int)round(((float)($targetOrder['total'] ?? 0)) * 100));
-    $charge = executeCulqiCharge(
-        $secretKey,
-        $amountCents,
-        $email,
-        $tokenId,
-        'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
-        [
-            'order_id'     => $orderId,
-            'order_number' => (string)($targetOrder['orderNumber'] ?? ''),
-            'tenant_id'    => (string)($targetOrder['tenantId'] ?? ''),
-        ]
-    );
-    if (empty($charge['ok'])) {
-        sendResponse([
-            'ok'    => false,
-            'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo'),
-        ], (int)($charge['httpCode'] ?? 402));
-    }
 
-    $chargeReference = (string)$charge['chargeId'];
-    sendPaymentConfirmationEmail(
-        $settings,
-        $email,
-        $chargeReference,
-        $amountCents,
-        'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
-        (string)($targetOrder['customerName'] ?? ''),
-        $methodUsed === 'yape' ? 'Yape vía Culqi' : 'Tarjeta vía Culqi'
-    );
+    if ($isCulqiOrderRef) {
+        // Verificar en Culqi Orders API v2 que la orden QR/Billetera efectivamente esté pagada
+        $chOrd = curl_init('https://api.culqi.com/v2/orders/' . urlencode($tokenId));
+        curl_setopt_array($chOrd, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $secretKey],
+        ]);
+        $ordResp = curl_exec($chOrd);
+        $ordHttp = (int)curl_getinfo($chOrd, CURLINFO_HTTP_CODE);
+        curl_close($chOrd);
+        $ordJson = json_decode((string)$ordResp, true);
+        if ($ordHttp < 200 || $ordHttp >= 300 || !is_array($ordJson) || strtolower((string)($ordJson['state'] ?? '')) !== 'paid') {
+            sendResponse(['ok' => false, 'error' => 'El pago QR/Billetera aún no figura como confirmado en Culqi.'], 402);
+        }
+        $chargeReference = $tokenId;
+        khRecordVerifiedPayment($pdo, $chargeReference, $amountCents);
+        sendPaymentConfirmationEmail(
+            $settings,
+            $email,
+            $chargeReference,
+            $amountCents,
+            'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
+            (string)($targetOrder['customerName'] ?? ''),
+            'Billetera Digital QR vía Culqi'
+        );
+    } else {
+        // Cobro real contra Culqi Charges API v2 usando el monto autoritativo del pedido
+        $charge = executeCulqiCharge(
+            $secretKey,
+            $amountCents,
+            $email,
+            $tokenId,
+            'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
+            [
+                'order_id'     => $orderId,
+                'order_number' => (string)($targetOrder['orderNumber'] ?? ''),
+                'tenant_id'    => (string)($targetOrder['tenantId'] ?? ''),
+            ]
+        );
+        if (empty($charge['ok'])) {
+            sendResponse([
+                'ok'    => false,
+                'error' => (string)($charge['error'] ?? 'Culqi rechazó el cargo'),
+            ], (int)($charge['httpCode'] ?? 402));
+        }
+
+        $chargeReference = (string)$charge['chargeId'];
+        sendPaymentConfirmationEmail(
+            $settings,
+            $email,
+            $chargeReference,
+            $amountCents,
+            'Pedido ' . ($targetOrder['orderNumber'] ?? $orderId),
+            (string)($targetOrder['customerName'] ?? ''),
+            $methodUsed === 'yape' ? 'Yape vía Culqi' : 'Tarjeta vía Culqi'
+        );
+    }
 } else {
     // Modo Sandbox puro (solo permitido cuando env !== 'live' y no hay Secret Key real configurada)
     $chargeReference = $tokenId !== '' ? $tokenId : ('CULQI-LINK-' . strtoupper(substr(md5($orderId . microtime()), 0, 8)));
