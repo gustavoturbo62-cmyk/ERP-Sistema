@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208034419",
-  "builtAt": "2026-12-08T03:44:19.214Z",
-  "commitSha": "b3cbfeb",
-  "message": "fix(ai): release 20261208031348 - migrar a Gemini 3.5 Flash Lite (Google retiro 2.5 para cuentas nuevas) y omitir modelos retirados",
+  "buildId": "20261208034834",
+  "builtAt": "2026-12-08T03:48:34.270Z",
+  "commitSha": "1e04c2a",
+  "message": "fix(octuvia): release 20261208034419 - tolerar reintentos de webhook con timestamp antiguo, diagnostico claro de firma y API Key rechazada",
   "totalFiles": 143,
   "files": [
     {
@@ -712,8 +712,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "a9ad15bbe1f3a8fc29c41877f39fada051fc359c09e46b2a121902dcb0c7bf42",
-      "size": 279410
+      "sha256": "bb17fd3393941d20e12a5c4dccf9e53114f7c057a3a9d95f7cd55254266b8562",
+      "size": 281617
     },
     {
       "path": "sw.js",

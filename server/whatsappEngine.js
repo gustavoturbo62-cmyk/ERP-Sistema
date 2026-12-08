@@ -1708,6 +1708,43 @@ function applySharedContactToConversation(conv, contactCard, rawText) {
   return { sharedPhone: candidatePhone, wasWaiting };
 }
 
+/**
+ * Envoltura segura del flujo: si alguna rama del flujo lanza una excepción (dato corrupto en el
+ * catálogo, nodo mal configurado, etc.) el cliente NUNCA se queda sin respuesta: se deriva a la IA
+ * (si está activa) o se reenvía la bienvenida.
+ */
+function safeBuildBotReply(conv, userInput, buttonId) {
+  try {
+    const reply = buildBotReply(conv, userInput, buttonId);
+    if (reply) return reply;
+  } catch (err) {
+    console.warn('[WhatsAppEngine] Error en flujo del bot, usando respaldo:', err && err.message);
+    appendLog({
+      direction: 'inbound',
+      channelType: 'chatbot_flow',
+      branchId: conv?.branchId || 'central',
+      toPhone: conv?.customerPhone || '',
+      summary: `Error interno del flujo (${(err && err.message) || 'desconocido'}). Se respondió con respaldo.`,
+      status: 'failed',
+      errorMessage: (err && err.message) || 'flow_error',
+    });
+  }
+  conv.pendingStep = null;
+  const aiCfg = (state.config && state.config.aiAgent) || {};
+  if (aiCfg.enabled) {
+    return { useAiAgent: true, nodeInstruction: '' };
+  }
+  try {
+    return buildBotReply(conv, '', 'action:force_welcome');
+  } catch {
+    return {
+      text: '¡Hola! Gracias por escribirnos 🍕 ¿En qué te podemos ayudar? Escribe *menú* para ver las opciones.',
+      interactiveType: 'text',
+      options: [],
+    };
+  }
+}
+
 function buildBotReply(conv, userInput, buttonId) {
   const cfg = state.config || {};
   const nodes = Array.isArray(cfg.flowNodes) ? cfg.flowNodes.filter((n) => n.enabled) : [];
@@ -2042,7 +2079,11 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (
-    (buttonId === 'action:finalize_order' || (conv.pendingStep === 'awaiting_address' && userInput)) &&
+    (buttonId === 'action:finalize_order' ||
+      (conv.pendingStep === 'awaiting_address' &&
+        userInput &&
+        // No tomar preguntas o saludos como si fueran la dirección de entrega
+        !/\?|^(hola|buenas|buenos|menu|menú|cancelar|salir|inicio)\b/i.test(lower))) &&
     Array.isArray(conv.cart) &&
     conv.cart.length > 0
   ) {
@@ -2876,7 +2917,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
 
             const flowReply = wantsMultimodalAi
               ? { useAiAgent: true, nodeInstruction: '' }
-              : buildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
+              : safeBuildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
             if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
               flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
             }
@@ -3198,7 +3239,7 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
         const decision = evaluateAutoReplySchedule(state.config, conv);
         let reply = null;
         if (decision.action === 'bot_flow') {
-          const flowReply = buildBotReply(conv, userText, buttonId);
+          const flowReply = safeBuildBotReply(conv, userText, buttonId);
           if (flowReply && flowReply.useAiAgent) {
             try {
               const aiRes = await runAiAgentTurn({
@@ -3999,6 +4040,22 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       conv.pausedUntil = undefined;
     }
 
+    if (conv.controlMode === 'human' && !options.skipBotReply) {
+      const resumeLabel = conv.pausedUntil
+        ? new Date(conv.pausedUntil).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' })
+        : '';
+      appendLog({
+        direction: 'inbound',
+        channelType: 'chatbot_flow',
+        branchId: conv.branchId || branchId,
+        toPhone: fromPhone,
+        summary: resumeLabel
+          ? `Bot en pausa: un asesor tomó el chat (se reactiva a las ${resumeLabel})`
+          : 'Bot en pausa: chat en modo asesor humano (devuélvelo al bot desde la Bandeja)',
+        status: 'received',
+      });
+    }
+
     if (conv.controlMode === 'bot' && !options.skipBotReply) {
       const decision = evaluateAutoReplySchedule(state.config, conv);
       let reply = null;
@@ -4064,7 +4121,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           ? null
           : wantsMultimodalAi
           ? { useAiAgent: true, nodeInstruction: '' }
-          : buildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
+          : safeBuildBotReply(conv, capturedContact ? 'hola' : userText, buttonId);
         if (capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
           flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${capturedContact.sharedPhone}).\n\n${flowReply.text}`;
         }

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208034419",
-  "builtAt": "2026-12-08T03:44:19.214Z",
-  "commitSha": "b3cbfeb",
-  "message": "fix(ai): release 20261208031348 - migrar a Gemini 3.5 Flash Lite (Google retiro 2.5 para cuentas nuevas) y omitir modelos retirados",
+  "buildId": "20261208034834",
+  "builtAt": "2026-12-08T03:48:34.270Z",
+  "commitSha": "1e04c2a",
+  "message": "fix(octuvia): release 20261208034419 - tolerar reintentos de webhook con timestamp antiguo, diagnostico claro de firma y API Key rechazada",
   "totalFiles": 143,
-  "manifestSha256": "ccc6956ae24bcea9cea8324169cc044abe0b95d48149f90e9dd2daea0a2e07e7"
+  "manifestSha256": "6f1450efc2d2c6e4c2916c70f2cf908992425eb466aa3454f77540ff80e40638"
 }
