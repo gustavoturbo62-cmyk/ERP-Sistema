@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208225340",
-  "builtAt": "2026-12-08T22:53:40.851Z",
-  "commitSha": "8add8c03",
-  "message": "fix(inbox-octuvia): release 20261208225000 - consulta /conversations/{id}/messages y /events en resolve-media + mensaje claro para unsupported",
-  "totalFiles": 146,
-  "manifestSha256": "9d62a894bdada3dcdc56ccb4c546aa2686982f6260a76ff2d3d349b806a6c419"
+  "buildId": "20261208225856",
+  "builtAt": "2026-12-08T22:58:56.232Z",
+  "commitSha": "a50560e8",
+  "message": "fix(inbox-octuvia): release - modal copiable de diagnostico completo para media Octuvia",
+  "totalFiles": 148,
+  "manifestSha256": "cf304fb72ce33ecdc190121ae035ca39b818a052744533840c2259a8614d4f57"
 }

@@ -53,6 +53,10 @@ import {
   findBestBranchForPoint,
 } from '../../utils/geofence';
 import { trackWebviewEvent } from '../../utils/webviewMetrics';
+import {
+  BehaviorCaptureController,
+  startWebviewBehaviorCapture,
+} from '../../utils/webviewBehavior';
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
@@ -143,6 +147,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       hasPhone: Boolean(initialPhone),
     });
   }, [selectedTenantId, initialPhone]);
+
+  // Mapa de calor (clics + scroll) y grabación de sesión (rrweb) silenciosa
+  const behaviorCaptureRef = useRef<BehaviorCaptureController | null>(null);
+  useEffect(() => {
+    const controller = startWebviewBehaviorCapture({
+      branchId: selectedTenantId,
+      hasPhone: Boolean(initialPhone),
+    });
+    behaviorCaptureRef.current = controller;
+    return () => {
+      controller.stop();
+      behaviorCaptureRef.current = null;
+    };
+    // Solo se inicia una vez al montar la Carta WebView
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    behaviorCaptureRef.current?.setBranchId(selectedTenantId);
+  }, [selectedTenantId]);
 
   const checkoutTrackedRef = useRef(false);
   useEffect(() => {
@@ -491,6 +515,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       productId: item.productId,
       productName: item.productName,
     });
+    behaviorCaptureRef.current?.markAddedToCart();
     setConfirmedOrder(null);
     setPaymentError(null);
     setCart((prev) => {
@@ -799,6 +824,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         hasPhone: Boolean(initialPhone),
         orderTotal: grandTotal,
       });
+      behaviorCaptureRef.current?.markCompletedOrder();
       try {
         const latestOrdersJson = localStorage.getItem('kh_orders_list');
         if (latestOrdersJson) {

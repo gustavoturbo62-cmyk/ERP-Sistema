@@ -173,6 +173,14 @@ export function trackWebviewEvent(input: {
   orderTotal?: number;
 }): void {
   if (typeof window === 'undefined') return;
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('heatmapPreview') === '1' || sp.get('preview') === '1' || window.self !== window.top) {
+      return;
+    }
+  } catch {
+    return;
+  }
   const hasPhone = Boolean(input.hasPhone);
   const payload = {
     eventType: input.eventType,

@@ -3810,7 +3810,7 @@ function extractOctuviaMessageMedia(obj) {
   return null;
 }
 
-async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId, mediaId = null) {
+async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId, mediaId = null, accountId = null, probeOut = null) {
   let cleanUrl = normalizeOctuviaCandidateUrl(mediaUrl) || '';
   if (cleanUrl.startsWith('data:')) {
     return saveDataUrlMediaToDisk(cleanUrl, mediaType, mediaFilename, msgId) || cleanUrl;
@@ -3819,6 +3819,7 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
   const apiKey = String(creds?.octuviaApiKey || '').trim();
   const cleanMediaId = String(mediaId || '').trim();
   const cleanMsgId = String(msgId || '').trim();
+  const cleanAccId = String(accountId || '').trim();
 
   const trySaveBinaryResponse = async (resp) => {
     if (!resp || !resp.ok) return null;
@@ -3840,21 +3841,29 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
   if (!cleanUrl && apiKey) {
     const probeEndpoints = [];
     if (cleanMediaId) {
-      probeEndpoints.push(`${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}`);
-      probeEndpoints.push(`${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}/download`);
+      probeEndpoints.push({ tag: 'media', url: `${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}` });
+      probeEndpoints.push({ tag: 'media_dl', url: `${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}/download` });
+      probeEndpoints.push({ tag: 'media_ct', url: `${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}/content` });
+      if (cleanAccId) {
+        probeEndpoints.push({
+          tag: 'acc_media',
+          url: `${OCTUVIA_API_BASE}/accounts/${encodeURIComponent(cleanAccId)}/media/${encodeURIComponent(cleanMediaId)}`,
+        });
+      }
     }
     if (cleanMsgId && !cleanMsgId.startsWith('oct_')) {
-      probeEndpoints.push(`${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}/media`);
-      probeEndpoints.push(`${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}`);
+      probeEndpoints.push({ tag: 'msg_media', url: `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}/media` });
+      probeEndpoints.push({ tag: 'msg', url: `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}` });
     }
 
-    for (const endpoint of probeEndpoints) {
+    for (const ep of probeEndpoints) {
       try {
         const resp = await fetchOctuvia(
-          endpoint,
+          ep.url,
           { headers: { Authorization: `Bearer ${apiKey}` } },
           10000
         );
+        if (Array.isArray(probeOut)) probeOut.push(`${ep.tag}:${resp.status}`);
         if (!resp.ok) continue;
         const ct = String(resp.headers.get('content-type') || '').toLowerCase();
         if (ct.includes('application/json')) {
@@ -3869,7 +3878,7 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
           if (saved) return saved;
         }
       } catch {
-        // probar siguiente endpoint
+        if (Array.isArray(probeOut)) probeOut.push(`${ep.tag}:err`);
       }
     }
   }
@@ -4209,6 +4218,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         status: 'sent',
         ...(extractedMedia ? { mediaType: extractedMedia.mediaType } : {}),
         ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
+        ...(extractedMedia?.mediaId ? { mediaId: extractedMedia.mediaId } : {}),
         ...(extractedMedia?.mediaFilename ? { mediaFilename: extractedMedia.mediaFilename } : {}),
         ...(extractedMedia?.isSticker ? { isSticker: true } : {}),
         ...(outgoingLocation ? { location: outgoingLocation } : {}),
@@ -4428,6 +4438,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       timestamp: nowIso,
       ...(mediaType ? { mediaType } : {}),
       ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
+      ...(mediaId ? { mediaId } : {}),
       ...(mediaFilename ? { mediaFilename } : {}),
       ...(isSticker ? { isSticker: true } : {}),
       ...(incomingLocation ? { location: incomingLocation } : {}),
@@ -5164,7 +5175,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         targetMsg?.mediaType || body.mediaType || 'document',
         targetMsg?.mediaFilename || body.mediaFilename || null,
         msgId,
-        candidateMediaId
+        candidateMediaId || targetMsg?.mediaId || null,
+        conv?.octuviaAccountId || creds?.octuviaAccountId || null,
+        probeStatuses
       );
 
       if (resolvedUrl) {
