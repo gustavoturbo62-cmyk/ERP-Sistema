@@ -126,6 +126,27 @@ export interface WhatsAppAiCoachMessage {
   appliedProposalIds?: string[];
 }
 
+export interface WhatsAppInboxKeywordInsight {
+  word: string;
+  count: number;
+  sampleMessages: string[];
+}
+
+export interface WhatsAppInboxPhraseInsight {
+  text: string;
+  count: number;
+  needsReply: boolean;
+  lastSeenAt: string;
+}
+
+export interface WhatsAppInboxTrainingInsights {
+  totalConversations: number;
+  totalCustomerMessages: number;
+  topWords: WhatsAppInboxKeywordInsight[];
+  commonPhrases: WhatsAppInboxPhraseInsight[];
+  generatedAt: string;
+}
+
 export interface WhatsAppCompanyProfile {
   brandName: string;
   slogan?: string;

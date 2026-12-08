@@ -14,6 +14,9 @@ import {
   WhatsAppAiCoachMessage,
   WhatsAppAiCoachProposal,
   WhatsAppAiToolTrace,
+  WhatsAppInboxKeywordInsight,
+  WhatsAppInboxPhraseInsight,
+  WhatsAppInboxTrainingInsights,
   WhatsAppAutoReplySchedule,
   WhatsAppCompanyProfile,
   WhatsAppConversation,
@@ -838,6 +841,15 @@ export async function syncWhatsAppConfigToServer(params: {
   } catch {
     localCustomerAccounts = [];
   }
+  let localFacturaloConfig: Record<string, unknown> | undefined;
+  try {
+    const rawFact = localStorage.getItem('kh_facturalo_api_config_v1');
+    if (rawFact) {
+      localFacturaloConfig = JSON.parse(rawFact);
+    }
+  } catch {
+    localFacturaloConfig = undefined;
+  }
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
@@ -847,6 +859,7 @@ export async function syncWhatsAppConfigToServer(params: {
         config: params.config,
         brandName: params.brandName || '',
         companyProfile: params.companyProfile,
+        facturaloConfig: localFacturaloConfig,
         geminiConfig: params.geminiConfig
           ? {
               apiKey: params.geminiConfig.apiKey || '',
@@ -982,6 +995,150 @@ export async function simulateWhatsAppAiTurn(params: {
   }
 }
 
+const LOCAL_INBOX_STOPWORDS = new Set([
+  'hola', 'buenas', 'buenos', 'buen', 'dias', 'tardes', 'noches', 'gracias', 'muchas', 'favor',
+  'para', 'como', 'esta', 'este', 'esto', 'pero', 'porque', 'cuando', 'donde', 'quien', 'cual',
+  'unas', 'unos', 'todo', 'toda', 'todos', 'todas', 'aqui', 'alla', 'algo', 'nada', 'muy', 'mas',
+  'menos', 'tambien', 'solo', 'puede', 'puedo', 'pueden', 'quiero', 'queria', 'deseo', 'tengo',
+  'tiene', 'tienen', 'estan', 'estoy', 'somos', 'eres', 'seria', 'hace', 'hacer', 'okey', 'okay',
+  'listo', 'bien', 'claro', 'dale', 'vale', 'bueno', 'si', 'no', 'por', 'con', 'sin', 'del',
+  'las', 'los', 'una', 'uno', 'que', 'ese', 'esa', 'esos', 'esas', 'mis', 'tus', 'sus', 'nos', 'les',
+  'hay', 'hoy', 'ayer', 'manana', 'ahora', 'despues', 'antes', 'entre', 'sobre', 'hasta', 'desde',
+  'imagen', 'audio', 'video', 'archivo', 'documento', 'sticker', 'contacto', 'ubicacion', 'adjunto',
+]);
+
+export function extractLocalInboxTrainingInsights(
+  conversations: WhatsAppConversation[],
+  branchId?: string
+): WhatsAppInboxTrainingInsights {
+  const cleanBranch = branchId ? String(branchId).trim() : '';
+  const filtered = (Array.isArray(conversations) ? conversations : []).filter((c) => {
+    if (!c) return false;
+    if (cleanBranch && cleanBranch !== 'consolidated' && c.branchId && String(c.branchId) !== cleanBranch) {
+      return false;
+    }
+    return true;
+  });
+
+  const wordMap = new Map<string, WhatsAppInboxKeywordInsight>();
+  const phraseMap = new Map<string, WhatsAppInboxPhraseInsight>();
+  let totalCustomerMessages = 0;
+
+  for (const conv of filtered) {
+    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m || m.sender !== 'customer') continue;
+      const rawText = String(m.text || '').trim();
+      if (!rawText || rawText.length < 2) continue;
+      if (/^\[[^\]]+\]$/.test(rawText) || /^https?:\/\/\S+$/i.test(rawText)) continue;
+
+      totalCustomerMessages += 1;
+      const nextMsg = msgs[i + 1];
+      const hadReply = Boolean(nextMsg && (nextMsg.sender === 'bot' || nextMsg.sender === 'agent'));
+      const needsReply = !hadReply || conv.controlMode === 'human';
+
+      if (rawText.length >= 4 && rawText.length <= 160) {
+        const phraseKey = rawText
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9ñ\s?]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (phraseKey.length >= 4 && !/^(hola|buenas|ok|si|no|gracias|listo)$/.test(phraseKey)) {
+          const existing = phraseMap.get(phraseKey);
+          if (existing) {
+            existing.count += 1;
+            if (needsReply) existing.needsReply = true;
+            if (m.timestamp && String(m.timestamp) > existing.lastSeenAt) {
+              existing.lastSeenAt = String(m.timestamp);
+            }
+          } else {
+            phraseMap.set(phraseKey, {
+              text: rawText.slice(0, 140),
+              count: 1,
+              needsReply,
+              lastSeenAt: String(m.timestamp || conv.lastMessageAt || ''),
+            });
+          }
+        }
+      }
+
+      const tokens = rawText
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/https?:\/\/\S+/g, ' ')
+        .replace(/[^a-z0-9ñ\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !LOCAL_INBOX_STOPWORDS.has(w));
+
+      for (const token of new Set(tokens)) {
+        const entry = wordMap.get(token);
+        if (entry) {
+          entry.count += 1;
+          if (entry.sampleMessages.length < 3 && !entry.sampleMessages.includes(rawText.slice(0, 110))) {
+            entry.sampleMessages.push(rawText.slice(0, 110));
+          }
+        } else {
+          wordMap.set(token, {
+            word: token,
+            count: 1,
+            sampleMessages: [rawText.slice(0, 110)],
+          });
+        }
+      }
+    }
+  }
+
+  const topWords = Array.from(wordMap.values())
+    .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+    .slice(0, 20);
+
+  const commonPhrases = Array.from(phraseMap.values())
+    .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      if (a.needsReply !== b.needsReply) return a.needsReply ? -1 : 1;
+      return String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || ''));
+    })
+    .slice(0, 12);
+
+  return {
+    totalConversations: filtered.length,
+    totalCustomerMessages,
+    topWords,
+    commonPhrases,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export async function fetchWhatsAppInboxTrainingInsights(params: {
+  serverBaseUrl?: string;
+  branchId?: string;
+}): Promise<{ ok: boolean; insights: WhatsAppInboxTrainingInsights; source: 'server' | 'local' }> {
+  const query = params.branchId ? `?branchId=${encodeURIComponent(params.branchId)}` : '';
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, `/api/whatsapp/ai-coach/inbox-insights${query}`);
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'GET',
+      headers: { ...getAuthHeaders() },
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.ok && data?.insights) {
+      const serverInsights = data.insights as WhatsAppInboxTrainingInsights;
+      if (serverInsights.totalCustomerMessages > 0) {
+        return { ok: true, insights: serverInsights, source: 'server' };
+      }
+    }
+  } catch {
+    // Fallback a conversaciones locales en navegador
+  }
+  const localInsights = extractLocalInboxTrainingInsights(loadWhatsAppConversations(), params.branchId);
+  return { ok: true, insights: localInsights, source: 'local' };
+}
+
 export async function runWhatsAppAiCoachTurn(params: {
   config: WhatsAppModuleConfig;
   geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
@@ -990,6 +1147,8 @@ export async function runWhatsAppAiCoachTurn(params: {
   branches: ReturnType<typeof serializeBranchesForWhatsAppAi>;
   coachHistory: WhatsAppAiCoachMessage[];
   trainerMessage: string;
+  branchId?: string;
+  inboxInsights?: WhatsAppInboxTrainingInsights | null;
 }): Promise<{
   ok: boolean;
   replyText: string;
@@ -1013,6 +1172,8 @@ export async function runWhatsAppAiCoachTurn(params: {
         geminiConfig: params.geminiConfig,
         branches: params.branches,
         catalog: serializeProductsForWhatsAppAi(params.products),
+        branchId: params.branchId,
+        inboxInsights: params.inboxInsights || undefined,
       }),
     });
     const data = await resp.json().catch(() => ({}));

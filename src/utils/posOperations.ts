@@ -93,15 +93,19 @@ export function appendSunatInvoiceRecord(
       `${docType === '01' ? 'F001' : docType === '07' ? 'BC01' : 'B001'}-${String(
         existing.length + 1
       ).padStart(6, '0')}`,
+    externalId: emission.externalId,
+    hash: emission.hash,
     customerDocument:
       order.invoiceDocument || order.customerDni || (docType === '01' ? '20000000001' : '00000000'),
     customerName: order.invoiceBusinessName || order.customerName || 'CLIENTES VARIOS',
     customerAddress: order.invoiceFiscalAddress || order.deliveryAddress || '',
+    customerPhone: order.customerPhone && order.customerPhone !== '-' ? order.customerPhone : undefined,
     subtotal,
     igv,
     total,
     status: emission.success ? 'aceptado' : 'pendiente',
     pdfUrl: emission.pdfUrl,
+    ticketPdfUrl: emission.ticketPdfUrl,
     xmlUrl: emission.xmlUrl,
     cdrUrl: emission.cdrUrl,
     qrCode: emission.qrCode,

@@ -278,11 +278,15 @@ export interface FacturaloConfig {
   testSecretKey?: string; // sk_test_... (Demo / Sandbox)
   liveSecretKey?: string; // sk_live_... (Producción SUNAT)
   multiCompanyToken?: string; // user_sk_... (Token de cuenta multiempresa)
+  webhookSecret?: string; // Secreto HMAC-SHA256 (X-Facturalo-Firma)
   companyName?: string; // e.g. "THE ROMA AGENCY CORPORACION S.A.C."
   environment: 'demo' | 'production';
   defaultSeriesBoleta?: string;
   defaultSeriesFactura?: string;
+  defaultSeriesNotaCreditoFactura?: string;
+  defaultSeriesNotaCreditoBoleta?: string;
   autoEmitOnPaid?: boolean;
+  autoSendWhatsApp?: boolean;
 }
 
 export interface DeliveryDistanceBracket {

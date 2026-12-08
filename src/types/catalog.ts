@@ -302,20 +302,25 @@ export interface SunatInvoiceRecord {
   tenantId: string;
   documentType: '01' | '03' | '07'; // 01 Factura, 03 Boleta, 07 Nota de Credito
   serieNumero: string;
+  externalId?: string;
+  hash?: string;
   customerDocument: string;
   customerName: string;
   customerAddress?: string;
+  customerPhone?: string;
   subtotal: number;
   igv: number;
   total: number;
   status: 'aceptado' | 'pendiente' | 'observado' | 'anulado';
   pdfUrl?: string;
+  ticketPdfUrl?: string;
   xmlUrl?: string;
   cdrUrl?: string;
   qrCode?: string;
   sunatResponse?: string;
   relatedSerieNumero?: string;
   voidReason?: string;
+  whatsappSentAt?: string;
   createdAt: string;
 }
 

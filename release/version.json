@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208064958",
-  "builtAt": "2026-12-08T06:49:58.630Z",
-  "commitSha": "0b1a1c2c",
-  "message": "fix(culqi): release 20261208064354 - sanitizar payload create_order (24h/descripcion), mostrar error real de Culqi y dev mirror local",
+  "buildId": "20261208171837",
+  "builtAt": "2026-12-08T17:18:37.774Z",
+  "commitSha": "6efbc321",
+  "message": "fix(culqi): release 20261208064958 - mantener visible el QR oficial de Culqi mientras se confirma el pago en segundo plano",
   "totalFiles": 144,
-  "manifestSha256": "0960a1e8b6b9c8c853e6158e4f35793a8b51f8aa4c08e2a4dcdde5b778e01298"
+  "manifestSha256": "4510166c1374b431033370b009d14cc98c612428a46f2dac0107ade29b89b6e5"
 }

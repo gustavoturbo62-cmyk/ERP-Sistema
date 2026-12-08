@@ -3004,6 +3004,24 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                       });
                     }
                   },
+                  onInvoiceEmitted: (invoiceRecord) => {
+                    if (typeof broadcastSseEvent === 'function') {
+                      broadcastSseEvent({
+                        action: 'facturalo_invoice_emitted',
+                        branchId: invoiceRecord.tenantId || 'all',
+                        invoice: invoiceRecord,
+                      });
+                    }
+                    const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
+                    if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
+                      void sendMediaMessage(creds, conv.customerPhone, {
+                        mediaType: 'document',
+                        mediaUrl: pdfLink,
+                        mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
+                        caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
+                      }).catch(() => {});
+                    }
+                  },
                   onCustomerAccountCreated: (account) => {
                     persistState();
                     if (typeof broadcastSseEvent === 'function') {
@@ -4212,6 +4230,24 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   });
                 }
               },
+              onInvoiceEmitted: (invoiceRecord) => {
+                if (typeof broadcastSseEvent === 'function') {
+                  broadcastSseEvent({
+                    action: 'facturalo_invoice_emitted',
+                    branchId: invoiceRecord.tenantId || 'all',
+                    invoice: invoiceRecord,
+                  });
+                }
+                const pdfLink = invoiceRecord.ticketPdfUrl || invoiceRecord.pdfUrl;
+                if (pdfLink && /^https?:\/\//i.test(pdfLink) && !pdfLink.includes('docs.facturalo.pe/demo-')) {
+                  void sendMediaMessage(creds, conv.customerPhone, {
+                    mediaType: 'document',
+                    mediaUrl: pdfLink,
+                    mediaFilename: `${invoiceRecord.serieNumero || 'comprobante'}.pdf`,
+                    caption: `📄 Comprobante electrónico ${invoiceRecord.serieNumero} — Total: S/ ${Number(invoiceRecord.total || 0).toFixed(2)}`,
+                  }).catch(() => {});
+                }
+              },
               onCustomerAccountCreated: (account) => {
                 persistState();
                 appendLog({
@@ -4693,6 +4729,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (payload.geminiConfig && typeof payload.geminiConfig === 'object') {
         state.geminiConfig = payload.geminiConfig;
       }
+      if (payload.facturaloConfig && typeof payload.facturaloConfig === 'object') {
+        state.facturaloConfig = payload.facturaloConfig;
+      }
       if (Array.isArray(payload.catalog)) state.catalog = payload.catalog;
       if (Array.isArray(payload.branches)) state.branches = payload.branches;
       if (Array.isArray(payload.orders)) state.orders = payload.orders;
@@ -5069,11 +5108,152 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
+  // 3B-bis. Análisis de palabras y mensajes frecuentes de la Bandeja para entrenar al Coach IA
+  const INBOX_STOPWORDS = new Set([
+    'hola', 'buenas', 'buenos', 'buen', 'dias', 'tardes', 'noches', 'gracias', 'muchas', 'favor',
+    'para', 'como', 'esta', 'este', 'esto', 'pero', 'porque', 'cuando', 'donde', 'quien', 'cual',
+    'unas', 'unos', 'todo', 'toda', 'todos', 'todas', 'aqui', 'alla', 'algo', 'nada', 'muy', 'mas',
+    'menos', 'tambien', 'solo', 'puede', 'puedo', 'pueden', 'quiero', 'queria', 'deseo', 'tengo',
+    'tiene', 'tienen', 'estan', 'estoy', 'somos', 'eres', 'seria', 'hace', 'hacer', 'hola!', 'okey',
+    'okay', 'listo', 'bien', 'claro', 'dale', 'vale', 'bueno', 'si', 'no', 'por', 'con', 'sin', 'del',
+    'las', 'los', 'una', 'uno', 'que', 'ese', 'esa', 'esos', 'esas', 'mis', 'tus', 'sus', 'nos', 'les',
+    'hay', 'hoy', 'ayer', 'manana', 'ahora', 'despues', 'antes', 'entre', 'sobre', 'hasta', 'desde',
+    'imagen', 'audio', 'video', 'archivo', 'documento', 'sticker', 'contacto', 'ubicacion', 'adjunto',
+  ]);
+
+  const extractInboxTrainingInsights = (conversationsObj, branchId) => {
+    const cleanBranch = branchId ? String(branchId).trim() : '';
+    const allConvs = Object.values(conversationsObj || {}).filter((c) => {
+      if (!c || typeof c !== 'object') return false;
+      if (cleanBranch && cleanBranch !== 'consolidated' && c.branchId && String(c.branchId) !== cleanBranch) {
+        return false;
+      }
+      return true;
+    });
+
+    const wordMap = new Map();
+    const phraseMap = new Map();
+    let totalCustomerMessages = 0;
+
+    for (const conv of allConvs) {
+      const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        if (!m || m.sender !== 'customer') continue;
+        const rawText = String(m.text || '').trim();
+        if (!rawText || rawText.length < 2) continue;
+        if (/^\[[^\]]+\]$/.test(rawText)) continue; // [Imagen], [Audio], etc.
+        if (/^https?:\/\/\S+$/i.test(rawText)) continue;
+
+        totalCustomerMessages += 1;
+        const nextMsg = msgs[i + 1];
+        const hadBotReply = Boolean(nextMsg && (nextMsg.sender === 'bot' || nextMsg.sender === 'agent'));
+        const needsReply = !hadBotReply || conv.controlMode === 'human';
+
+        // Registrar frase real normalizada (entre 4 y 140 caracteres)
+        if (rawText.length >= 4 && rawText.length <= 160) {
+          const phraseKey = rawText
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^\p{L}\p{N}\s?]/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (phraseKey.length >= 4 && !/^(hola|buenas|ok|si|no|gracias|listo)$/.test(phraseKey)) {
+            const existing = phraseMap.get(phraseKey);
+            if (existing) {
+              existing.count += 1;
+              if (needsReply) existing.needsReply = true;
+              if (m.timestamp && String(m.timestamp) > existing.lastSeenAt) {
+                existing.lastSeenAt = String(m.timestamp);
+              }
+            } else {
+              phraseMap.set(phraseKey, {
+                text: rawText.slice(0, 140),
+                count: 1,
+                needsReply,
+                lastSeenAt: String(m.timestamp || conv.lastMessageAt || ''),
+              });
+            }
+          }
+        }
+
+        // Extraer palabras significativas
+        const tokens = rawText
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/https?:\/\/\S+/g, ' ')
+          .replace(/[^a-z0-9ñ\s]/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !INBOX_STOPWORDS.has(w));
+
+        const uniqueInMsg = new Set(tokens);
+        for (const token of uniqueInMsg) {
+          const entry = wordMap.get(token);
+          if (entry) {
+            entry.count += 1;
+            if (entry.sampleMessages.length < 3 && !entry.sampleMessages.includes(rawText.slice(0, 110))) {
+              entry.sampleMessages.push(rawText.slice(0, 110));
+            }
+          } else {
+            wordMap.set(token, {
+              word: token,
+              count: 1,
+              sampleMessages: [rawText.slice(0, 110)],
+            });
+          }
+        }
+      }
+    }
+
+    const topWords = Array.from(wordMap.values())
+      .sort((a, b) => b.count - a.count || a.word.localeCompare(b.word))
+      .slice(0, 20);
+
+    const commonPhrases = Array.from(phraseMap.values())
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        if (a.needsReply !== b.needsReply) return a.needsReply ? -1 : 1;
+        return String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || ''));
+      })
+      .slice(0, 12);
+
+    return {
+      totalConversations: allConvs.length,
+      totalCustomerMessages,
+      topWords,
+      commonPhrases,
+      generatedAt: new Date().toISOString(),
+    };
+  };
+
+  if (pathname === '/api/whatsapp/ai-coach/inbox-insights' && req.method === 'GET') {
+    try {
+      const branchId = parsedUrl.query.branchId ? String(parsedUrl.query.branchId) : '';
+      const insights = extractInboxTrainingInsights(state.conversations, branchId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, insights }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
   // 3C. Chat Entrenador Conversacional (Modo Coach IA)
   if (pathname === '/api/whatsapp/ai-coach' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const serverInsights = extractInboxTrainingInsights(state.conversations, payload.branchId || '');
+      const effectiveInsights =
+        serverInsights.totalCustomerMessages > 0
+          ? serverInsights
+          : payload.inboxInsights && typeof payload.inboxInsights === 'object'
+          ? payload.inboxInsights
+          : serverInsights;
+
       const coachRes = await runAiCoachTurn({
         trainerMessage: String(payload.trainerMessage || '').trim(),
         coachHistory: Array.isArray(payload.coachHistory) ? payload.coachHistory : [],
@@ -5082,6 +5262,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         catalog: Array.isArray(payload.catalog) ? payload.catalog : state.catalog,
         branches: Array.isArray(payload.branches) ? payload.branches : state.branches,
         geminiConfig: payload.geminiConfig || state.geminiConfig,
+        inboxInsights: effectiveInsights,
       });
 
       if (!coachRes.ok) {
@@ -7174,7 +7355,141 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
+  // 14. Enviar Comprobante Electrónico SUNAT (Facturalo.pe) por WhatsApp
+  if (pathname === '/api/whatsapp/send-invoice' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanPhone = normalizePhone(payload.phone);
+      const invoice = payload.invoice || {};
+      const branchId = payload.branchId || 'central';
+      const brandName = payload.brandName || state.brandName || 'Nuestro Restaurante';
+
+      if (!cleanPhone) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Número de WhatsApp inválido.' }));
+        return true;
+      }
+
+      const creds = resolveCredentials(branchId);
+      if (!creds || !creds.enabled) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'No hay credenciales de WhatsApp activas configuradas.' }));
+        return true;
+      }
+
+      const docLabel =
+        invoice.documentType === '01'
+          ? 'Factura Electrónica'
+          : invoice.documentType === '07'
+            ? 'Nota de Crédito Electrónica'
+            : 'Boleta de Venta Electrónica';
+      const serieNumero = String(invoice.serieNumero || 'COMPROBANTE');
+      const totalNum = Number(invoice.total || 0);
+      const igvNum = Number(invoice.igv || 0);
+      const pdfUrl = String(invoice.ticketPdfUrl || invoice.pdfUrl || '').trim();
+      const isLivePdf = /^https?:\/\//i.test(pdfUrl) && !pdfUrl.includes('docs.facturalo.pe/demo-');
+
+      const summaryLines = [
+        `🧾 *${docLabel} — ${brandName}*`,
+        `• Comprobante: *${serieNumero}*`,
+        invoice.orderNumber ? `• Pedido: *#${invoice.orderNumber}*` : null,
+        invoice.customerName ? `• Cliente: ${invoice.customerName}` : null,
+        invoice.customerDocument ? `• Documento: ${invoice.customerDocument}` : null,
+        `• IGV (18%): S/ ${igvNum.toFixed(2)}`,
+        `• *Total: S/ ${totalNum.toFixed(2)}*`,
+        pdfUrl ? `\n🔗 Descargar PDF: ${pdfUrl}` : null,
+        `\n¡Gracias por tu preferencia!`,
+      ].filter(Boolean);
+      const summaryText = summaryLines.join('\n');
+
+      let mode = 'text_only';
+      let sendRes = { ok: false, error: '' };
+      if (isLivePdf) {
+        sendRes = await sendMediaMessage(creds, cleanPhone, {
+          mediaType: 'document',
+          mediaUrl: pdfUrl,
+          mediaFilename: `${serieNumero}.pdf`,
+          caption: summaryText,
+        });
+        if (sendRes.ok) {
+          mode = 'pdf_and_text';
+        }
+      }
+      if (!sendRes.ok) {
+        sendRes = await sendInteractiveOrText(creds, cleanPhone, summaryText, 'text', []);
+        mode = 'text_only';
+      }
+
+      if (!sendRes.ok) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: sendRes.error || 'Error enviando comprobante por WhatsApp.' }));
+        return true;
+      }
+
+      appendLog({
+        direction: 'outbound',
+        branchId,
+        phone: cleanPhone,
+        status: 'sent',
+        summary: `Comprobante ${serieNumero} enviado por WhatsApp (${mode})`,
+      });
+      persistState();
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, mode, serieNumero }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Error enviando comprobante por WhatsApp.' }));
+    }
+    return true;
+  }
+
   return false;
 }
 
-module.exports = { handleWhatsAppRoute };
+async function handleFacturaloWebhookEvent(rawBody, payload, signatureHeader, broadcastSseEvent) {
+  const secret = String(state.facturaloConfig?.webhookSecret || '').trim();
+  if (secret && signatureHeader) {
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    const provided = signatureHeader.replace(/^sha256=/i, '').trim();
+    if (expected.length === provided.length) {
+      const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+      if (!ok) {
+        return { status: 401, body: { ok: false, error: 'Invalid X-Facturalo-Firma signature' } };
+      }
+    } else {
+      return { status: 401, body: { ok: false, error: 'Invalid X-Facturalo-Firma signature' } };
+    }
+  }
+
+  const eventType = String(payload?.evento || payload?.event || 'documento.sunat.respuesta');
+  const doc = payload?.data || payload?.documento || payload || {};
+  const serieNumero = doc.numeroCompleto || (doc.serie && doc.correlativo ? `${doc.serie}-${doc.correlativo}` : '');
+  const estado = String(doc.estado || doc.sunat?.estado || '').toUpperCase();
+
+  appendLog({
+    direction: 'inbound',
+    branchId: 'all',
+    phone: 'SUNAT',
+    status: 'received',
+    summary: `Webhook Facturalo.pe [${eventType}] ${serieNumero || ''} ${estado}`.trim(),
+  });
+  persistState();
+
+  if (typeof broadcastSseEvent === 'function') {
+    broadcastSseEvent({
+      action: 'facturalo_webhook_event',
+      branchId: 'all',
+      eventType,
+      serieNumero,
+      estado,
+      payload: doc,
+      receivedAt: new Date().toISOString(),
+    });
+  }
+
+  return { status: 200, body: { ok: true, received: eventType, serieNumero } };
+}
+
+module.exports = { handleWhatsAppRoute, handleFacturaloWebhookEvent };

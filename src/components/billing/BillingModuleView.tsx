@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileCheck2,
   Search,
@@ -12,15 +12,37 @@ import {
   X,
   Loader2,
   Receipt,
+  MessageCircle,
+  RefreshCw,
+  DollarSign,
+  ShieldCheck,
+  Car,
+  Calculator,
+  Building2,
+  Sparkles,
+  Copy,
+  Send,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { SunatInvoiceRecord, Order } from '../../types/catalog';
 import {
   emitInvoiceFacturalo,
+  emitCreditNoteFacturalo,
+  voidBoletaFacturalo,
+  listDocumentsFacturalo,
   getFacturaloConfig,
   saveFacturaloConfig,
   lookupRucFacturalo,
   lookupDniFacturalo,
+  lookupExchangeRateFacturalo,
+  lookupVehiclePlateFacturalo,
+  lookupVehicleSoatFacturalo,
+  sendInvoiceViaWhatsApp,
+  FacturaloExchangeRateResponse,
+  FacturaloRucResponse,
+  FacturaloDniResponse,
+  FacturaloVehiclePlateResponse,
+  FacturaloSoatResponse,
 } from '../../utils/facturaloApi';
 import {
   loadSunatInvoices,
@@ -29,13 +51,17 @@ import {
 } from '../../utils/posOperations';
 import { FacturaloConfig } from '../../types/settings';
 
-export const BillingModuleView: React.FC = () => {
-  const { activeTenant, branchScope, companyInfo, dispatchToast, openNoticeModal } = useSettings();
+type BillingTab = 'comprobantes' | 'herramientas';
 
+export const BillingModuleView: React.FC = () => {
+  const { activeTenant, branchScope, companyInfo, customization, dispatchToast, openNoticeModal } = useSettings();
+
+  const [activeTab, setActiveTab] = useState<BillingTab>('comprobantes');
   const [invoices, setInvoices] = useState<SunatInvoiceRecord[]>(() => loadSunatInvoices());
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | '01' | '03' | '07'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | SunatInvoiceRecord['status']>('all');
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
 
   // Emisión Manual Modal
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
@@ -43,14 +69,60 @@ export const BillingModuleView: React.FC = () => {
   const [manualDoc, setManualDoc] = useState('');
   const [manualName, setManualName] = useState('');
   const [manualAddress, setManualAddress] = useState('');
+  const [manualPhone, setManualPhone] = useState('');
   const [manualConcept, setManualConcept] = useState('Consumo de alimentos y bebidas');
   const [manualTotal, setManualTotal] = useState('');
+  const [manualSendWhatsApp, setManualSendWhatsApp] = useState(true);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isEmitting, setIsEmitting] = useState(false);
+
+  // Modal Envío WhatsApp
+  const [waModalInvoice, setWaModalInvoice] = useState<SunatInvoiceRecord | null>(null);
+  const [waTargetPhone, setWaTargetPhone] = useState('');
+  const [isSendingWa, setIsSendingWa] = useState(false);
 
   // Config Modal
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [factConfig, setFactConfig] = useState<FacturaloConfig>(() => getFacturaloConfig());
+
+  // =========================================================================
+  // HERRAMIENTAS FACTURALO.PE (SUNAT & FLOTA DELIVERY)
+  // =========================================================================
+  const [tcDate, setTcDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [tcResult, setTcResult] = useState<FacturaloExchangeRateResponse | null>(null);
+  const [isLoadingTc, setIsLoadingTc] = useState(false);
+  const [usdAmount, setUsdAmount] = useState('100');
+
+  const [toolDocType, setToolDocType] = useState<'ruc' | 'dni'>('ruc');
+  const [toolDocValue, setToolDocValue] = useState('');
+  const [toolRucResult, setToolRucResult] = useState<FacturaloRucResponse | null>(null);
+  const [toolDniResult, setToolDniResult] = useState<FacturaloDniResponse | null>(null);
+  const [isLoadingToolDoc, setIsLoadingToolDoc] = useState(false);
+
+  const [plateInput, setPlateInput] = useState('');
+  const [plateResult, setPlateResult] = useState<FacturaloVehiclePlateResponse | null>(null);
+  const [soatResult, setSoatResult] = useState<FacturaloSoatResponse | null>(null);
+  const [isLoadingFleet, setIsLoadingFleet] = useState(false);
+
+  const [calcMode, setCalcMode] = useState<'from_total' | 'from_base'>('from_total');
+  const [calcAmount, setCalcAmount] = useState('118');
+  const [calcDetraccionPct, setCalcDetraccionPct] = useState<number>(0);
+
+  // Cargar tipo de cambio automáticamente al entrar a Herramientas
+  useEffect(() => {
+    if (activeTab === 'herramientas' && !tcResult) {
+      void handleLookupExchangeRate();
+    }
+  }, [activeTab]);
+
+  // Escuchar comprobantes emitidos desde WhatsApp IA o Webhooks de Facturalo.pe
+  useEffect(() => {
+    const onInvoiceAdded = () => {
+      setInvoices(loadSunatInvoices());
+    };
+    window.addEventListener('storage', onInvoiceAdded);
+    return () => window.removeEventListener('storage', onInvoiceAdded);
+  }, []);
 
   const scopedInvoices = useMemo(() => {
     return invoices.filter((inv) => {
@@ -59,7 +131,7 @@ export const BillingModuleView: React.FC = () => {
       if (statusFilter !== 'all' && inv.status !== statusFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const hay = `${inv.serieNumero} ${inv.customerDocument} ${inv.customerName} ${inv.orderNumber || ''}`.toLowerCase();
+        const hay = `${inv.serieNumero} ${inv.customerDocument} ${inv.customerName} ${inv.orderNumber || ''} ${inv.customerPhone || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -72,9 +144,24 @@ export const BillingModuleView: React.FC = () => {
     const totalIgv = active.reduce((s, i) => s + i.igv, 0);
     const facturasCount = active.filter((i) => i.documentType === '01').length;
     const boletasCount = active.filter((i) => i.documentType === '03').length;
-    const pendingCount = scopedInvoices.filter((i) => i.status === 'pendiente').length;
-    return { totalBilled, totalIgv, facturasCount, boletasCount, pendingCount };
+    const waSentCount = scopedInvoices.filter((i) => Boolean(i.whatsappSentAt)).length;
+    return { totalBilled, totalIgv, facturasCount, boletasCount, waSentCount };
   }, [scopedInvoices]);
+
+  const igvCalc = useMemo(() => {
+    const val = Math.max(0, Number(calcAmount) || 0);
+    const base = calcMode === 'from_total' ? val / 1.18 : val;
+    const total = calcMode === 'from_total' ? val : val * 1.18;
+    const igv = total - base;
+    const detraccion = total * (calcDetraccionPct / 100);
+    const netoPagar = total - detraccion;
+    return { base, igv, total, detraccion, netoPagar };
+  }, [calcAmount, calcMode, calcDetraccionPct]);
+
+  const webhookEndpointUrl = useMemo(() => {
+    if (typeof window === 'undefined') return 'https://tu-dominio.com/api/facturalo/webhook';
+    return `${window.location.origin}/api/facturalo/webhook`;
+  }, []);
 
   const handleLookupManualDoc = async () => {
     const clean = manualDoc.replace(/\D/g, '');
@@ -89,7 +176,9 @@ export const BillingModuleView: React.FC = () => {
         if (res.success) {
           setManualName(res.razonSocial);
           setManualAddress(res.direccion);
-          dispatchToast('RUC Validado', res.razonSocial, 'success');
+          dispatchToast('RUC Validado', `${res.razonSocial} (${res.estado} · ${res.condicion})`, 'success');
+        } else {
+          dispatchToast('Sin Resultados', res.message, 'warning');
         }
       } else {
         if (clean.length !== 8) {
@@ -99,7 +188,10 @@ export const BillingModuleView: React.FC = () => {
         const res = await lookupDniFacturalo(clean);
         if (res.success) {
           setManualName(res.fullName);
+          if (res.direccion) setManualAddress(res.direccion);
           dispatchToast('DNI Validado', res.fullName, 'success');
+        } else {
+          dispatchToast('Sin Resultados', res.message, 'warning');
         }
       }
     } finally {
@@ -116,13 +208,14 @@ export const BillingModuleView: React.FC = () => {
 
     setIsEmitting(true);
     try {
+      const cleanPhone = manualPhone.replace(/\D/g, '');
       const syntheticOrder: Order = {
         id: `ord-manual-${Date.now()}`,
         orderNumber: `FAC-${Date.now().toString().slice(-5)}`,
         channel: 'pos-takeaway',
         tenantId: activeTenant.id,
         customerName: manualName.trim(),
-        customerPhone: '-',
+        customerPhone: cleanPhone || '-',
         customerDni: manualDoc.trim(),
         invoiceType: manualType === 'factura' ? 'factura_ruc' : 'boleta_dni',
         invoiceDocument: manualDoc.trim(),
@@ -164,30 +257,110 @@ export const BillingModuleView: React.FC = () => {
         manualType === 'factura' ? '01' : '03',
         emission
       );
+
+      // Envío automático por WhatsApp si se ingresó celular y está activado
+      if (manualSendWhatsApp && cleanPhone.length >= 9 && emission.success) {
+        const waRes = await sendInvoiceViaWhatsApp({
+          phone: cleanPhone,
+          invoice: created,
+          branchId: activeTenant.id,
+          brandName: customization?.appName || companyInfo.commercialName,
+        });
+        if (waRes.ok) {
+          const all = loadSunatInvoices().map((i) =>
+            i.id === created.id ? { ...i, whatsappSentAt: new Date().toISOString() } : i
+          );
+          saveSunatInvoices(all);
+          dispatchToast(
+            'Comprobante Emitido y Enviado',
+            `${created.serieNumero} emitido y enviado por WhatsApp al ${cleanPhone}.`,
+            'success'
+          );
+        } else {
+          dispatchToast(
+            'Emitido (WhatsApp Pendiente)',
+            `${created.serieNumero} emitido. No se pudo enviar por WhatsApp: ${waRes.error}`,
+            'warning'
+          );
+        }
+      } else {
+        dispatchToast(
+          emission.success ? 'Comprobante Emitido' : 'Error SUNAT',
+          emission.success
+            ? `${created.serieNumero} registrado (${created.status.toUpperCase()}).`
+            : emission.errorMessage || 'Error al emitir comprobante.',
+          emission.success ? 'success' : 'error'
+        );
+      }
+
       setInvoices(loadSunatInvoices());
       setIsManualModalOpen(false);
       setManualDoc('');
       setManualName('');
       setManualAddress('');
+      setManualPhone('');
       setManualTotal('');
-      dispatchToast(
-        'Comprobante Emitido',
-        `${created.serieNumero} registrado (${created.status.toUpperCase()}).`,
-        'success'
-      );
     } finally {
       setIsEmitting(false);
+    }
+  };
+
+  const handleOpenWhatsAppModal = (inv: SunatInvoiceRecord) => {
+    setWaModalInvoice(inv);
+    setWaTargetPhone(inv.customerPhone || '');
+  };
+
+  const handleSendWhatsAppInvoice = async () => {
+    if (!waModalInvoice) return;
+    setIsSendingWa(true);
+    try {
+      const res = await sendInvoiceViaWhatsApp({
+        phone: waTargetPhone,
+        invoice: waModalInvoice,
+        branchId: waModalInvoice.tenantId || activeTenant.id,
+        brandName: customization?.appName || companyInfo.commercialName,
+      });
+      if (res.ok) {
+        const updated = invoices.map((i) =>
+          i.id === waModalInvoice.id
+            ? { ...i, customerPhone: waTargetPhone.replace(/\D/g, ''), whatsappSentAt: new Date().toISOString() }
+            : i
+        );
+        saveSunatInvoices(updated);
+        setInvoices(updated);
+        setWaModalInvoice(null);
+        dispatchToast(
+          'Enviado por WhatsApp',
+          `Comprobante ${waModalInvoice.serieNumero} enviado (${res.mode === 'pdf_and_text' ? 'PDF + Resumen' : 'Resumen + Enlace'}).`,
+          'success'
+        );
+      } else {
+        dispatchToast('Error WhatsApp', res.error || 'No se pudo enviar el comprobante.', 'error');
+      }
+    } finally {
+      setIsSendingWa(false);
     }
   };
 
   const handleIssueCreditNote = (inv: SunatInvoiceRecord) => {
     openNoticeModal({
       title: `Emitir Nota de Crédito para ${inv.serieNumero}`,
-      message: `Se generará una Nota de Crédito (07) por S/ ${inv.total.toFixed(2)} a nombre de ${inv.customerName} y el comprobante pasará a estado Anulado.`,
+      message: `Se enviará una Nota de Crédito Electrónica (07) vía Facturalo.pe API v3 por S/ ${inv.total.toFixed(2)} a nombre de ${inv.customerName} y el comprobante pasará a estado Anulado.`,
       tone: 'danger',
       confirmLabel: 'Emitir Nota de Crédito',
       cancelLabel: 'Cancelar',
-      onConfirm: () => {
+      onConfirm: async () => {
+        const ncRes = await emitCreditNoteFacturalo({
+          originalInvoice: inv,
+          motivo: 'Anulación de la operación',
+          tipoNotaCredito: '01',
+        });
+
+        if (!ncRes.success) {
+          dispatchToast('Error Nota de Crédito', ncRes.errorMessage || 'SUNAT rechazó la Nota de Crédito.', 'error');
+          return;
+        }
+
         const updated = invoices.map((item) =>
           item.id === inv.id ? { ...item, status: 'anulado' as const } : item
         );
@@ -197,16 +370,22 @@ export const BillingModuleView: React.FC = () => {
           orderNumber: inv.orderNumber,
           tenantId: inv.tenantId,
           documentType: '07',
-          serieNumero: `${inv.documentType === '01' ? 'FC01' : 'BC01'}-${String(
-            updated.length + 1
-          ).padStart(6, '0')}`,
+          serieNumero: ncRes.serieNumero,
+          externalId: ncRes.externalId,
+          hash: ncRes.hash,
           customerDocument: inv.customerDocument,
           customerName: inv.customerName,
           customerAddress: inv.customerAddress,
+          customerPhone: inv.customerPhone,
           subtotal: inv.subtotal,
           igv: inv.igv,
           total: inv.total,
           status: 'aceptado',
+          pdfUrl: ncRes.pdfUrl,
+          ticketPdfUrl: ncRes.ticketPdfUrl,
+          xmlUrl: ncRes.xmlUrl,
+          cdrUrl: ncRes.cdrUrl,
+          sunatResponse: ncRes.sunatResponse,
           relatedSerieNumero: inv.serieNumero,
           voidReason: 'Anulación de operación / Nota de Crédito',
           createdAt: new Date().toISOString(),
@@ -214,13 +393,157 @@ export const BillingModuleView: React.FC = () => {
         const nextList = [creditNote, ...updated];
         saveSunatInvoices(nextList);
         setInvoices(nextList);
-        dispatchToast('Nota de Crédito Emitida', `${creditNote.serieNumero} vinculada a ${inv.serieNumero}.`, 'info');
+        dispatchToast('Nota de Crédito Emitida', `${creditNote.serieNumero} vinculada a ${inv.serieNumero}.`, 'success');
       },
     });
   };
 
+  const handleVoidBoleta = (inv: SunatInvoiceRecord) => {
+    openNoticeModal({
+      title: `Anular Boleta ${inv.serieNumero} (Resumen Diario)`,
+      message: `Se enviará la comunicación de baja (POST /documentos/anular) a SUNAT vía Facturalo.pe para anular la boleta ${inv.serieNumero} por S/ ${inv.total.toFixed(2)}.`,
+      tone: 'danger',
+      confirmLabel: 'Anular en SUNAT',
+      cancelLabel: 'Cancelar',
+      onConfirm: async () => {
+        const voidRes = await voidBoletaFacturalo({
+          invoice: inv,
+          motivo: 'Anulación de operación solicitada desde ERP',
+        });
+        if (!voidRes.success) {
+          dispatchToast('Error al Anular', voidRes.errorMessage || 'No se pudo procesar la baja.', 'error');
+          return;
+        }
+        const updated = invoices.map((item) =>
+          item.id === inv.id
+            ? {
+                ...item,
+                status: 'anulado' as const,
+                voidReason: voidRes.sunatResponse || 'Anulada vía Resumen Diario',
+              }
+            : item
+        );
+        saveSunatInvoices(updated);
+        setInvoices(updated);
+        dispatchToast(
+          'Boleta Anulada',
+          `${inv.serieNumero} marcada como ${voidRes.estado}. ${voidRes.sunatResponse || ''}`,
+          'info'
+        );
+      },
+    });
+  };
+
+  const handleSyncCloudDocuments = async () => {
+    setIsSyncingCloud(true);
+    try {
+      const res = await listDocumentsFacturalo({ limite: 50 });
+      if (!res.ok) {
+        dispatchToast('Sincronización Facturalo.pe', res.message || 'No se pudieron obtener documentos.', 'warning');
+        return;
+      }
+      const existingMap = new Map(invoices.map((i) => [i.serieNumero, i]));
+      let added = 0;
+      for (const doc of res.documents) {
+        if (!existingMap.has(doc.serieNumero)) {
+          const total = doc.total;
+          const subtotal = Number((total / 1.18).toFixed(2));
+          const igv = Number((total - subtotal).toFixed(2));
+          const normalizedStatus: SunatInvoiceRecord['status'] = doc.estado.toUpperCase().includes('ANUL')
+            ? 'anulado'
+            : doc.estado.toUpperCase().includes('ACEPT')
+            ? 'aceptado'
+            : 'pendiente';
+          existingMap.set(doc.serieNumero, {
+            id: `cloud-${doc.id}`,
+            tenantId: activeTenant.id,
+            documentType: doc.tipoComprobante === '01' ? '01' : doc.tipoComprobante === '07' ? '07' : '03',
+            serieNumero: doc.serieNumero,
+            externalId: doc.id,
+            customerDocument: doc.clienteDocumento,
+            customerName: doc.clienteNombre,
+            subtotal,
+            igv,
+            total,
+            status: normalizedStatus,
+            pdfUrl: doc.pdfUrl,
+            ticketPdfUrl: doc.ticketPdfUrl,
+            xmlUrl: doc.xmlUrl,
+            cdrUrl: doc.cdrUrl,
+            createdAt: `${doc.fechaEmision}T12:00:00.000Z`,
+          });
+          added++;
+        }
+      }
+      const merged = Array.from(existingMap.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      saveSunatInvoices(merged);
+      setInvoices(merged);
+      dispatchToast(
+        'Sincronización Completa',
+        `${res.documents.length} documentos revisados en Facturalo.pe (${added} nuevos importados).`,
+        'success'
+      );
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  };
+
+  const handleLookupExchangeRate = async (customDate?: string) => {
+    setIsLoadingTc(true);
+    try {
+      const res = await lookupExchangeRateFacturalo(customDate || tcDate);
+      setTcResult(res);
+    } finally {
+      setIsLoadingTc(false);
+    }
+  };
+
+  const handleToolDocSearch = async () => {
+    setIsLoadingToolDoc(true);
+    setToolRucResult(null);
+    setToolDniResult(null);
+    try {
+      if (toolDocType === 'ruc') {
+        const res = await lookupRucFacturalo(toolDocValue);
+        setToolRucResult(res);
+        if (!res.success) dispatchToast('Consulta RUC', res.message, 'warning');
+      } else {
+        const res = await lookupDniFacturalo(toolDocValue);
+        setToolDniResult(res);
+        if (!res.success) dispatchToast('Consulta DNI', res.message, 'warning');
+      }
+    } finally {
+      setIsLoadingToolDoc(false);
+    }
+  };
+
+  const handleFleetPlateAndSoat = async () => {
+    if (!plateInput.trim()) {
+      dispatchToast('Placa Requerida', 'Ingresa una placa vehicular (ej. ABC123).', 'warning');
+      return;
+    }
+    setIsLoadingFleet(true);
+    setPlateResult(null);
+    setSoatResult(null);
+    try {
+      const [pRes, sRes] = await Promise.all([
+        lookupVehiclePlateFacturalo(plateInput),
+        lookupVehicleSoatFacturalo(plateInput),
+      ]);
+      setPlateResult(pRes);
+      setSoatResult(sRes);
+      if (!pRes.success && !sRes.success) {
+        dispatchToast('Consulta Vehicular', pRes.message, 'warning');
+      }
+    } finally {
+      setIsLoadingFleet(false);
+    }
+  };
+
   const handleExportCsv = () => {
-    const header = 'Fecha,Tipo,SerieNumero,Documento,Cliente,Subtotal,IGV,Total,Estado\n';
+    const header = 'Fecha,Tipo,SerieNumero,Documento,Cliente,Telefono,Subtotal,IGV,Total,Estado,WhatsAppEnviado\n';
     const rows = scopedInvoices
       .map((i) =>
         [
@@ -229,10 +552,12 @@ export const BillingModuleView: React.FC = () => {
           i.serieNumero,
           i.customerDocument,
           `"${i.customerName.replace(/"/g, '""')}"`,
+          i.customerPhone || '',
           i.subtotal.toFixed(2),
           i.igv.toFixed(2),
           i.total.toFixed(2),
           i.status.toUpperCase(),
+          i.whatsappSentAt ? 'SI' : 'NO',
         ].join(',')
       )
       .join('\n');
@@ -250,20 +575,25 @@ export const BillingModuleView: React.FC = () => {
   return (
     <div className="w-full max-w-[1500px] mx-auto space-y-5">
       {/* Header */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-brand-500/10 border border-brand-500/25 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
             <FileCheck2 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-black text-zinc-950 dark:text-white">
-              Facturación Electrónica SUNAT
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-black text-zinc-950 dark:text-white">
+                Facturación Electrónica SUNAT · Facturalo.pe v3
+              </h2>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                <MessageCircle className="w-3 h-3" /> Integrado con WhatsApp IA
+              </span>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               {branchScope === 'consolidated'
                 ? 'Vista consolidada de todas las sucursales'
                 : `Sucursal activa: ${activeTenant.name}`}
-              {' · '}Entorno: <strong>{factConfig.environment === 'production' ? 'Producción' : 'Demo / Sandbox'}</strong>
+              {' · '}Entorno: <strong>{factConfig.environment === 'production' ? 'Producción SUNAT' : 'Demo / Sandbox'}</strong>
             </p>
           </div>
         </div>
@@ -271,23 +601,35 @@ export const BillingModuleView: React.FC = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
+            onClick={() => void handleSyncCloudDocuments()}
+            disabled={isSyncingCloud}
+            className="saas-btn-secondary px-3 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCloud ? 'animate-spin' : ''}`} />
+            <span>Sincronizar Nube</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setIsConfigOpen(true)}
-            className="saas-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="saas-btn-secondary px-3 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Settings className="w-3.5 h-3.5" />
-            <span>Series & API</span>
+            <span>API v3 & Series</span>
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="saas-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="saas-btn-secondary px-3 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Exportar CSV</span>
           </button>
           <button
             type="button"
-            onClick={() => setIsManualModalOpen(true)}
+            onClick={() => {
+              setManualSendWhatsApp(factConfig.autoSendWhatsApp !== false);
+              setIsManualModalOpen(true);
+            }}
             className="saas-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -296,169 +638,514 @@ export const BillingModuleView: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
-          <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Total Facturado</span>
-          <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
-            S/ {metrics.totalBilled.toFixed(2)}
-          </p>
-        </div>
-        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
-          <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">IGV (18%)</span>
-          <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">
-            S/ {metrics.totalIgv.toFixed(2)}
-          </p>
-        </div>
-        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
-          <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Boletas / Facturas</span>
-          <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
-            {metrics.boletasCount} / {metrics.facturasCount}
-          </p>
-        </div>
-        <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
-          <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Pendientes / Contingencia</span>
-          <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1">
-            {metrics.pendingCount}
-          </p>
-        </div>
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-erp-border pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('comprobantes')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+            activeTab === 'comprobantes'
+              ? 'saas-option-active'
+              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+          }`}
+        >
+          <Receipt className="w-3.5 h-3.5" />
+          <span>Comprobantes SUNAT ({scopedInvoices.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('herramientas')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition ${
+            activeTab === 'herramientas'
+              ? 'saas-option-active'
+              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Herramientas SUNAT & Flota (RUC · TC · Placa · SOAT · IGV)</span>
+        </button>
       </div>
 
-      {/* Filters + Table */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
-        <div className="flex flex-col md:flex-row gap-3 justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {activeTab === 'comprobantes' ? (
+        <>
+          {/* KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
+              <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Total Facturado</span>
+              <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
+                S/ {metrics.totalBilled.toFixed(2)}
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
+              <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">IGV (18%)</span>
+              <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1">
+                S/ {metrics.totalIgv.toFixed(2)}
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
+              <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Boletas / Facturas</span>
+              <p className="text-xl font-black text-zinc-950 dark:text-white mt-1">
+                {metrics.boletasCount} / {metrics.facturasCount}
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-erp-card border border-erp-border">
+              <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">Enviados por WhatsApp</span>
+              <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5">
+                <MessageCircle className="w-4 h-4" />
+                {metrics.waSentCount}
+              </p>
+            </div>
+          </div>
+
+          {/* Filters + Table */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
+            <div className="flex flex-col md:flex-row gap-3 justify-between">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por serie, RUC, DNI, teléfono o cliente..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value as 'all' | '01' | '03' | '07')}
+                  className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
+                >
+                  <option value="all">Todos los tipos</option>
+                  <option value="03">Boletas (03)</option>
+                  <option value="01">Facturas (01)</option>
+                  <option value="07">Notas de Crédito (07)</option>
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | SunatInvoiceRecord['status'])}
+                  className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
+                >
+                  <option value="all">Todos los estados</option>
+                  <option value="aceptado">Aceptados</option>
+                  <option value="pendiente">Pendientes</option>
+                  <option value="anulado">Anulados</option>
+                </select>
+              </div>
+            </div>
+
+            {scopedInvoices.length === 0 ? (
+              <div className="py-14 text-center border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl">
+                <Receipt className="w-8 h-8 text-zinc-400 mx-auto mb-2 opacity-50" />
+                <p className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
+                  No hay comprobantes registrados aún
+                </p>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Emite Boletas o Facturas desde el POS, desde WhatsApp IA o usando "Emitir Comprobante".
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                      <th className="py-2.5 px-3">Serie / Número</th>
+                      <th className="py-2.5 px-3">Tipo</th>
+                      <th className="py-2.5 px-3">Cliente / RUC-DNI</th>
+                      <th className="py-2.5 px-3">Total</th>
+                      <th className="py-2.5 px-3">Estado SUNAT</th>
+                      <th className="py-2.5 px-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-erp-border/80">
+                    {scopedInvoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/30">
+                        <td className="py-3 px-3 font-black text-zinc-900 dark:text-white">
+                          {inv.serieNumero}
+                          {inv.relatedSerieNumero && (
+                            <span className="block text-[10px] font-normal text-zinc-400">
+                              Ref: {inv.relatedSerieNumero}
+                            </span>
+                          )}
+                          {inv.whatsappSentAt && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                              <MessageCircle className="w-2.5 h-2.5" /> Enviado WA
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                            {inv.documentType === '01'
+                              ? 'Factura'
+                              : inv.documentType === '07'
+                              ? 'Nota Crédito'
+                              : 'Boleta'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-bold text-zinc-900 dark:text-white truncate max-w-[240px]">
+                            {inv.customerName}
+                          </p>
+                          <p className="text-[10px] text-zinc-500">
+                            {inv.customerDocument}
+                            {inv.customerPhone ? ` · 📱 ${inv.customerPhone}` : ''}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 font-black text-zinc-900 dark:text-white">
+                          S/ {inv.total.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3">
+                          {inv.status === 'aceptado' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3" /> Aceptado
+                            </span>
+                          ) : inv.status === 'anulado' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                              <Ban className="w-3 h-3" /> Anulado
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                              <AlertTriangle className="w-3 h-3" /> {inv.status}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenWhatsAppModal(inv)}
+                              className="px-2.5 py-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/20 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                            >
+                              <MessageCircle className="w-3 h-3" /> WhatsApp
+                            </button>
+                            {inv.pdfUrl && (
+                              <a
+                                href={inv.pdfUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-300 hover:border-amber-500 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                              >
+                                <ExternalLink className="w-3 h-3" /> PDF
+                              </a>
+                            )}
+                            {inv.xmlUrl && (
+                              <a
+                                href={inv.xmlUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white whitespace-nowrap shrink-0"
+                              >
+                                XML
+                              </a>
+                            )}
+                            {inv.documentType === '03' && inv.status !== 'anulado' && (
+                              <button
+                                type="button"
+                                onClick={() => handleVoidBoleta(inv)}
+                                className="px-2.5 py-1 rounded-lg border border-amber-500/35 text-amber-700 dark:text-amber-400 text-[11px] font-bold hover:bg-amber-500/10 whitespace-nowrap shrink-0"
+                              >
+                                Anular
+                              </button>
+                            )}
+                            {inv.documentType !== '07' && inv.status !== 'anulado' && (
+                              <button
+                                type="button"
+                                onClick={() => handleIssueCreditNote(inv)}
+                                className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[11px] font-bold hover:bg-rose-500/10 whitespace-nowrap shrink-0"
+                              >
+                                Nota Crédito
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        /* TAB: HERRAMIENTAS SUNAT & FLOTA (Facturalo.pe v3) */
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* 1. Tipo de Cambio SUNAT */}
+          <div className="p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-zinc-950 dark:text-white">Tipo de Cambio SUNAT</h3>
+                  <p className="text-[11px] text-zinc-500">GET /consulta/tipo-cambio · Compra y venta oficial</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={tcDate}
+                  onChange={(e) => setTcDate(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl bg-erp-subcard border border-erp-border text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleLookupExchangeRate(tcDate)}
+                  disabled={isLoadingTc}
+                  className="saas-btn-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  {isLoadingTc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Consultar'}
+                </button>
+              </div>
+            </div>
+
+            {tcResult && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border">
+                    <span className="text-[10px] font-bold uppercase text-zinc-500">Compra SUNAT</span>
+                    <p className="text-2xl font-black text-zinc-950 dark:text-white mt-0.5">
+                      S/ {tcResult.compra.toFixed(3)}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border">
+                    <span className="text-[10px] font-bold uppercase text-zinc-500">Venta SUNAT</span>
+                    <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      S/ {tcResult.venta.toFixed(3)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 p-3 rounded-2xl bg-erp-subcard border border-erp-border text-xs">
+                  <span className="font-bold text-zinc-500 shrink-0">USD $</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={usdAmount}
+                    onChange={(e) => setUsdAmount(e.target.value)}
+                    className="w-24 px-2 py-1 rounded-lg bg-erp-card border border-erp-border font-bold"
+                  />
+                  <span className="text-zinc-400">=</span>
+                  <span className="font-black text-zinc-950 dark:text-white">
+                    S/ {((Number(usdAmount) || 0) * tcResult.venta).toFixed(2)}
+                  </span>
+                  <span className="text-[10px] text-zinc-400 ml-auto">{tcResult.origen}</span>
+                </div>
+                <p className="text-[11px] text-zinc-500">{tcResult.message}</p>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Consulta RUC / DNI */}
+          <div className="p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-zinc-950 dark:text-white">Consulta RUC / DNI en Vivo</h3>
+                <p className="text-[11px] text-zinc-500">SUNAT & RENIEC · Razón social, estado y domicilio fiscal</p>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <select
+                value={toolDocType}
+                onChange={(e) => {
+                  setToolDocType(e.target.value as 'ruc' | 'dni');
+                  setToolDocValue('');
+                }}
+                className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold"
+              >
+                <option value="ruc">RUC (11)</option>
+                <option value="dni">DNI (8)</option>
+              </select>
+              <input
+                type="text"
+                maxLength={toolDocType === 'ruc' ? 11 : 8}
+                value={toolDocValue}
+                onChange={(e) => setToolDocValue(e.target.value.replace(/\D/g, ''))}
+                placeholder={toolDocType === 'ruc' ? 'Ej. 20100070970' : 'Ej. 74214636'}
+                className="flex-1 px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => void handleToolDocSearch()}
+                disabled={isLoadingToolDoc}
+                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                {isLoadingToolDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Validar'}
+              </button>
+            </div>
+
+            {toolRucResult && toolRucResult.success && (
+              <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-black text-zinc-950 dark:text-white">{toolRucResult.razonSocial}</p>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                    {toolRucResult.estado} · {toolRucResult.condicion}
+                  </span>
+                </div>
+                <p className="text-zinc-500">Dirección: {toolRucResult.direccion || '-'}</p>
+                {toolRucResult.ubigeo && <p className="text-[11px] text-zinc-400">Ubigeo: {toolRucResult.ubigeo}</p>}
+              </div>
+            )}
+
+            {toolDniResult && toolDniResult.success && (
+              <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border text-xs space-y-1">
+                <p className="font-black text-zinc-950 dark:text-white">{toolDniResult.fullName}</p>
+                <p className="text-zinc-500">DNI: {toolDniResult.dni} · Fuente: {toolDniResult.source}</p>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Consulta Placa & SOAT (Flota Delivery) */}
+          <div className="p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Car className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-zinc-950 dark:text-white">Verificador de Flota Delivery (Placa & SOAT)</h3>
+                <p className="text-[11px] text-zinc-500">Valida marca, modelo y vigencia SOAT de tus motorizados</p>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                maxLength={7}
+                value={plateInput}
+                onChange={(e) => setPlateInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                placeholder="Placa (ej. ABC123 o 12345A)"
+                className="flex-1 px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold uppercase"
+              />
+              <button
+                type="button"
+                onClick={() => void handleFleetPlateAndSoat()}
+                disabled={isLoadingFleet}
+                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                {isLoadingFleet ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                <span>Verificar SOAT</span>
+              </button>
+            </div>
+
+            {(plateResult || soatResult) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {plateResult && (
+                  <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-zinc-500">Datos del Vehículo</span>
+                    {plateResult.success ? (
+                      <>
+                        <p className="font-black text-zinc-950 dark:text-white">
+                          {plateResult.marca} {plateResult.modelo}
+                        </p>
+                        <p className="text-zinc-500">Color: {plateResult.color || '-'} · Serie: {plateResult.serie || '-'}</p>
+                      </>
+                    ) : (
+                      <p className="text-zinc-500">{plateResult.message}</p>
+                    )}
+                  </div>
+                )}
+                {soatResult && (
+                  <div className="p-3.5 rounded-2xl bg-erp-subcard border border-erp-border space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-zinc-500">Estado SOAT</span>
+                    {soatResult.success ? (
+                      <>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            soatResult.vigente
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {soatResult.estado}
+                        </span>
+                        <p className="font-bold text-zinc-900 dark:text-white">{soatResult.aseguradora}</p>
+                        <p className="text-[11px] text-zinc-500">
+                          Vigencia: {soatResult.fechaInicio} al {soatResult.fechaFin}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-zinc-500">{soatResult.message}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Calculadora de IGV y Detracción */}
+          <div className="p-5 rounded-3xl bg-erp-card border border-erp-border space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+                <Calculator className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-zinc-950 dark:text-white">Calculadora de IGV (18%) y Detracción</h3>
+                <p className="text-[11px] text-zinc-500">Desglose exacto SUNAT para facturas y cotizaciones</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={calcMode}
+                onChange={(e) => setCalcMode(e.target.value as 'from_total' | 'from_base')}
+                className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold"
+              >
+                <option value="from_total">Monto incluye IGV</option>
+                <option value="from_base">Monto es Base (sin IGV)</option>
+              </select>
+              <select
+                value={calcDetraccionPct}
+                onChange={(e) => setCalcDetraccionPct(Number(e.target.value))}
+                className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold"
+              >
+                <option value={0}>Sin Detracción (0%)</option>
+                <option value={4}>Detracción 4%</option>
+                <option value={10}>Detracción 10%</option>
+                <option value={12}>Detracción 12% (Servicios)</option>
+              </select>
+            </div>
+
             <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por serie, RUC, DNI o cliente..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+              type="number"
+              min="0"
+              step="0.01"
+              value={calcAmount}
+              onChange={(e) => setCalcAmount(e.target.value)}
+              placeholder="Importe en Soles (S/)"
+              className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-sm font-black text-zinc-950 dark:text-white"
             />
-          </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as 'all' | '01' | '03' | '07')}
-              className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
-            >
-              <option value="all">Todos los tipos</option>
-              <option value="03">Boletas (03)</option>
-              <option value="01">Facturas (01)</option>
-              <option value="07">Notas de Crédito (07)</option>
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | SunatInvoiceRecord['status'])}
-              className="px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-700 dark:text-zinc-300"
-            >
-              <option value="all">Todos los estados</option>
-              <option value="aceptado">Aceptados</option>
-              <option value="pendiente">Pendientes</option>
-              <option value="anulado">Anulados</option>
-            </select>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-2xl bg-erp-subcard border border-erp-border">
+                <span className="text-[10px] font-bold text-zinc-500 block">Base Imponible</span>
+                <span className="text-sm font-black text-zinc-950 dark:text-white">S/ {igvCalc.base.toFixed(2)}</span>
+              </div>
+              <div className="p-2.5 rounded-2xl bg-erp-subcard border border-erp-border">
+                <span className="text-[10px] font-bold text-zinc-500 block">IGV (18%)</span>
+                <span className="text-sm font-black text-amber-600 dark:text-amber-400">S/ {igvCalc.igv.toFixed(2)}</span>
+              </div>
+              <div className="p-2.5 rounded-2xl bg-erp-subcard border border-erp-border">
+                <span className="text-[10px] font-bold text-zinc-500 block">Total Factura</span>
+                <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">S/ {igvCalc.total.toFixed(2)}</span>
+              </div>
+            </div>
+            {calcDetraccionPct > 0 && (
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs">
+                <span className="font-bold text-amber-800 dark:text-amber-300">
+                  Detracción ({calcDetraccionPct}%): S/ {igvCalc.detraccion.toFixed(2)}
+                </span>
+                <span className="font-black text-zinc-950 dark:text-white">
+                  Neto a cobrar: S/ {igvCalc.netoPagar.toFixed(2)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
-
-        {scopedInvoices.length === 0 ? (
-          <div className="py-14 text-center border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl">
-            <Receipt className="w-8 h-8 text-zinc-400 mx-auto mb-2 opacity-50" />
-            <p className="text-sm font-bold text-zinc-600 dark:text-zinc-400">
-              No hay comprobantes registrados aún
-            </p>
-            <p className="text-xs text-zinc-400 mt-1">
-              Emite Boletas o Facturas desde el POS al cobrar, o usa "Emitir Comprobante".
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  <th className="py-2.5 px-3">Serie / Número</th>
-                  <th className="py-2.5 px-3">Tipo</th>
-                  <th className="py-2.5 px-3">Cliente / RUC-DNI</th>
-                  <th className="py-2.5 px-3">Total</th>
-                  <th className="py-2.5 px-3">Estado SUNAT</th>
-                  <th className="py-2.5 px-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-erp-border/80">
-                {scopedInvoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/30">
-                    <td className="py-3 px-3 font-black text-zinc-900 dark:text-white">
-                      {inv.serieNumero}
-                      {inv.relatedSerieNumero && (
-                        <span className="block text-[10px] font-normal text-zinc-400">
-                          Ref: {inv.relatedSerieNumero}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                        {inv.documentType === '01'
-                          ? 'Factura'
-                          : inv.documentType === '07'
-                          ? 'Nota Crédito'
-                          : 'Boleta'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <p className="font-bold text-zinc-900 dark:text-white truncate max-w-[240px]">
-                        {inv.customerName}
-                      </p>
-                      <p className="text-[10px] text-zinc-500">{inv.customerDocument}</p>
-                    </td>
-                    <td className="py-3 px-3 font-black text-zinc-900 dark:text-white">
-                      S/ {inv.total.toFixed(2)}
-                    </td>
-                    <td className="py-3 px-3">
-                      {inv.status === 'aceptado' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                          <CheckCircle2 className="w-3 h-3" /> Aceptado
-                        </span>
-                      ) : inv.status === 'anulado' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                          <Ban className="w-3 h-3" /> Anulado
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                          <AlertTriangle className="w-3 h-3" /> {inv.status}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {inv.pdfUrl && (
-                          <a
-                            href={inv.pdfUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-300 hover:border-amber-500 inline-flex items-center gap-1"
-                          >
-                            <ExternalLink className="w-3 h-3" /> PDF
-                          </a>
-                        )}
-                        {inv.documentType !== '07' && inv.status !== 'anulado' && (
-                          <button
-                            type="button"
-                            onClick={() => handleIssueCreditNote(inv)}
-                            className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[11px] font-bold hover:bg-rose-500/10 whitespace-nowrap shrink-0"
-                          >
-                            Nota Crédito
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Modal: Emisión Manual */}
       {isManualModalOpen && (
@@ -470,7 +1157,7 @@ export const BillingModuleView: React.FC = () => {
           <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
-                Emitir Comprobante Manual
+                Emitir Comprobante Electrónico (Facturalo.pe v3)
               </h3>
               <button
                 type="button"
@@ -531,6 +1218,24 @@ export const BillingModuleView: React.FC = () => {
                 placeholder="Dirección fiscal (opcional)"
                 className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={manualPhone}
+                  onChange={(e) => setManualPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  placeholder="WhatsApp cliente (ej. 999888777)"
+                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={manualTotal}
+                  onChange={(e) => setManualTotal(e.target.value)}
+                  placeholder="Total con IGV (S/)"
+                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-900 dark:text-white"
+                />
+              </div>
               <input
                 type="text"
                 value={manualConcept}
@@ -538,15 +1243,16 @@ export const BillingModuleView: React.FC = () => {
                 placeholder="Concepto / Glosa"
                 className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
-              <input
-                type="number"
-                min="0"
-                step="0.1"
-                value={manualTotal}
-                onChange={(e) => setManualTotal(e.target.value)}
-                placeholder="Importe Total con IGV (S/)"
-                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-900 dark:text-white"
-              />
+              <label className="flex items-center gap-2 pt-1 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={manualSendWhatsApp}
+                  onChange={(e) => setManualSendWhatsApp(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>Enviar comprobante PDF automáticamente por WhatsApp al emitir</span>
+              </label>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -571,8 +1277,8 @@ export const BillingModuleView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Config Series & API */}
-      {isConfigOpen && (
+      {/* Modal: Enviar Comprobante por WhatsApp */}
+      {waModalInvoice && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
@@ -580,8 +1286,72 @@ export const BillingModuleView: React.FC = () => {
         >
           <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-500" />
+                Enviar {waModalInvoice.serieNumero} por WhatsApp
+              </h3>
+              <button
+                type="button"
+                onClick={() => setWaModalInvoice(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-erp-subcard border border-erp-border text-xs space-y-1">
+              <p className="font-bold text-zinc-900 dark:text-white">{waModalInvoice.customerName}</p>
+              <p className="text-zinc-500">
+                Doc: {waModalInvoice.customerDocument} · Total: <strong>S/ {waModalInvoice.total.toFixed(2)}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-zinc-600 dark:text-zinc-400 block">
+                Número de WhatsApp del cliente (Perú 9 dígitos o código de país)
+              </label>
+              <input
+                type="text"
+                value={waTargetPhone}
+                onChange={(e) => setWaTargetPhone(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                placeholder="Ej. 999888777 o 51999888777"
+                className="w-full px-3 py-2.5 rounded-xl bg-erp-subcard border border-erp-border text-sm font-bold text-zinc-900 dark:text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setWaModalInvoice(null)}
+                className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isSendingWa || waTargetPhone.replace(/\D/g, '').length < 9}
+                onClick={() => void handleSendWhatsAppInvoice()}
+                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                {isSendingWa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                <span>Enviar PDF por WhatsApp</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Config Series & API v3 */}
+      {isConfigOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-zinc-950 dark:text-white">
-                Configuración SUNAT (Factúralo PRO)
+                Configuración Facturalo.pe API v3 & WhatsApp
               </h3>
               <button
                 type="button"
@@ -605,18 +1375,17 @@ export const BillingModuleView: React.FC = () => {
                   }
                   className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
                 >
-                  <option value="demo">Demo / Sandbox (Pruebas)</option>
-                  <option value="production">Producción SUNAT</option>
+                  <option value="demo">Demo / Sandbox (sk_test_...)</option>
+                  <option value="production">Producción SUNAT (sk_live_...)</option>
                 </select>
               </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
-                    Serie Boleta
-                  </label>
+                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Serie Boleta</label>
                   <input
                     type="text"
-                    value={factConfig.defaultSeriesBoleta}
+                    value={factConfig.defaultSeriesBoleta || 'B001'}
                     onChange={(e) =>
                       setFactConfig((prev) => ({ ...prev, defaultSeriesBoleta: e.target.value.toUpperCase() }))
                     }
@@ -624,22 +1393,49 @@ export const BillingModuleView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
-                    Serie Factura
-                  </label>
+                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Serie Factura</label>
                   <input
                     type="text"
-                    value={factConfig.defaultSeriesFactura}
+                    value={factConfig.defaultSeriesFactura || 'F001'}
                     onChange={(e) =>
                       setFactConfig((prev) => ({ ...prev, defaultSeriesFactura: e.target.value.toUpperCase() }))
                     }
                     className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
                   />
                 </div>
+                <div>
+                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Serie NC Boleta</label>
+                  <input
+                    type="text"
+                    value={factConfig.defaultSeriesNotaCreditoBoleta || 'BC01'}
+                    onChange={(e) =>
+                      setFactConfig((prev) => ({
+                        ...prev,
+                        defaultSeriesNotaCreditoBoleta: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Serie NC Factura</label>
+                  <input
+                    type="text"
+                    value={factConfig.defaultSeriesNotaCreditoFactura || 'FC01'}
+                    onChange={(e) =>
+                      setFactConfig((prev) => ({
+                        ...prev,
+                        defaultSeriesNotaCreditoFactura: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border font-bold"
+                  />
+                </div>
               </div>
+
               <div>
                 <label className="font-bold text-zinc-600 dark:text-zinc-400 block mb-1">
-                  Token API ({factConfig.environment === 'production' ? 'Live' : 'Test'})
+                  Token API ({factConfig.environment === 'production' ? 'Live sk_live_...' : 'Test sk_test_...'})
                 </label>
                 <input
                   type="password"
@@ -660,6 +1456,49 @@ export const BillingModuleView: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border"
                 />
               </div>
+
+              <div className="p-3 rounded-2xl bg-erp-subcard border border-erp-border space-y-2">
+                <label className="font-bold text-zinc-700 dark:text-zinc-300 block">
+                  Webhook de Estados SUNAT (opcional)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={webhookEndpointUrl}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-erp-card border border-erp-border text-[11px] font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(webhookEndpointUrl);
+                      dispatchToast('URL Copiada', 'Pega esta URL en Webhooks de tu panel Facturalo.pe.', 'info');
+                    }}
+                    className="saas-btn-secondary px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" /> Copiar
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  value={factConfig.webhookSecret || ''}
+                  onChange={(e) => setFactConfig((prev) => ({ ...prev, webhookSecret: e.target.value }))}
+                  placeholder="Webhook Secret (X-Facturalo-Firma HMAC-SHA256)"
+                  className="w-full px-3 py-1.5 rounded-lg bg-erp-card border border-erp-border text-xs"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={factConfig.autoSendWhatsApp !== false}
+                  onChange={(e) => setFactConfig((prev) => ({ ...prev, autoSendWhatsApp: e.target.checked }))}
+                  className="rounded border-emerald-400"
+                />
+                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  Activar envío automático de comprobantes PDF por WhatsApp (y habilitar emisión en el Agente IA)
+                </span>
+              </label>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -675,7 +1514,11 @@ export const BillingModuleView: React.FC = () => {
                 onClick={() => {
                   saveFacturaloConfig(factConfig);
                   setIsConfigOpen(false);
-                  dispatchToast('Configuración Guardada', 'Series y credenciales SUNAT actualizadas.', 'success');
+                  dispatchToast(
+                    'Configuración Guardada',
+                    'Credenciales Facturalo.pe v3 guardadas. Sincroniza el módulo WhatsApp para que el Agente IA use las nuevas llaves.',
+                    'success'
+                  );
                 }}
                 className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
               >

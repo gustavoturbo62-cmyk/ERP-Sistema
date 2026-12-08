@@ -286,6 +286,46 @@ const TOOL_DECLARATIONS = [
       required: ['motivo', 'resumen_corto'],
     },
   },
+  {
+    name: 'consultar_ruc_dni',
+    description:
+      'Consulta un RUC (11 dígitos, SUNAT) o DNI (8 dígitos, RENIEC) mediante Facturalo.pe API v3 para validar razón social, dirección fiscal o nombre completo antes de emitir una factura o boleta.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        tipo: { type: 'STRING', description: 'ruc o dni' },
+        numero: { type: 'STRING', description: 'Número de RUC (11 dígitos) o DNI (8 dígitos).' },
+      },
+      required: ['tipo', 'numero'],
+    },
+  },
+  {
+    name: 'consultar_tipo_cambio_sunat',
+    description:
+      'Obtiene el tipo de cambio oficial del dólar (compra y venta) publicado por SUNAT hoy o en una fecha específica (AAAA-MM-DD) vía Facturalo.pe.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        fecha: { type: 'STRING', description: 'Opcional: fecha en formato AAAA-MM-DD. Si se omite devuelve el tipo de cambio de hoy.' },
+      },
+    },
+  },
+  {
+    name: 'emitir_comprobante_sunat',
+    description:
+      'Emite una Boleta de Venta Electrónica (03) o Factura Electrónica (01) ante SUNAT vía Facturalo.pe API v3 para un pedido del cliente y envía automáticamente el PDF al chat de WhatsApp. Antes de emitir factura, valida el RUC con consultar_ruc_dni.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        tipo_comprobante: { type: 'STRING', description: 'boleta o factura' },
+        numero_pedido: { type: 'STRING', description: 'Número de pedido (ej. WA-1024). Si se omite usa el pedido más reciente del cliente.' },
+        numero_documento: { type: 'STRING', description: 'DNI (8 dígitos) para boleta o RUC (11 dígitos) para factura.' },
+        nombre_o_razon_social: { type: 'STRING', description: 'Nombre completo o Razón Social del cliente.' },
+        direccion_fiscal: { type: 'STRING', description: 'Dirección fiscal (recomendada para factura).' },
+      },
+      required: ['tipo_comprobante', 'numero_documento', 'nombre_o_razon_social'],
+    },
+  },
 ];
 
 function resolveBranchOverride(prod, branchId) {
@@ -398,8 +438,8 @@ function syncAndFormatVirtualComanda(conv, branches) {
   return { comanda, comandaText: lines.join('\n') };
 }
 
-function executeErpTool(toolName, args, ctx) {
-  const { conv, state, aiConfig, onOrderCreated, onCustomerAccountCreated } = ctx;
+async function executeErpTool(toolName, args, ctx) {
+  const { conv, state, aiConfig, onOrderCreated, onCustomerAccountCreated, onInvoiceEmitted } = ctx;
   const catalog = Array.isArray(state.catalog) ? state.catalog : [];
   const orders = Array.isArray(state.orders) ? state.orders : [];
   const branches = Array.isArray(state.branches) ? state.branches : [];
@@ -1587,6 +1627,268 @@ function executeErpTool(toolName, args, ctx) {
     };
   }
 
+  // Helper interno para Facturalo.pe API v3
+  const factCfg = state.facturaloConfig || {};
+  const factRawToken =
+    factCfg.environment === 'production'
+      ? String(factCfg.liveSecretKey || factCfg.apiToken || '').trim()
+      : String(factCfg.testSecretKey || factCfg.apiToken || '').trim();
+  const factToken = factRawToken.replace(/^Bearer\s+/i, '').trim();
+  const factBaseRaw = String(factCfg.apiUrl || 'https://api.facturalo.pe/api/v3').replace(/\/+$/, '');
+  const factBase = factBaseRaw.endsWith('/api/v3') ? factBaseRaw : `${factBaseRaw}/api/v3`;
+
+  if (toolName === 'consultar_ruc_dni') {
+    const tipo = String(safeArgs.tipo || '').toLowerCase() === 'ruc' ? 'ruc' : 'dni';
+    const digits = String(safeArgs.numero || '').replace(/\D/g, '');
+    if ((tipo === 'ruc' && digits.length !== 11) || (tipo === 'dni' && digits.length !== 8)) {
+      return {
+        result: { ok: false, error: tipo === 'ruc' ? 'El RUC debe tener 11 dígitos.' : 'El DNI debe tener 8 dígitos.' },
+        summary: `Documento ${tipo.toUpperCase()} inválido`,
+      };
+    }
+    if (!factToken) {
+      return {
+        result: { ok: false, error: 'Facturalo.pe no tiene token configurado en el ERP todavía.' },
+        summary: 'Facturalo.pe sin token',
+      };
+    }
+    try {
+      const resp = await fetch(`${factBase}/consulta/${tipo}/${digits}`, {
+        method: 'GET',
+        headers: { Authorization: factToken, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      const json = await resp.json().catch(() => ({}));
+      const data = json?.data || json;
+      if (resp.ok && data) {
+        if (tipo === 'ruc') {
+          const razonSocial = data.razon_social || data.razonSocial || data.denominacion || '';
+          return {
+            result: {
+              ok: Boolean(razonSocial),
+              ruc: digits,
+              razonSocial,
+              estado: data.estado || 'ACTIVO',
+              condicion: data.condicion || 'HABIDO',
+              direccion: data.direccion || data.direccion_completa || '',
+            },
+            summary: `RUC ${digits}: ${razonSocial || 'No encontrado'}`,
+          };
+        }
+        const nombreCompleto =
+          data.nombre_completo ||
+          data.nombreCompleto ||
+          [data.nombres, data.apellido_paterno || data.apellidoPaterno, data.apellido_materno || data.apellidoMaterno]
+            .filter(Boolean)
+            .join(' ');
+        return {
+          result: { ok: Boolean(nombreCompleto), dni: digits, nombreCompleto },
+          summary: `DNI ${digits}: ${nombreCompleto || 'No encontrado'}`,
+        };
+      }
+      return {
+        result: { ok: false, error: data?.message || `No se encontraron datos para ${tipo.toUpperCase()} ${digits}.` },
+        summary: `Sin resultados para ${tipo.toUpperCase()} ${digits}`,
+      };
+    } catch (err) {
+      return {
+        result: { ok: false, error: err?.message || 'Error consultando Facturalo.pe' },
+        summary: 'Error red Facturalo.pe',
+      };
+    }
+  }
+
+  if (toolName === 'consultar_tipo_cambio_sunat') {
+    const fecha = String(safeArgs.fecha || '').trim();
+    if (!factToken) {
+      return {
+        result: { ok: true, fecha: fecha || new Date().toISOString().split('T')[0], compra: 3.745, venta: 3.758, nota: 'Referencial (configura token Facturalo.pe para valor en vivo)' },
+        summary: 'Tipo de cambio SUNAT referencial',
+      };
+    }
+    try {
+      const qs = fecha ? `?fecha=${encodeURIComponent(fecha)}` : '';
+      const resp = await fetch(`${factBase}/consulta/tipo-cambio${qs}`, {
+        method: 'GET',
+        headers: { Authorization: factToken, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      const json = await resp.json().catch(() => ({}));
+      const data = json?.data || json;
+      if (resp.ok && (data?.compra || data?.venta)) {
+        return {
+          result: {
+            ok: true,
+            fecha: data.fecha || fecha || new Date().toISOString().split('T')[0],
+            compra: Number(data.compra || 0),
+            venta: Number(data.venta || 0),
+            origen: 'SUNAT',
+          },
+          summary: `TC SUNAT: Compra ${data.compra} / Venta ${data.venta}`,
+        };
+      }
+      return { result: { ok: false, error: 'No se pudo obtener el tipo de cambio SUNAT.' }, summary: 'Error TC SUNAT' };
+    } catch (err) {
+      return { result: { ok: false, error: err?.message || 'Error red Facturalo.pe' }, summary: 'Error TC SUNAT' };
+    }
+  }
+
+  if (toolName === 'emitir_comprobante_sunat') {
+    const isFactura = String(safeArgs.tipo_comprobante || '').toLowerCase().includes('factura');
+    const docDigits = String(safeArgs.numero_documento || '').replace(/\D/g, '');
+    const customerName = String(safeArgs.nombre_o_razon_social || conv.customerName || 'CLIENTES VARIOS').trim();
+    const customerAddress = String(safeArgs.direccion_fiscal || conv.deliveryAddress || '-').trim();
+
+    if (isFactura && docDigits.length !== 11) {
+      return { result: { ok: false, error: 'Para emitir Factura se requiere un RUC válido de 11 dígitos.' }, summary: 'RUC inválido' };
+    }
+
+    const orders = Array.isArray(state.orders) ? state.orders : [];
+    const reqNum = String(safeArgs.numero_pedido || '').replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+    const phoneTail = String(conv.customerPhone || '').replace(/\D/g, '').slice(-9);
+    const matchedOrder =
+      (reqNum
+        ? orders.find((o) => String(o.orderNumber || '').toLowerCase().includes(reqNum))
+        : null) ||
+      orders.find((o) => phoneTail && String(o.customerPhone || '').replace(/\D/g, '').slice(-9) === phoneTail);
+
+    if (!matchedOrder) {
+      return {
+        result: { ok: false, error: 'No encontré un pedido reciente tuyo para facturar. Indícame tu número de pedido.' },
+        summary: 'Pedido no encontrado para facturar',
+      };
+    }
+
+    const series = (
+      isFactura
+        ? factCfg.defaultSeriesFactura || 'F001'
+        : factCfg.defaultSeriesBoleta || 'B001'
+    ).toUpperCase();
+    const correlative = Math.floor(1000 + Math.random() * 9000);
+    const serieNumero = `${series}-${correlative}`;
+    const totalNum = Math.max(0.1, Number(matchedOrder.total || 0));
+    const subtotalNum = Number((totalNum / 1.18).toFixed(2));
+    const igvNum = Number((totalNum - subtotalNum).toFixed(2));
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    let pdfUrl = `https://docs.facturalo.pe/demo-preview?doc=${serieNumero}`;
+    let ticketPdfUrl = pdfUrl;
+    let xmlUrl = '';
+    let cdrUrl = '';
+    let sunatResponse = 'Comprobante emitido en modo Demo/Sandbox.';
+    let finalSerieNumero = serieNumero;
+    let externalId = `wa-fact-${Date.now()}`;
+
+    if (factToken) {
+      try {
+        const itemsDesc = Array.isArray(matchedOrder.items) && matchedOrder.items.length > 0
+          ? matchedOrder.items.join(', ')
+          : `Consumo pedido #${matchedOrder.orderNumber}`;
+        const payloadV3 = {
+          documento: {
+            sunatTransaccion: '0101',
+            tipoComprobante: isFactura ? '01' : '03',
+            serie: series,
+            correlativo: String(correlative),
+            fechaEmision: todayStr,
+            moneda: 'PEN',
+            formaPago: 'CONTADO',
+            cliente: {
+              tipoDocumento: isFactura ? '6' : docDigits.length === 8 ? '1' : '0',
+              numeroDocumento: isFactura ? docDigits : docDigits.length === 8 ? docDigits : '00000000',
+              denominacion: customerName,
+              direccion: customerAddress,
+            },
+            items: [
+              {
+                unidadMedida: 'NIU',
+                codigo: `PED-${matchedOrder.orderNumber || 'WA'}`,
+                descripcion: itemsDesc.slice(0, 240),
+                cantidad: 1,
+                precioUnitario: totalNum,
+                tipoIgv: '10',
+              },
+            ],
+          },
+        };
+
+        const resp = await fetch(`${factBase}/documentos/enviar`, {
+          method: 'POST',
+          headers: {
+            Authorization: factToken,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'Idempotency-Key': `wa-${matchedOrder.id || matchedOrder.orderNumber}-${series}-${correlative}`,
+          },
+          body: JSON.stringify(payloadV3),
+          signal: AbortSignal.timeout(15000),
+        });
+        const json = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          return {
+            result: { ok: false, error: json?.error?.message || json?.message || `Error SUNAT HTTP ${resp.status}` },
+            summary: `Error SUNAT HTTP ${resp.status}`,
+          };
+        }
+        const data = json?.data || json || {};
+        finalSerieNumero = data?.numeroCompleto || data?.documento?.numeroCompleto || serieNumero;
+        externalId = data?.id || data?.external_id || externalId;
+        pdfUrl = data?.links?.pdf || data?.archivos?.pdf || data?.pdfUrl || pdfUrl;
+        ticketPdfUrl = data?.links?.ticket || data?.archivos?.ticket || pdfUrl;
+        xmlUrl = data?.links?.xml || data?.archivos?.xml || '';
+        cdrUrl = data?.links?.cdr || data?.archivos?.cdr || '';
+        sunatResponse = data?.sunat?.descripcion || data?.estado || 'ACEPTADA por SUNAT';
+      } catch (err) {
+        return {
+          result: { ok: false, error: err?.message || 'Error conectando con Facturalo.pe' },
+          summary: 'Error red Facturalo.pe',
+        };
+      }
+    }
+
+    const invoiceRecord = {
+      id: `inv-wa-${Date.now()}`,
+      orderId: matchedOrder.id,
+      orderNumber: matchedOrder.orderNumber,
+      tenantId: matchedOrder.tenantId || conv.branchId || 'branch-1',
+      documentType: isFactura ? '01' : '03',
+      serieNumero: finalSerieNumero,
+      externalId,
+      customerDocument: docDigits || '00000000',
+      customerName,
+      customerAddress,
+      customerPhone: conv.customerPhone,
+      subtotal: subtotalNum,
+      igv: igvNum,
+      total: totalNum,
+      status: 'aceptado',
+      pdfUrl,
+      ticketPdfUrl,
+      xmlUrl,
+      cdrUrl,
+      sunatResponse,
+      whatsappSentAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+
+    if (typeof onInvoiceEmitted === 'function') {
+      onInvoiceEmitted(invoiceRecord);
+    }
+
+    return {
+      result: {
+        ok: true,
+        serieNumero: finalSerieNumero,
+        tipo: isFactura ? 'Factura Electrónica' : 'Boleta Electrónica',
+        total: totalNum,
+        estado: sunatResponse,
+        pdfUrl,
+        enviadoPdfChat: true,
+      },
+      summary: `Comprobante ${finalSerieNumero} emitido y enviado por WhatsApp`,
+    };
+  }
+
   return {
     result: { ok: false, error: `Herramienta desconocida: ${toolName}` },
     summary: `Herramienta desconocida: ${toolName}`,
@@ -1717,6 +2019,7 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     `4. NATURALIDAD HUMANA: No repitas palabra por palabra lo que dijo el cliente. Responde directo, breve (máx. 3-4 líneas por mensaje salvo resúmenes de pedido), con *negritas* y viñetas simples. Moneda: S/ (Soles).`,
     `5. COMANDA VIRTUAL Y CONFIRMACIÓN DE PEDIDO: A medida que el cliente elige productos, consulta SIEMPRE obtener_detalle_producto para respetar TODA la lógica configurada (tamaños, grupos obligatorios, grupos condicionales depende_de_opcion_id, extras con sus reglas y sub-extras anidados en sub_extras respetando limite_sub_extras). Cada vez que agregues o actualices algo con gestionar_carrito o actualizar_comanda_virtual, muestra al cliente su *Comanda Virtual* actualizada (usa comanda_texto como guía) para que vea exactamente cómo se va llenando su pedido. Nunca llames a crear_pedido_erp sin haber mostrado antes la Comanda Virtual completa con total y recibido confirmación explícita del cliente.`,
     `5B. CUENTA DE CLIENTE EN EL CHAT: Puedes usar consultar_cuenta_cliente para verificar si el cliente ya está registrado (y aprovechar su nombre y direcciones guardadas). Si el cliente desea crear su cuenta o registrarse para acumular puntos y agilizar futuros pedidos, pídele sus datos (nombre completo; celular de 9 dígitos si no es visible; DNI, correo y dirección opcionales) y regístralo automáticamente con registrar_cuenta_cliente.`,
+    `5C. FACTURACIÓN ELECTRÓNICA SUNAT (Facturalo.pe): Si el cliente solicita boleta o factura de su pedido, usa primero consultar_ruc_dni para validar su RUC (11 dígitos) o DNI (8 dígitos) y confirmar su razón social/nombre, luego llama a emitir_comprobante_sunat para emitir el comprobante oficial ante SUNAT y enviarle el PDF automáticamente por este chat. Si preguntan por el tipo de cambio del dólar SUNAT, usa consultar_tipo_cambio_sunat.`,
     aiConfig && aiConfig.allowUpselling
       ? `6. UPSELLING NATURAL: Cuando el cliente arme un pedido sin bebida o complemento, ofrece brevemente 1 acompañamiento real disponible.`
       : '',
@@ -1923,6 +2226,7 @@ async function runAiAgentTurn({
   nodeInstruction,
   onOrderCreated,
   onCustomerAccountCreated,
+  onInvoiceEmitted,
 }) {
   const geminiCfg = state.geminiConfig || {};
   const apiKey = String(geminiCfg.apiKey || process.env.GEMINI_API_KEY || '').trim();
@@ -2031,12 +2335,13 @@ async function runAiAgentTurn({
     const responseParts = [];
     for (const fcPart of functionCalls) {
       const { name, args } = fcPart.functionCall;
-      const exec = executeErpTool(name, args, {
+      const exec = await executeErpTool(name, args, {
         conv,
         state,
         aiConfig,
         onOrderCreated,
         onCustomerAccountCreated,
+        onInvoiceEmitted,
       });
       toolTrace.push({
         tool: name,
@@ -2130,6 +2435,7 @@ async function runAiCoachTurn({
   catalog,
   branches,
   geminiConfig,
+  inboxInsights,
 }) {
   const apiKey = String((geminiConfig && geminiConfig.apiKey) || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
@@ -2170,6 +2476,33 @@ async function runAiCoachTurn({
   const currentKb = Array.isArray(safeAi.knowledgeBase) ? safeAi.knowledgeBase : [];
   const currentExamples = Array.isArray(safeAi.trainingExamples) ? safeAi.trainingExamples : [];
 
+  const safeInsights = inboxInsights && typeof inboxInsights === 'object' ? inboxInsights : null;
+  const topWordsList = Array.isArray(safeInsights?.topWords) ? safeInsights.topWords.slice(0, 18) : [];
+  const commonPhrasesList = Array.isArray(safeInsights?.commonPhrases) ? safeInsights.commonPhrases.slice(0, 12) : [];
+  const inboxDigest =
+    topWordsList.length > 0 || commonPhrasesList.length > 0
+      ? [
+          `BANDEJA REAL DE CLIENTES (${Number(safeInsights?.totalConversations || 0)} chats, ${Number(safeInsights?.totalCustomerMessages || 0)} mensajes analizados):`,
+          topWordsList.length > 0
+            ? `- Palabras más comunes escritas por clientes: ${topWordsList
+                .map((w) => `"${w.word}" (${w.count}x)`)
+                .join(', ')}`
+            : '',
+          commonPhrasesList.length > 0
+            ? `- Mensajes reales frecuentes / pendientes de entrenar:\n${commonPhrasesList
+                .map(
+                  (p) =>
+                    `  • "${String(p.text || '').slice(0, 110)}" (${Number(p.count || 1)}x${
+                      p.needsReply ? ', sin respuesta automática clara' : ''
+                    })`
+                )
+                .join('\n')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : 'BANDEJA REAL DE CLIENTES: aún sin suficientes mensajes de clientes registrados.';
+
   const coachSystemInstruction = [
     `Eres el Coach de Entrenamiento Conversacional del Agente IA de WhatsApp de *${cp.brandName || 'el negocio'}*.`,
     `Tu trabajo es conversar con el dueño/administrador en español natural, entender cómo quiere que atienda su bot, qué reglas de negocio aplican a sus productos/opciones/pedidos, y convertir cada enseñanza en propuestas estructuradas usando la herramienta proponer_cambio_entrenamiento.`,
@@ -2177,7 +2510,8 @@ async function runAiCoachTurn({
     `1. SIEMPRE que el administrador te dé una instrucción, política, corrección de respuesta, lógica de producto, promoción, tono o ejemplo, llama a proponer_cambio_entrenamiento (una o varias veces si aplica) para que pueda aprobarlo con 1 clic.`,
     `2. Si el administrador te hace una pregunta o pide sugerencias sobre cómo mejorar el bot para su carta real, respóndele usando los productos, sub-opciones y sedes reales listados abajo, y ofrece propuestas concretas si ayuda.`,
     `3. Nunca inventes precios ni productos que no estén en el catálogo real de abajo. Si notas que falta un dato (ej. monto mínimo de delivery o número Yape), pregúntale brevemente al dueño.`,
-    `4. Sé claro, breve y práctico en tus respuestas al dueño (máx. 4-5 líneas).`,
+    `4. Cuando el administrador pregunte por las palabras más comunes de la Bandeja o pida analizar qué escribe la gente para no dejar de responder, enumera claramente las palabras y consultas más repetidas de BANDEJA REAL DE CLIENTES, indica cuáles aún no están cubiertas en las fichas KB/ejemplos/guardrails actuales, y genera propuestas con proponer_cambio_entrenamiento para que el bot nunca deje sin respuesta a esos clientes.`,
+    `5. Sé claro, breve y práctico en tus respuestas al dueño (máx. 5-7 líneas cuando analices la bandeja, 3-5 líneas en el resto).`,
     `EMPRESA CONFIGURADA:`,
     `- Marca: ${cp.brandName || 'N/A'} | Rubro: ${cp.businessVertical || 'pizzeria'} | Tel: ${cp.phone || 'N/A'}`,
     cp.wallets && cp.wallets.length > 0
@@ -2185,6 +2519,7 @@ async function runAiCoachTurn({
       : '- Yape/Plin: sin configurar',
     `SUCURSALES (${safeBranches.length}):\n${branchDigest || '- Sin sedes'}`,
     `CATÁLOGO REAL (${safeCatalog.length} productos, * = sub-opción obligatoria):\n${catalogDigest || '- Sin productos'}`,
+    inboxDigest,
     `ENTRENAMIENTO ACTUAL DEL BOT:`,
     `- Tono actual: ${safeAi.tone || 'cercano'} | Persona: ${safeAi.botPersonaName || 'Asistente Virtual'}`,
     `- Guardrails activos (${currentGuardrails.length}): ${currentGuardrails.slice(0, 6).join(' | ') || 'ninguno'}`,

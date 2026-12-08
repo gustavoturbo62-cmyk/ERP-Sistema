@@ -9,7 +9,7 @@ const url = require('url');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { handleWhatsAppRoute } = require('./whatsappEngine');
+const { handleWhatsAppRoute, handleFacturaloWebhookEvent } = require('./whatsappEngine');
 
 // Carga configuración generada por el instalador (server/config.json) si existe
 try {
@@ -570,6 +570,98 @@ const server = http.createServer((req, res) => {
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: err?.message || 'Error interno en Culqi charge-saved' }));
+      }
+    });
+    return;
+  }
+
+  // 2C-bis. FACTURALO.PE API v3 PROXY (Producción sin CORS) & WEBHOOK SUNAT
+  if (apiPathname === '/api/facturalo-proxy' && req.method === 'POST') {
+    if (!verifyErpStaffToken(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));
+      return;
+    }
+    let bodyRaw = '';
+    req.on('data', (chunk) => {
+      bodyRaw += chunk.toString();
+      if (bodyRaw.length > MAX_BODY_BYTES) req.destroy();
+    });
+    req.on('end', async () => {
+      try {
+        const parsed = JSON.parse(bodyRaw || '{}');
+        const targetUrl = String(parsed.targetUrl || '');
+        const method = String(parsed.method || 'GET').toUpperCase();
+        const headers = parsed.headers && typeof parsed.headers === 'object' ? parsed.headers : {};
+        const reqBody = parsed.body;
+
+        let parsedTarget;
+        try {
+          parsedTarget = new URL(targetUrl);
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, status: 400, data: { message: 'URL destino inválida.' } }));
+          return;
+        }
+
+        const allowedSuffixes = ['facturalo.pe', 'apisperu.com', 'apis.net.pe', 'sunat.gob.pe'];
+        const host = parsedTarget.hostname.toLowerCase();
+        const isAllowed = allowedSuffixes.some((s) => host === s || host.endsWith(`.${s}`));
+        if (parsedTarget.protocol !== 'https:' || !isAllowed) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, status: 403, data: { message: 'Host destino no permitido.' } }));
+          return;
+        }
+
+        const upstreamResp = await fetch(targetUrl, {
+          method,
+          headers,
+          body: reqBody !== undefined && method !== 'GET' ? JSON.stringify(reqBody) : undefined,
+          signal: AbortSignal.timeout(15000),
+        });
+        const text = await upstreamResp.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { raw: text };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: upstreamResp.ok, status: upstreamResp.status, data }));
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, status: 502, data: { message: err?.message || 'Error en proxy Facturalo.pe' } }));
+      }
+    });
+    return;
+  }
+
+  if (apiPathname === '/api/facturalo/webhook' && req.method === 'POST') {
+    let bodyRaw = '';
+    req.on('data', (chunk) => {
+      bodyRaw += chunk.toString();
+      if (bodyRaw.length > MAX_BODY_BYTES) req.destroy();
+    });
+    req.on('end', async () => {
+      try {
+        const signatureHeader = String(req.headers['x-facturalo-firma'] || '');
+        const payload = JSON.parse(bodyRaw || '{}');
+        const broadcastSseEvent = (ssePayload) => {
+          const rawMessage = `data: ${JSON.stringify(ssePayload)}\n\n`;
+          for (const [clientId, client] of clients.entries()) {
+            try {
+              client.res.write(rawMessage);
+            } catch {
+              clients.delete(clientId);
+            }
+          }
+        };
+        const result = await handleFacturaloWebhookEvent(bodyRaw, payload, signatureHeader, broadcastSseEvent);
+        res.writeHead(result.status || 200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result.body || { ok: true }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Invalid Facturalo webhook payload' }));
       }
     });
     return;
