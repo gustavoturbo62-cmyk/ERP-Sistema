@@ -108,7 +108,6 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
 
   // Producto actualmente abierto en el personalizador (con todas sus lógicas, extras y sub-extras)
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -829,129 +828,56 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
   };
 
-  const handleShareMenuLink = async () => {
-    const shareUrl = `${window.location.origin}/carta?branch=${encodeURIComponent(selectedTenantId)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `Carta Express — ${brandName}`,
-          text: `Mira nuestra carta y arma tu pedido rápido aquí:`,
-          url: shareUrl,
-        });
-        return;
-      }
-      await navigator.clipboard.writeText(shareUrl);
-      dispatchToast('Enlace copiado', 'Compártelo en WhatsApp para abrir como Webview.', 'success');
-    } catch {
-      // usuario canceló share sheet
-    }
-  };
-
   return (
     <div className="min-h-dvh bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-32 antialiased">
       {/* Sticky Mobile-First Native Header */}
       <header className="sticky top-0 z-30 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_12px_rgba(0,0,0,0.03)]">
-        <div className="max-w-lg mx-auto px-4 pt-3 pb-3 space-y-3">
-          {/* Top Brand + Branch Row */}
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-lg mx-auto px-3.5 pt-2.5 pb-2.5 space-y-2.5">
+          {/* Top Row: Brand Logo/Name + Inline Search (replaces Compartir & branch selector) */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 shrink-0 min-w-0 max-w-[44%]">
               {brandLogoUrl ? (
                 <img
                   src={brandLogoUrl}
                   alt={brandName}
-                  className="w-10 h-10 rounded-2xl object-cover border border-zinc-200/80 dark:border-zinc-700 shadow-2xs shrink-0"
+                  className="w-9 h-9 rounded-xl object-cover border border-zinc-200/80 dark:border-zinc-700 shadow-2xs shrink-0"
                 />
               ) : (
                 <div
-                  className="w-10 h-10 rounded-2xl flex items-center justify-center text-white font-black text-base shadow-xs shrink-0"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-xs shrink-0"
                   style={{ backgroundColor: primaryColor }}
                 >
                   {brandName.slice(0, 1).toUpperCase()}
                 </div>
               )}
-              <div className="min-w-0">
-                <h1 className="text-[15px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
-                  {brandName}
-                </h1>
-                {availableTenants.length > 1 ? (
-                  <div className="relative mt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setBranchMenuOpen((o) => !o)}
-                      style={{ touchAction: 'manipulation' }}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 -ml-2 rounded-full text-[11px] font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.97] transition-transform duration-150 select-none"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                      <MapPin className="w-3 h-3 shrink-0" style={{ color: primaryColor }} />
-                      <span className="truncate max-w-[150px]">{currentBranch?.name || 'Sucursal'}</span>
-                      <ChevronDown className="w-3 h-3 shrink-0 text-zinc-400" />
-                    </button>
-                    {branchMenuOpen && (
-                      <div className="absolute left-0 top-7 z-40 w-60 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-[0_12px_32px_rgba(0,0,0,0.12)] py-1.5">
-                        {availableTenants.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedTenantId(t.id);
-                              setBranchMenuOpen(false);
-                            }}
-                            style={{ touchAction: 'manipulation' }}
-                            className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 select-none ${
-                              t.id === selectedTenantId ? 'font-extrabold text-zinc-950 dark:text-white' : 'text-zinc-600 dark:text-zinc-400 font-medium'
-                            }`}
-                          >
-                            <span className="truncate">{t.name}</span>
-                            {t.id === selectedTenantId && <Check className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1 mt-0.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                    <MapPin className="w-3 h-3 shrink-0" style={{ color: primaryColor }} />
-                    <span>{currentBranch?.name || 'Carta Digital'}</span>
-                  </p>
-                )}
-              </div>
+              <h1 className="text-sm font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
+                {brandName}
+              </h1>
             </div>
 
-            <button
-              type="button"
-              onClick={handleShareMenuLink}
-              title="Compartir enlace de carta"
-              style={{ touchAction: 'manipulation' }}
-              className="h-9 px-3.5 rounded-full border border-zinc-200/90 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs active:scale-[0.96] transition-transform duration-150 select-none shrink-0"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>Compartir</span>
-            </button>
-          </div>
-
-          {/* Search Bar (16px on mobile to prevent iOS Safari focus zoom) */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              enterKeyHint="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar pizzas, combos, bebidas..."
-              className="w-full h-11 pl-10 pr-10 rounded-2xl bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800 focus:border-zinc-400 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-900 text-[16px] sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda"
-                onClick={() => setSearchQuery('')}
-                style={{ touchAction: 'manipulation' }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+            {/* Inline Search Input (16px on mobile to prevent iOS Safari zoom) */}
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                enterKeyHint="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar..."
+                className="w-full h-10 pl-9 pr-8 rounded-full bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 focus:border-zinc-400 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-900 text-[16px] sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setSearchQuery('')}
+                  style={{ touchAction: 'manipulation' }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Horizontal Category Pills */}
@@ -1055,141 +981,138 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             )}
           </div>
         ) : (
-          filteredProducts.map((product) => {
-            const isAvailable = resolveProductAvailability(product, selectedTenantId);
-            const { price, isFrom, compareAt } = getProductDisplayPrice(product);
-            const customizable = productNeedsCustomizer(product);
-            const qtyInCart = cart
-              .filter((c) => c.productId === product.id)
-              .reduce((sum, c) => sum + c.quantity, 0);
-            const discountPct =
-              compareAt && compareAt > price
-                ? Math.round(((compareAt - price) / compareAt) * 100)
-                : 0;
+          <div className="grid grid-cols-2 gap-3">
+            {filteredProducts.map((product) => {
+              const isAvailable = resolveProductAvailability(product, selectedTenantId);
+              const { price, isFrom, compareAt } = getProductDisplayPrice(product);
+              const customizable = productNeedsCustomizer(product);
+              const qtyInCart = cart
+                .filter((c) => c.productId === product.id)
+                .reduce((sum, c) => sum + c.quantity, 0);
+              const discountPct =
+                compareAt && compareAt > price
+                  ? Math.round(((compareAt - price) / compareAt) * 100)
+                  : 0;
 
-            return (
-              <div
-                key={product.id}
-                onClick={() => handleQuickAddOrCustomize(product, true)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleQuickAddOrCustomize(product, true);
-                  }
-                }}
-                style={{
-                  touchAction: 'manipulation',
-                  ...(qtyInCart > 0 ? { borderColor: `${primaryColor}66` } : {}),
-                }}
-                className={`group relative flex items-stretch gap-3.5 p-3.5 rounded-[22px] bg-white dark:bg-zinc-900 border transition-transform duration-150 active:scale-[0.985] cursor-pointer ${
-                  isAvailable
-                    ? qtyInCart > 0
-                      ? 'shadow-[0_6px_20px_-10px_rgba(0,0,0,0.14)]'
-                      : 'border-zinc-200/75 dark:border-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.03)]'
-                    : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
-                }`}
-              >
-                {/* Text Info */}
-                <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
-                  <div className="space-y-1.5">
-                    <h2 className="text-[15px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-[1.28] line-clamp-2">
-                      {product.name}
-                    </h2>
-                    {product.description && (
-                      <p className="text-[12px] text-zinc-500 dark:text-zinc-400 leading-relaxed line-clamp-2">
-                        {product.description}
-                      </p>
+              return (
+                <div
+                  key={product.id}
+                  onClick={() => handleQuickAddOrCustomize(product, true)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleQuickAddOrCustomize(product, true);
+                    }
+                  }}
+                  style={{
+                    touchAction: 'manipulation',
+                    ...(qtyInCart > 0 ? { borderColor: `${primaryColor}77` } : {}),
+                  }}
+                  className={`group relative flex flex-col overflow-hidden rounded-[20px] bg-white dark:bg-zinc-900 border transition-transform duration-150 active:scale-[0.98] cursor-pointer ${
+                    isAvailable
+                      ? qtyInCart > 0
+                        ? 'shadow-[0_6px_20px_-10px_rgba(0,0,0,0.16)]'
+                        : 'border-zinc-200/80 dark:border-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.03)]'
+                      : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
+                  }`}
+                >
+                  {/* Full Uncropped Product Image */}
+                  <div className="relative w-full aspect-square bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-100 dark:border-zinc-800 overflow-hidden flex items-center justify-center p-1.5">
+                    {product.imageUrl ? (
+                      <img
+                        src={product.imageUrl}
+                        alt={product.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-zinc-400 text-lg">
+                        🍽️
+                      </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!isAvailable && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-extrabold">
-                          Agotado
-                        </span>
-                      )}
-                      {discountPct >= 5 && (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-black tabular-nums">
-                          -{discountPct}%
-                        </span>
-                      )}
-                      {product.productType === 'half_and_half' && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
-                          <Sparkles className="w-2.5 h-2.5" /> Mitad y Mitad
-                        </span>
-                      )}
-                      {customizable && product.productType !== 'half_and_half' && (
-                        <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-semibold inline-flex items-center gap-1">
-                          <SlidersHorizontal className="w-2.5 h-2.5 text-zinc-400" /> Personalizable
-                        </span>
-                      )}
-                      {product.dineInOnly && (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-bold">
-                          Solo salón
-                        </span>
-                      )}
-                    </div>
+                    {discountPct >= 5 && (
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-xs">
+                        -{discountPct}%
+                      </span>
+                    )}
+                    {!isAvailable && (
+                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold shadow-xs">
+                        Agotado
+                      </span>
+                    )}
+                    {qtyInCart > 0 && (
+                      <span
+                        style={{ backgroundColor: primaryColor }}
+                        className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-black tabular-nums text-white shadow-md ring-2 ring-white dark:ring-zinc-900 flex items-center justify-center"
+                      >
+                        {qtyInCart}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Price + Tactile Action Pill */}
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="flex items-baseline gap-1.5 min-w-0">
-                      {!product.hideBasePriceCard && (
-                        <span className="text-[15px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
-                          {isFrom ? 'Desde ' : ''}
-                          {formatSoles(price)}
-                        </span>
-                      )}
-                      {compareAt && compareAt > price && (
-                        <span className="text-[11px] font-semibold text-zinc-400 line-through tabular-nums">
-                          {formatSoles(compareAt)}
-                        </span>
+                  {/* Card Body */}
+                  <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                    <div className="space-y-1">
+                      <h2 className="text-[13px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-snug line-clamp-2">
+                        {product.name}
+                      </h2>
+                      {(customizable || product.productType === 'half_and_half' || product.dineInOnly) && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {product.productType === 'half_and_half' ? (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[9px] font-bold inline-flex items-center gap-0.5">
+                              <Sparkles className="w-2.5 h-2.5" /> Mitad y Mitad
+                            </span>
+                          ) : customizable ? (
+                            <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[9px] font-semibold inline-flex items-center gap-0.5">
+                              <SlidersHorizontal className="w-2.5 h-2.5 text-zinc-400" /> Personalizable
+                            </span>
+                          ) : null}
+                          {product.dineInOnly && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[9px] font-bold">
+                              Solo salón
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={!isAvailable}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleQuickAddOrCustomize(product, false);
-                      }}
-                      style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-                      className="h-9 px-3.5 rounded-full text-xs font-extrabold text-white inline-flex items-center gap-1 shadow-xs active:scale-[0.95] transition-transform duration-150 disabled:opacity-40 whitespace-nowrap shrink-0 select-none"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>{customizable ? 'Elegir' : 'Agregar'}</span>
-                    </button>
+                    <div className="space-y-2 pt-0.5">
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        {!product.hideBasePriceCard && (
+                          <span className="text-[14px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
+                            {isFrom ? 'Desde ' : ''}
+                            {formatSoles(price)}
+                          </span>
+                        )}
+                        {compareAt && compareAt > price && (
+                          <span className="text-[10px] font-semibold text-zinc-400 line-through tabular-nums">
+                            {formatSoles(compareAt)}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!isAvailable}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleQuickAddOrCustomize(product, false);
+                        }}
+                        style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
+                        className="w-full h-9 px-3 rounded-xl text-xs font-extrabold text-white inline-flex items-center justify-center gap-1 shadow-xs active:scale-[0.96] transition-transform duration-150 disabled:opacity-40 whitespace-nowrap select-none"
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>{customizable ? 'Elegir' : 'Agregar'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                {/* Appetizing 104px Product Thumbnail + In-Cart Badge */}
-                <div className="relative w-[104px] h-[104px] rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 shrink-0 self-center border border-zinc-200/70 dark:border-zinc-700/60">
-                  {product.imageUrl ? (
-                    <img
-                      src={product.imageUrl}
-                      alt={product.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xs font-bold">
-                      🍽️
-                    </div>
-                  )}
-                  {qtyInCart > 0 && (
-                    <span
-                      style={{ backgroundColor: primaryColor }}
-                      className="absolute top-1.5 right-1.5 min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-black tabular-nums text-white shadow-md ring-2 ring-white dark:ring-zinc-900 flex items-center justify-center"
-                    >
-                      {qtyInCart}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </main>
 
