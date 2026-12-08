@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208021814",
-  "builtAt": "2026-12-08T02:18:14.518Z",
-  "commitSha": "3227fa0",
-  "message": "feat(customizer): release 20261208003350 - incluir sub-opciones anidadas (nestedChoices) en TU SELECCION del personalizador",
+  "buildId": "20261208024430",
+  "builtAt": "2026-12-08T02:44:30.633Z",
+  "commitSha": "d801282",
+  "message": "feat(whatsapp): release 20261208021814 - fix BSUID @usuario, condicional pedido pagado activo y request_contact_info nativo",
   "totalFiles": 143,
-  "manifestSha256": "7ec63627916d462460c2417c5e1404010989bb0327be1791fc5bf73e6a2b1f30"
+  "manifestSha256": "4a68b21320a5b5654e950e854926e7cc4a6c758355ff1f8657a8e4cd20414e1e"
 }

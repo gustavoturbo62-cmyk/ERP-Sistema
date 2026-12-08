@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208021814",
-  "builtAt": "2026-12-08T02:18:14.518Z",
-  "commitSha": "3227fa0",
-  "message": "feat(customizer): release 20261208003350 - incluir sub-opciones anidadas (nestedChoices) en TU SELECCION del personalizador",
+  "buildId": "20261208024430",
+  "builtAt": "2026-12-08T02:44:30.633Z",
+  "commitSha": "d801282",
+  "message": "feat(whatsapp): release 20261208021814 - fix BSUID @usuario, condicional pedido pagado activo y request_contact_info nativo",
   "totalFiles": 143,
   "files": [
     {
@@ -707,8 +707,8 @@
     },
     {
       "path": "server/whatsappAiAgent.js",
-      "sha256": "c51219718e63ced4e6b6f04681191cff15df2900b256dc96674547dd3a1a32b1",
-      "size": 100176
+      "sha256": "3ad51847f629cb8636a365b98eeb18833917db3046933c5cbf8589a22da193df",
+      "size": 101485
     },
     {
       "path": "server/whatsappEngine.js",

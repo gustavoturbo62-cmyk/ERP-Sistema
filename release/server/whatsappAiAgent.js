@@ -1746,6 +1746,23 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
 }
 
 const discoveredModelsCache = new Map(); // apiKeyPrefix -> { ts, models }
+const overloadedModelsCooldown = new Map(); // modelName -> expiresAtMs
+const MODEL_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutos de enfriamiento cuando un modelo está saturado (503/429/timeout)
+
+function markModelOverloaded(modelName) {
+  if (!modelName) return;
+  overloadedModelsCooldown.set(String(modelName), Date.now() + MODEL_COOLDOWN_MS);
+}
+
+function isModelInCooldown(modelName) {
+  const until = overloadedModelsCooldown.get(String(modelName));
+  if (!until) return false;
+  if (Date.now() >= until) {
+    overloadedModelsCooldown.delete(String(modelName));
+    return false;
+  }
+  return true;
+}
 
 async function discoverAvailableGeminiModels(apiKey) {
   const cacheKey = String(apiKey || '').slice(-12);
@@ -1754,7 +1771,9 @@ async function discoverAvailableGeminiModels(apiKey) {
     return cached.models;
   }
   try {
-    const resp = await fetch(`${GEMINI_API_BASE}?key=${encodeURIComponent(apiKey)}`);
+    const resp = await fetch(`${GEMINI_API_BASE}?key=${encodeURIComponent(apiKey)}`, {
+      signal: AbortSignal.timeout(6000),
+    });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !Array.isArray(data.models)) return [];
     const usable = data.models
@@ -1794,16 +1813,21 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
       ? 'gemini-3.8-flash'
       : rawModel;
 
-  // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) o modelos retirados (404)
-  const fallbackModels = Array.from(
-    new Set([primaryModel, 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])
+  // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) o modelos retirados (404).
+  // Los modelos recientemente saturados (en cooldown de 3 min) se mueven al final para responder en 1-3s sin colgarse.
+  const baseCandidates = Array.from(
+    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'])
   );
+  const fallbackModels = [
+    ...baseCandidates.filter((m) => !isModelInCooldown(m)),
+    ...baseCandidates.filter((m) => isModelInCooldown(m)),
+  ];
 
   const activeTools = Array.isArray(tools) ? tools : TOOL_DECLARATIONS;
   const attempted = new Set();
   const attemptErrors = [];
 
-  const tryCandidate = async (candidateModel) => {
+  const tryCandidate = async (candidateModel, timeoutMs = 15000) => {
     attempted.add(candidateModel);
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const genCfg = {
@@ -1828,33 +1852,42 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
       resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify(bodyObj),
       });
     } catch (fetchErr) {
       const msg = fetchErr && fetchErr.message ? fetchErr.message : 'Timeout conectando con Gemini';
       attemptErrors.push(`[${candidateModel}] ${msg}`);
+      markModelOverloaded(candidateModel);
       return { ok: false, error: new Error(msg), retryable: true };
     }
 
     const data = await resp.json().catch(() => ({}));
     if (resp.ok) {
+      overloadedModelsCooldown.delete(candidateModel);
       return { ok: true, data };
     }
 
     const errMsg = data?.error?.message || `Gemini HTTP ${resp.status}`;
     attemptErrors.push(`[${candidateModel}] ${errMsg}`);
-    const isTransientOrDeprecated =
+    const isOverloaded =
       resp.status === 503 ||
       resp.status === 429 ||
+      /high demand|overloaded|unavailable|quota|rate limit/i.test(errMsg);
+    if (isOverloaded) {
+      markModelOverloaded(candidateModel);
+    }
+    const isTransientOrDeprecated =
+      isOverloaded ||
       resp.status === 404 ||
-      /high demand|overloaded|unavailable|no longer available|not found/i.test(errMsg);
+      /no longer available|not found/i.test(errMsg);
     return { ok: false, error: new Error(errMsg), retryable: isTransientOrDeprecated };
   };
 
   let lastError = null;
-  for (const candidateModel of fallbackModels) {
-    const res = await tryCandidate(candidateModel);
+  for (let i = 0; i < fallbackModels.length; i++) {
+    const candidateModel = fallbackModels[i];
+    const res = await tryCandidate(candidateModel, i === 0 ? 14000 : 18000);
     if (res.ok) return res.data;
     lastError = res.error;
     if (!res.retryable) throw lastError;
@@ -1862,14 +1895,14 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
 
   // Auto-descubrir modelos activos disponibles para esta API Key si los candidatos estáticos fallaron
   const discovered = await discoverAvailableGeminiModels(apiKey);
-  for (const candidateModel of discovered.filter((m) => !attempted.has(m)).slice(0, 3)) {
-    const res = await tryCandidate(candidateModel);
+  for (const candidateModel of discovered.filter((m) => !attempted.has(m)).slice(0, 2)) {
+    const res = await tryCandidate(candidateModel, 14000);
     if (res.ok) return res.data;
     lastError = res.error;
     if (!res.retryable) throw lastError;
   }
 
-  throw new Error(attemptErrors[0] || lastError?.message || 'Gemini no disponible temporalmente');
+  throw new Error(attemptErrors.slice(0, 2).join(' | ') || lastError?.message || 'Gemini no disponible temporalmente');
 }
 
 async function runAiAgentTurn({
