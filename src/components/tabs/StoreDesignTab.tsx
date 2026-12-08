@@ -18,14 +18,13 @@ import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
 import { StoreTemplate, getOptimalContrastHex } from '../../types/storeBuilder';
 import { getContrastRatio, getWcagBadge } from '../../utils/themeTokens';
-import { HeaderFooterCustomizerPanel } from '../store/HeaderFooterCustomizerPanel';
 
 const TemplateWireframePreview: React.FC<{ tpl: StoreTemplate }> = ({ tpl }) => {
   const isDark = tpl.themeMode === 'dark';
   const isFooterDark = tpl.footerTheme === 'dark';
   const accent = tpl.accentColor || '#f59e0b';
   const btn = tpl.buttonColor || accent;
-  const isWarmBg = tpl.id === 'tpl-flame-cream';
+  const isAccentHeader = tpl.id === 'tpl-hut-express';
   const customPageBg = tpl.pageBgColor?.trim();
   const customFooterBg = tpl.footerConfig?.bgColor?.trim();
 
@@ -39,8 +38,6 @@ const TemplateWireframePreview: React.FC<{ tpl: StoreTemplate }> = ({ tpl }) => 
             : 'border-zinc-200'
           : isDark
           ? 'bg-zinc-950 border-zinc-800'
-          : isWarmBg
-          ? 'bg-[#F5EBDC] border-amber-200/80'
           : 'bg-white border-zinc-200'
       }`}
     >
@@ -48,14 +45,11 @@ const TemplateWireframePreview: React.FC<{ tpl: StoreTemplate }> = ({ tpl }) => 
       <div
         className="h-6 px-2.5 flex items-center justify-between gap-2 shrink-0"
         style={{
-          backgroundColor:
-            tpl.id === 'tpl-hut-express' ||
-            tpl.id === 'tpl-flame-cream' ||
-            tpl.id === 'tpl-bembos-electric'
-              ? accent
-              : isDark
-              ? '#111114'
-              : '#ffffff',
+          backgroundColor: isAccentHeader
+            ? accent
+            : isDark
+            ? '#111114'
+            : '#ffffff',
           borderBottom: isDark ? '1px solid #27272a' : '1px solid rgba(0,0,0,0.06)',
         }}
       >
@@ -63,25 +57,17 @@ const TemplateWireframePreview: React.FC<{ tpl: StoreTemplate }> = ({ tpl }) => 
           <span
             className="w-2.5 h-2.5 rounded-full"
             style={{
-              backgroundColor:
-                tpl.id === 'tpl-hut-express' ||
-                tpl.id === 'tpl-flame-cream' ||
-                tpl.id === 'tpl-bembos-electric'
-                  ? '#ffffff'
-                  : accent,
+              backgroundColor: isAccentHeader ? '#ffffff' : accent,
             }}
           />
           <span
             className="h-1.5 w-10 rounded-full opacity-80"
             style={{
-              backgroundColor:
-                tpl.id === 'tpl-hut-express' ||
-                tpl.id === 'tpl-flame-cream' ||
-                tpl.id === 'tpl-bembos-electric'
-                  ? '#ffffff'
-                  : isDark
-                  ? '#e4e4e7'
-                  : '#27272a',
+              backgroundColor: isAccentHeader
+                ? '#ffffff'
+                : isDark
+                ? '#e4e4e7'
+                : '#27272a',
             }}
           />
         </div>
@@ -254,24 +240,6 @@ export const StoreDesignTab: React.FC = () => {
     setActiveEditingPageId(null);
     setActiveEditingHeaderId(null);
     setActiveEditingFooterId(null);
-    setIsBuilderOpen(true);
-    window.history.pushState({}, '', '/');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  };
-
-  const handleOpenHeaderInBuilder = (headerId: string) => {
-    setActiveEditingPageId(null);
-    setActiveEditingFooterId(null);
-    setActiveEditingHeaderId(headerId);
-    setIsBuilderOpen(true);
-    window.history.pushState({}, '', '/');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  };
-
-  const handleOpenFooterInBuilder = (footerId: string) => {
-    setActiveEditingPageId(null);
-    setActiveEditingHeaderId(null);
-    setActiveEditingFooterId(footerId);
     setIsBuilderOpen(true);
     window.history.pushState({}, '', '/');
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -596,15 +564,6 @@ export const StoreDesignTab: React.FC = () => {
             </div>
           );
         })()}
-
-        {/* Full Header & Footer Customizer */}
-        <HeaderFooterCustomizerPanel
-          template={activeTemplate}
-          surface="settings"
-          onUpdateMeta={updateActiveTemplateMeta}
-          onOpenHeaderBuilder={handleOpenHeaderInBuilder}
-          onOpenFooterBuilder={handleOpenFooterInBuilder}
-        />
       </div>
 
       {/* Templates Gallery Grid */}

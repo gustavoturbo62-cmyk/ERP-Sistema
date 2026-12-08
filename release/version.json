@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208182130",
-  "builtAt": "2026-12-08T18:21:30.033Z",
-  "commitSha": "697ae5a2",
-  "message": "fix(inbox-media): release 20261208174943 - soporte completo imagen, video, documento y audio (envio, recepcion, coexistencia y Range streaming)",
-  "totalFiles": 144,
-  "manifestSha256": "2c724646c86adb47e4f52a16f16959012c5cbed9ee4da16acbe57ca0cafc5390"
+  "buildId": "20261208210914",
+  "builtAt": "2026-12-08T21:09:14.866Z",
+  "commitSha": "c8b12a00",
+  "message": "fix(webview-menu): release 20261208182130 - permitir cambiar de sede libremente en Recojo en local sin resetear a initialBranchId",
+  "totalFiles": 143,
+  "manifestSha256": "6ec51101102c025c4bd18345929b4fc878516742df23945fd97220f30560175f"
 }

@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
+import { StoreLogoPickerControl } from './StoreLogoPickerControl';
 import {
   HeaderNavActionType,
   HeaderNavItem,
@@ -343,16 +344,12 @@ export const ElementorHeaderBuilderPanel: React.FC = () => {
         <div className="p-3 rounded-xl bg-[#151823] border border-[#262a3b] space-y-3">
           {widget.type === 'header_logo' && (
             <>
-              <div>
-                <label className={labelCls}>URL Logo Personalizado (opcional)</label>
-                <input
-                  type="text"
-                  value={widget.customLogoUrl || ''}
-                  placeholder="Usa el logo global de Identidad"
-                  onChange={e => patch({ customLogoUrl: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
+              <StoreLogoPickerControl
+                value={widget.customLogoUrl || ''}
+                onChange={nextUrl => patch({ customLogoUrl: nextUrl })}
+                inputClassName={inputCls}
+                labelClassName={labelCls}
+              />
               <div>
                 <label className={labelCls}>Texto de Marca (opcional)</label>
                 <input

@@ -570,7 +570,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     const subOptionsList: CartSubOptionSelection[] = [];
     visibleSubOptionGroups.forEach((group) => {
       (group.choices || []).forEach((choice) => {
-        if (!isChoiceActive(group, choice)) return;
+        if (!choice.isIncluded && !isChoiceActive(group, choice)) return;
 
         const nestedSelected = selectedNestedChoices[choice.id] || [];
         let nestedPriceDelta = 0;
@@ -591,7 +591,8 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
         const effectiveDelta = resolveSubOptionPriceDelta(choice, activeTenantId);
         if (choice.isMultiple) {
-          const qty = subOptionQuantities[choice.id] || 0;
+          const minIncludedQty = choice.isIncluded ? Math.max(1, choice.freeQuantity || 1) : 0;
+          const qty = Math.max(minIncludedQty, subOptionQuantities[choice.id] || 0);
           const includedFree = choice.isIncluded ? Math.max(1, choice.freeQuantity || 0) : choice.freeQuantity || 0;
           const billableQty = Math.max(0, qty - includedFree);
           const baseDelta = billableQty * effectiveDelta;
@@ -626,7 +627,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     const extrasList: CartExtra[] = [];
     (product.allowedExtras || []).forEach((extra) => {
       if (extra.enabled === false) return;
-      const qty = extraQuantities[extra.id] || 0;
+      const qty = Math.max(extra.isIncluded ? 1 : 0, extraQuantities[extra.id] || 0);
       if (qty > 0) {
         extrasList.push({
           id: extra.id,

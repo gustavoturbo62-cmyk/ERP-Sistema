@@ -225,12 +225,15 @@ export const StorefrontFooter: React.FC<StorefrontFooterProps> = ({
         <StorefrontThemeFooter
           variant={footerVariant}
           config={footerConfig}
+          accentColor={accentColor}
           brandName={companyInfo.commercialName || customization.appName || 'Gastro Restaurante'}
           logoUrl={customization.storeHeaderLogo || customization.logoLight || customization.logoDark}
           phone={activeTenant.operations?.phone || companyInfo.phone}
           email={companyInfo.email}
+          address={activeTenant.operations?.address || companyInfo.address}
           ruc={companyInfo.taxId}
           reservationsUrl={reservationsShareUrl}
+          footerPages={customPages.filter((p) => p.status === 'published' && p.showInStoreFooter)}
           onOpenTerms={() => setInfoModal('terms')}
           onOpenReturns={() => setInfoModal('returns')}
           onOpenOrders={() => setInfoModal('orders')}

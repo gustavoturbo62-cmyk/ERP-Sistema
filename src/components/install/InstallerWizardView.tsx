@@ -72,14 +72,12 @@ const COLOR_PRESETS = [
 ];
 
 const TEMPLATE_VISUALS: Record<string, { badge: string; accent: string; bg: string; text: string }> = {
-  'tpl-artesanal-dark': { badge: 'Dark', accent: '#f97316', bg: '#09090b', text: '#f4f4f5' },
-  'tpl-napolitana-light': { badge: 'Light', accent: '#dc2626', bg: '#fafaf9', text: '#1c1917' },
-  'tpl-express-promos': { badge: 'Dark', accent: '#eab308', bg: '#111827', text: '#f9fafb' },
-  'tpl-gourmet-editorial': { badge: 'Dark', accent: '#f59e0b', bg: '#18181b', text: '#fafaf9' },
+  'tpl-artesanal-dark': { badge: 'Dark', accent: '#f59e0b', bg: '#09090d', text: '#f4f4f5' },
   'tpl-hut-express': { badge: 'Light', accent: '#dc2626', bg: '#ffffff', text: '#18181b' },
-  'tpl-papa-fresh': { badge: 'Light', accent: '#16a34a', bg: '#f7fee7', text: '#14532d' },
-  'tpl-flame-cream': { badge: 'Light', accent: '#ea580c', bg: '#fffbeb', text: '#431407' },
-  'tpl-bembos-electric': { badge: 'Light', accent: '#1d4ed8', bg: '#eff6ff', text: '#1e3a8a' },
+  'tpl-atelier-botanico': { badge: 'Light', accent: '#234B36', bg: '#F8F5EE', text: '#1F241F' },
+  'tpl-costa-azul': { badge: 'Light', accent: '#0F4C81', bg: '#F4F8FB', text: '#0A2540' },
+  'tpl-colmena-dorada': { badge: 'Light', accent: '#C97A16', bg: '#FBF7EE', text: '#2C1D0E' },
+  'tpl-tostaduria-noir': { badge: 'Dark', accent: '#C47A44', bg: '#120E0C', text: '#E6D5C3' },
 };
 
 export const InstallerWizardView: React.FC<InstallerWizardViewProps> = ({

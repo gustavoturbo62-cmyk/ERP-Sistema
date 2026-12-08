@@ -823,6 +823,774 @@ export const StoreCategoriesWidget: React.FC<StoreCategoriesWidgetProps> = ({
           };
 
           /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: BRASAS NOCTURNAS (DARK)
+             ================================================================ */
+
+          // BRASAS 1: BRASA ENCENDIDA — Dark charcoal tile with glowing amber bottom ember bar
+          if (block.style === 'brasas_ember') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive
+                    ? {
+                        borderColor: `${accentColor}88`,
+                        boxShadow: `0 10px 24px -10px ${accentColor}80`,
+                      }
+                    : {}),
+                }}
+                className={`${cardModeClass} group relative overflow-hidden rounded-2xl border p-2.5 sm:p-3 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'px-4 py-2.5' : ''
+                } ${
+                  isActive
+                    ? 'bg-[#17151a] text-white'
+                    : 'bg-[#111218] border-white/[0.08] text-zinc-300 hover:bg-[#161822] hover:border-white/[0.16]'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-3 bottom-0 h-[2.5px] rounded-full"
+                    style={{
+                      background: `linear-gradient(90deg, transparent, ${accentColor}, transparent)`,
+                    }}
+                  />
+                )}
+                <div className="kh-cat-inner">
+                  <span
+                    style={
+                      isActive
+                        ? { backgroundColor: `${accentColor}26`, color: accentColor }
+                        : undefined
+                    }
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-transform duration-200 group-hover:scale-105 ${
+                      isActive
+                        ? 'border-amber-500/40'
+                        : 'bg-white/[0.04] border-white/[0.08]'
+                    }`}
+                  >
+                    {renderModernMedia('sm', 'rounded-lg')}
+                  </span>
+                  <div className="kh-cat-text-wrap">
+                    <span className="kh-cat-label font-extrabold tracking-tight">{cat.label}</span>
+                  </div>
+                  {block.showCount && (
+                    <span
+                      style={isActive ? { backgroundColor: accentColor, color: '#09090b' } : undefined}
+                      className={`kh-cat-count-adaptive text-[10px] font-mono font-black px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? '' : 'bg-white/[0.06] text-zinc-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // BRASAS 2: ARCO GOURMET — Dark vertical arch pedestal with warm ember ring
+          if (block.style === 'brasas_arch') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive
+                    ? {
+                        borderColor: accentColor,
+                        boxShadow: `0 12px 28px -12px ${accentColor}88`,
+                      }
+                    : {}),
+                }}
+                className={`${cardModeClass} group relative rounded-t-[26px] rounded-b-2xl border p-2.5 flex flex-col items-center text-center gap-2 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[96px] px-3.5' : ''
+                } ${
+                  isActive
+                    ? 'bg-[#16151c] text-white'
+                    : 'bg-[#101117] border-white/[0.08] text-zinc-300 hover:bg-[#151720] hover:border-white/[0.16]'
+                }`}
+              >
+                <span
+                  style={isActive ? { borderColor: accentColor } : undefined}
+                  className={`w-12 h-12 rounded-t-[20px] rounded-b-xl flex items-center justify-center overflow-hidden border transition-transform duration-200 group-hover:scale-105 ${
+                    isActive ? 'bg-amber-500/15' : 'bg-white/[0.04] border-white/[0.08]'
+                  }`}
+                >
+                  {renderModernMedia('md', 'rounded-t-[16px] rounded-b-lg')}
+                </span>
+                <span className="text-[11px] font-black uppercase tracking-wider leading-tight line-clamp-1">
+                  {cat.label}
+                </span>
+                {block.showCount && (
+                  <span
+                    style={isActive ? { color: accentColor } : undefined}
+                    className="text-[10px] font-mono font-bold text-zinc-500"
+                  >
+                    {count} ítems
+                  </span>
+                )}
+              </button>
+            );
+          }
+
+          // BRASAS 3: OBSIDIANA MINIMAL — Architectural flat dark tile with left ember rail
+          if (block.style === 'brasas_obsidian') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group relative overflow-hidden rounded-xl border pl-3.5 pr-3 py-2.5 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'bg-[#15161e] border-white/[0.16] text-white'
+                    : 'bg-[#0d0e14] border-white/[0.06] text-zinc-400 hover:bg-[#13141c] hover:text-zinc-200'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: isActive ? accentColor : 'transparent' }}
+                  className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-colors"
+                />
+                <div className="flex items-center justify-between gap-2.5 w-full min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-white/[0.05] flex items-center justify-center shrink-0">
+                      {renderModernMedia('sm', 'rounded-md')}
+                    </span>
+                    <span className="text-xs font-extrabold tracking-tight truncate">{cat.label}</span>
+                  </div>
+                  {block.showCount && (
+                    <span
+                      style={isActive ? { color: accentColor } : undefined}
+                      className="text-[10px] font-mono font-bold text-zinc-500 shrink-0"
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: HUT EXPRESS (ROJO & BLANCO)
+             ================================================================ */
+
+          // HUT 1: CINTA EXPRESS — High-contrast fast-food white/crimson pill
+          if (block.style === 'hut_ribbon') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive
+                    ? { backgroundColor: accentColor, borderColor: accentColor, color: '#ffffff' }
+                    : {}),
+                }}
+                className={`${cardModeClass} group rounded-full border-2 px-3.5 py-2 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'shadow-md'
+                    : 'bg-white border-zinc-200 text-zinc-800 hover:border-red-500/60 hover:text-red-700'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                      isActive ? 'bg-white/20' : 'bg-red-50'
+                    }`}
+                  >
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-xs font-black uppercase tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? 'bg-black/20 text-white' : 'bg-zinc-100 text-zinc-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // HUT 2: TICKET FAST-FOOD — Coupon-style white card with top crimson stripe
+          if (block.style === 'hut_ticket') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group relative overflow-hidden rounded-2xl border-2 bg-white text-zinc-900 p-3 pt-4 flex flex-col items-center text-center gap-2 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[104px]' : ''
+                } ${
+                  isActive
+                    ? 'shadow-md'
+                    : 'border-zinc-200 hover:border-zinc-300 shadow-2xs'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: isActive ? accentColor : '#e4e4e7' }}
+                  className="absolute inset-x-0 top-0 h-1.5 transition-colors"
+                />
+                <span className="w-11 h-11 rounded-xl bg-zinc-50 border border-zinc-200/80 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  {renderModernMedia('md', 'rounded-lg')}
+                </span>
+                <span className="text-xs font-black tracking-tight leading-tight line-clamp-1">
+                  {cat.label}
+                </span>
+                {block.showCount && (
+                  <span
+                    style={isActive ? { backgroundColor: accentColor, color: '#ffffff' } : undefined}
+                    className={`text-[10px] font-black px-2 py-0.5 rounded-full leading-none ${
+                      isActive ? '' : 'bg-zinc-100 text-zinc-500'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          }
+
+          // HUT 3: MEDALLÓN ROJO — Circular fast-food avatar with crimson active ring
+          if (block.style === 'hut_circle_red') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group flex flex-col items-center text-center gap-2 p-1.5 transition-transform active:scale-[0.96] ${
+                  isAutoCols ? 'min-w-[84px]' : ''
+                }`}
+              >
+                <span
+                  style={
+                    isActive
+                      ? { borderColor: accentColor, boxShadow: `0 6px 18px -6px ${accentColor}90` }
+                      : undefined
+                  }
+                  className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full p-1 border-2 flex items-center justify-center bg-white transition-all duration-200 group-hover:scale-105 ${
+                    isActive ? '' : 'border-zinc-200 group-hover:border-zinc-300'
+                  }`}
+                >
+                  <span className="w-full h-full rounded-full overflow-hidden bg-zinc-50 flex items-center justify-center">
+                    {renderModernMedia('md', 'rounded-full')}
+                  </span>
+                </span>
+                <span
+                  style={isActive ? { color: accentColor } : undefined}
+                  className={`text-[11px] font-black tracking-tight leading-tight line-clamp-1 ${
+                    isActive ? '' : 'text-zinc-800'
+                  }`}
+                >
+                  {cat.label}
+                </span>
+              </button>
+            );
+          }
+
+          /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: ATELIER BOTÁNICO (CREMA & OLIVA)
+             ================================================================ */
+
+          // ATELIER 1: POSTAL BOTÁNICA — Warm ivory framed card with olive active ring & terracotta dot
+          if (block.style === 'atelier_polaroid') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group relative rounded-2xl border p-2.5 sm:p-3 flex flex-col items-center text-center gap-2 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[104px]' : ''
+                } ${
+                  isActive
+                    ? 'bg-white shadow-md text-[#1F241F]'
+                    : 'bg-[#FFFDF8] border-[#E5DEC9] text-[#454D45] hover:bg-white hover:border-[#234B36]/40'
+                }`}
+              >
+                <span className="w-full aspect-[4/3] max-h-16 rounded-xl bg-[#F3EDE0] border border-[#E5DEC9]/80 flex items-center justify-center overflow-hidden group-hover:scale-[1.03] transition-transform">
+                  {renderModernMedia('md', 'rounded-lg')}
+                </span>
+                <div className="flex items-center justify-center gap-1.5 w-full min-w-0">
+                  {isActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
+                  )}
+                  <span className="text-xs font-extrabold tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                </div>
+                {block.showCount && (
+                  <span className="text-[10px] font-semibold text-[#7A8278]">
+                    {count} {count === 1 ? 'opción' : 'opciones'}
+                  </span>
+                )}
+              </button>
+            );
+          }
+
+          // ATELIER 2: SELLO ARTESANAL — Double-bordered warm sand pill, deep olive fill on active
+          if (block.style === 'atelier_stamp') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive
+                    ? { backgroundColor: accentColor, borderColor: accentColor, color: '#F8F5EE' }
+                    : {}),
+                }}
+                className={`${cardModeClass} group rounded-full border ring-1 ring-inset px-3.5 py-2 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'ring-white/25 shadow-sm'
+                    : 'bg-[#EFE9DC] border-[#DDD5C7] ring-white/70 text-[#1F241F] hover:bg-[#E7DFCE]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      isActive ? 'bg-white/15' : 'bg-white border border-[#DDD5C7]'
+                    }`}
+                  >
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-[11px] font-black uppercase tracking-[0.08em] truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? 'bg-[#C85A32] text-white' : 'bg-white/80 text-[#525951]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // ATELIER 3: LINO EDITORIAL — Minimal tab with terracotta underline rule & circular thumb
+          if (block.style === 'atelier_linen') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group relative px-3 py-2.5 border-b-2 transition-colors active:scale-[0.98] ${
+                  isActive
+                    ? 'border-[#C85A32] text-[#1F241F]'
+                    : 'border-transparent text-[#6A7268] hover:text-[#1F241F] hover:border-[#DDD5C7]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-full overflow-hidden bg-[#EFE9DC] border border-[#DDD5C7] flex items-center justify-center shrink-0">
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-xs font-extrabold tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span className="text-[10px] font-mono font-bold text-[#8A8F86] shrink-0">
+                      ({count})
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: COSTA AZUL (COBALTO & CORAL)
+             ================================================================ */
+
+          // COSTA 1: OLA COBALTO — Crisp ice-blue pill that fills cobalt with coral counter on active
+          if (block.style === 'costa_wave_pill') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive
+                    ? { backgroundColor: accentColor, borderColor: accentColor, color: '#ffffff' }
+                    : {}),
+                }}
+                className={`${cardModeClass} group rounded-full border px-3.5 py-2 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'shadow-md shadow-[#0F4C81]/25'
+                    : 'bg-white border-sky-200/80 text-[#0A2540] hover:bg-[#EAF3FA] hover:border-sky-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                      isActive ? 'bg-white/20' : 'bg-[#EAF3FA]'
+                    }`}
+                  >
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-xs font-extrabold tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? 'bg-[#FF6B57] text-white' : 'bg-[#EAF3FA] text-[#0F4C81]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // COSTA 2: AZULEJO MEDITERRÁNEO — Crisp white coastal tile with sky frame & coral count
+          if (block.style === 'costa_tile_coral') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group relative rounded-2xl border-2 p-2.5 flex flex-col items-center text-center gap-2 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[96px]' : ''
+                } ${
+                  isActive
+                    ? 'bg-white text-[#0A2540] shadow-md'
+                    : 'bg-white border-sky-100 text-[#0A2540] hover:border-sky-300'
+                }`}
+              >
+                {block.showCount && (
+                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[#FF6B57] text-white text-[9px] font-black leading-none">
+                    {count}
+                  </span>
+                )}
+                <span className="w-11 h-11 rounded-xl bg-[#EAF3FA] border border-sky-200/70 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                  {renderModernMedia('md', 'rounded-lg')}
+                </span>
+                <span className="text-[11px] font-black tracking-tight leading-tight line-clamp-1">
+                  {cat.label}
+                </span>
+              </button>
+            );
+          }
+
+          // COSTA 3: DOCK COSTERO — Compact app dock chip on ice-blue surface with cobalt bottom bar
+          if (block.style === 'costa_dock_mini') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group relative overflow-hidden rounded-2xl border px-3 py-2.5 flex flex-col items-center text-center gap-1.5 transition-all active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[84px]' : ''
+                } ${
+                  isActive
+                    ? 'bg-white border-sky-300 text-[#0F4C81] shadow-xs'
+                    : 'bg-[#EAF3FA] border-transparent text-slate-600 hover:bg-white hover:border-sky-200'
+                }`}
+              >
+                <span className="w-8 h-8 rounded-xl bg-white border border-sky-100 flex items-center justify-center shrink-0">
+                  {renderModernMedia('sm', 'rounded-lg')}
+                </span>
+                <span className="text-[11px] font-extrabold tracking-tight line-clamp-1">
+                  {cat.label}
+                </span>
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: accentColor }}
+                    className="absolute inset-x-4 bottom-0 h-1 rounded-t-full"
+                  />
+                )}
+              </button>
+            );
+          }
+
+          /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: COLMENA DORADA (MIEL & CERA)
+             ================================================================ */
+
+          // COLMENA 1: PANAL HEXAGONAL — Honey parchment tile with true hexagonal clipped medallion
+          if (block.style === 'colmena_hex') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group relative rounded-2xl border p-3 flex flex-col items-center text-center gap-2 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[100px]' : ''
+                } ${
+                  isActive
+                    ? 'bg-[#FFFDF7] text-[#2C1D0E] shadow-md'
+                    : 'bg-[#F5EBDA]/75 border-[#E8D8BA] text-[#5C442B] hover:bg-[#FFFDF7] hover:border-[#C97A16]/50'
+                }`}
+              >
+                <span
+                  style={{
+                    clipPath: 'polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)',
+                    backgroundColor: isActive ? accentColor : '#E8D8BA',
+                  }}
+                  className="w-14 h-14 p-[2px] flex items-center justify-center transition-transform duration-200 group-hover:scale-105 shrink-0"
+                >
+                  <span
+                    style={{
+                      clipPath: 'polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)',
+                    }}
+                    className="w-full h-full bg-[#FFFDF7] flex items-center justify-center overflow-hidden"
+                  >
+                    {renderModernMedia('md', 'rounded-none')}
+                  </span>
+                </span>
+                <span className="text-xs font-black tracking-tight leading-tight line-clamp-1">
+                  {cat.label}
+                </span>
+                {block.showCount && (
+                  <span
+                    style={isActive ? { backgroundColor: '#2C1D0E', color: '#E7A834' } : undefined}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full leading-none ${
+                      isActive ? '' : 'bg-white/80 text-[#7A5E3E]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          }
+
+          // COLMENA 2: GOTA DE MIEL — Warm honey pill switching to deep wax-brown with golden count
+          if (block.style === 'colmena_gota') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group rounded-full border px-3.5 py-2 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'bg-[#2C1D0E] border-[#2C1D0E] text-[#FBF7EE] shadow-md'
+                    : 'bg-[#F5EBDA] border-[#E8D8BA] text-[#2C1D0E] hover:bg-[#EFE0C5]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isActive ? 'bg-[#E7A834]' : 'bg-[#C97A16]'
+                    }`}
+                  />
+                  <span className="text-xs font-extrabold tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? 'bg-[#E7A834] text-[#2C1D0E]' : 'bg-white/90 text-[#6B5439]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // COLMENA 3: SELLO DE CERA — Apothecary label card with double golden hairline rules
+          if (block.style === 'colmena_sello') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group rounded-xl border-y-2 border-x px-3 py-2.5 bg-[#FFFDF7] transition-all active:scale-[0.98] ${
+                  isActive
+                    ? 'text-[#2C1D0E] shadow-xs'
+                    : 'border-[#E8D8BA] text-[#6B5439] hover:border-[#C97A16]/60 hover:text-[#2C1D0E]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-full bg-[#F5EBDA] border border-[#E8D8BA] flex items-center justify-center shrink-0">
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-[11px] font-black uppercase tracking-[0.08em] truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span className="text-[10px] font-mono font-bold text-[#C97A16] ml-auto shrink-0">
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          /* ================================================================
+             THEME-EXCLUSIVE CATEGORY STYLES: TOSTADURÍA NOIR (ESPRESSO & COBRE)
+             ================================================================ */
+
+          // CAFE 1: FICHA DE TUESTE — Espresso tile with copper top hairline & monospace count
+          if (block.style === 'cafe_roast_tab') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: `${accentColor}99` } : {}),
+                }}
+                className={`${cardModeClass} group relative overflow-hidden rounded-xl border p-2.5 sm:p-3 transition-all duration-200 active:scale-[0.97] ${
+                  isAutoCols ? 'px-4' : ''
+                } ${
+                  isActive
+                    ? 'bg-[#1F1814] text-[#F5EDE4] shadow-md'
+                    : 'bg-[#171210] border-[#2E241E] text-[#B8A594] hover:bg-[#1D1714] hover:text-[#E6D5C3]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: isActive ? accentColor : 'transparent' }}
+                  className="absolute inset-x-0 top-0 h-[2px] transition-colors"
+                />
+                <div className="flex items-center justify-between gap-2.5 w-full min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-[#120E0C] border border-[#2E241E] flex items-center justify-center shrink-0">
+                      {renderModernMedia('sm', 'rounded-md')}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                      {cat.label}
+                    </span>
+                  </div>
+                  {block.showCount && (
+                    <span
+                      style={isActive ? { color: accentColor } : undefined}
+                      className="font-mono text-[10px] font-bold text-[#7A6858] shrink-0"
+                    >
+                      [{count}]
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // CAFE 2: PÍLDORA ESPRESSO — Dark espresso pill inverting to crema-latte on active
+          if (block.style === 'cafe_cup_pill') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{ touchAction: 'manipulation' }}
+                className={`${cardModeClass} group rounded-full border px-3.5 py-2 transition-all duration-200 active:scale-[0.97] ${
+                  isActive
+                    ? 'bg-[#E6D5C3] border-[#E6D5C3] text-[#120E0C] shadow-md'
+                    : 'bg-[#181310] border-[#2E241E] text-[#D8C7B6] hover:bg-[#221B17] hover:border-[#C47A44]/50'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      isActive ? 'bg-[#120E0C]/10' : 'bg-[#120E0C] border border-[#2E241E]'
+                    }`}
+                  >
+                    {renderModernMedia('sm', 'rounded-full')}
+                  </span>
+                  <span className="text-xs font-extrabold tracking-tight truncate">
+                    {cat.label}
+                  </span>
+                  {block.showCount && (
+                    <span
+                      style={isActive ? { backgroundColor: accentColor, color: '#ffffff' } : undefined}
+                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none shrink-0 ${
+                        isActive ? '' : 'bg-[#120E0C] text-[#9E8875]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          }
+
+          // CAFE 3: SELLO DE ORIGEN — Square dark apothecary origin badge with copper active ring
+          if (block.style === 'cafe_origin_badge') {
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                style={{
+                  touchAction: 'manipulation',
+                  ...(isActive ? { borderColor: accentColor } : {}),
+                }}
+                className={`${cardModeClass} group rounded-2xl border p-2.5 flex flex-col items-center text-center gap-2 transition-all active:scale-[0.97] ${
+                  isAutoCols ? 'min-w-[96px]' : ''
+                } ${
+                  isActive
+                    ? 'bg-[#1C1613] text-[#F5EDE4] shadow-md'
+                    : 'bg-[#14100E] border-[#2A211C] text-[#A89482] hover:border-[#C47A44]/50 hover:text-[#E6D5C3]'
+                }`}
+              >
+                <span
+                  style={isActive ? { borderColor: accentColor } : undefined}
+                  className="w-11 h-11 rounded-full border border-[#2E241E] bg-[#120E0C] flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform"
+                >
+                  {renderModernMedia('md', 'rounded-full')}
+                </span>
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] line-clamp-1">
+                  {cat.label}
+                </span>
+              </button>
+            );
+          }
+
+          /* ================================================================
              8 MODERN COLUMN-ADAPTIVE CATEGORY STYLES
              ================================================================ */
 
@@ -2046,6 +2814,1048 @@ export const StoreProductGridWidget: React.FC<StoreProductGridWidgetProps> = ({
     const enabledSizes = product.hasSizes
       ? product.sizes.filter(s => s.enabled).map(s => s.name)
       : [];
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: BRASAS NOCTURNAS (DARK)
+       ====================================================================== */
+
+    // BRASAS CARD 1: BRASA GOURMET — Obsidian card, bleed image, floating amber price & warm CTA
+    if (block.cardStyle === 'brasas_gourmet') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group relative rounded-2xl overflow-hidden border border-white/[0.08] hover:border-amber-500/45 bg-[#111218] text-white cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-14px_rgba(245,158,11,0.35)] flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-[#09090d]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-500 group-hover:scale-105`}
+            />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#111218] via-[#111218]/60 to-transparent" />
+            {product.badge && (
+              <span
+                style={{ backgroundColor: accentColor }}
+                className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-zinc-950 shadow-sm"
+              >
+                {product.badge}
+              </span>
+            )}
+            {block.showPrice && (
+              <span className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-xl bg-[#09090d]/90 border border-amber-500/35 backdrop-blur-md text-xs font-black font-mono text-amber-400">
+                S/ {lowestPrice.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <h4 className="kh-cq-title font-black tracking-tight text-white line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-xs text-zinc-400 line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+              {block.showVariants && enabledSizes.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {enabledSizes.slice(0, 3).map(sz => (
+                    <span
+                      key={sz}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-zinc-300 font-semibold"
+                    >
+                      {sz}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {block.quickViewButton && (
+              <button
+                type="button"
+                data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                className="store-btn-solid w-full py-2.5 px-3 rounded-xl text-xs font-black tracking-wide flex items-center justify-center gap-1.5 transition-opacity hover:opacity-95"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Ordenar</span>
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // BRASAS CARD 2: HORNO DE LEÑA — Editorial horizontal dark card with framed photo & ember accent
+    if (block.cardStyle === 'brasas_horno') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-white/[0.08] hover:border-amber-500/40 bg-[#12131a] p-3 text-white cursor-pointer transition-all duration-200 hover:bg-[#161822]"
+        >
+          <div className="flex items-stretch gap-3.5">
+            <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden bg-[#09090d] border border-white/[0.08] shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              {product.badge && (
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase text-zinc-950 max-w-[90%] truncate"
+                >
+                  {product.badge}
+                </span>
+              )}
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+              <div className="space-y-1">
+                <h4 className="font-black text-sm tracking-tight text-white line-clamp-2">
+                  {product.name}
+                </h4>
+                {block.showDescription && (
+                  <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
+                    {product.description}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                {block.showPrice && (
+                  <span className="font-mono font-black text-sm" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span
+                    data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                    className="store-btn-solid inline-flex items-center justify-center w-8 h-8 rounded-full shadow-sm transition-transform group-hover:scale-105 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // BRASAS CARD 3: NOCTURNA GLASS — Smoked glassmorphism card with inset photo & luminous pill CTA
+    if (block.cardStyle === 'brasas_nocturna') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-3xl border border-white/[0.1] hover:border-amber-500/45 bg-white/[0.035] backdrop-blur-md p-2.5 text-white cursor-pointer transition-all duration-200 hover:bg-white/[0.06] flex flex-col gap-3"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} rounded-2xl overflow-hidden bg-[#09090d]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            {product.badge && (
+              <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-black/75 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase backdrop-blur-md">
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="px-1.5 pb-1 flex-1 flex flex-col justify-between gap-2.5">
+            <div>
+              <h4 className="font-black text-sm text-white line-clamp-2">{product.name}</h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-zinc-400 line-clamp-2 mt-1">{product.description}</p>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {block.showPrice && (
+                <span className="font-mono font-black text-sm text-amber-400">
+                  S/ {lowestPrice.toFixed(2)}
+                </span>
+              )}
+              {block.quickViewButton && (
+                <span
+                  data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                  className="store-btn-solid inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: HUT EXPRESS (ROJO & BLANCO)
+       ====================================================================== */
+
+    // HUT CARD 1: COMBO EXPRESS — High-conversion white fast-food card with crimson CTA
+    if (block.cardStyle === 'hut_combo') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl overflow-hidden border border-zinc-200 hover:border-red-500/60 bg-white text-zinc-900 cursor-pointer transition-all duration-200 hover:shadow-lg flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-zinc-100`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-300 group-hover:scale-105`}
+            />
+            {product.badge && (
+              <span
+                style={{ backgroundColor: accentColor }}
+                className="absolute top-2.5 left-0 px-2.5 py-1 rounded-r-full text-[10px] font-black uppercase tracking-wider text-white shadow-sm"
+              >
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <h4 className="kh-cq-title font-black text-zinc-900 line-clamp-2 leading-snug">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-zinc-500 line-clamp-2 leading-snug">
+                  {product.description}
+                </p>
+              )}
+            </div>
+            <div className="space-y-2 pt-1">
+              {block.showPrice && (
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-[10px] font-bold uppercase text-zinc-400">Desde</span>
+                  <span className="font-black text-base tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {block.quickViewButton && (
+                <button
+                  type="button"
+                  data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                  className="store-btn-solid w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wide flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity"
+                >
+                  <span>¡Pedir Ahora!</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // HUT CARD 2: FILA FAST-FOOD — Fast horizontal white card with quick crimson + button
+    if (block.cardStyle === 'hut_fast_row') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-zinc-200 hover:border-red-500/60 bg-white p-2.5 sm:p-3 text-zinc-900 cursor-pointer transition-all hover:shadow-md"
+        >
+          <div className="flex items-center gap-3">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-zinc-100 shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              {product.badge && (
+                <span
+                  style={{ color: accentColor }}
+                  className="inline-block text-[10px] font-black uppercase tracking-wider"
+                >
+                  {product.badge}
+                </span>
+              )}
+              <h4 className="font-black text-xs sm:text-sm text-zinc-900 line-clamp-2 leading-tight">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-zinc-500 line-clamp-2">{product.description}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {block.showPrice && (
+                  <span className="font-black text-sm tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span
+                    data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                    className="store-btn-solid inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Agregar</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // HUT CARD 3: PROMO CARMESÍ — Clean white card with dark price pill & fast-action arrow CTA
+    if (block.cardStyle === 'hut_promo_card') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl overflow-hidden border-2 border-zinc-200/90 hover:border-red-600 bg-white text-zinc-900 cursor-pointer transition-all duration-200 hover:shadow-lg flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-zinc-100`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+            {block.showPrice && (
+              <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-zinc-950 text-white text-xs font-black tabular-nums shadow-md">
+                S/ {lowestPrice.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+            <div>
+              <h4 className="font-black text-xs sm:text-sm text-zinc-900 line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-zinc-500 line-clamp-2 mt-1">{product.description}</p>
+              )}
+            </div>
+            {block.quickViewButton && (
+              <span
+                data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                className="store-btn-solid w-full py-2 px-3 rounded-full text-[11px] font-black flex items-center justify-center gap-1.5"
+              >
+                <span>Ver y Ordenar</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: ATELIER BOTÁNICO (CREMA & OLIVA)
+       ====================================================================== */
+
+    // ATELIER CARD 1: VITRINA EDITORIAL — Warm white card, inset photo, terracotta badge & olive CTA
+    if (block.cardStyle === 'atelier_editorial') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-3xl border border-[#E5DEC9] hover:border-[#234B36]/55 bg-[#FFFDF8] p-3 text-[#1F241F] cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-14px_rgba(35,75,54,0.2)] flex flex-col gap-3"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} rounded-2xl overflow-hidden bg-[#F3EDE0]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-500 group-hover:scale-105`}
+            />
+            {product.badge && (
+              <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#C85A32] text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="px-1 flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <h4 className="kh-cq-title font-black tracking-tight text-[#1F241F] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-xs text-[#5E665D] line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+              {block.showVariants && enabledSizes.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {enabledSizes.slice(0, 3).map(sz => (
+                    <span
+                      key={sz}
+                      className="text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DC] text-[#3E473D] font-semibold"
+                    >
+                      {sz}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFE9DC]">
+              {block.showPrice && (
+                <span className="font-black text-base tabular-nums" style={{ color: accentColor }}>
+                  S/ {lowestPrice.toFixed(2)}
+                </span>
+              )}
+              {block.quickViewButton && (
+                <button
+                  type="button"
+                  data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                  className="store-btn-solid inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-black whitespace-nowrap hover:opacity-95 transition-opacity"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ATELIER CARD 2: CARTA DE BISTRÓ — Horizontal menu-sheet card with warm cream paper feel
+    if (block.cardStyle === 'atelier_menu_sheet') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-[#DDD5C7] hover:border-[#234B36]/55 bg-[#FFFDF8] p-3 sm:p-3.5 text-[#1F241F] cursor-pointer transition-all hover:shadow-md"
+        >
+          <div className="flex items-stretch gap-3.5">
+            <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-[#F3EDE0] border border-[#E5DEC9] shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+              <div className="space-y-1">
+                {product.badge && (
+                  <span className="inline-block text-[10px] font-black uppercase tracking-[0.12em] text-[#C85A32]">
+                    {product.badge}
+                  </span>
+                )}
+                <h4 className="font-black text-sm sm:text-[15px] tracking-tight text-[#1F241F] line-clamp-2 leading-snug">
+                  {product.name}
+                </h4>
+                {block.showDescription && (
+                  <p className="text-[11px] text-[#5E665D] line-clamp-2 leading-relaxed">
+                    {product.description}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-[#DDD5C7]">
+                {block.showPrice && (
+                  <span className="font-black text-sm tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span
+                    data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                    className="store-btn-solid inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Pedir</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ATELIER CARD 3: TARJETA TERRACOTA — Warm sand-tinted card with floating cream price & olive CTA
+    if (block.cardStyle === 'atelier_terracotta') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-3xl overflow-hidden border border-[#DDD5C7] hover:border-[#C85A32]/65 bg-[#F3EDE0] text-[#1F241F] cursor-pointer transition-all duration-200 hover:shadow-lg flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-[#E7DFCE]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            {block.showPrice && (
+              <span className="absolute bottom-2.5 left-2.5 px-3 py-1 rounded-full bg-[#FFFDF8]/95 border border-[#DDD5C7] text-[#234B36] text-xs font-black tabular-nums shadow-sm">
+                S/ {lowestPrice.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+            <div>
+              <h4 className="font-black text-sm text-[#1F241F] line-clamp-2">{product.name}</h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-[#5E665D] line-clamp-2 mt-1">{product.description}</p>
+              )}
+            </div>
+            {block.quickViewButton && (
+              <button
+                type="button"
+                data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                className="store-btn-solid w-full py-2.5 px-3 rounded-full text-xs font-black flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity"
+              >
+                <span>Ordenar</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: COSTA AZUL (COBALTO & CORAL)
+       ====================================================================== */
+
+    // COSTA CARD 1: TARJETA FLASH — Crisp white card with coral flash badge, cobalt price & coral CTA
+    if (block.cardStyle === 'costa_flash') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-3xl overflow-hidden border border-sky-100 hover:border-sky-300 bg-white text-[#0A2540] cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-12px_rgba(15,76,129,0.2)] flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-[#EAF3FA]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-400 group-hover:scale-105`}
+            />
+            {product.badge && (
+              <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#FF6B57] text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-1">
+              <h4 className="kh-cq-title font-black tracking-tight text-[#0A2540] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-sky-100">
+              {block.showPrice && (
+                <span className="font-black text-base tabular-nums" style={{ color: accentColor }}>
+                  S/ {lowestPrice.toFixed(2)}
+                </span>
+              )}
+              {block.quickViewButton && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#FF6B57] hover:opacity-95 text-white text-xs font-black whitespace-nowrap transition-opacity shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Flash</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // COSTA CARD 2: FILA 1-TOQUE — Ultra-fast app delivery horizontal row with round coral + button
+    if (block.cardStyle === 'costa_quick_row') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-sky-100 hover:border-sky-300 bg-white hover:bg-[#F9FCFF] p-3 text-[#0A2540] cursor-pointer transition-all hover:shadow-md"
+        >
+          <div className="flex items-center gap-3">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-[#EAF3FA] border border-sky-100 shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              {product.badge && (
+                <span className="inline-block text-[10px] font-black uppercase tracking-wider text-[#FF6B57]">
+                  {product.badge}
+                </span>
+              )}
+              <h4 className="font-black text-xs sm:text-sm text-[#0A2540] line-clamp-2 leading-snug">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-slate-500 line-clamp-2">{product.description}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {block.showPrice && (
+                  <span className="font-black text-sm tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#FF6B57] text-white shadow-xs group-hover:scale-105 transition-transform shrink-0">
+                    <Plus className="w-4 h-4" />
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // COSTA CARD 3: VITRINA COBALTO — White coastal card with top cobalt stripe & solid cobalt CTA
+    if (block.cardStyle === 'costa_card_mar') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl overflow-hidden border border-sky-200/80 hover:border-[#0F4C81] bg-white text-[#0A2540] cursor-pointer transition-all duration-200 hover:shadow-lg flex flex-col"
+        >
+          <div className="h-1 w-full" style={{ backgroundColor: accentColor }} />
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} overflow-hidden bg-[#EAF3FA]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-400 group-hover:scale-105"
+            />
+            {block.showPrice && (
+              <span className="absolute bottom-2.5 right-2.5 px-3 py-1 rounded-full bg-white/95 border border-sky-200 text-[#0F4C81] text-xs font-black tabular-nums shadow-sm">
+                S/ {lowestPrice.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <h4 className="font-black text-sm text-[#0A2540] line-clamp-2">{product.name}</h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-slate-500 line-clamp-2">{product.description}</p>
+              )}
+              {block.showVariants && enabledSizes.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {enabledSizes.slice(0, 3).map(sz => (
+                    <span
+                      key={sz}
+                      className="text-[10px] px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0F4C81] font-bold"
+                    >
+                      {sz}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {block.quickViewButton && (
+              <button
+                type="button"
+                data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                className="store-btn-solid w-full py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity"
+              >
+                <span>Ordenar</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: COLMENA DORADA (MIEL & CERA)
+       ====================================================================== */
+
+    // COLMENA CARD 1: FRASCO DE COSECHA — Tall warm parchment card with honey price & wax-brown CTA
+    if (block.cardStyle === 'colmena_tarro') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-3xl overflow-hidden border border-[#E8D8BA] hover:border-[#C97A16]/70 bg-[#FFFDF7] text-[#2C1D0E] cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-14px_rgba(201,122,22,0.28)] flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/4.2]'} overflow-hidden bg-[#F5EBDA]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-3' : 'object-cover'} transition-transform duration-500 group-hover:scale-105`}
+            />
+            {product.badge && (
+              <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#E7A834] text-[#2C1D0E] text-[10px] font-black uppercase tracking-wider shadow-xs">
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <h4 className="kh-cq-title font-black tracking-tight text-[#2C1D0E] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-xs text-[#6B5439] line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+              {block.showVariants && enabledSizes.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {enabledSizes.slice(0, 3).map(sz => (
+                    <span
+                      key={sz}
+                      className="text-[10px] px-2 py-0.5 rounded-full bg-[#F5EBDA] border border-[#E8D8BA] text-[#5C442B] font-bold"
+                    >
+                      {sz}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="space-y-2.5 pt-2 border-t border-[#F0E3CC]">
+              {block.showPrice && (
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C7051]">
+                    Cosecha
+                  </span>
+                  <span className="font-black text-base tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {block.quickViewButton && (
+                <button
+                  type="button"
+                  className="w-full py-2.5 px-3 rounded-full bg-[#2C1D0E] hover:bg-[#3F2A15] text-[#FBF7EE] text-xs font-black flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#E7A834]" />
+                  <span>Agregar al Pedido</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // COLMENA CARD 2: ETIQUETA DE APIARIO — Apothecary jar-label card with dashed inner rule
+    if (block.cardStyle === 'colmena_etiqueta') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-[#E8D8BA] hover:border-[#C97A16] bg-white p-2.5 text-[#2C1D0E] cursor-pointer transition-all hover:shadow-md flex flex-col gap-3"
+        >
+          <div className="rounded-xl border border-dashed border-[#E8D8BA] p-2.5 flex-1 flex flex-col justify-between gap-3">
+            <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} rounded-lg overflow-hidden bg-[#F5EBDA]`}>
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              {product.badge && (
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider text-white"
+                >
+                  {product.badge}
+                </span>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <h4 className="font-black text-sm tracking-tight text-[#2C1D0E] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-[#6B5439] line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed border-[#E8D8BA]">
+              {block.showPrice && (
+                <span className="font-black text-sm tabular-nums" style={{ color: accentColor }}>
+                  S/ {lowestPrice.toFixed(2)}
+                </span>
+              )}
+              {block.quickViewButton && (
+                <span
+                  data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
+                  className="store-btn-solid inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // COLMENA CARD 3: FILA MIELERA — Warm horizontal apothecary row with round wax-brown + CTA
+    if (block.cardStyle === 'colmena_panal_row') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-[#E8D8BA] hover:border-[#C97A16] bg-[#FFFDF7] p-3 text-[#2C1D0E] cursor-pointer transition-all hover:shadow-md"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-[#F5EBDA] border border-[#E8D8BA] shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-400 group-hover:scale-105"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              {product.badge && (
+                <span className="inline-block text-[10px] font-black uppercase tracking-wider text-[#C97A16]">
+                  {product.badge}
+                </span>
+              )}
+              <h4 className="font-black text-sm text-[#2C1D0E] line-clamp-2 leading-snug">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-[#6B5439] line-clamp-2">{product.description}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {block.showPrice && (
+                  <span className="font-black text-sm tabular-nums" style={{ color: accentColor }}>
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#2C1D0E] text-[#E7A834] shadow-xs group-hover:scale-105 transition-transform shrink-0">
+                    <Plus className="w-4 h-4" />
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ======================================================================
+       THEME-EXCLUSIVE PRODUCT CARDS: TOSTADURÍA NOIR (ESPRESSO & COBRE)
+       ====================================================================== */
+
+    // CAFE CARD 1: BOLSA DE TOSTADURÍA — Dark roastery-bag card with monospace copper badge & latte CTA
+    if (block.cardStyle === 'cafe_bolsa') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl overflow-hidden border border-[#2E241E] hover:border-[#C47A44]/70 bg-[#181310] text-[#F5EDE4] cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-16px_rgba(196,122,68,0.35)] flex flex-col"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/4.2]'} overflow-hidden bg-[#120E0C]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className={`w-full h-full ${block.imageFit === 'contain' ? 'object-contain p-3' : 'object-cover'} transition-transform duration-500 group-hover:scale-105`}
+            />
+            {product.badge && (
+              <span
+                style={{ backgroundColor: accentColor }}
+                className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-white shadow-xs"
+              >
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <h4 className="kh-cq-title font-black tracking-tight text-[#F5EDE4] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-xs text-[#A89482] line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+              {block.showVariants && enabledSizes.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {enabledSizes.slice(0, 3).map(sz => (
+                    <span
+                      key={sz}
+                      className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#120E0C] border border-[#2E241E] text-[#D8C7B6]"
+                    >
+                      {sz}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="space-y-2.5 pt-2 border-t border-[#2A211C]">
+              {block.showPrice && (
+                <div className="flex items-baseline justify-between gap-1">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#8C7866]">
+                    Lote
+                  </span>
+                  <span className="font-mono font-black text-base text-[#E6D5C3]">
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {block.quickViewButton && (
+                <button
+                  type="button"
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#E6D5C3] hover:bg-[#F5EDE4] text-[#120E0C] text-xs font-black flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <span>Ordenar Lote</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // CAFE CARD 2: TARJETA DE CATA — Editorial tasting-note dark card with copper pill CTA
+    if (block.cardStyle === 'cafe_cata_card') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-[#2A211C] hover:border-[#C47A44]/65 bg-[#14100E] p-3 text-[#F5EDE4] cursor-pointer transition-all hover:bg-[#191411] flex flex-col gap-3"
+        >
+          <div className={`relative w-full ${block.squareImage ? 'aspect-square' : 'aspect-[4/3]'} rounded-xl overflow-hidden bg-[#120E0C]`}>
+            <img
+              src={product.imageUrl}
+              alt={product.name}
+              loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            {product.badge && (
+              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-[#120E0C]/85 border border-[#C47A44]/40 font-mono text-[9px] font-bold uppercase tracking-wider text-[#E6D5C3] backdrop-blur-sm">
+                {product.badge}
+              </span>
+            )}
+          </div>
+          <div className="flex-1 flex flex-col justify-between gap-2.5">
+            <div className="space-y-1">
+              <h4 className="font-black text-sm tracking-tight text-[#F5EDE4] line-clamp-2">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-[#A89482] line-clamp-2 leading-relaxed">
+                  {product.description}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed border-[#2E241E]">
+              {block.showPrice && (
+                <span className="font-mono font-black text-sm text-[#E6D5C3]">
+                  S/ {lowestPrice.toFixed(2)}
+                </span>
+              )}
+              {block.quickViewButton && (
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-white text-[11px] font-black whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // CAFE CARD 3: FILA ESPRESSO BAR — Sleek dark horizontal espresso-bar menu row
+    if (block.cardStyle === 'cafe_barra_row') {
+      return (
+        <div
+          key={product.id}
+          onClick={() => onSelectProduct(product)}
+          className="kh-cq-card group rounded-2xl border border-[#2E241E] hover:border-[#C47A44]/65 bg-[#181310] p-3 text-[#F5EDE4] cursor-pointer transition-all hover:bg-[#1E1814]"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-[#120E0C] border border-[#2E241E] shrink-0">
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading={shouldLazyLoadImg ? 'lazy' : 'eager'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-400 group-hover:scale-105"
+              />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              {product.badge && (
+                <span
+                  style={{ color: accentColor }}
+                  className="inline-block font-mono text-[9px] font-bold uppercase tracking-[0.14em]"
+                >
+                  {product.badge}
+                </span>
+              )}
+              <h4 className="font-black text-sm text-[#F5EDE4] line-clamp-2 leading-snug">
+                {product.name}
+              </h4>
+              {block.showDescription && (
+                <p className="text-[11px] text-[#A89482] line-clamp-2">{product.description}</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {block.showPrice && (
+                  <span className="font-mono font-black text-sm text-[#E6D5C3]">
+                    S/ {lowestPrice.toFixed(2)}
+                  </span>
+                )}
+                {block.quickViewButton && (
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#E6D5C3] text-[#120E0C] shadow-xs group-hover:scale-105 transition-transform shrink-0">
+                    <Plus className="w-4 h-4" />
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     // CARD STYLE 3: COMPACTA HORIZONTAL (Rappi / UberEats adaptable con @container)
     if (block.cardStyle === 'compacta') {

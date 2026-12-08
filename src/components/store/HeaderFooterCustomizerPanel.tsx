@@ -49,6 +49,11 @@ interface HeaderFooterCustomizerPanelProps {
 
 const HEADER_VARIANT_OPTIONS: Array<{ value: StoreHeaderVariant; label: string }> = [
   { value: 'default', label: 'Estándar (Adaptable al Tema)' },
+  { value: 'brasas_nocturnas', label: 'Brasas Nocturnas (Vidrio Oscuro & Ámbar)' },
+  { value: 'atelier_botanico', label: 'Atelier Botánico (Crema & Oliva Centrado)' },
+  { value: 'costa_azul', label: 'Costa Azul (App Costera Cobalto & Coral)' },
+  { value: 'colmena_dorada', label: 'Colmena Dorada (Apiario Pergamino & Cera)' },
+  { value: 'tostaduria_noir', label: 'Tostaduría Noir (Espresso & Cobre Editorial)' },
   { value: 'hut_crimson', label: 'Hut Carmesí (Rojo + Sub-barra Blanca)' },
   { value: 'papa_fresh', label: 'Papa Fresh (Blanca + Verde Bosque)' },
   { value: 'flame_grill', label: 'Flame Grill (Naranja Fuego + Crema)' },
@@ -57,6 +62,11 @@ const HEADER_VARIANT_OPTIONS: Array<{ value: StoreHeaderVariant; label: string }
 
 const FOOTER_VARIANT_OPTIONS: Array<{ value: StoreFooterVariant; label: string }> = [
   { value: 'default', label: 'Estándar (Bento Corporativo)' },
+  { value: 'brasas_nocturnas', label: 'Brasas Nocturnas (Carbón Oscuro & Ámbar)' },
+  { value: 'atelier_botanico', label: 'Atelier Botánico (Tarjeta Crema & Verde Bosque)' },
+  { value: 'costa_azul', label: 'Costa Azul (Azul Hielo + Dock Cobalto)' },
+  { value: 'colmena_dorada', label: 'Colmena Dorada (Cera Oscura & Oro Polen)' },
+  { value: 'tostaduria_noir', label: 'Tostaduría Noir (Cinta Latte & Espresso)' },
   { value: 'hut_crimson', label: 'Hut Carmesí (Cinta Roja + Carbón Oscuro)' },
   { value: 'papa_fresh', label: 'Papa Fresh (Editorial Blanco + Verde)' },
   { value: 'flame_grill', label: 'Flame Grill (Cinta Naranja + Parrilla)' },

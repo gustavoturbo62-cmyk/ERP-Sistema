@@ -848,44 +848,46 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-28">
-      {/* Sticky Mobile-First Header */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800">
-        <div className="max-w-lg mx-auto px-3.5 pt-3 pb-2.5 space-y-2.5">
+    <div className="min-h-dvh bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-32 antialiased">
+      {/* Sticky Mobile-First Native Header */}
+      <header className="sticky top-0 z-30 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_12px_rgba(0,0,0,0.03)]">
+        <div className="max-w-lg mx-auto px-4 pt-3 pb-3 space-y-3">
           {/* Top Brand + Branch Row */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3 min-w-0">
               {brandLogoUrl ? (
                 <img
                   src={brandLogoUrl}
                   alt={brandName}
-                  className="w-9 h-9 rounded-xl object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+                  className="w-10 h-10 rounded-2xl object-cover border border-zinc-200/80 dark:border-zinc-700 shadow-2xs shrink-0"
                 />
               ) : (
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-sm shrink-0"
+                  className="w-10 h-10 rounded-2xl flex items-center justify-center text-white font-black text-base shadow-xs shrink-0"
                   style={{ backgroundColor: primaryColor }}
                 >
                   {brandName.slice(0, 1).toUpperCase()}
                 </div>
               )}
               <div className="min-w-0">
-                <h1 className="text-sm font-black tracking-tight text-zinc-900 dark:text-white truncate">
+                <h1 className="text-[15px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
                   {brandName}
                 </h1>
                 {availableTenants.length > 1 ? (
-                  <div className="relative">
+                  <div className="relative mt-0.5">
                     <button
                       type="button"
                       onClick={() => setBranchMenuOpen((o) => !o)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200"
+                      style={{ touchAction: 'manipulation' }}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 -ml-2 rounded-full text-[11px] font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.97] transition-transform duration-150 select-none"
                     >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                       <MapPin className="w-3 h-3 shrink-0" style={{ color: primaryColor }} />
-                      <span className="truncate max-w-[160px]">{currentBranch?.name || 'Sucursal'}</span>
-                      <ChevronDown className="w-3 h-3 shrink-0" />
+                      <span className="truncate max-w-[150px]">{currentBranch?.name || 'Sucursal'}</span>
+                      <ChevronDown className="w-3 h-3 shrink-0 text-zinc-400" />
                     </button>
                     {branchMenuOpen && (
-                      <div className="absolute left-0 top-6 z-40 w-56 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl py-1.5">
+                      <div className="absolute left-0 top-7 z-40 w-60 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-[0_12px_32px_rgba(0,0,0,0.12)] py-1.5">
                         {availableTenants.map((t) => (
                           <button
                             key={t.id}
@@ -894,21 +896,23 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                               setSelectedTenantId(t.id);
                               setBranchMenuOpen(false);
                             }}
-                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                              t.id === selectedTenantId ? 'font-bold text-zinc-900 dark:text-white' : 'text-zinc-600 dark:text-zinc-400'
+                            style={{ touchAction: 'manipulation' }}
+                            className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 select-none ${
+                              t.id === selectedTenantId ? 'font-extrabold text-zinc-950 dark:text-white' : 'text-zinc-600 dark:text-zinc-400 font-medium'
                             }`}
                           >
                             <span className="truncate">{t.name}</span>
-                            {t.id === selectedTenantId && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: primaryColor }} />}
+                            {t.id === selectedTenantId && <Check className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />}
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1">
+                  <p className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                     <MapPin className="w-3 h-3 shrink-0" style={{ color: primaryColor }} />
-                    {currentBranch?.name || 'Carta Digital'}
+                    <span>{currentBranch?.name || 'Carta Digital'}</span>
                   </p>
                 )}
               </div>
@@ -918,28 +922,32 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               type="button"
               onClick={handleShareMenuLink}
               title="Compartir enlace de carta"
-              className="h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition shrink-0"
+              style={{ touchAction: 'manipulation' }}
+              className="h-9 px-3.5 rounded-full border border-zinc-200/90 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs active:scale-[0.96] transition-transform duration-150 select-none shrink-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Compartir</span>
             </button>
           </div>
 
-          {/* Search Bar */}
+          {/* Search Bar (16px on mobile to prevent iOS Safari focus zoom) */}
           <div className="relative">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar pizzas, combos, bebidas..."
-              className="w-full h-11 pl-10 pr-9 rounded-2xl bg-zinc-100 dark:bg-zinc-800/90 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-900 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition"
+              className="w-full h-11 pl-10 pr-10 rounded-2xl bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800 focus:border-zinc-400 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-900 text-[16px] sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Limpiar búsqueda"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300"
+                style={{ touchAction: 'manipulation' }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -947,18 +955,33 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
 
           {/* Horizontal Category Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1">
+          <div
+            style={{ touchAction: 'pan-x' }}
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1"
+          >
             <button
               type="button"
               onClick={() => setSelectedCategory('all')}
-              className={`h-9 px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
+              style={{
+                touchAction: 'manipulation',
+                ...(selectedCategory === 'all' ? { backgroundColor: primaryColor } : {}),
+              }}
+              className={`h-9 px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-[0.96] transition-transform duration-150 select-none ${
                 selectedCategory === 'all'
                   ? 'text-white shadow-sm'
-                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700'
+                  : 'bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
               }`}
-              style={selectedCategory === 'all' ? { backgroundColor: primaryColor } : undefined}
             >
-              Todos ({visibleProducts.length})
+              <span>Todos</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
+                  selectedCategory === 'all'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                {visibleProducts.length}
+              </span>
             </button>
             {activeCategories.map((cat) => {
               const count = visibleProducts.filter((p) => p.category === cat.id).length;
@@ -968,14 +991,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`h-9 px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
+                  style={{
+                    touchAction: 'manipulation',
+                    ...(isActive ? { backgroundColor: primaryColor } : {}),
+                  }}
+                  className={`h-9 px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-[0.96] transition-transform duration-150 select-none ${
                     isActive
                       ? 'text-white shadow-sm'
-                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700'
+                      : 'bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
                   }`}
-                  style={isActive ? { backgroundColor: primaryColor } : undefined}
                 >
-                  {cat.name} ({count})
+                  <span>{cat.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
               );
             })}
@@ -984,22 +1019,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       </header>
 
       {/* Main Product Feed */}
-      <main className="max-w-lg mx-auto px-3.5 pt-3 space-y-2.5">
+      <main className="max-w-lg mx-auto px-4 pt-3.5 space-y-3">
         {matchedAccountName && (
-          <div className="px-3 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
             <UserCheck className="w-4 h-4 shrink-0" />
             <span className="truncate">
-              Hola <strong>{matchedAccountName}</strong>, tus datos registrados se cargarán automáticamente.
+              Hola <strong>{matchedAccountName}</strong>, tus datos se cargarán automáticamente.
             </span>
           </div>
         )}
 
         {filteredProducts.length === 0 ? (
-          <div className="py-16 text-center space-y-2">
+          <div className="py-16 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
               <Search className="w-5 h-5" />
             </div>
-            <p className="text-sm font-bold text-zinc-700 dark:text-zinc-200">
+            <p className="text-sm font-extrabold text-zinc-800 dark:text-zinc-200">
               No encontramos productos
             </p>
             <p className="text-xs text-zinc-500">
@@ -1012,8 +1047,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   setSearchQuery('');
                   setSelectedCategory('all');
                 }}
-                className="mt-2 px-4 py-2 rounded-xl text-xs font-bold text-white"
-                style={{ backgroundColor: primaryColor }}
+                style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
+                className="mt-2 px-4 py-2.5 rounded-full text-xs font-extrabold text-white active:scale-[0.96] transition-transform select-none"
               >
                 Ver toda la carta
               </button>
@@ -1027,6 +1062,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             const qtyInCart = cart
               .filter((c) => c.productId === product.id)
               .reduce((sum, c) => sum + c.quantity, 0);
+            const discountPct =
+              compareAt && compareAt > price
+                ? Math.round(((compareAt - price) / compareAt) * 100)
+                : 0;
 
             return (
               <div
@@ -1040,68 +1079,69 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     handleQuickAddOrCustomize(product, true);
                   }
                 }}
-                className={`group relative flex items-stretch gap-3 p-3 rounded-2xl bg-white dark:bg-zinc-900 border transition active:scale-[0.99] cursor-pointer ${
+                style={{
+                  touchAction: 'manipulation',
+                  ...(qtyInCart > 0 ? { borderColor: `${primaryColor}66` } : {}),
+                }}
+                className={`group relative flex items-stretch gap-3.5 p-3.5 rounded-[22px] bg-white dark:bg-zinc-900 border transition-transform duration-150 active:scale-[0.985] cursor-pointer ${
                   isAvailable
-                    ? 'border-zinc-200/80 dark:border-zinc-800 shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:border-zinc-300 dark:hover:border-zinc-700'
-                    : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-60'
+                    ? qtyInCart > 0
+                      ? 'shadow-[0_6px_20px_-10px_rgba(0,0,0,0.14)]'
+                      : 'border-zinc-200/75 dark:border-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.03)]'
+                    : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
                 }`}
               >
                 {/* Text Info */}
-                <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
-                  <div className="space-y-1">
-                    <div className="flex items-start gap-1.5">
-                      <h2 className="text-[14px] font-bold text-zinc-900 dark:text-white leading-snug line-clamp-2">
-                        {product.name}
-                      </h2>
-                      {qtyInCart > 0 && (
-                        <span
-                          className="px-1.5 py-0.5 rounded-full text-[10px] font-black text-white shrink-0"
-                          style={{ backgroundColor: primaryColor }}
-                        >
-                          {qtyInCart}
-                        </span>
-                      )}
-                    </div>
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                  <div className="space-y-1.5">
+                    <h2 className="text-[15px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-[1.28] line-clamp-2">
+                      {product.name}
+                    </h2>
                     {product.description && (
-                      <p className="text-[12px] text-zinc-500 dark:text-zinc-400 leading-snug line-clamp-2">
+                      <p className="text-[12px] text-zinc-500 dark:text-zinc-400 leading-relaxed line-clamp-2">
                         {product.description}
                       </p>
                     )}
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {!isAvailable && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-extrabold">
                           Agotado
                         </span>
                       )}
+                      {discountPct >= 5 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-black tabular-nums">
+                          -{discountPct}%
+                        </span>
+                      )}
                       {product.productType === 'half_and_half' && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-0.5">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
                           <Sparkles className="w-2.5 h-2.5" /> Mitad y Mitad
                         </span>
                       )}
                       {customizable && product.productType !== 'half_and_half' && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-semibold inline-flex items-center gap-0.5">
-                          <SlidersHorizontal className="w-2.5 h-2.5" /> Personalizable
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-semibold inline-flex items-center gap-1">
+                          <SlidersHorizontal className="w-2.5 h-2.5 text-zinc-400" /> Personalizable
                         </span>
                       )}
                       {product.dineInOnly && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-bold">
                           Solo salón
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Price + Add Action */}
+                  {/* Price + Tactile Action Pill */}
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="flex items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
                       {!product.hideBasePriceCard && (
-                        <span className="text-[14px] font-black text-zinc-900 dark:text-white">
+                        <span className="text-[15px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
                           {isFrom ? 'Desde ' : ''}
                           {formatSoles(price)}
                         </span>
                       )}
                       {compareAt && compareAt > price && (
-                        <span className="text-[11px] text-zinc-400 line-through">
+                        <span className="text-[11px] font-semibold text-zinc-400 line-through tabular-nums">
                           {formatSoles(compareAt)}
                         </span>
                       )}
@@ -1114,28 +1154,37 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         e.stopPropagation();
                         handleQuickAddOrCustomize(product, false);
                       }}
-                      className="h-8 px-3 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1 shadow-sm active:scale-95 transition disabled:opacity-40 whitespace-nowrap shrink-0"
-                      style={{ backgroundColor: primaryColor }}
+                      style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
+                      className="h-9 px-3.5 rounded-full text-xs font-extrabold text-white inline-flex items-center gap-1 shadow-xs active:scale-[0.95] transition-transform duration-150 disabled:opacity-40 whitespace-nowrap shrink-0 select-none"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                       <span>{customizable ? 'Elegir' : 'Agregar'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Product Image */}
-                <div className="w-[88px] h-[88px] rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 shrink-0 self-center border border-zinc-200/60 dark:border-zinc-700/50">
+                {/* Appetizing 104px Product Thumbnail + In-Cart Badge */}
+                <div className="relative w-[104px] h-[104px] rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 shrink-0 self-center border border-zinc-200/70 dark:border-zinc-700/60">
                   {product.imageUrl ? (
                     <img
                       src={product.imageUrl}
                       alt={product.name}
                       loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-zinc-400 text-xs font-bold">
                       🍽️
                     </div>
+                  )}
+                  {qtyInCart > 0 && (
+                    <span
+                      style={{ backgroundColor: primaryColor }}
+                      className="absolute top-1.5 right-1.5 min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-black tabular-nums text-white shadow-md ring-2 ring-white dark:ring-zinc-900 flex items-center justify-center"
+                    >
+                      {qtyInCart}
+                    </span>
                   )}
                 </div>
               </div>
@@ -1146,16 +1195,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       {/* Sticky Bottom Thumb-Zone Cart Bar */}
       {totalItemsCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-zinc-50 via-zinc-50/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95 pointer-events-none">
+        <div className="fixed inset-x-0 bottom-0 z-30 p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#F6F6F8] via-[#F6F6F8]/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95 pointer-events-none">
           <div className="max-w-lg mx-auto pointer-events-auto">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="w-full h-14 px-4 rounded-2xl text-white shadow-xl flex items-center justify-between gap-3 active:scale-[0.98] transition"
-              style={{ backgroundColor: primaryColor }}
+              style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
+              className="w-full h-14 px-4 rounded-2xl text-white shadow-[0_12px_30px_-8px_rgba(0,0,0,0.35)] flex items-center justify-between gap-3 active:scale-[0.98] transition-transform duration-150 select-none"
             >
               <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-xl bg-white/20 flex items-center justify-center text-xs font-black">
+                <span className="min-w-[28px] h-7 px-2 rounded-xl bg-white/20 flex items-center justify-center text-xs font-black tabular-nums">
                   {totalItemsCount}
                 </span>
                 <div className="text-left leading-tight">

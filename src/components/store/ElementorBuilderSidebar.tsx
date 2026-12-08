@@ -231,6 +231,693 @@ function VisualStyleGrid<T extends string>({
   );
 }
 
+const THEME_EXCLUSIVE_CATEGORY_STYLES: Record<string, VisualStyleOption<CategoryWidgetStyle>[]> = {
+  'tpl-artesanal-dark': [
+    {
+      value: 'brasas_ember',
+      label: 'Brasa Encendida',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-8 rounded-xl bg-[#17151a] border border-amber-500/70 relative flex items-center justify-center gap-1 px-1">
+            <span className="w-2.5 h-2.5 rounded bg-amber-500/40" />
+            <span className="h-1 w-5 rounded-full bg-white" />
+            <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-amber-400" />
+          </div>
+          <div className="h-8 rounded-xl bg-[#111218] border border-white/10 flex items-center justify-center px-1">
+            <span className="h-1 w-6 rounded-full bg-zinc-500" />
+          </div>
+          <div className="h-8 rounded-xl bg-[#111218] border border-white/10 flex items-center justify-center px-1">
+            <span className="h-1 w-6 rounded-full bg-zinc-500" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'brasas_arch',
+      label: 'Arco Gourmet',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1.5 w-full">
+          <div className="h-9 rounded-t-xl rounded-b-md bg-[#16151c] border border-amber-500/80 flex flex-col items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded-t-lg rounded-b bg-amber-500/35 border border-amber-400/60" />
+            <span className="h-1 w-5 rounded-full bg-amber-300" />
+          </div>
+          <div className="h-9 rounded-t-xl rounded-b-md bg-[#101117] border border-white/10 flex flex-col items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded-t-lg rounded-b bg-zinc-800" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+          <div className="h-9 rounded-t-xl rounded-b-md bg-[#101117] border border-white/10 flex flex-col items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded-t-lg rounded-b bg-zinc-800" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'brasas_obsidian',
+      label: 'Obsidiana Minimal',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-2 gap-1.5 w-full">
+          <div className="h-8 rounded-lg bg-[#15161e] border border-white/15 relative pl-2 pr-1.5 flex items-center justify-between">
+            <span className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r bg-amber-500" />
+            <span className="h-1.5 w-8 rounded-full bg-white" />
+            <span className="h-1.5 w-2 rounded-full bg-amber-400" />
+          </div>
+          <div className="h-8 rounded-lg bg-[#0d0e14] border border-white/10 px-2 flex items-center justify-between">
+            <span className="h-1.5 w-8 rounded-full bg-zinc-500" />
+            <span className="h-1.5 w-2 rounded-full bg-zinc-600" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-hut-express': [
+    {
+      value: 'hut_ribbon',
+      label: 'Cinta Express',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-1 w-full">
+          <div className="flex-1 h-7 rounded-full bg-[#C8102E] flex items-center justify-center gap-1 px-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-white/30" />
+            <span className="h-1.5 w-6 rounded-full bg-white" />
+          </div>
+          <div className="flex-1 h-7 rounded-full bg-white border border-zinc-300 flex items-center justify-center px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-zinc-700" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'hut_ticket',
+      label: 'Ticket Fast-Food',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-white border border-[#C8102E] overflow-hidden flex flex-col items-center">
+            <span className="w-full h-1.5 bg-[#C8102E]" />
+            <span className="w-3 h-3 rounded bg-red-100 mt-1" />
+            <span className="h-1 w-5 rounded-full bg-zinc-800 mt-1" />
+          </div>
+          <div className="h-9 rounded-lg bg-white border border-zinc-300 overflow-hidden flex flex-col items-center">
+            <span className="w-full h-1.5 bg-zinc-200" />
+            <span className="w-3 h-3 rounded bg-zinc-100 mt-1" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500 mt-1" />
+          </div>
+          <div className="h-9 rounded-lg bg-white border border-zinc-300 overflow-hidden flex flex-col items-center">
+            <span className="w-full h-1.5 bg-zinc-200" />
+            <span className="w-3 h-3 rounded bg-zinc-100 mt-1" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500 mt-1" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'hut_circle_red',
+      label: 'Medallón Rojo',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center justify-around w-full">
+          <div className="flex flex-col items-center gap-0.5">
+            <span className="w-6 h-6 rounded-full border-2 border-[#C8102E] bg-white flex items-center justify-center">
+              <span className="w-3.5 h-3.5 rounded-full bg-red-500/30" />
+            </span>
+            <span className="h-1 w-5 rounded-full bg-[#C8102E]" />
+          </div>
+          <div className="flex flex-col items-center gap-0.5">
+            <span className="w-6 h-6 rounded-full border border-zinc-300 bg-white" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+          <div className="flex flex-col items-center gap-0.5">
+            <span className="w-6 h-6 rounded-full border border-zinc-300 bg-white" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-atelier-botanico': [
+    {
+      value: 'atelier_polaroid',
+      label: 'Postal Botánica',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-[#FFFDF8] border border-[#234B36] p-1 flex flex-col items-center justify-between">
+            <span className="w-full h-4 rounded bg-[#E5DEC9]" />
+            <span className="h-1 w-5 rounded-full bg-[#234B36]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#FFFDF8] border border-[#E5DEC9] p-1 flex flex-col items-center justify-between">
+            <span className="w-full h-4 rounded bg-[#EFE9DC]" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#FFFDF8] border border-[#E5DEC9] p-1 flex flex-col items-center justify-between">
+            <span className="w-full h-4 rounded bg-[#EFE9DC]" />
+            <span className="h-1 w-5 rounded-full bg-zinc-500" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'atelier_stamp',
+      label: 'Sello Artesanal',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-1 w-full">
+          <div className="flex-1 h-7 rounded-full bg-[#234B36] ring-1 ring-inset ring-white/25 flex items-center justify-center gap-1 px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#F8F5EE]" />
+            <span className="w-2 h-2 rounded-full bg-[#C85A32]" />
+          </div>
+          <div className="flex-1 h-7 rounded-full bg-[#EFE9DC] border border-[#DDD5C7] flex items-center justify-center px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#1F241F]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'atelier_linen',
+      label: 'Lino Editorial',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-2 w-full px-1">
+          <div className="flex-1 pb-1 border-b-2 border-[#C85A32] flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-[#EFE9DC]" />
+            <span className="h-1.5 w-6 rounded-full bg-[#F8F5EE]" />
+          </div>
+          <div className="flex-1 pb-1 border-b-2 border-transparent flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-zinc-700" />
+            <span className="h-1.5 w-6 rounded-full bg-zinc-500" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-costa-azul': [
+    {
+      value: 'costa_wave_pill',
+      label: 'Ola Cobalto',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-1 w-full">
+          <div className="flex-1 h-7 rounded-full bg-[#0F4C81] flex items-center justify-center gap-1 px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-white" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#FF6B57]" />
+          </div>
+          <div className="flex-1 h-7 rounded-full bg-white border border-sky-200 flex items-center justify-center px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#0A2540]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'costa_tile_coral',
+      label: 'Azulejo Mediterráneo',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-white border-2 border-[#0F4C81] relative flex flex-col items-center justify-center gap-1">
+            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#FF6B57]" />
+            <span className="w-3.5 h-3.5 rounded bg-[#EAF3FA]" />
+            <span className="h-1 w-5 rounded-full bg-[#0A2540]" />
+          </div>
+          <div className="h-9 rounded-lg bg-white border border-sky-200 flex flex-col items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded bg-[#EAF3FA]" />
+            <span className="h-1 w-5 rounded-full bg-slate-400" />
+          </div>
+          <div className="h-9 rounded-lg bg-white border border-sky-200 flex flex-col items-center justify-center gap-1">
+            <span className="w-3.5 h-3.5 rounded bg-[#EAF3FA]" />
+            <span className="h-1 w-5 rounded-full bg-slate-400" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'costa_dock_mini',
+      label: 'Dock Costero',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-white border border-sky-300 relative flex flex-col items-center justify-center gap-0.5">
+            <span className="w-3 h-3 rounded bg-[#EAF3FA]" />
+            <span className="h-1 w-5 rounded-full bg-[#0F4C81]" />
+            <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-t bg-[#0F4C81]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#EAF3FA] flex flex-col items-center justify-center gap-0.5">
+            <span className="w-3 h-3 rounded bg-white" />
+            <span className="h-1 w-5 rounded-full bg-slate-500" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#EAF3FA] flex flex-col items-center justify-center gap-0.5">
+            <span className="w-3 h-3 rounded bg-white" />
+            <span className="h-1 w-5 rounded-full bg-slate-500" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-colmena-dorada': [
+    {
+      value: 'colmena_hex',
+      label: 'Panal Hexagonal',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-[#FFFDF7] border border-[#C97A16] flex flex-col items-center justify-center gap-0.5">
+            <span
+              style={{ clipPath: 'polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)' }}
+              className="w-4 h-4 bg-[#E7A834]"
+            />
+            <span className="h-1 w-5 rounded-full bg-[#2C1D0E]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#F5EBDA] border border-[#E8D8BA] flex flex-col items-center justify-center gap-0.5">
+            <span
+              style={{ clipPath: 'polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)' }}
+              className="w-4 h-4 bg-[#E8D8BA]"
+            />
+            <span className="h-1 w-5 rounded-full bg-[#6B5439]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#F5EBDA] border border-[#E8D8BA] flex flex-col items-center justify-center gap-0.5">
+            <span
+              style={{ clipPath: 'polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%)' }}
+              className="w-4 h-4 bg-[#E8D8BA]"
+            />
+            <span className="h-1 w-5 rounded-full bg-[#6B5439]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'colmena_gota',
+      label: 'Gota de Miel',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-1 w-full">
+          <div className="flex-1 h-7 rounded-full bg-[#2C1D0E] flex items-center justify-center gap-1 px-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#E7A834]" />
+            <span className="h-1.5 w-6 rounded-full bg-[#FBF7EE]" />
+          </div>
+          <div className="flex-1 h-7 rounded-full bg-[#F5EBDA] border border-[#E8D8BA] flex items-center justify-center px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#2C1D0E]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'colmena_sello',
+      label: 'Sello de Cera',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-2 gap-1.5 w-full">
+          <div className="h-8 rounded-lg bg-[#FFFDF7] border-y-2 border-x border-[#C97A16] px-1.5 flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-[#F5EBDA] border border-[#C97A16]" />
+            <span className="h-1.5 w-7 rounded-full bg-[#2C1D0E]" />
+          </div>
+          <div className="h-8 rounded-lg bg-[#FFFDF7] border-y-2 border-x border-[#E8D8BA] px-1.5 flex items-center gap-1">
+            <span className="w-3 h-3 rounded-full bg-[#F5EBDA]" />
+            <span className="h-1.5 w-7 rounded-full bg-[#6B5439]" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-tostaduria-noir': [
+    {
+      value: 'cafe_roast_tab',
+      label: 'Ficha de Tueste',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-2 gap-1.5 w-full">
+          <div className="h-8 rounded-lg bg-[#1F1814] border border-[#C47A44]/70 relative px-2 flex items-center justify-between">
+            <span className="absolute inset-x-0 top-0 h-0.5 bg-[#C47A44]" />
+            <span className="h-1.5 w-8 rounded-full bg-[#E6D5C3]" />
+            <span className="h-1.5 w-2.5 rounded-full bg-[#C47A44]" />
+          </div>
+          <div className="h-8 rounded-lg bg-[#171210] border border-[#2E241E] px-2 flex items-center justify-between">
+            <span className="h-1.5 w-8 rounded-full bg-[#7A6858]" />
+            <span className="h-1.5 w-2.5 rounded-full bg-[#5A4A3E]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'cafe_cup_pill',
+      label: 'Píldora Espresso',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="flex items-center gap-1 w-full">
+          <div className="flex-1 h-7 rounded-full bg-[#E6D5C3] flex items-center justify-center gap-1 px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#120E0C]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#C47A44]" />
+          </div>
+          <div className="flex-1 h-7 rounded-full bg-[#181310] border border-[#2E241E] flex items-center justify-center px-1.5">
+            <span className="h-1.5 w-6 rounded-full bg-[#A89482]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'cafe_origin_badge',
+      label: 'Sello de Origen',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="grid grid-cols-3 gap-1 w-full">
+          <div className="h-9 rounded-lg bg-[#1C1613] border border-[#C47A44] flex flex-col items-center justify-center gap-0.5">
+            <span className="w-4 h-4 rounded-full bg-[#120E0C] border border-[#C47A44]" />
+            <span className="h-1 w-5 rounded-full bg-[#E6D5C3]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#14100E] border border-[#2A211C] flex flex-col items-center justify-center gap-0.5">
+            <span className="w-4 h-4 rounded-full bg-[#120E0C] border border-[#2E241E]" />
+            <span className="h-1 w-5 rounded-full bg-[#7A6858]" />
+          </div>
+          <div className="h-9 rounded-lg bg-[#14100E] border border-[#2A211C] flex flex-col items-center justify-center gap-0.5">
+            <span className="w-4 h-4 rounded-full bg-[#120E0C] border border-[#2E241E]" />
+            <span className="h-1 w-5 rounded-full bg-[#7A6858]" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+};
+
+const THEME_EXCLUSIVE_CARD_STYLES: Record<string, VisualStyleOption<ProductCardStyle>[]> = {
+  'tpl-artesanal-dark': [
+    {
+      value: 'brasas_gourmet',
+      label: 'Brasa Gourmet',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#111218] border border-amber-500/50 overflow-hidden flex flex-col justify-between">
+          <div className="h-6 bg-gradient-to-tr from-zinc-900 to-amber-600/30 relative">
+            <span className="absolute bottom-0.5 right-1 px-1 py-0.2 rounded bg-black/80 text-[6px] text-amber-400 font-bold">S/</span>
+          </div>
+          <div className="px-1.5 pb-1 flex items-center justify-between gap-1">
+            <span className="h-1 w-8 rounded-full bg-white/85" />
+            <span className="h-2.5 w-6 rounded bg-amber-500" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'brasas_horno',
+      label: 'Horno de Leña',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#12131a] border border-white/15 p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded-md bg-gradient-to-br from-amber-500/30 to-zinc-900 border border-amber-500/30 shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-10 rounded-full bg-white/90" />
+            <span className="block h-1 w-7 rounded-full bg-zinc-500" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-amber-400" />
+              <span className="w-3 h-3 rounded-full bg-amber-500" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'brasas_nocturna',
+      label: 'Nocturna Glass',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-xl bg-white/[0.06] border border-white/15 p-1 flex flex-col justify-between">
+          <div className="h-5 rounded-lg bg-gradient-to-r from-zinc-800 to-amber-500/25" />
+          <div className="flex items-center justify-between px-0.5">
+            <span className="h-1.5 w-6 rounded-full bg-amber-400" />
+            <span className="h-2.5 w-7 rounded-full bg-amber-500" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-hut-express': [
+    {
+      value: 'hut_combo',
+      label: 'Combo Express',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border border-zinc-200 overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-zinc-100 relative">
+            <span className="absolute top-1 left-0 w-6 h-2 rounded-r-full bg-[#C8102E]" />
+          </div>
+          <div className="px-1.5 pb-1 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="h-1 w-7 rounded-full bg-zinc-800" />
+              <span className="h-1.5 w-4 rounded-full bg-[#C8102E]" />
+            </div>
+            <span className="block h-2.5 w-full rounded bg-[#C8102E]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'hut_fast_row',
+      label: 'Fila Fast-Food',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border border-zinc-200 p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded-md bg-zinc-100 border border-zinc-200 shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-9 rounded-full bg-zinc-900" />
+            <span className="block h-1 w-6 rounded-full bg-zinc-400" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#C8102E]" />
+              <span className="h-2.5 w-6 rounded bg-[#C8102E]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'hut_promo_card',
+      label: 'Promo Carmesí',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border-2 border-[#C8102E]/60 overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-zinc-100 relative">
+            <span className="absolute bottom-0.5 right-1 w-5 h-2 rounded-full bg-zinc-900" />
+          </div>
+          <div className="px-1.5 pb-1">
+            <span className="block h-2.5 w-full rounded-full bg-[#C8102E]" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-atelier-botanico': [
+    {
+      value: 'atelier_editorial',
+      label: 'Vitrina Editorial',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-xl bg-[#FFFDF8] border border-[#E5DEC9] p-1 flex flex-col justify-between">
+          <div className="h-5 rounded-lg bg-[#EFE9DC] relative">
+            <span className="absolute top-0.5 left-0.5 w-4 h-1.5 rounded-full bg-[#C85A32]" />
+          </div>
+          <div className="flex items-center justify-between px-0.5">
+            <span className="h-1.5 w-5 rounded-full bg-[#234B36]" />
+            <span className="h-2.5 w-6 rounded-full bg-[#234B36]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'atelier_menu_sheet',
+      label: 'Carta de Bistró',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#FFFDF8] border border-[#DDD5C7] p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded-lg bg-[#EFE9DC] border border-[#DDD5C7] shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-9 rounded-full bg-[#1F241F]" />
+            <span className="block h-1 w-6 rounded-full bg-[#8A8F86]" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#234B36]" />
+              <span className="h-2.5 w-5 rounded-full bg-[#C85A32]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'atelier_terracotta',
+      label: 'Tarjeta Terracota',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-xl bg-[#F3EDE0] border border-[#DDD5C7] overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-[#E7DFCE] relative">
+            <span className="absolute bottom-0.5 left-1 w-5 h-2 rounded-full bg-[#FFFDF8]" />
+          </div>
+          <div className="px-1.5 pb-1">
+            <span className="block h-2.5 w-full rounded-full bg-[#234B36]" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-costa-azul': [
+    {
+      value: 'costa_flash',
+      label: 'Tarjeta Flash',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-xl bg-white border border-sky-200 overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-[#EAF3FA] relative">
+            <span className="absolute top-0.5 left-0.5 w-4 h-1.5 rounded-full bg-[#FF6B57]" />
+          </div>
+          <div className="px-1.5 pb-1 flex items-center justify-between">
+            <span className="h-1.5 w-5 rounded-full bg-[#0F4C81]" />
+            <span className="h-2.5 w-6 rounded-full bg-[#FF6B57]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'costa_quick_row',
+      label: 'Fila 1-Toque',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border border-sky-200 p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded-lg bg-[#EAF3FA] shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-9 rounded-full bg-[#0A2540]" />
+            <span className="block h-1 w-6 rounded-full bg-slate-400" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#0F4C81]" />
+              <span className="w-3 h-3 rounded-full bg-[#FF6B57]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'costa_card_mar',
+      label: 'Vitrina Cobalto',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border border-sky-200 overflow-hidden flex flex-col justify-between">
+          <span className="block h-1 w-full bg-[#0F4C81]" />
+          <div className="h-5 bg-[#EAF3FA] relative">
+            <span className="absolute bottom-0.5 right-1 w-5 h-2 rounded-full bg-white" />
+          </div>
+          <div className="px-1.5 pb-1">
+            <span className="block h-2.5 w-full rounded bg-[#0F4C81]" />
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-colmena-dorada': [
+    {
+      value: 'colmena_tarro',
+      label: 'Frasco de Cosecha',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-xl bg-[#FFFDF7] border border-[#E8D8BA] overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-[#F5EBDA] relative">
+            <span className="absolute top-0.5 left-0.5 w-5 h-1.5 rounded-full bg-[#E7A834]" />
+          </div>
+          <div className="px-1.5 pb-1 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="h-1 w-6 rounded-full bg-[#2C1D0E]" />
+              <span className="h-1.5 w-4 rounded-full bg-[#C97A16]" />
+            </div>
+            <span className="block h-2.5 w-full rounded-full bg-[#2C1D0E]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'colmena_etiqueta',
+      label: 'Etiqueta de Apiario',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-white border border-[#E8D8BA] p-1">
+          <div className="w-full h-full rounded border border-dashed border-[#C97A16]/60 p-1 flex flex-col justify-between">
+            <span className="h-4 w-full rounded bg-[#F5EBDA]" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#C97A16]" />
+              <span className="h-2.5 w-6 rounded-full bg-[#C97A16]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'colmena_panal_row',
+      label: 'Fila Mielera',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#FFFDF7] border border-[#E8D8BA] p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded-lg bg-[#F5EBDA] border border-[#E8D8BA] shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-9 rounded-full bg-[#2C1D0E]" />
+            <span className="block h-1 w-6 rounded-full bg-[#8C7051]" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#C97A16]" />
+              <span className="w-3 h-3 rounded-full bg-[#2C1D0E]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+  ],
+  'tpl-tostaduria-noir': [
+    {
+      value: 'cafe_bolsa',
+      label: 'Bolsa de Tostaduría',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#181310] border border-[#2E241E] overflow-hidden flex flex-col justify-between">
+          <div className="h-5 bg-[#120E0C] relative">
+            <span className="absolute top-0.5 left-0.5 w-5 h-1.5 rounded bg-[#C47A44]" />
+          </div>
+          <div className="px-1.5 pb-1 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="h-1 w-6 rounded-full bg-[#E6D5C3]" />
+              <span className="h-1.5 w-4 rounded-full bg-[#C47A44]" />
+            </div>
+            <span className="block h-2.5 w-full rounded bg-[#E6D5C3]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'cafe_cata_card',
+      label: 'Tarjeta de Cata',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#14100E] border border-[#2A211C] p-1 flex flex-col justify-between">
+          <div className="h-5 rounded bg-[#1F1814]" />
+          <div className="flex items-center justify-between px-0.5">
+            <span className="h-1.5 w-5 rounded-full bg-[#E6D5C3]" />
+            <span className="h-2.5 w-6 rounded-full bg-[#C47A44]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      value: 'cafe_barra_row',
+      label: 'Fila Espresso Bar',
+      tag: 'Exclusivo',
+      preview: (
+        <div className="w-full h-12 rounded-lg bg-[#181310] border border-[#2E241E] p-1.5 flex items-center gap-1.5">
+          <span className="w-8 h-8 rounded bg-[#120E0C] border border-[#2E241E] shrink-0" />
+          <div className="flex-1 space-y-1">
+            <span className="block h-1.5 w-9 rounded-full bg-[#F5EDE4]" />
+            <span className="block h-1 w-6 rounded-full bg-[#8C7866]" />
+            <div className="flex items-center justify-between">
+              <span className="h-1.5 w-5 rounded-full bg-[#E6D5C3]" />
+              <span className="w-3 h-3 rounded-full bg-[#E6D5C3]" />
+            </div>
+          </div>
+        </div>
+      ),
+    },
+  ],
+};
+
 const CATEGORY_STYLE_OPTIONS: VisualStyleOption<CategoryWidgetStyle>[] = [
   {
     value: 'bento_soft',
@@ -1208,11 +1895,14 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
                 <hr className="border-[#232634]" />
 
-                {/* ESTILO VISUAL (SIN DESPLEGABLE) */}
+                {/* ESTILO VISUAL (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
                 <VisualStyleGrid
                   label="ESTILO DE CATEGORÍAS"
                   value={blk.style}
-                  options={CATEGORY_STYLE_OPTIONS}
+                  options={[
+                    ...(THEME_EXCLUSIVE_CATEGORY_STYLES[activeTemplate.id] || []),
+                    ...CATEGORY_STYLE_OPTIONS,
+                  ]}
                   accent="emerald"
                   onChange={next => patch({ style: next })}
                 />
@@ -1456,11 +2146,14 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
                 <hr className="border-[#232634]" />
 
-                {/* ESTILO DE TARJETA (SIN DESPLEGABLE) */}
+                {/* ESTILO DE TARJETA (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
                 <VisualStyleGrid
                   label="ESTILO DE TARJETA"
                   value={blk.cardStyle}
-                  options={PRODUCT_CARD_STYLE_OPTIONS}
+                  options={[
+                    ...(THEME_EXCLUSIVE_CARD_STYLES[activeTemplate.id] || []),
+                    ...PRODUCT_CARD_STYLE_OPTIONS,
+                  ]}
                   accent="rose"
                   onChange={next => patch({ cardStyle: next })}
                 />

@@ -3962,24 +3962,47 @@ export const ProductCatalogView: React.FC = () => {
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
                                   {/* Incluido */}
                                   <label
+                                    title="Viene incluido en el producto (S/ 0) y siempre se suma al carrito"
                                     className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                                      choice.isIncluded || choice.isDefault
+                                      choice.isIncluded
                                         ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                                         : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
                                     }`}
                                   >
                                     <input
                                       type="checkbox"
-                                      checked={choice.isIncluded || choice.isDefault || false}
+                                      checked={choice.isIncluded ?? false}
                                       onChange={(e) =>
                                         handleUpdateChoice(group.id, choice.id, {
                                           isIncluded: e.target.checked,
-                                          isDefault: e.target.checked,
                                         })
                                       }
                                       className="hidden"
                                     />
                                     <span>Incluido</span>
+                                  </label>
+
+                                  {/* Preseleccionado */}
+                                  <label
+                                    title="Arranca seleccionado por defecto al abrir el producto (respeta su precio y el cliente puede cambiarlo)"
+                                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                      choice.isDefault
+                                        ? 'bg-indigo-500/15 border-indigo-500/45 text-indigo-700 dark:text-indigo-300'
+                                        : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={choice.isDefault ?? false}
+                                      onChange={(e) =>
+                                        handleUpdateChoice(group.id, choice.id, {
+                                          isDefault: e.target.checked,
+                                        })
+                                      }
+                                      className="hidden"
+                                    />
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Preseleccionado</span>
                                   </label>
 
                                   {/* Recomendado */}

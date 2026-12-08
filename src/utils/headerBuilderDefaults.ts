@@ -672,7 +672,9 @@ export function convertPresetToHeaderTemplate(
 ): StoreHeaderTemplate {
   const now = new Date().toISOString();
   const baseTemplate =
-    variant === 'hut_crimson' || variant === 'flame_grill'
+    variant === 'brasas_nocturnas' || variant === 'tostaduria_noir'
+      ? structuredClone(FACTORY_HEADER_TEMPLATES[2])
+      : variant === 'hut_crimson' || variant === 'flame_grill'
       ? structuredClone(FACTORY_HEADER_TEMPLATES[1])
       : structuredClone(FACTORY_HEADER_TEMPLATES[0]);
 
@@ -686,6 +688,41 @@ export function convertPresetToHeaderTemplate(
       subBg: '#fafafa',
       subText: '#27272a',
       label: 'Cabecera Estándar (Editable)',
+    },
+    brasas_nocturnas: {
+      bg: '#09090d',
+      text: '#f4f4f5',
+      subBg: '#0f1016',
+      subText: '#d4d4d8',
+      label: 'Brasas Nocturnas (Editable)',
+    },
+    atelier_botanico: {
+      bg: '#F8F5EE',
+      text: '#1F241F',
+      subBg: '#234B36',
+      subText: '#F8F5EE',
+      label: 'Atelier Botánico (Editable)',
+    },
+    costa_azul: {
+      bg: '#ffffff',
+      text: '#0A2540',
+      subBg: '#EAF3FA',
+      subText: '#0F4C81',
+      label: 'Costa Azul (Editable)',
+    },
+    colmena_dorada: {
+      bg: '#FBF7EE',
+      text: '#2C1D0E',
+      subBg: '#2C1D0E',
+      subText: '#FBF7EE',
+      label: 'Colmena Dorada (Editable)',
+    },
+    tostaduria_noir: {
+      bg: '#120E0C',
+      text: '#E6D5C3',
+      subBg: '#1B1512',
+      subText: '#E6D5C3',
+      label: 'Tostaduría Noir (Editable)',
     },
     hut_crimson: {
       bg: '#C8102E',

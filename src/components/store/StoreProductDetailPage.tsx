@@ -19,7 +19,7 @@ import {
   resolveApparelVariantStock,
   resolveApparelUnitPrice,
 } from '../../utils/productPricing';
-import { toProductSlug } from '../../types/storeBuilder';
+import { toProductSlug, StoreProductDetailVariant } from '../../types/storeBuilder';
 import { shareStoreContent, updateDocumentShareMeta } from '../../utils/pwaManager';
 import { triggerHaptic } from '../../utils/haptics';
 import {
@@ -38,6 +38,13 @@ import {
   Palette,
   Ruler,
   Gift,
+  Flame,
+  Zap,
+  Clock,
+  Leaf,
+  Waves,
+  Hexagon,
+  Coffee,
 } from 'lucide-react';
 
 const createCartItemId = () => `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -58,6 +65,7 @@ interface StoreProductDetailPageProps {
   isPreview?: boolean;
   forceMobileLayout?: boolean;
   previewTenantId?: string;
+  pdpVariant?: StoreProductDetailVariant;
 }
 
 export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
@@ -76,7 +84,14 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
   isPreview = false,
   forceMobileLayout = false,
   previewTenantId,
+  pdpVariant = 'default',
 }) => {
+  const isBrasasPdp = pdpVariant === 'brasas_nocturnas';
+  const isHutPdp = pdpVariant === 'hut_express';
+  const isAtelierPdp = pdpVariant === 'atelier_botanico';
+  const isCostaPdp = pdpVariant === 'costa_azul';
+  const isColmenaPdp = pdpVariant === 'colmena_dorada';
+  const isCafePdp = pdpVariant === 'tostaduria_noir';
   const headingRef = useRef<HTMLHeadingElement>(null);
   const accordionContainerRef = useRef<HTMLDivElement>(null);
   const { products: catalogProducts } = useOrderCatalog();
@@ -508,7 +523,8 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
         });
 
         if (choice.isMultiple) {
-          const qty = subOptionQuantities[choice.id] || 0;
+          const minIncludedQty = choice.isIncluded ? Math.max(1, choice.freeQuantity || 1) : 0;
+          const qty = Math.max(minIncludedQty, subOptionQuantities[choice.id] || 0);
           if (qty > 0) {
             const freeQty = choice.isIncluded
               ? Math.max(1, choice.freeQuantity || 1)
@@ -534,7 +550,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             });
           }
         } else {
-          if (isSingleChoiceSelected(group, choice.id)) {
+          if (choice.isIncluded || isSingleChoiceSelected(group, choice.id)) {
             let fullChoiceName = choice.name;
             if (nestedNames.length > 0) {
               fullChoiceName += ` (${nestedNames.join(', ')})`;
@@ -555,11 +571,11 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
 
     const extrasList: CartExtra[] = [];
     enabledExtras.forEach(extra => {
-      if (selectedExtras[extra.id]) {
+      if (extra.isIncluded || selectedExtras[extra.id]) {
         extrasList.push({
           id: extra.id,
           name: extra.name,
-          price: resolveExtraPrice(product, extra, 1, activeTenantId),
+          price: extra.isIncluded ? 0 : resolveExtraPrice(product, extra, 1, activeTenantId),
           quantity: 1,
         });
       }
@@ -721,19 +737,67 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
 
   return (
     <div
-      style={buttonVars}
+      style={{
+        ...buttonVars,
+        ...(isBrasasPdp || isCafePdp ? { colorScheme: 'dark' as const } : {}),
+      }}
       className={`${isPreview ? 'min-h-full pb-0' : 'min-h-dvh pb-28'} w-full max-w-full overflow-x-clip flex flex-col ${
-        isLightTheme ? 'bg-zinc-50 text-zinc-900' : 'bg-neutral-950 text-neutral-100'
+        isBrasasPdp
+          ? 'bg-[#09090d] text-zinc-100'
+          : isCafePdp
+          ? 'bg-[#120E0C] text-[#F5EDE4]'
+          : isAtelierPdp
+          ? 'bg-[#F8F5EE] text-[#1F241F]'
+          : isColmenaPdp
+          ? 'bg-[#FBF7EE] text-[#2C1D0E]'
+          : isCostaPdp
+          ? 'bg-[#F4F8FB] text-[#0A2540]'
+          : isHutPdp
+          ? 'bg-[#f6f6f8] text-zinc-900'
+          : isLightTheme
+          ? 'bg-zinc-50 text-zinc-900'
+          : 'bg-neutral-950 text-neutral-100'
       }`}
     >
-      {/* App-Style Top Navigation Bar */}
+      {/* App-Style Top Navigation Bar — Distinct per Theme */}
       <div
-        className={`sticky top-0 z-30 border-b ${forceMobileLayout ? 'px-3 py-2.5' : 'px-4 py-3'} ${
-          isLightTheme
+        style={isHutPdp ? { backgroundColor: accentColor || '#C8102E' } : undefined}
+        className={`sticky top-0 z-30 border-b relative ${forceMobileLayout ? 'px-3 py-2.5' : 'px-4 py-3'} ${
+          isBrasasPdp
+            ? 'bg-[#09090d]/92 backdrop-blur-xl border-white/[0.08] text-zinc-100'
+            : isCafePdp
+            ? 'bg-[#120E0C]/95 backdrop-blur-xl border-[#C47A44]/25 text-[#E6D5C3]'
+            : isAtelierPdp
+            ? 'bg-[#F8F5EE]/95 backdrop-blur-md border-[#DDD5C7] text-[#1F241F]'
+            : isColmenaPdp
+            ? 'bg-[#FBF7EE]/95 backdrop-blur-md border-[#E8D8BA] text-[#2C1D0E]'
+            : isCostaPdp
+            ? 'bg-white/95 backdrop-blur-md border-sky-200/80 text-[#0A2540] shadow-xs'
+            : isHutPdp
+            ? 'border-black/10 text-white shadow-md'
+            : isLightTheme
             ? 'bg-white border-zinc-200 text-zinc-900 shadow-xs'
             : 'bg-neutral-950 border-neutral-800 text-neutral-100'
         }`}
       >
+        {isCostaPdp && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1"
+            style={{
+              background: `linear-gradient(90deg, ${accentColor || '#0F4C81'} 0%, #0284C7 65%, #FF6B57 100%)`,
+            }}
+          />
+        )}
+        {isBrasasPdp && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-px"
+            style={{
+              background: `linear-gradient(90deg, transparent 0%, ${accentColor}77 50%, transparent 100%)`,
+            }}
+          />
+        )}
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           <button
             type="button"
@@ -741,8 +805,22 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             style={{ touchAction: 'manipulation' }}
             className={`inline-flex items-center gap-1.5 ${
               forceMobileLayout ? 'px-3 py-1.5 text-xs' : 'px-3.5 py-2 text-xs sm:text-sm'
-            } rounded-2xl font-bold border active:scale-[0.97] transition-transform whitespace-nowrap shrink-0 ${
-              isLightTheme
+            } ${
+              isHutPdp || isAtelierPdp || isCostaPdp || isColmenaPdp || isCafePdp ? 'rounded-full' : 'rounded-2xl'
+            } font-bold border active:scale-[0.97] transition-transform whitespace-nowrap shrink-0 ${
+              isBrasasPdp
+                ? 'bg-white/[0.06] border-white/[0.1] text-zinc-100 hover:bg-white/[0.12]'
+                : isCafePdp
+                ? 'bg-[#1B1512] border-[#2E241E] text-[#E6D5C3] hover:bg-[#241C18]'
+                : isAtelierPdp
+                ? 'bg-[#EFE9DC] border-[#DDD5C7] text-[#1F241F] hover:bg-[#E7DFCE]'
+                : isColmenaPdp
+                ? 'bg-[#F5EBDA] border-[#E8D8BA] text-[#2C1D0E] hover:bg-[#EFE0C5]'
+                : isCostaPdp
+                ? 'bg-[#EAF3FA] border-sky-200 text-[#0F4C81] hover:bg-[#DCEBFA]'
+                : isHutPdp
+                ? 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+                : isLightTheme
                 ? 'bg-zinc-100 border-zinc-200 text-zinc-800 hover:bg-zinc-200'
                 : 'bg-neutral-900 border-neutral-800 text-neutral-100 hover:bg-neutral-800'
             }`}
@@ -754,13 +832,17 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
           <div className="flex items-center gap-2">
             {!forceMobileLayout && (
               <span
-                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border ${
-                  isLightTheme
+                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border ${
+                  isBrasasPdp
+                    ? 'bg-[#12131a] border-white/[0.09] text-zinc-300'
+                    : isHutPdp
+                    ? 'bg-black/20 border-white/15 text-white'
+                    : isLightTheme
                     ? 'bg-zinc-100 border-zinc-200 text-zinc-700'
                     : 'bg-neutral-900 border-neutral-800 text-neutral-300'
                 }`}
               >
-                <MapPin className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <MapPin className="w-3.5 h-3.5" style={{ color: isHutPdp ? '#ffffff' : accentColor }} />
                 <span className="truncate max-w-[160px]">{branchName}</span>
                 <span>•</span>
                 <span>{orderMode === 'delivery' ? 'Delivery' : 'Para Llevar'}</span>
@@ -771,12 +853,20 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               type="button"
               onClick={onOpenCart}
               data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-              className="store-btn-solid relative inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl text-xs font-black active:scale-[0.97] transition-transform whitespace-nowrap shrink-0 shadow-xs"
+              className={`${
+                isHutPdp
+                  ? 'bg-white text-zinc-950 hover:bg-zinc-100 rounded-full'
+                  : 'store-btn-solid rounded-2xl'
+              } relative inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-black active:scale-[0.97] transition-transform whitespace-nowrap shrink-0 shadow-xs`}
             >
-              <ShoppingBag className="w-4 h-4" />
+              <ShoppingBag className="w-4 h-4" style={isHutPdp ? { color: accentColor } : undefined} />
               <span>Pedido</span>
               {cartCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-black/20">
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                    isHutPdp ? 'bg-red-600 text-white' : 'bg-black/20'
+                  }`}
+                >
                   {cartCount}
                 </span>
               )}
@@ -785,7 +875,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
         </div>
       </div>
 
-      {/* Product Slug Page Main Content (Image 5 Modern 2-Column Layout, 1-Column in Mobile Preview) */}
+      {/* Product Slug Page Main Content — Distinct Architecture per Theme */}
       <main
         className={`max-w-6xl mx-auto w-full flex-1 ${
           forceMobileLayout ? 'px-3.5 pt-4 pb-6' : 'px-4 sm:px-6 pt-6 pb-8'
@@ -799,12 +889,39 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
           }
         >
           {/* Left Column: Product Hero Image (Sticky on Desktop, Full-Width Top on Mobile) */}
-          <div className={forceMobileLayout ? 'space-y-3' : 'lg:col-span-5 lg:sticky lg:top-20 space-y-4'}>
+          <div
+            className={
+              forceMobileLayout
+                ? 'space-y-3'
+                : isBrasasPdp
+                ? 'lg:col-span-6 lg:sticky lg:top-20 space-y-4'
+                : isHutPdp
+                ? 'lg:col-span-5 lg:order-2 lg:sticky lg:top-20 space-y-3'
+                : 'lg:col-span-5 lg:sticky lg:top-20 space-y-4'
+            }
+          >
             <div
-              className={`relative rounded-3xl overflow-hidden border aspect-square shadow-sm ${
-                isLightTheme
-                  ? 'bg-zinc-100 border-zinc-200/90'
-                  : 'bg-neutral-900 border-neutral-800'
+              style={
+                isBrasasPdp
+                  ? { boxShadow: `0 22px 48px -22px ${accentColor}45` }
+                  : undefined
+              }
+              className={`relative overflow-hidden border aspect-square ${
+                isBrasasPdp
+                  ? 'rounded-[28px] bg-[#111218] border-amber-500/25'
+                  : isCafePdp
+                  ? 'rounded-[28px] bg-[#181310] border-[#C47A44]/35 shadow-[0_20px_42px_-20px_rgba(196,122,68,0.35)]'
+                  : isAtelierPdp
+                  ? 'rounded-[32px] bg-[#FFFDF8] border-[#E5DEC9] ring-4 ring-[#EFE9DC] shadow-sm'
+                  : isColmenaPdp
+                  ? 'rounded-[30px] bg-[#FFFDF7] border-[#E8D8BA] shadow-[0_18px_38px_-18px_rgba(201,122,22,0.32)]'
+                  : isCostaPdp
+                  ? 'rounded-3xl bg-white border-sky-200/80 shadow-[0_18px_40px_-20px_rgba(15,76,129,0.28)]'
+                  : isHutPdp
+                  ? 'rounded-2xl bg-white border-zinc-200 shadow-md'
+                  : isLightTheme
+                  ? 'rounded-3xl bg-zinc-100 border-zinc-200/90 shadow-sm'
+                  : 'rounded-3xl bg-neutral-900 border-neutral-800 shadow-sm'
               }`}
             >
               {isHalfAndHalf && firstHalfPizza && secondHalfPizza ? (
@@ -875,10 +992,139 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
                 </span>
               )}
             </div>
+
+            {/* Theme-Specific Product Guarantee Strip under Hero Image */}
+            {isBrasasPdp && (
+              <div className="grid grid-cols-3 gap-2 text-center">
+                {[
+                  { icon: Flame, label: 'Horno 430°C' },
+                  { icon: Sparkles, label: 'Masa 48h' },
+                  { icon: Clock, label: 'Al momento' },
+                ].map(item => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className="p-2.5 rounded-2xl bg-[#111218] border border-white/[0.08] flex flex-col items-center gap-1"
+                    >
+                      <Icon className="w-4 h-4" style={{ color: accentColor }} />
+                      <span className="text-[10px] font-bold text-zinc-300">{item.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {isHutPdp && (
+              <div className="p-3 rounded-2xl bg-white border border-zinc-200 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    style={{ backgroundColor: accentColor }}
+                    className="w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0"
+                  >
+                    <Zap className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block font-black text-zinc-900 text-xs truncate">
+                      Entrega Express Garantizada
+                    </span>
+                    <span className="block text-[10px] text-zinc-500 truncate">
+                      Caliente y recién salido del horno
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {isAtelierPdp && (
+              <div className="p-4 rounded-3xl bg-[#EFE9DC] border border-[#DDD5C7] space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-[#C85A32]">
+                  <Leaf className="w-3.5 h-3.5" />
+                  <span>Notas de Cocina</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {['Ingredientes Frescos', 'Hecho al Día', 'Empaque Eco'].map(note => (
+                    <div
+                      key={note}
+                      className="px-2 py-2 rounded-2xl bg-[#FFFDF8] border border-[#E5DEC9] text-[10px] font-bold text-[#234B36] leading-tight"
+                    >
+                      {note}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isCostaPdp && (
+              <div className="p-3.5 rounded-3xl bg-white border border-sky-200/80 shadow-2xs space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#0F4C81]">
+                  <Waves className="w-3.5 h-3.5 text-[#FF6B57]" />
+                  <span>Promesa Flash Costa Azul</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {['Preparación 15m', 'Fresco del Día', 'Tracking Vivo'].map(note => (
+                    <div
+                      key={note}
+                      className="px-2 py-2 rounded-2xl bg-[#EAF3FA] text-[10px] font-extrabold text-[#0A2540] leading-tight"
+                    >
+                      {note}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isColmenaPdp && (
+              <div className="p-4 rounded-3xl bg-[#F5EBDA] border border-[#E8D8BA] space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-[#C97A16]">
+                  <Hexagon className="w-3.5 h-3.5" />
+                  <span>Certificado de Pureza del Apiario</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {['100% Cruda y Pura', 'Sin Azúcar Añadida', 'Frasco de Vidrio'].map(note => (
+                    <div
+                      key={note}
+                      className="px-2 py-2 rounded-2xl bg-[#FFFDF7] border border-[#E8D8BA] text-[10px] font-extrabold text-[#2C1D0E] leading-tight"
+                    >
+                      {note}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isCafePdp && (
+              <div className="p-4 rounded-2xl bg-[#181310] border border-[#C47A44]/30 space-y-2.5">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#C47A44]">
+                  <Coffee className="w-3.5 h-3.5" />
+                  <span>Ficha de Tueste & Origen</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {['Tueste Semanal', 'Molienda a Medida', 'Bolsa con Válvula'].map(note => (
+                    <div
+                      key={note}
+                      className="px-2 py-2 rounded-xl bg-[#120E0C] border border-[#2E241E] font-mono text-[10px] font-bold text-[#E6D5C3] leading-tight"
+                    >
+                      {note}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Column: Category Tag, Title, Price Box, Ingredients & Option Accordions */}
-          <div className={forceMobileLayout ? 'space-y-4' : 'lg:col-span-7 space-y-4'}>
+          <div
+            className={
+              forceMobileLayout
+                ? 'space-y-4'
+                : isBrasasPdp
+                ? 'lg:col-span-6 space-y-4'
+                : isHutPdp
+                ? 'lg:col-span-7 lg:order-1 space-y-4'
+                : 'lg:col-span-7 space-y-4'
+            }
+          >
             {/* Category Tag & SKU */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <span
@@ -921,15 +1167,40 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             {!product.hideBasePriceCard && (
               <div
                 className={`p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs ${
-                  isLightTheme
+                  isBrasasPdp
+                    ? 'bg-[#111218] border-amber-500/25'
+                    : isCafePdp
+                    ? 'bg-[#181310] border-[#C47A44]/30'
+                    : isAtelierPdp
+                    ? 'bg-[#FFFDF8] border-[#DDD5C7]'
+                    : isColmenaPdp
+                    ? 'bg-[#FFFDF7] border-[#E8D8BA]'
+                    : isCostaPdp
+                    ? 'bg-white border-sky-200/90 shadow-sm'
+                    : isHutPdp
+                    ? 'bg-white border-red-200/90 shadow-sm'
+                    : isLightTheme
                     ? 'bg-zinc-50/90 border-zinc-200/90'
                     : 'bg-neutral-900/90 border-neutral-800'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
+                    style={
+                      isCafePdp
+                        ? { color: '#E6D5C3' }
+                        : isBrasasPdp || isHutPdp || isAtelierPdp || isCostaPdp || isColmenaPdp
+                        ? { color: accentColor }
+                        : undefined
+                    }
                     className={`text-2xl sm:text-3xl font-black tracking-tight whitespace-nowrap shrink-0 ${
-                      isLightTheme ? 'text-zinc-950' : 'text-white'
+                      isBrasasPdp || isCafePdp ? 'font-mono' : ''
+                    } ${
+                      !isBrasasPdp && !isHutPdp && !isAtelierPdp && !isCostaPdp && !isColmenaPdp && !isCafePdp
+                        ? isLightTheme
+                          ? 'text-zinc-950'
+                          : 'text-white'
+                        : ''
                     }`}
                   >
                     S/&nbsp;{basePrice.toFixed(2)}
@@ -2465,7 +2736,19 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
         } border-t safe-bottom-bar ${
           forceMobileLayout ? 'px-3 py-2.5' : 'px-3 sm:px-6 py-2.5 sm:py-3'
         } ${
-          isLightTheme
+          isBrasasPdp
+            ? 'bg-[#09090d]/95 backdrop-blur-xl border-amber-500/25 shadow-[0_-10px_30px_rgba(0,0,0,0.7)]'
+            : isCafePdp
+            ? 'bg-[#120E0C]/95 backdrop-blur-xl border-[#C47A44]/30 shadow-[0_-10px_30px_rgba(0,0,0,0.75)]'
+            : isAtelierPdp
+            ? 'bg-[#FFFDF8]/95 backdrop-blur-md border-[#DDD5C7] shadow-[0_-8px_24px_rgba(35,75,54,0.08)]'
+            : isColmenaPdp
+            ? 'bg-[#FFFDF7]/95 backdrop-blur-md border-[#E8D8BA] shadow-[0_-8px_24px_rgba(201,122,22,0.1)]'
+            : isCostaPdp
+            ? 'bg-white/95 backdrop-blur-md border-sky-200 shadow-[0_-8px_24px_rgba(15,76,129,0.1)]'
+            : isHutPdp
+            ? 'bg-white border-red-200 shadow-[0_-8px_24px_rgba(200,16,46,0.1)]'
+            : isLightTheme
             ? 'bg-white border-zinc-200 shadow-[0_-8px_24px_rgba(0,0,0,0.06)]'
             : 'bg-neutral-950 border-neutral-800 shadow-[0_-8px_28px_rgba(0,0,0,0.6)]'
         }`}

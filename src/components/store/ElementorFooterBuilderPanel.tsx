@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
+import { StoreLogoPickerControl } from './StoreLogoPickerControl';
 import {
   FooterBandId,
   FooterColumnId,
@@ -351,16 +352,12 @@ export const ElementorFooterBuilderPanel: React.FC = () => {
         <div className="p-3 rounded-xl bg-[#151823] border border-[#262a3b] space-y-3">
           {widget.type === 'footer_brand' && (
             <>
-              <div>
-                <label className={labelCls}>URL Logo Personalizado (opcional)</label>
-                <input
-                  type="text"
-                  value={widget.customLogoUrl || ''}
-                  placeholder="Usa logo global de Identidad"
-                  onChange={e => patch({ customLogoUrl: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
+              <StoreLogoPickerControl
+                value={widget.customLogoUrl || ''}
+                onChange={nextUrl => patch({ customLogoUrl: nextUrl })}
+                inputClassName={inputCls}
+                labelClassName={labelCls}
+              />
               <div>
                 <label className={labelCls}>Descripción de Marca</label>
                 <textarea

@@ -1244,6 +1244,31 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     const unitPrice = defaultSize
       ? resolveSizePrice(prod, defaultSize, activeTenant.id)
       : resolveProductBasePrice(prod, activeTenant.id);
+    const includedSubOptions = (prod.subOptions || [])
+      .filter(g => g.enabled !== false)
+      .flatMap(g =>
+        (g.choices || [])
+          .filter(c => c.isIncluded)
+          .map(c => {
+            const incQty = c.isMultiple ? Math.max(1, c.freeQuantity || 1) : 1;
+            return {
+              groupId: g.id,
+              groupName: g.name,
+              choiceId: c.id,
+              choiceName: incQty > 1 ? `${c.name} (x${incQty})` : c.name,
+              priceDelta: 0,
+              quantity: incQty,
+            };
+          })
+      );
+    const includedExtras = (prod.allowedExtras || [])
+      .filter(e => e.enabled !== false && e.isIncluded)
+      .map(e => ({
+        id: e.id,
+        name: e.name,
+        price: 0,
+        quantity: 1,
+      }));
     const quickItem: OrderItem = {
       itemId: `upsell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       productId: prod.id,
@@ -1257,8 +1282,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             price: unitPrice,
           }
         : undefined,
-      subOptions: [],
-      extras: [],
+      subOptions: includedSubOptions,
+      extras: includedExtras,
       unitPrice,
       quantity: 1,
       totalPrice: unitPrice,
@@ -1728,6 +1753,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           branchName={activeTenant.name}
           orderMode={deliveryType}
           cartCount={totalCartUnits}
+          pdpVariant={
+            activeTemplate.pdpVariant ||
+            (activeTemplate.id === 'tpl-artesanal-dark'
+              ? 'brasas_nocturnas'
+              : activeTemplate.id === 'tpl-hut-express'
+              ? 'hut_express'
+              : activeTemplate.id === 'tpl-atelier-botanico'
+              ? 'atelier_botanico'
+              : activeTemplate.id === 'tpl-costa-azul'
+              ? 'costa_azul'
+              : activeTemplate.id === 'tpl-colmena-dorada'
+              ? 'colmena_dorada'
+              : activeTemplate.id === 'tpl-tostaduria-noir'
+              ? 'tostaduria_noir'
+              : 'default')
+          }
           onBackToCatalog={navigateBackToCatalog}
           onOpenCart={() => setIsCartOpen(true)}
           onAddToCart={item => {
@@ -1828,6 +1869,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           <StorefrontThemeHeader
             variant={headerVariant}
             config={activeTemplate.headerConfig}
+            accentColor={accentColor}
             logoUrl={headerLogoUrl}
             brandName={companyInfo.commercialName || customization.appName || 'Gastro Restaurante'}
             phone={activeTenant.operations?.phone || companyInfo.phone}

@@ -66,6 +66,31 @@ export interface SliderBlockConfig extends BlockDeviceVisibility {
 }
 
 export type CategoryWidgetStyle =
+  // Theme-exclusive styles: Brasas Nocturnas (Dark)
+  | 'brasas_ember'
+  | 'brasas_arch'
+  | 'brasas_obsidian'
+  // Theme-exclusive styles: Hut Express (Rojo & Blanco)
+  | 'hut_ribbon'
+  | 'hut_ticket'
+  | 'hut_circle_red'
+  // Theme-exclusive styles: Atelier Botánico (Crema & Oliva)
+  | 'atelier_polaroid'
+  | 'atelier_stamp'
+  | 'atelier_linen'
+  // Theme-exclusive styles: Costa Azul (Cobalto & Coral)
+  | 'costa_wave_pill'
+  | 'costa_tile_coral'
+  | 'costa_dock_mini'
+  // Theme-exclusive styles: Colmena Dorada (Miel & Cera)
+  | 'colmena_hex'
+  | 'colmena_gota'
+  | 'colmena_sello'
+  // Theme-exclusive styles: Tostaduría Noir (Espresso & Cobre)
+  | 'cafe_roast_tab'
+  | 'cafe_cup_pill'
+  | 'cafe_origin_badge'
+  // Shared modern styles
   | 'bento_soft'
   | 'editorial_photo'
   | 'float_avatar'
@@ -104,6 +129,31 @@ export interface CategoriesBlockConfig extends BlockDeviceVisibility {
 }
 
 export type ProductCardStyle =
+  // Theme-exclusive styles: Brasas Nocturnas (Dark)
+  | 'brasas_gourmet'
+  | 'brasas_horno'
+  | 'brasas_nocturna'
+  // Theme-exclusive styles: Hut Express (Rojo & Blanco)
+  | 'hut_combo'
+  | 'hut_fast_row'
+  | 'hut_promo_card'
+  // Theme-exclusive styles: Atelier Botánico (Crema & Oliva)
+  | 'atelier_editorial'
+  | 'atelier_menu_sheet'
+  | 'atelier_terracotta'
+  // Theme-exclusive styles: Costa Azul (Cobalto & Coral)
+  | 'costa_flash'
+  | 'costa_quick_row'
+  | 'costa_card_mar'
+  // Theme-exclusive styles: Colmena Dorada (Miel & Cera)
+  | 'colmena_tarro'
+  | 'colmena_etiqueta'
+  | 'colmena_panal_row'
+  // Theme-exclusive styles: Tostaduría Noir (Espresso & Cobre)
+  | 'cafe_bolsa'
+  | 'cafe_cata_card'
+  | 'cafe_barra_row'
+  // Shared styles
   | 'elegante'
   | 'clasica'
   | 'compacta'
@@ -970,6 +1020,11 @@ export interface CustomPage {
 
 export type StoreHeaderVariant =
   | 'default'
+  | 'brasas_nocturnas'
+  | 'atelier_botanico'
+  | 'costa_azul'
+  | 'colmena_dorada'
+  | 'tostaduria_noir'
   | 'hut_crimson'
   | 'papa_fresh'
   | 'flame_grill'
@@ -977,6 +1032,11 @@ export type StoreHeaderVariant =
 
 export type StoreFooterVariant =
   | 'default'
+  | 'brasas_nocturnas'
+  | 'atelier_botanico'
+  | 'costa_azul'
+  | 'colmena_dorada'
+  | 'tostaduria_noir'
   | 'hut_crimson'
   | 'papa_fresh'
   | 'flame_grill'
@@ -1026,6 +1086,15 @@ export interface StoreFooterConfig {
   showShareReservations?: boolean;
 }
 
+export type StoreProductDetailVariant =
+  | 'default'
+  | 'brasas_nocturnas'
+  | 'hut_express'
+  | 'atelier_botanico'
+  | 'costa_azul'
+  | 'colmena_dorada'
+  | 'tostaduria_noir';
+
 export interface StoreTemplate {
   id: string;
   name: string;
@@ -1041,6 +1110,7 @@ export interface StoreTemplate {
   customFooterId?: string;
   headerVariant?: StoreHeaderVariant;
   footerVariant?: StoreFooterVariant;
+  pdpVariant?: StoreProductDetailVariant;
   headerConfig?: StoreHeaderConfig;
   footerConfig?: StoreFooterConfig;
   accentColor: string;
