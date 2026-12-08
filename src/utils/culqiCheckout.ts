@@ -640,6 +640,7 @@ export async function openClassicCulqiCheckout(
   // En Culqi Checkout v4, pasar `order` (ord_live_... / ord_test_...) en Culqi.settings habilita Billeteras QR (Plin/Yape QR) y Multipagos (mínimo S/ 6.00)
   let culqiOrderId: string | undefined;
   let culqiOrderPaymentCode: string | undefined;
+  let culqiOrderErrorMsg: string | undefined;
   const wantsOrderMethods =
     preferredFlow !== 'tarjeta' &&
     params.amountSoles >= 6 &&
@@ -684,10 +685,15 @@ export async function openClassicCulqiCheckout(
           if (typeof orderData.paymentCode === 'string' && orderData.paymentCode.trim()) {
             culqiOrderPaymentCode = orderData.paymentCode.trim();
           }
+        } else if (orderData?.error || orderData?.merchantMessage) {
+          culqiOrderErrorMsg = String(orderData.error || orderData.merchantMessage);
         }
+      } else {
+        culqiOrderErrorMsg =
+          'El servidor de pagos (/api/culqi-pay.php) no devolvió JSON (verifica que el backend PHP esté activo).';
       }
     } catch {
-      // Fallback limpio: si la cuenta no tiene Orders API habilitado, continuar con pago de tarjeta / Yape estándar
+      culqiOrderErrorMsg = 'Error de conexión al comunicarse con el servidor de pagos Culqi.';
     } finally {
       hideCulqiProcessingOverlay();
     }
@@ -703,7 +709,10 @@ export async function openClassicCulqiCheckout(
   if (preferredFlow === 'billetera_qr' && !culqiOrderId) {
     return {
       ok: false,
-      errorMessage: 'No se pudo generar la orden QR en Culqi. Verifica que tu cuenta Culqi tenga habilitado Multipagos / Billeteras o paga con Yape al instante.',
+      errorMessage:
+        culqiOrderErrorMsg
+          ? `No se pudo generar el QR en Culqi: ${culqiOrderErrorMsg}`
+          : 'No se pudo generar la orden QR en Culqi. Verifica que tu cuenta Culqi tenga habilitado Multipagos / Billeteras o paga con Yape al instante.',
     };
   }
 

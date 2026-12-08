@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208061546",
-  "builtAt": "2026-12-08T06:15:46.677Z",
-  "commitSha": "ef3e682c",
-  "message": "fix(octuvia): release 20261208042117 - auto-curar account_id tras Reconectar y diagnosticar fallo interno de Messaging API",
+  "buildId": "20261208064354",
+  "builtAt": "2026-12-08T06:43:54.348Z",
+  "commitSha": "ebb19b47",
+  "message": "feat(culqi): release 20261208061546 - flujo hibrido billeteras digitales (Yape 1-paso y Plin/QR con verificacion en vivo)",
   "totalFiles": 144,
-  "manifestSha256": "cba527a0850f1c7c0bb8935d86bdf9609f03b3df8436121b261a91f4135fd651"
+  "manifestSha256": "5e6634651e677c2e80224086550834e1944281609b8863f30a619235f5c250f1"
 }

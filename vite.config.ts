@@ -97,6 +97,246 @@ function diskStoragePlugin(): Plugin {
           return
         }
 
+        // Culqi Dev Mirror (permite probar create_order, check_order, yape_charge y direct en npm run dev sin PHP)
+        if (req.url?.split('?')[0] === '/api/culqi-pay.php' && req.method === 'POST') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          const chunks: Buffer[] = []
+          req.on('data', c => chunks.push(Buffer.from(c)))
+          req.on('end', async () => {
+            try {
+              const payload = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}') as Record<string, unknown>
+              const settingsCandidates = [
+                path.join(storageDir, 'gastro_erp_settings_v3.json'),
+                path.join(storageDir, 'khalessi_erp_settings_v3.json'),
+              ]
+              let culqiCfg: Record<string, unknown> = {}
+              for (const sf of settingsCandidates) {
+                if (fs.existsSync(sf)) {
+                  const raw = JSON.parse(fs.readFileSync(sf, 'utf-8'))
+                  const parsed = typeof raw?.value === 'string' ? JSON.parse(raw.value) : raw
+                  if (parsed?.companyInfo?.culqiConfig) {
+                    culqiCfg = parsed.companyInfo.culqiConfig
+                    break
+                  }
+                }
+              }
+              const env = String(culqiCfg.environment || 'test')
+              const secretKey = String(
+                env === 'live'
+                  ? culqiCfg.liveSecretKey || culqiCfg.secretKey || ''
+                  : culqiCfg.testSecretKey || culqiCfg.secretKey || ''
+              ).trim()
+              const publicKey = String(
+                env === 'live'
+                  ? culqiCfg.livePublicKey || culqiCfg.publicKey || ''
+                  : culqiCfg.testPublicKey || culqiCfg.publicKey || ''
+              ).trim()
+
+              if (!/^sk_(test|live)_[A-Za-z0-9]{12,}$/.test(secretKey)) {
+                res.statusCode = 500
+                res.end(
+                  JSON.stringify({
+                    ok: false,
+                    error: 'Falta configurar una Llave Secreta válida de Culqi en Configuración → Empresa → Culqi.',
+                  })
+                )
+                return
+              }
+
+              const mode = String(payload.mode || '')
+
+              if (mode === 'create_order') {
+                const amountCents = Math.max(100, Math.round(Number(payload.amountCents ?? payload.amount ?? 0)))
+                const rawName = String(payload.customerName || '').replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+                const nameParts = (rawName || 'Cliente Khalessi').split(/\s+/)
+                const firstName = (nameParts[0] && nameParts[0].length >= 2 ? nameParts[0] : 'Cliente').slice(0, 50)
+                const lastNameRaw = nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Online'
+                const lastName = (lastNameRaw.length >= 2 ? lastNameRaw : 'Online').slice(0, 50)
+                const emailRaw = String(payload.email || '').trim()
+                const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw) ? emailRaw : 'cliente@pizzakhalessi.com'
+                const digits = String(payload.customerPhone || '').replace(/\D+/g, '')
+                const phoneFormatted =
+                  digits.length === 9 && digits.startsWith('9')
+                    ? `+51${digits}`
+                    : digits.length === 11 && digits.startsWith('519')
+                    ? `+${digits}`
+                    : '+51999999999'
+                const cleanDesc = String(payload.description || 'Pedido Pizza Khalessi')
+                  .replace(/[^\p{L}\p{N}\s\-.,#]/gu, ' ')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                const orderNumber = `KH-${Date.now().toString().slice(-10)}-${crypto.randomBytes(3).toString('hex')}`
+
+                const r = await fetch('https://api.culqi.com/v2/orders', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${secretKey}`,
+                  },
+                  body: JSON.stringify({
+                    amount: amountCents,
+                    currency_code: 'PEN',
+                    description: (cleanDesc.length >= 5 ? cleanDesc : 'Pedido Pizza Khalessi').slice(0, 80),
+                    order_number: orderNumber,
+                    expiration_date: Math.floor(Date.now() / 1000) + 86400,
+                    confirm: false,
+                    client_details: {
+                      first_name: firstName,
+                      last_name: lastName,
+                      email: safeEmail,
+                      phone_number: phoneFormatted,
+                    },
+                  }),
+                })
+                const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
+                if (!r.ok || !j.id) {
+                  res.statusCode = 200
+                  res.end(
+                    JSON.stringify({
+                      ok: false,
+                      error: String(j.user_message || j.merchant_message || 'No se pudo crear la orden en Culqi'),
+                      merchantMessage: j.merchant_message ? String(j.merchant_message) : null,
+                      culqiHttp: r.status,
+                    })
+                  )
+                  return
+                }
+                res.statusCode = 200
+                res.end(
+                  JSON.stringify({
+                    ok: true,
+                    orderId: String(j.id),
+                    orderNumber,
+                    paymentCode: j.payment_code ? String(j.payment_code) : null,
+                    qr: j.qr ? String(j.qr) : null,
+                    expirationDate: typeof j.expiration_date === 'number' ? j.expiration_date : null,
+                    environment: env,
+                  })
+                )
+                return
+              }
+
+              if (mode === 'check_order') {
+                const orderId = String(payload.orderId || payload.culqiOrderId || '').trim()
+                const r = await fetch(`https://api.culqi.com/v2/orders/${encodeURIComponent(orderId)}`, {
+                  headers: { Authorization: `Bearer ${secretKey}` },
+                })
+                const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
+                if (!r.ok) {
+                  res.statusCode = 402
+                  res.end(JSON.stringify({ ok: false, error: String(j.user_message || j.merchant_message || 'Error consultando orden') }))
+                  return
+                }
+                const state = String(j.state || 'created').toLowerCase()
+                res.statusCode = 200
+                res.end(
+                  JSON.stringify({
+                    ok: true,
+                    orderId,
+                    state,
+                    paid: state === 'paid',
+                    paymentCode: j.payment_code ? String(j.payment_code) : null,
+                    amountCents: Number(j.amount || 0),
+                    environment: env,
+                  })
+                )
+                return
+              }
+
+              if (mode === 'yape_charge') {
+                const otp = String(payload.otp || '').replace(/\D+/g, '')
+                const phone = String(payload.number_phone || payload.phone || '').replace(/\D+/g, '')
+                const amountCents = Math.max(100, Math.round(Number(payload.amountCents ?? payload.amount ?? 0)))
+                const email = String(payload.email || 'cliente@pizzakhalessi.com').trim()
+                const description = String(payload.description || 'Pedido Pizza Khalessi').slice(0, 80)
+
+                const tRes = await fetch('https://secure.culqi.com/v2/tokens/yape', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${publicKey}`,
+                  },
+                  body: JSON.stringify({ otp, number_phone: phone, amount: amountCents }),
+                })
+                const tJson = (await tRes.json().catch(() => ({}))) as Record<string, unknown>
+                if (!tRes.ok || !tJson.id) {
+                  res.statusCode = 402
+                  res.end(JSON.stringify({ ok: false, error: String(tJson.user_message || tJson.merchant_message || 'Código Yape inválido') }))
+                  return
+                }
+                if (payload.tokenOnly) {
+                  res.statusCode = 200
+                  res.end(JSON.stringify({ ok: true, tokenId: String(tJson.id) }))
+                  return
+                }
+                const cRes = await fetch('https://api.culqi.com/v2/charges', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${secretKey}`,
+                  },
+                  body: JSON.stringify({
+                    amount: amountCents,
+                    currency_code: 'PEN',
+                    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : 'cliente@pizzakhalessi.com',
+                    source_id: String(tJson.id),
+                    capture: true,
+                    description,
+                  }),
+                })
+                const cJson = (await cRes.json().catch(() => ({}))) as Record<string, unknown>
+                if (!cRes.ok || !cJson.id) {
+                  res.statusCode = 402
+                  res.end(JSON.stringify({ ok: false, error: String(cJson.user_message || cJson.merchant_message || 'Culqi rechazó el cargo Yape') }))
+                  return
+                }
+                res.statusCode = 200
+                res.end(JSON.stringify({ ok: true, chargeId: String(cJson.id), reference: String(cJson.id), environment: env }))
+                return
+              }
+
+              if (mode === 'direct') {
+                const tokenId = String(payload.tokenId || payload.token || '').trim()
+                const amountCents = Math.max(100, Math.round(Number(payload.amountCents ?? payload.amount ?? 0)))
+                const email = String(payload.email || 'cliente@pizzakhalessi.com').trim()
+                const description = String(payload.description || 'Pedido Tienda Online').slice(0, 80)
+                const cRes = await fetch('https://api.culqi.com/v2/charges', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${secretKey}`,
+                  },
+                  body: JSON.stringify({
+                    amount: amountCents,
+                    currency_code: 'PEN',
+                    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : 'cliente@pizzakhalessi.com',
+                    source_id: tokenId,
+                    capture: true,
+                    description,
+                  }),
+                })
+                const cJson = (await cRes.json().catch(() => ({}))) as Record<string, unknown>
+                if (!cRes.ok || !cJson.id) {
+                  res.statusCode = 402
+                  res.end(JSON.stringify({ ok: false, error: String(cJson.user_message || cJson.merchant_message || 'Culqi rechazó el cargo') }))
+                  return
+                }
+                res.statusCode = 200
+                res.end(JSON.stringify({ ok: true, chargeId: String(cJson.id), reference: String(cJson.id), environment: env }))
+                return
+              }
+
+              res.statusCode = 400
+              res.end(JSON.stringify({ ok: false, error: 'Modo Culqi no soportado en dev mirror.' }))
+            } catch (err) {
+              res.statusCode = 500
+              res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : 'Error interno Culqi dev' }))
+            }
+          })
+          return
+        }
+
         // Google Wallet Loyalty Pass API (dev mirror of public/api/google-wallet.php)
         if (req.url?.split('?')[0] === '/api/google-wallet.php') {
           res.setHeader('Content-Type', 'application/json; charset=utf-8')

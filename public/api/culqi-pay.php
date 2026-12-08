@@ -651,14 +651,24 @@ if (($payload['mode'] ?? '') === 'create_order') {
         sendResponse(['ok' => false, 'error' => 'Extensión cURL no habilitada en el servidor PHP'], 500);
     }
 
-    $nameParts = preg_split('/\s+/', $customerName !== '' ? $customerName : 'Cliente Khalessi');
+    $cleanName = trim((string)preg_replace('/[^\p{L}\s]/u', ' ', $customerName));
+    $cleanName = trim((string)preg_replace('/\s+/', ' ', $cleanName));
+    $nameParts = preg_split('/\s+/', $cleanName !== '' ? $cleanName : 'Cliente Khalessi');
     $firstName = mb_substr($nameParts[0] ?? 'Cliente', 0, 50);
+    if (mb_strlen($firstName) < 2) $firstName = 'Cliente';
     $lastName = mb_substr(count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 1)) : 'Online', 0, 50);
+    if (mb_strlen($lastName) < 2) $lastName = 'Online';
     $safeEmail = filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : 'cliente@pizzakhalessi.com';
+
+    $cleanDesc = trim((string)preg_replace('/[^\p{L}\p{N}\s\-\.\,#]/u', ' ', $description));
+    $cleanDesc = trim((string)preg_replace('/\s+/', ' ', $cleanDesc));
+    if (mb_strlen($cleanDesc) < 5) {
+        $cleanDesc = 'Pedido Pizza Khalessi';
+    }
 
     if (strlen($customerPhone) === 9 && $customerPhone[0] === '9') {
         $phoneFormatted = '+51' . $customerPhone;
-    } elseif (strlen($customerPhone) >= 10) {
+    } elseif (strlen($customerPhone) === 11 && strpos($customerPhone, '519') === 0) {
         $phoneFormatted = '+' . $customerPhone;
     } else {
         $phoneFormatted = '+51999999999';
@@ -668,9 +678,9 @@ if (($payload['mode'] ?? '') === 'create_order') {
     $orderBody = [
         'amount'          => $amountCents,
         'currency_code'   => 'PEN',
-        'description'     => mb_substr($description !== '' ? $description : 'Pedido Pizza Khalessi', 0, 80),
+        'description'     => mb_substr($cleanDesc, 0, 80),
         'order_number'    => $orderNumber,
-        'expiration_date' => time() + 3600,
+        'expiration_date' => time() + 86400,
         'confirm'         => false,
         'client_details'  => [
             'first_name'   => $firstName,
@@ -705,7 +715,13 @@ if (($payload['mode'] ?? '') === 'create_order') {
         $errMsg = is_array($respJson)
             ? (string)($respJson['user_message'] ?? $respJson['merchant_message'] ?? 'No se pudo crear la orden en Culqi')
             : 'No se pudo crear la orden en Culqi';
-        sendResponse(['ok' => false, 'error' => $errMsg, 'culqiHttp' => $httpCode], 200);
+        $merchantDetail = is_array($respJson) ? trim((string)($respJson['merchant_message'] ?? '')) : '';
+        sendResponse([
+            'ok'              => false,
+            'error'           => $errMsg,
+            'merchantMessage' => $merchantDetail !== '' ? $merchantDetail : null,
+            'culqiHttp'       => $httpCode,
+        ], 200);
     }
 
     sendResponse([
