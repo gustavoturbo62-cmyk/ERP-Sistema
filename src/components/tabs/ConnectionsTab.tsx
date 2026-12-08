@@ -173,8 +173,8 @@ export const ConnectionsTab: React.FC = () => {
   const handleSaveGeminiAndSyncBot = async () => {
     const cleanKey = String(geminiConfig.apiKey || '').trim();
     const effectiveModel =
-      !geminiConfig.defaultModel || /^gemini-(1\.5|2\.0)-/i.test(String(geminiConfig.defaultModel))
-        ? 'gemini-3.8-flash'
+      !geminiConfig.defaultModel || /^gemini-(1\.5|2\.0|2\.5)-/i.test(String(geminiConfig.defaultModel))
+        ? 'gemini-3.5-flash-lite'
         : geminiConfig.defaultModel;
     if (cleanKey !== geminiConfig.apiKey || effectiveModel !== geminiConfig.defaultModel) {
       updateGeminiConfig({
@@ -290,8 +290,8 @@ export const ConnectionsTab: React.FC = () => {
                 <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
                   Modelo activo:{' '}
                   <span className="font-mono text-zinc-900 dark:text-amber-300 font-semibold">
-                    {/^gemini-(1\.5|2\.0)-/i.test(String(geminiConfig.defaultModel || ''))
-                      ? 'gemini-3.8-flash'
+                    {/^gemini-(1\.5|2\.0|2\.5)-/i.test(String(geminiConfig.defaultModel || ''))
+                      ? 'gemini-3.5-flash-lite'
                       : geminiConfig.defaultModel}
                   </span>
                   {' '}· Cuota: {geminiConfig.quotaRemaining || 'Verificada'}
@@ -349,10 +349,10 @@ export const ConnectionsTab: React.FC = () => {
                 onChange={e => updateGeminiConfig({ defaultModel: e.target.value as typeof geminiConfig.defaultModel })}
                 className="w-full px-3.5 py-2.5 text-xs rounded-xl saas-input font-semibold"
               >
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Recomendado - Baja latencia)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Recomendado - Rápido y estable)</option>
+                <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash (Puede saturarse en horas pico)</option>
                 <option value="gemini-3.8-pro">Gemini 3.8 Pro (Máxima capacidad de razonamiento)</option>
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro</option>
               </select>
             </div>
 

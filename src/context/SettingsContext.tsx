@@ -522,7 +522,7 @@ const DEFAULT_DRIVE_CONFIG: GoogleDriveConfig = {
 
 const DEFAULT_GEMINI_CONFIG: GeminiAiConfig = {
   apiKey: 'DEMO_GEMINI_API_KEY_CONFIGURE_IN_SETTINGS',
-  defaultModel: 'gemini-3.8-flash',
+  defaultModel: 'gemini-3.5-flash-lite',
   temperature: 0.7,
   status: 'connected',
   quotaRemaining: '94,200 / 100,000 req/mo',
@@ -847,7 +847,14 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
       branchScope: parsed.branchScope === 'consolidated' ? 'consolidated' : 'branch',
       users: normalizedUsers,
       driveConfig: { ...DEFAULT_DRIVE_CONFIG, ...(parsed.driveConfig || {}) },
-      geminiConfig: { ...DEFAULT_GEMINI_CONFIG, ...(parsed.geminiConfig || {}) },
+      geminiConfig: (() => {
+        const merged = { ...DEFAULT_GEMINI_CONFIG, ...(parsed.geminiConfig || {}) };
+        // Google retiró Gemini 1.5 / 2.0 / 2.5 para cuentas nuevas: migrar automáticamente a 3.5 Flash Lite
+        if (!merged.defaultModel || /^gemini-(1\.5|2\.0|2\.5)-/i.test(String(merged.defaultModel))) {
+          merged.defaultModel = 'gemini-3.5-flash-lite';
+        }
+        return merged;
+      })(),
       activeTab: parsed.activeTab === 'drive' ? 'api-connections' : (parsed.activeTab || 'identity'),
     };
   } catch {

@@ -850,7 +850,7 @@ export async function syncWhatsAppConfigToServer(params: {
         geminiConfig: params.geminiConfig
           ? {
               apiKey: params.geminiConfig.apiKey || '',
-              defaultModel: params.geminiConfig.defaultModel || 'gemini-3.8-flash',
+              defaultModel: params.geminiConfig.defaultModel || 'gemini-3.5-flash-lite',
               temperature:
                 typeof params.geminiConfig.temperature === 'number'
                   ? params.geminiConfig.temperature
@@ -972,7 +972,7 @@ export async function simulateWhatsAppAiTurn(params: {
     return {
       ok: false,
       replyText: isTimeout
-        ? 'Google Gemini tardó demasiado en responder (timeout). Si el modelo actual está saturado, prueba cambiar a gemini-2.5-flash en Configuración → Google Gemini AI.'
+        ? 'Google Gemini tardó demasiado en responder (timeout). Si el modelo actual está saturado, prueba cambiar a Gemini 3.5 Flash Lite en Configuración → Google Gemini AI.'
         : 'No se pudo conectar con el servidor Node.js para ejecutar Gemini en vivo. Verifica que el servidor esté activo en Configuración → Conexiones API.',
       toolTrace: [],
       cart: [],

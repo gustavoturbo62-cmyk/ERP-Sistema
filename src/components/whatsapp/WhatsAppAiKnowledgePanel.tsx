@@ -326,7 +326,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                 {hasGeminiKey ? (
                   <>
                     <CheckCircle2 className="w-3 h-3" />
-                    {geminiConfig.defaultModel || 'gemini-3.8-flash'}
+                    {geminiConfig.defaultModel || 'gemini-3.5-flash-lite'}
                   </>
                 ) : (
                   <>

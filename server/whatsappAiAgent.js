@@ -1747,6 +1747,7 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
 
 const discoveredModelsCache = new Map(); // apiKeyPrefix -> { ts, models }
 const overloadedModelsCooldown = new Map(); // modelName -> expiresAtMs
+const retiredModels = new Set(); // modelos que Google respondió como retirados / no disponibles para esta cuenta
 const MODEL_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutos de enfriamiento cuando un modelo está saturado (503/429/timeout)
 
 function markModelOverloaded(modelName) {
@@ -1794,7 +1795,7 @@ async function discoverAvailableGeminiModels(apiKey) {
       else if (/^gemini-2\.5/i.test(name)) s += 70;
       else if (/^gemini-2\.0/i.test(name)) s += 30;
       if (/flash/i.test(name)) s += 20;
-      if (/lite/i.test(name)) s -= 5;
+      if (/lite/i.test(name)) s += 5;
       if (/exp|preview/i.test(name)) s -= 3;
       return s;
     };
@@ -1807,17 +1808,18 @@ async function discoverAvailableGeminiModels(apiKey) {
 }
 
 async function callGeminiRest({ apiKey, model, systemInstruction, contents, temperature, tools, maxOutputTokens }) {
-  const rawModel = String(model || 'gemini-3.8-flash').trim();
+  const rawModel = String(model || 'gemini-3.5-flash-lite').trim();
+  // Google retiró 1.5 / 2.0 / 2.5 para cuentas nuevas: migrar automáticamente a 3.5 Flash Lite
   const primaryModel =
-    !rawModel || /^gemini-(1\.5|2\.0)-|^gemini-2\.5-pro/i.test(rawModel)
-      ? 'gemini-3.8-flash'
+    !rawModel || /^gemini-(1\.5|2\.0|2\.5)-/i.test(rawModel) || retiredModels.has(rawModel)
+      ? 'gemini-3.5-flash-lite'
       : rawModel;
 
   // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) o modelos retirados (404).
-  // Los modelos recientemente saturados (en cooldown de 3 min) se mueven al final para responder en 1-3s sin colgarse.
+  // Los modelos recientemente saturados (en cooldown de 3 min) se mueven al final; los retirados se omiten.
   const baseCandidates = Array.from(
-    new Set([primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'])
-  );
+    new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'])
+  ).filter((m) => !retiredModels.has(m));
   const fallbackModels = [
     ...baseCandidates.filter((m) => !isModelInCooldown(m)),
     ...baseCandidates.filter((m) => isModelInCooldown(m)),
@@ -1877,10 +1879,13 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
     if (isOverloaded) {
       markModelOverloaded(candidateModel);
     }
+    if (resp.status === 404 || /no longer available|not found|deprecated/i.test(errMsg)) {
+      retiredModels.add(candidateModel);
+    }
     const isTransientOrDeprecated =
       isOverloaded ||
       resp.status === 404 ||
-      /no longer available|not found/i.test(errMsg);
+      /no longer available|not found|deprecated/i.test(errMsg);
     return { ok: false, error: new Error(errMsg), retryable: isTransientOrDeprecated };
   };
 
@@ -1896,7 +1901,10 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
 
   // Auto-descubrir modelos activos disponibles para esta API Key si los candidatos estáticos fallaron
   const discovered = await discoverAvailableGeminiModels(apiKey);
-  for (const candidateModel of discovered.filter((m) => !attempted.has(m)).slice(0, 2)) {
+  const discoveredCandidates = discovered.filter(
+    (m) => !attempted.has(m) && !retiredModels.has(m) && !/^gemini-(1\.5|2\.0|2\.5)-/i.test(m)
+  );
+  for (const candidateModel of discoveredCandidates.slice(0, 3)) {
     const res = await tryCandidate(candidateModel, 14000);
     if (res.ok) return res.data;
     lastError = res.error;
@@ -1987,7 +1995,7 @@ async function runAiAgentTurn({
   for (let step = 0; step < 5; step++) {
     const data = await callGeminiRest({
       apiKey,
-      model: geminiCfg.defaultModel || 'gemini-3.8-flash',
+      model: geminiCfg.defaultModel || 'gemini-3.5-flash-lite',
       systemInstruction,
       contents,
       temperature: effectiveTemperature,
@@ -2212,7 +2220,7 @@ async function runAiCoachTurn({
   for (let step = 0; step < 2; step++) {
     const data = await callGeminiRest({
       apiKey,
-      model: (geminiConfig && geminiConfig.defaultModel) || 'gemini-3.8-flash',
+      model: (geminiConfig && geminiConfig.defaultModel) || 'gemini-3.5-flash-lite',
       systemInstruction: coachSystemInstruction,
       contents,
       temperature: 0.3,

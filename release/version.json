@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208025233",
-  "builtAt": "2026-12-08T02:52:33.401Z",
-  "commitSha": "bc35c5d",
-  "message": "fix(ai): release 20261208024430 - failover rapido 14s y cooldown de 3 min cuando Gemini 3.8 esta saturado",
+  "buildId": "20261208031348",
+  "builtAt": "2026-12-08T03:13:48.758Z",
+  "commitSha": "b8e73b7",
+  "message": "fix(ai-simulator): release 20261208025233 - timeout 60s en Simulador IA, mensaje claro y failover 10s en Gemini 3.x",
   "totalFiles": 143,
-  "manifestSha256": "518477791c99116a8acb34984edcffb37d1d60ec88d0c15f88a82aa5b05cbcef"
+  "manifestSha256": "573ad06c45613be5bfdec499192e588e4d3facf34774184b45f65fb153b5e019"
 }
