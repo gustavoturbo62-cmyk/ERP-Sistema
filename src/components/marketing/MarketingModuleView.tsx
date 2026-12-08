@@ -31,6 +31,7 @@ import {
   GitBranch,
   BrainCircuit,
   BellRing,
+  BarChart3,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
@@ -70,6 +71,7 @@ export type MarketingTab =
   | 'wa_canvas'
   | 'wa_ai'
   | 'wa_tracking'
+  | 'wa_metrics'
   | 'whatsapp'
   | 'cron';
 
@@ -809,6 +811,7 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
           { id: 'wa_canvas', label: 'Mapa Visual', icon: GitBranch },
           { id: 'wa_ai', label: 'Agente IA', icon: BrainCircuit },
           { id: 'wa_tracking', label: 'Seguimiento', icon: BellRing },
+          { id: 'wa_metrics', label: 'Métricas Carta', icon: BarChart3 },
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1501,8 +1504,8 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
         </div>
       )}
 
-      {/* TABS 4-6: WHATSAPP MAPA VISUAL, AGENTE IA Y SEGUIMIENTO */}
-      {(activeTab === 'wa_canvas' || activeTab === 'wa_ai' || activeTab === 'wa_tracking' || activeTab === 'whatsapp') && (
+      {/* TABS 4-7: WHATSAPP MAPA VISUAL, AGENTE IA, SEGUIMIENTO Y MÉTRICAS CARTA */}
+      {(activeTab === 'wa_canvas' || activeTab === 'wa_ai' || activeTab === 'wa_tracking' || activeTab === 'wa_metrics' || activeTab === 'whatsapp') && (
         <Suspense
           fallback={
             <div className="saas-card p-10 text-center text-xs text-erp-muted">
@@ -1517,7 +1520,9 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
                 ? 'ai'
                 : activeTab === 'wa_tracking'
                   ? 'tracking'
-                  : 'canvas'
+                  : activeTab === 'wa_metrics'
+                    ? 'metrics'
+                    : 'canvas'
             }
           />
         </Suspense>

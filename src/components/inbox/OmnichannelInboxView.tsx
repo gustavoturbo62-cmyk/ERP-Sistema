@@ -604,6 +604,26 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           }
 
           const existing = next[idx];
+          const srvById = new Map((srv.messages || []).map((m) => [m.id, m]));
+          let enrichedExisting = false;
+          const updatedExistingMsgs = existing.messages.map((localMsg) => {
+            const srvMsg = srvById.get(localMsg.id);
+            if (!srvMsg) return localMsg;
+            const needsMedia = !localMsg.mediaUrl && Boolean(srvMsg.mediaUrl);
+            const needsLoc = !localMsg.location && Boolean(srvMsg.location);
+            const needsMediaType = !localMsg.mediaType && Boolean(srvMsg.mediaType);
+            if (needsMedia || needsLoc || needsMediaType) {
+              enrichedExisting = true;
+              return {
+                ...localMsg,
+                ...(needsMedia ? { mediaUrl: srvMsg.mediaUrl } : {}),
+                ...(needsMediaType ? { mediaType: srvMsg.mediaType } : {}),
+                ...(srvMsg.mediaFilename && !localMsg.mediaFilename ? { mediaFilename: srvMsg.mediaFilename } : {}),
+                ...(needsLoc ? { location: srvMsg.location } : {}),
+              };
+            }
+            return localMsg;
+          });
           const existingIds = new Set(existing.messages.map((m) => m.id));
           const incomingMsgs = (srv.messages || []).filter((m) => !existingIds.has(m.id));
           const needsPhoneUpgrade =
@@ -615,8 +635,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             JSON.stringify(srv.comandaVirtual || null) !== JSON.stringify(existing.comandaVirtual || null) ||
             JSON.stringify(srv.customerAccount || null) !== JSON.stringify(existing.customerAccount || null);
 
-          if (incomingMsgs.length > 0 || needsPhoneUpgrade || comandaChanged) {
-            const mergedMsgs = [...existing.messages, ...incomingMsgs].sort(
+          if (incomingMsgs.length > 0 || enrichedExisting || needsPhoneUpgrade || comandaChanged) {
+            const mergedMsgs = [...updatedExistingMsgs, ...incomingMsgs].sort(
               (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
             );
             const newCustomerCount = incomingMsgs.filter((m) => m.sender === 'customer').length;
@@ -3380,11 +3400,65 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
+                            {!msg.mediaUrl && msg.mediaType && !msg.isDeleted && (
+                              <div
+                                className={`mb-1.5 px-3 py-2 rounded-xl border flex items-center gap-2 text-xs ${
+                                  !isCustomer
+                                    ? 'border-white/20 bg-black/15 text-white'
+                                    : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                                }`}
+                              >
+                                <span className="text-base leading-none">
+                                  {msg.mediaType === 'audio'
+                                    ? '🎤'
+                                    : msg.mediaType === 'image'
+                                      ? '🖼️'
+                                      : msg.mediaType === 'video'
+                                        ? '🎬'
+                                        : '📄'}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-semibold truncate">
+                                    {msg.mediaFilename ||
+                                      (msg.mediaType === 'audio'
+                                        ? 'Nota de voz'
+                                        : msg.mediaType === 'image'
+                                          ? 'Imagen'
+                                          : msg.mediaType === 'video'
+                                            ? 'Video'
+                                            : 'Documento adjunto')}
+                                  </div>
+                                  <div className="text-[10px] opacity-75">
+                                    Archivo sin enlace descargable desde el proveedor
+                                  </div>
+                                </div>
+                              </div>
+                            )}
 
-                            {/* Card interactivo de Ubicación GPS (entrante o saliente) */}
-                            {msg.location && !msg.isDeleted && (
+                            {/* Card interactivo de Ubicación GPS (entrante, saliente o enlace de coordenadas en texto) */}
+                            {(() => {
+                              const resolvedLoc =
+                                msg.location ||
+                                (() => {
+                                  if (!msg.text || msg.isDeleted) return null;
+                                  const coordMatch = msg.text.match(
+                                    /(?:q=|@|GPS:\s*)(-?\d{1,2}\.\d{3,8})\s*,\s*(-?\d{1,3}\.\d{3,8})/i
+                                  );
+                                  if (!coordMatch) return null;
+                                  const lat = Number(coordMatch[1]);
+                                  const lng = Number(coordMatch[2]);
+                                  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+                                  return {
+                                    lat,
+                                    lng,
+                                    name: 'Ubicación compartida',
+                                    address: msg.text.replace(/^Ubicación compartida:\s*/i, '').trim(),
+                                  };
+                                })();
+                              if (!resolvedLoc || msg.isDeleted) return null;
+                              return (
                               <WhatsAppLocationCard
-                                location={msg.location}
+                                location={resolvedLoc}
                                 isOutgoing={!isCustomer}
                                 branchLat={activeTenant.operations?.latitude}
                                 branchLng={activeTenant.operations?.longitude}
@@ -3435,7 +3509,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                   );
                                 }}
                               />
-                            )}
+                              );
+                            })()}
 
                             {/* Card de Contacto compartido (contacts) */}
                             {msg.contactCard && !msg.isDeleted && (

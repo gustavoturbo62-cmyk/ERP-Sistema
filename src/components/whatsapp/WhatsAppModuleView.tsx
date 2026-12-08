@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   BellRing,
   BrainCircuit,
   ChevronDown,
@@ -35,8 +36,9 @@ import {
 } from './WhatsAppFlowCanvas';
 import { WhatsAppAiKnowledgePanel } from './WhatsAppAiKnowledgePanel';
 import { WhatsAppSimulatorDrawer } from './WhatsAppSimulatorDrawer';
+import { WebviewMetricsPanel } from './WebviewMetricsPanel';
 
-type WorkspaceSection = 'canvas' | 'ai' | 'tracking';
+type WorkspaceSection = 'canvas' | 'ai' | 'tracking' | 'metrics';
 
 const TEMPLATE_VARIABLES = [
   '{{cliente}}',
@@ -430,6 +432,20 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
               {activeTrackingCount}/{totalTrackingCount}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSection('metrics')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+              section === 'metrics'
+                ? 'text-white shadow-xs'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+            }`}
+            style={section === 'metrics' ? { backgroundColor: customization.primaryColor } : undefined}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            Métricas Carta
+          </button>
         </div>
 
         {/* Acciones rápidas */}
@@ -815,6 +831,9 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
           onOpenSimulator={() => setSimulatorOpen(true)}
         />
       )}
+
+      {/* VISTA 4: MÉTRICAS DE CARTA WEBVIEW (/carta) */}
+      {section === 'metrics' && <WebviewMetricsPanel />}
 
       {/* VISTA 3: SEGUIMIENTO DE PEDIDOS UNIFICADO Y OTP DE REGISTRO */}
       {section === 'tracking' && (

@@ -24,6 +24,26 @@ export const TelegramImageCard: React.FC<TelegramImageCardProps> = ({
   onOpenLightbox,
   overlayMeta,
 }) => {
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  if (loadFailed) {
+    return (
+      <a
+        href={src}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-black/15 border border-white/15 text-xs hover:bg-black/25 transition-colors"
+      >
+        <Download className="w-4 h-4 shrink-0" />
+        <div className="min-w-0">
+          <div className="font-semibold truncate">{filename || 'Imagen adjunta'}</div>
+          <div className="text-[10px] opacity-75">Clic para abrir / descargar</div>
+        </div>
+      </a>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -38,6 +58,7 @@ export const TelegramImageCard: React.FC<TelegramImageCardProps> = ({
         src={src}
         alt={filename || 'Imagen adjunta'}
         loading="lazy"
+        onError={() => setLoadFailed(true)}
         className="w-full max-w-[290px] max-h-72 object-cover transition-transform duration-300 group-hover/img:scale-[1.02]"
       />
       <span className="pointer-events-none absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 backdrop-blur-md text-white opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center shadow">

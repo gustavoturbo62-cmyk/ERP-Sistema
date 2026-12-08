@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { fetchWebviewMetrics, WebviewMetricsReport } from '../../utils/webviewMetrics';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useInventory } from '../../context/InventoryContext';
@@ -20,6 +21,7 @@ import {
   Palette,
   Globe2,
   PackagePlus,
+  BarChart3,
 } from 'lucide-react';
 import type { MainModuleId } from '../MainLayout';
 
@@ -66,6 +68,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const [orderQuickFilter, setOrderQuickFilter] = useState<'all' | 'kitchen' | 'route'>('all');
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [webviewToday, setWebviewToday] = useState<WebviewMetricsReport | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const targetBranch = branchScope === 'consolidated' ? 'all' : activeTenant.id;
+    void fetchWebviewMetrics(1, targetBranch).then((rep) => {
+      if (!cancelled) setWebviewToday(rep);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchScope, activeTenant.id]);
   const [nowMs] = useState(() => Date.now());
   const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
   const yesterdayDate = useMemo(() => {
@@ -379,6 +393,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           );
         })}
       </div>
+
+      {/* 2B. KPI RÁPIDO: VISITAS CARTA WEBVIEW HOY */}
+      {webviewToday && (
+        <div className="saas-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <BarChart3 className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-erp-text">
+                Carta WebView hoy (/carta)
+              </p>
+              <p className="text-[11px] text-erp-muted">
+                {webviewToday.summary.uniqueVisitors} personas únicas · {webviewToday.summary.totalViews} visitas · {webviewToday.summary.conversionRate}% conversión ({webviewToday.summary.ordersCompleted} pedidos)
+              </p>
+            </div>
+          </div>
+          {onNavigateToModule && (
+            <button
+              type="button"
+              onClick={() => onNavigateToModule('marketing')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-erp-text hover:opacity-80 transition-opacity whitespace-nowrap shrink-0"
+            >
+              Ver reporte completo
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 3. HERO BENTO ROW: VENTAS PROTAGONISTA + SALUD OPERATIVA */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5">

@@ -56,6 +56,7 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number>(() => parseHintSeconds(filename));
   const [speedIdx, setSpeedIdx] = useState(0);
+  const [audioLoadError, setAudioLoadError] = useState(false);
 
   const bars = useMemo(() => generateWaveformBars(seed || src, 30), [seed, src]);
   const playbackRate = SPEEDS[speedIdx];
@@ -152,7 +153,22 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
         }}
         onPause={() => setIsPlaying(false)}
         onPlay={() => setIsPlaying(true)}
+        onError={() => setAudioLoadError(true)}
       />
+
+      {audioLoadError ? (
+        <a
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-2 text-xs font-semibold underline opacity-90 hover:opacity-100"
+        >
+          <Mic className="w-4 h-4 shrink-0" />
+          <span>Abrir nota de voz ({filename || 'audio'})</span>
+        </a>
+      ) : (
+        <>
 
       {/* Botón circular Play / Pause */}
       <button
@@ -231,6 +247,8 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
           </button>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

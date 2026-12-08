@@ -1492,6 +1492,7 @@ function buildMediaProxyUrl(mediaId, branchId) {
   const base = String(state.config?.realtimeServerUrl || '')
     .trim()
     .replace(/\/api\/whatsapp\/.*$/i, '')
+    .replace(/\/(stream|broadcast)\/?$/i, '')
     .replace(/\/+$/, '');
   const prefix = base || '/realtime';
   const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
@@ -2911,7 +2912,12 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           const lat = Number(msg.location.latitude);
           const lng = Number(msg.location.longitude);
           if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-            incomingLocation = { lat, lng };
+            incomingLocation = {
+              lat,
+              lng,
+              ...(msg.location.name ? { name: String(msg.location.name) } : {}),
+              ...(msg.location.address ? { address: String(msg.location.address) } : {}),
+            };
           }
           userText = msg.location.address || msg.location.name || `[Ubicación GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
         } else if (msg.type === 'image' && msg.image?.id) {
@@ -2996,6 +3002,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           ...(mediaType ? { mediaType } : {}),
           ...(mediaUrl ? { mediaUrl } : {}),
           ...(mediaFilename ? { mediaFilename } : {}),
+          ...(incomingLocation ? { location: incomingLocation } : {}),
           ...(contactCard ? { contactCard } : {}),
         });
         const capturedContact = applySharedContactToConversation(conv, contactCard, userText);
@@ -3594,6 +3601,7 @@ function buildOctuviaMediaProxyUrl(filename) {
   const base = String(state.config?.realtimeServerUrl || '')
     .trim()
     .replace(/\/api\/whatsapp\/.*$/i, '')
+    .replace(/\/(stream|broadcast)\/?$/i, '')
     .replace(/\/+$/, '');
   const prefix = base || '/realtime';
   return `${prefix}/api/whatsapp/octuvia-media/${encodeURIComponent(filename)}`;
@@ -3690,6 +3698,36 @@ function saveDataUrlMediaToDisk(dataUrl, mediaType, mediaFilename, msgId) {
   }
 }
 
+function findFirstHttpUrlDeep(node, depth = 0) {
+  if (!node || depth > 4) return null;
+  if (typeof node === 'string') {
+    const s = node.trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    return null;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findFirstHttpUrlDeep(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof node === 'object') {
+    const priorityKeys = ['url', 'media_url', 'download_url', 'file_url', 'link', 'src', 'href', 'signed_url'];
+    for (const k of priorityKeys) {
+      if (typeof node[k] === 'string' && /^https?:\/\//i.test(node[k].trim())) {
+        return node[k].trim();
+      }
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === 'contact' || k === 'from' || k === 'to' || k === 'metadata') continue;
+      const found = findFirstHttpUrlDeep(v, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function extractOctuviaMessageMedia(obj) {
   const content = (obj && obj.content && typeof obj.content === 'object') ? obj.content : {};
   const rawType = String(obj?.type || obj?.message_type || content.type || '').toLowerCase();
@@ -3699,13 +3737,21 @@ function extractOctuviaMessageMedia(obj) {
       const s = String(c || '').trim();
       if (s && /^https?:\/\//i.test(s)) return s;
     }
+    return findFirstHttpUrlDeep(content) || findFirstHttpUrlDeep(att0) || findFirstHttpUrlDeep(obj?.media) || null;
+  };
+  const pickId = (...candidates) => {
+    for (const c of candidates) {
+      const s = String(c || '').trim();
+      if (s && !/^https?:\/\//i.test(s)) return s;
+    }
     return null;
   };
 
   if (rawType === 'image') {
     return {
       mediaType: 'image',
-      mediaUrl: pickUrl(content.image?.url, content.image?.link, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaUrl: pickUrl(content.image?.url, content.image?.link, content.image?.media_url, content.image?.download_url, content.media?.url, content.media_url, content.file_url, content.download_url, content.url, obj?.media_url, obj?.url, att0?.url, att0?.media_url),
+      mediaId: pickId(content.image?.id, content.image?.media_id, content.media_id, obj?.media_id, att0?.id),
       mediaFilename: content.image?.filename || content.filename || att0?.filename || null,
       caption: String(content.image?.caption || content.caption || ''),
       isSticker: false,
@@ -3714,7 +3760,8 @@ function extractOctuviaMessageMedia(obj) {
   if (rawType === 'sticker') {
     return {
       mediaType: 'image',
-      mediaUrl: pickUrl(content.sticker?.url, content.sticker?.link, content.media?.url, content.media_url, content.url, obj?.media_url, att0?.url),
+      mediaUrl: pickUrl(content.sticker?.url, content.sticker?.link, content.sticker?.media_url, content.media?.url, content.media_url, content.url, obj?.media_url, att0?.url),
+      mediaId: pickId(content.sticker?.id, content.sticker?.media_id, content.media_id, obj?.media_id, att0?.id),
       mediaFilename: 'sticker.webp',
       caption: '',
       isSticker: true,
@@ -3723,7 +3770,8 @@ function extractOctuviaMessageMedia(obj) {
   if (rawType === 'video') {
     return {
       mediaType: 'video',
-      mediaUrl: pickUrl(content.video?.url, content.video?.link, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaUrl: pickUrl(content.video?.url, content.video?.link, content.video?.media_url, content.video?.download_url, content.media?.url, content.media_url, content.file_url, content.download_url, content.url, obj?.media_url, obj?.url, att0?.url, att0?.media_url),
+      mediaId: pickId(content.video?.id, content.video?.media_id, content.media_id, obj?.media_id, att0?.id),
       mediaFilename: content.video?.filename || content.filename || att0?.filename || 'video.mp4',
       caption: String(content.video?.caption || content.caption || ''),
       isSticker: false,
@@ -3732,7 +3780,8 @@ function extractOctuviaMessageMedia(obj) {
   if (rawType === 'audio' || rawType === 'voice' || rawType === 'ptt') {
     return {
       mediaType: 'audio',
-      mediaUrl: pickUrl(content.audio?.url, content.audio?.link, content.voice?.url, content.ptt?.url, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaUrl: pickUrl(content.audio?.url, content.audio?.link, content.audio?.media_url, content.audio?.download_url, content.voice?.url, content.voice?.link, content.ptt?.url, content.media?.url, content.media_url, content.file_url, content.download_url, content.url, obj?.media_url, obj?.url, att0?.url, att0?.media_url),
+      mediaId: pickId(content.audio?.id, content.audio?.media_id, content.voice?.id, content.ptt?.id, content.media_id, obj?.media_id, att0?.id),
       mediaFilename: content.audio?.filename || content.voice?.filename || content.filename || att0?.filename || 'audio.ogg',
       caption: '',
       isSticker: false,
@@ -3741,7 +3790,8 @@ function extractOctuviaMessageMedia(obj) {
   if (rawType === 'document' || rawType === 'file') {
     return {
       mediaType: 'document',
-      mediaUrl: pickUrl(content.document?.url, content.document?.link, content.file?.url, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaUrl: pickUrl(content.document?.url, content.document?.link, content.document?.media_url, content.document?.download_url, content.file?.url, content.media?.url, content.media_url, content.file_url, content.download_url, content.url, obj?.media_url, obj?.url, att0?.url, att0?.media_url),
+      mediaId: pickId(content.document?.id, content.document?.media_id, content.file?.id, content.media_id, obj?.media_id, att0?.id),
       mediaFilename: content.document?.filename || content.file?.filename || content.filename || att0?.filename || 'documento',
       caption: String(content.document?.caption || content.caption || ''),
       isSticker: false,
@@ -3750,10 +3800,43 @@ function extractOctuviaMessageMedia(obj) {
   return null;
 }
 
-async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId) {
-  const cleanUrl = String(mediaUrl || '').trim();
-  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return null;
+async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId, mediaId = null) {
+  let cleanUrl = String(mediaUrl || '').trim();
   const apiKey = String(creds?.octuviaApiKey || '').trim();
+  const cleanMediaId = String(mediaId || '').trim();
+
+  // Si Octuvia solo envió media_id (sin URL directa), resolver vía API de Octuvia
+  if ((!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) && cleanMediaId && apiKey) {
+    try {
+      const metaResp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}`,
+        { headers: { Authorization: `Bearer ${apiKey}` } },
+        12000
+      );
+      if (metaResp.ok) {
+        const ct = String(metaResp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          const metaJson = await metaResp.json().catch(() => ({}));
+          cleanUrl =
+            String(metaJson?.url || metaJson?.download_url || metaJson?.data?.url || metaJson?.data?.download_url || '').trim();
+        } else {
+          const directBuf = await metaResp.arrayBuffer();
+          if (directBuf.byteLength > 0 && directBuf.byteLength <= 16 * 1024 * 1024) {
+            if (!fs.existsSync(OCTUVIA_MEDIA_DIR)) fs.mkdirSync(OCTUVIA_MEDIA_DIR, { recursive: true });
+            const ext = guessMediaExtension(ct, mediaFilename, mediaType);
+            const safeBase = String(msgId || `media_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`).replace(/[^a-zA-Z0-9_-]/g, '');
+            const storedName = `${safeBase}.${ext}`;
+            fs.writeFileSync(path.join(OCTUVIA_MEDIA_DIR, storedName), Buffer.from(directBuf));
+            return buildOctuviaMediaProxyUrl(storedName);
+          }
+        }
+      }
+    } catch {
+      // continuar
+    }
+  }
+
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return null;
   try {
     const isOctuviaOrigin = /^https:\/\/api\.octuvia\.com\//i.test(cleanUrl);
     const headers = isOctuviaOrigin && apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
@@ -4029,21 +4112,39 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       }
       const extractedMedia = extractOctuviaMessageMedia(obj);
       let finalMediaUrl = null;
-      if (extractedMedia && extractedMedia.mediaUrl) {
+      if (extractedMedia && (extractedMedia.mediaUrl || extractedMedia.mediaId)) {
         finalMediaUrl =
           (await cacheOctuviaMediaToDisk(
             creds,
             extractedMedia.mediaUrl,
             extractedMedia.mediaType,
             extractedMedia.mediaFilename,
-            msgId
+            msgId,
+            extractedMedia.mediaId
           )) || extractedMedia.mediaUrl;
       }
+      const sentContent = (obj && obj.content && typeof obj.content === 'object') ? obj.content : {};
+      const sentCoords =
+        findCoordinatesDeep(sentContent.location || obj.location || sentContent) ||
+        (String(obj.type || '').toLowerCase() === 'location' ? findCoordinatesDeep(obj) : null);
+      const outgoingLocation =
+        sentCoords && Number.isFinite(sentCoords.lat) && Number.isFinite(sentCoords.lng)
+          ? {
+              lat: sentCoords.lat,
+              lng: sentCoords.lng,
+              name: sentCoords.name || 'Ubicación enviada',
+              address: sentCoords.address || String(sentContent.location?.address || sentContent.address || '').trim(),
+            }
+          : null;
       const bodyText =
         obj.content?.text?.body ||
         extractedMedia?.caption ||
         obj.content?.caption ||
-        (extractedMedia ? '' : `[${obj.type || 'mensaje'}]`);
+        (outgoingLocation
+          ? `Ubicación compartida: ${outgoingLocation.address || outgoingLocation.name}`
+          : extractedMedia
+            ? ''
+            : `[${obj.type || 'mensaje'}]`);
       conv.controlMode = 'human';
       const handoffMins = Number(state.config?.humanHandoffMinutes ?? 30);
       if (handoffMins > 0) {
@@ -4062,6 +4163,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
         ...(extractedMedia?.mediaFilename ? { mediaFilename: extractedMedia.mediaFilename } : {}),
         ...(extractedMedia?.isSticker ? { isSticker: true } : {}),
+        ...(outgoingLocation ? { location: outgoingLocation } : {}),
       });
       if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
         conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
@@ -4093,6 +4195,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     let buttonId = '';
     let mediaType = null;
     let mediaUrl = null;
+    let mediaId = null;
     let mediaFilename = null;
     let incomingLocation = null;
 
@@ -4154,6 +4257,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (extracted) {
         mediaType = extracted.mediaType;
         mediaUrl = extracted.mediaUrl;
+        mediaId = extracted.mediaId || null;
         mediaFilename = extracted.mediaFilename;
         userText = extracted.caption || '';
       } else {
@@ -4181,8 +4285,8 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     }
 
     const cachedLocalMediaUrl =
-      mediaUrl && mediaType
-        ? await cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, obj.id)
+      (mediaUrl || mediaId) && mediaType
+        ? await cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, obj.id, mediaId)
         : null;
     const finalMediaUrl = cachedLocalMediaUrl || mediaUrl;
 

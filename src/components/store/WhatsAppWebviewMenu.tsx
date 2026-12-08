@@ -52,6 +52,7 @@ import {
   evaluateBranchCoverage,
   findBestBranchForPoint,
 } from '../../utils/geofence';
+import { trackWebviewEvent } from '../../utils/webviewMetrics';
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
@@ -130,6 +131,30 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   // Carrito / Comanda Virtual del Webview
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Registro ligero de visitas y embudo de la Carta WebView (sin bloquear render)
+  const pageViewTrackedRef = useRef(false);
+  useEffect(() => {
+    if (pageViewTrackedRef.current) return;
+    pageViewTrackedRef.current = true;
+    trackWebviewEvent({
+      eventType: 'page_view',
+      branchId: selectedTenantId,
+      hasPhone: Boolean(initialPhone),
+    });
+  }, [selectedTenantId, initialPhone]);
+
+  const checkoutTrackedRef = useRef(false);
+  useEffect(() => {
+    if (drawerOpen && cart.length > 0 && !checkoutTrackedRef.current) {
+      checkoutTrackedRef.current = true;
+      trackWebviewEvent({
+        eventType: 'checkout_start',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+      });
+    }
+  }, [drawerOpen, cart.length, selectedTenantId, initialPhone]);
   const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>('delivery');
   const [address, setAddress] = useState('');
   const [reference, setReference] = useState('');
@@ -433,6 +458,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       return;
     }
     if (forceOpenModal || productNeedsCustomizer(product)) {
+      trackWebviewEvent({
+        eventType: 'product_view',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+        productId: product.id,
+        productName: product.name,
+      });
       setCustomizingProduct(product);
       return;
     }
@@ -452,6 +484,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   };
 
   const handleAddToCart = (item: OrderItem) => {
+    trackWebviewEvent({
+      eventType: 'add_to_cart',
+      branchId: selectedTenantId,
+      hasPhone: Boolean(initialPhone),
+      productId: item.productId,
+      productName: item.productName,
+    });
     setConfirmedOrder(null);
     setPaymentError(null);
     setCart((prev) => {
@@ -753,6 +792,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         total: grandTotal,
         estimatedMinutes: 35,
         items: cart,
+      });
+      trackWebviewEvent({
+        eventType: 'order_completed',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+        orderTotal: grandTotal,
       });
       try {
         const latestOrdersJson = localStorage.getItem('kh_orders_list');

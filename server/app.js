@@ -692,10 +692,19 @@ const server = http.createServer((req, res) => {
 
   // 2D. WHATSAPP CLOUD API (Meta / 360dialog / Octuvia Webhooks, Chatbot Engine, OTP & Tracking)
   if (apiPathname.startsWith('/api/whatsapp/')) {
+    const isMediaGetRoute =
+      req.method === 'GET' &&
+      (apiPathname.startsWith('/api/whatsapp/octuvia-media/') ||
+        apiPathname.startsWith('/api/whatsapp/media/'));
+    if (isMediaGetRoute) {
+      // Permitir reproducción/visualización en <img>, <audio>, <video> sin bloqueo de CSP ni X-Frame-Options
+      res.removeHeader('Content-Security-Policy');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    }
     const isPublicRoute =
       apiPathname === '/api/whatsapp/webhook' ||
       apiPathname === '/api/whatsapp/octuvia-webhook' ||
-      (req.method === 'GET' && apiPathname.startsWith('/api/whatsapp/octuvia-media/')) ||
+      isMediaGetRoute ||
       (req.method === 'GET' && apiPathname === '/api/whatsapp/otp/status') ||
       (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/request') ||
       (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/verify');
