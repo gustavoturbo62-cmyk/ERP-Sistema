@@ -147,7 +147,9 @@ import {
   sendOctuviaMessageReaction,
   sendMetaTemplateReply,
   syncWhatsAppConfigToServer,
+  buildWhatsAppEndpoint,
 } from '../../utils/whatsappService';
+import { getAuthHeaders } from '../../utils/diskPersistence';
 
 type ChannelFilter = 'all' | OmnichannelType;
 type RightDrawerTab = 'order' | 'tags' | 'notes';
@@ -3402,36 +3404,96 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             )}
                             {!msg.mediaUrl && msg.mediaType && !msg.isDeleted && (
                               <div
-                                className={`mb-1.5 px-3 py-2 rounded-xl border flex items-center gap-2 text-xs ${
+                                className={`mb-1.5 px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 text-xs ${
                                   !isCustomer
                                     ? 'border-white/20 bg-black/15 text-white'
                                     : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
                                 }`}
                               >
-                                <span className="text-base leading-none">
-                                  {msg.mediaType === 'audio'
-                                    ? '🎤'
-                                    : msg.mediaType === 'image'
-                                      ? '🖼️'
-                                      : msg.mediaType === 'video'
-                                        ? '🎬'
-                                        : '📄'}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="font-semibold truncate">
-                                    {msg.mediaFilename ||
-                                      (msg.mediaType === 'audio'
-                                        ? 'Nota de voz'
-                                        : msg.mediaType === 'image'
-                                          ? 'Imagen'
-                                          : msg.mediaType === 'video'
-                                            ? 'Video'
-                                            : 'Documento adjunto')}
-                                  </div>
-                                  <div className="text-[10px] opacity-75">
-                                    Archivo sin enlace descargable desde el proveedor
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-base leading-none shrink-0">
+                                    {msg.mediaType === 'audio'
+                                      ? '🎤'
+                                      : msg.mediaType === 'image'
+                                        ? '🖼️'
+                                        : msg.mediaType === 'video'
+                                          ? '🎬'
+                                          : '📄'}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="font-semibold truncate">
+                                      {msg.mediaFilename ||
+                                        (msg.mediaType === 'audio'
+                                          ? 'Nota de voz'
+                                          : msg.mediaType === 'image'
+                                            ? 'Imagen'
+                                            : msg.mediaType === 'video'
+                                              ? 'Video'
+                                              : 'Documento adjunto')}
+                                    </div>
+                                    <div className="text-[10px] opacity-75">
+                                      Sin enlace en caché · pulsa Reintentar
+                                    </div>
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={async (e) => {
+                                    e.stopPropagation();
+                                    try {
+                                      const endpoint = buildWhatsAppEndpoint(
+                                        config.realtimeServerUrl,
+                                        '/api/whatsapp/resolve-media'
+                                      );
+                                      const r = await fetch(endpoint, {
+                                        method: 'POST',
+                                        credentials: 'include',
+                                        headers: {
+                                          'Content-Type': 'application/json',
+                                          ...getAuthHeaders(),
+                                        },
+                                        body: JSON.stringify({
+                                          convId: activeConversation.id,
+                                          msgId: msg.id,
+                                          branchId: activeConversation.branchId || activeTenant.id,
+                                          mediaType: msg.mediaType,
+                                          mediaFilename: msg.mediaFilename,
+                                        }),
+                                      });
+                                      const data = await r.json().catch(() => ({}));
+                                      if (data?.ok && data.mediaUrl) {
+                                        updateConversations((prev) =>
+                                          prev.map((c) =>
+                                            c.id !== activeConversation.id
+                                              ? c
+                                              : {
+                                                  ...c,
+                                                  messages: c.messages.map((m) =>
+                                                    m.id === msg.id ? { ...m, mediaUrl: data.mediaUrl } : m
+                                                  ),
+                                                }
+                                          )
+                                        );
+                                        dispatchToast('Archivo recuperado', 'Multimedia lista para reproducir.', 'success');
+                                      } else {
+                                        dispatchToast(
+                                          'No disponible en proveedor',
+                                          data?.error || 'Octuvia no devolvió enlace descargable para este archivo.',
+                                          'warning'
+                                        );
+                                      }
+                                    } catch {
+                                      dispatchToast('Error de red', 'No se pudo consultar el servidor /realtime.', 'error');
+                                    }
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 transition-colors ${
+                                    !isCustomer
+                                      ? 'bg-white/20 hover:bg-white/30 text-white'
+                                      : 'bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100'
+                                  }`}
+                                >
+                                  Reintentar
+                                </button>
                               </div>
                             )}
 
