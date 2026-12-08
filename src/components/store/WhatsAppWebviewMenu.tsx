@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Search,
   X,
@@ -86,8 +86,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return activeTenant?.id || availableTenants[0]?.id || 'tenant-1';
   });
 
+  const appliedInitialBranchRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (initialBranchId && availableTenants.some((t) => t.id === initialBranchId)) {
+    if (
+      initialBranchId &&
+      appliedInitialBranchRef.current !== initialBranchId &&
+      availableTenants.some((t) => t.id === initialBranchId)
+    ) {
+      appliedInitialBranchRef.current = initialBranchId;
       setSelectedTenantId(initialBranchId);
     } else if (!availableTenants.some((t) => t.id === selectedTenantId) && availableTenants[0]?.id) {
       setSelectedTenantId(availableTenants[0].id);

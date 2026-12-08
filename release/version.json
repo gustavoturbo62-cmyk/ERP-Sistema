@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208174943",
-  "builtAt": "2026-12-08T17:49:43.750Z",
-  "commitSha": "41d8306a",
-  "message": "feat(ai-agent): release 20261208173526 - botones nativos, listas y CTA URL de WhatsApp API para Agente IA, Coach y Simulador",
+  "buildId": "20261208182130",
+  "builtAt": "2026-12-08T18:21:30.033Z",
+  "commitSha": "697ae5a2",
+  "message": "fix(inbox-media): release 20261208174943 - soporte completo imagen, video, documento y audio (envio, recepcion, coexistencia y Range streaming)",
   "totalFiles": 144,
-  "manifestSha256": "36eb39097b06bc2cb9c78f262a2ec98eb625ac22d79920ea2e6d0bd31c67338e"
+  "manifestSha256": "2c724646c86adb47e4f52a16f16959012c5cbed9ee4da16acbe57ca0cafc5390"
 }
