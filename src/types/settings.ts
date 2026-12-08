@@ -192,7 +192,20 @@ export interface TenantCustomization {
   };
   seasonalTheme: SeasonalThemeConfig;
   seoConfig?: StoreSeoConfig;
+  securityConfig?: SecurityAccessConfig;
   enableOrderBot?: boolean;
+}
+
+export interface SecurityAccessConfig {
+  adminPath: string;
+  blockDefaultAdminPath: boolean;
+  adminSubdomain: string;
+  restrictAdminToSubdomain: boolean;
+  requireAdminTotp: boolean;
+  loginMaxAttempts: number;
+  loginLockoutMinutes: number;
+  cloudflareAccessEnabled: boolean;
+  cloudflareAccessTeamDomain: string;
 }
 
 export interface BankAccount {
@@ -562,6 +575,7 @@ export type TabId =
   | 'seo'
   | 'dialogs'
   | 'login'
+  | 'security'
   | 'company'
   | 'users'
   | 'roles'

@@ -16,6 +16,7 @@ import { soundSynth } from '../utils/audio';
 import { getAuthHeaders, syncPendingOfflineQueue } from '../utils/diskPersistence';
 import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
 import { notifyOrderStatusViaWhatsApp } from '../utils/whatsappService';
+import { getAdminEntryUrl, matchesConfiguredAdminLocation } from '../utils/adminRoute';
 import { getCurrentNotificationSurface } from '../utils/pwaManager';
 import {
   OfflineSyncStatus,
@@ -869,7 +870,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 soundSynth.play(audioThemeRef.current || 'chime');
                 const isErpSurface =
                   typeof window !== 'undefined' &&
-                  (window.location.pathname.startsWith('/admin') ||
+                  (matchesConfiguredAdminLocation() ||
                     (localStorage.getItem('kh_active_main_module') || 'storefront') !== 'storefront');
                 if (isErpSurface) {
                   const latest = newlyArrived[0];
@@ -940,7 +941,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         if (msg.eventHint === 'new_order') {
           soundSynth.play(audioThemeRef.current || 'chime');
-          if (window.location.pathname.startsWith('/admin') && msg.orderNumber) {
+          if (matchesConfiguredAdminLocation() && msg.orderNumber) {
             dispatchToastRef.current(
               `¡Nuevo Pedido en Vivo! ${msg.orderNumber}`,
               'Comanda recibida automáticamente en Cocina KDS y Pedidos.',
@@ -1632,7 +1633,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         scope: 'admin',
         browserNotify: typeof document !== 'undefined' && document.hidden,
         browserTag: `order-${newOrder.orderNumber}`,
-        browserUrl: '/admin',
+        browserUrl: getAdminEntryUrl(),
       }
     );
 

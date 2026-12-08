@@ -12,6 +12,10 @@ import { BrandBootSplash } from './components/common/AppSurfaceSkeleton';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { clearLocalCacheKey } from './utils/diskPersistence';
 import { isInboxAppMode } from './utils/serverUrl';
+import {
+  checkAdminRouteWithServer,
+  matchesConfiguredAdminLocation,
+} from './utils/adminRoute';
 
 const loadMainLayout = () =>
   import('./components/MainLayout').then(m => ({ default: m.MainLayout }));
@@ -112,7 +116,7 @@ export function preloadInitialRouteChunk(): void {
     return;
   }
 
-  if (path.startsWith('/admin') || hash.startsWith('#admin')) {
+  if (matchesConfiguredAdminLocation(path, hash)) {
     void loadHRProvider();
     const isAuth = localStorage.getItem('gastro_erp_auth_v1') === 'authenticated';
     if (isAuth) {
@@ -207,9 +211,49 @@ export function App() {
     currentPath.startsWith('/install') ||
     (typeof window !== 'undefined' && window.location.hash.startsWith('#install'));
 
+  const localAdminMatch = matchesConfiguredAdminLocation(
+    currentPath,
+    typeof window !== 'undefined' ? window.location.hash : '',
+    typeof window !== 'undefined' ? window.location.hostname : ''
+  );
+
+  const [serverAdminRouteOverride, setServerAdminRouteOverride] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isInstallRoute || isInboxRoute) return;
+    let cancelled = false;
+    void checkAdminRouteWithServer(currentPath, window.location.hostname).then((res) => {
+      if (cancelled || !res.checked) return;
+      setServerAdminRouteOverride(res.isAdminRoute);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPath, isInstallRoute, isInboxRoute]);
+
   const isAdminRoute =
-    currentPath.startsWith('/admin') ||
-    (typeof window !== 'undefined' && window.location.hash.startsWith('#admin'));
+    serverAdminRouteOverride !== null ? serverAdminRouteOverride : localAdminMatch;
+
+  // Bloquear indexación de buscadores cuando se accede al panel ERP (sea /admin o ruta personalizada)
+  useEffect(() => {
+    if (typeof document === 'undefined' || !isAdminRoute) return;
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const prevContent = meta?.getAttribute('content') || null;
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'robots';
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', 'noindex, nofollow');
+    return () => {
+      if (!meta) return;
+      if (prevContent !== null) {
+        meta.setAttribute('content', prevContent);
+      } else {
+        meta.remove();
+      }
+    };
+  }, [isAdminRoute]);
 
   const isKioskRoute =
     currentPath.startsWith('/kiosco') ||

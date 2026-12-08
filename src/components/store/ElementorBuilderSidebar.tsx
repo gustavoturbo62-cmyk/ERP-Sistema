@@ -1451,16 +1451,12 @@ export const ElementorBuilderSidebar: React.FC = () => {
     copiedStyleType,
     copyBlockStyles,
     pasteBlockStyles,
-    headerTemplates,
-    globalHeaderId,
     activeEditingHeaderId,
     setActiveEditingHeaderId,
-    resolveEffectiveHeader,
-    footerTemplates,
-    globalFooterId,
+    openActiveThemeHeaderEditor,
     activeEditingFooterId,
     setActiveEditingFooterId,
-    resolveEffectiveFooter,
+    openActiveThemeFooterEditor,
   } = useStoreBuilder();
 
   const { products } = useOrderCatalog();
@@ -3535,15 +3531,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => {
-            const effective =
-              resolveEffectiveHeader(activeTemplate.headerSource, activeTemplate.customHeaderId) ||
-              headerTemplates.find(h => h.id === globalHeaderId) ||
-              headerTemplates[0];
-            if (effective) {
-              setActiveEditingHeaderId(effective.id);
-            }
-          }}
+          onClick={() => openActiveThemeHeaderEditor()}
           className="py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-zinc-400 hover:text-amber-300 hover:bg-[#181b28]"
         >
           <PanelTop className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -3552,15 +3540,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => {
-            const effective =
-              resolveEffectiveFooter(activeTemplate.footerSource, activeTemplate.customFooterId) ||
-              footerTemplates.find(f => f.id === globalFooterId) ||
-              footerTemplates[0];
-            if (effective) {
-              setActiveEditingFooterId(effective.id);
-            }
-          }}
+          onClick={() => openActiveThemeFooterEditor()}
           className="py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-zinc-400 hover:text-amber-300 hover:bg-[#181b28]"
         >
           <PanelBottom className="w-3.5 h-3.5 text-sky-400 shrink-0" />

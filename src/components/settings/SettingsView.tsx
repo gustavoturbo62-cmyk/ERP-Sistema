@@ -28,6 +28,9 @@ const DialogsTab = lazyWithRetry(() =>
 const LoginTab = lazyWithRetry(() =>
   import('../tabs/LoginTab').then(m => ({ default: m.LoginTab }))
 );
+const SecurityTab = lazyWithRetry(() =>
+  import('../tabs/SecurityTab').then(m => ({ default: m.SecurityTab }))
+);
 const CompanyTab = lazyWithRetry(() =>
   import('../tabs/CompanyTab').then(m => ({ default: m.CompanyTab }))
 );
@@ -90,6 +93,7 @@ export const SETTINGS_TABS: TabItem[] = [
   { id: 'seo', label: 'SEO', category: 'Marca y Diseño', icon: Globe, badge: 'IA + OG', requiredPermission: 'settings:manage' },
   { id: 'dialogs', label: 'Toasts 3D y Modales', category: 'Experiencia', icon: Bell, requiredPermission: 'settings:manage' },
   { id: 'login', label: 'Pantalla de Login', category: 'Experiencia', icon: LogIn, requiredPermission: 'settings:manage' },
+  { id: 'security', label: 'Seguridad y Acceso', category: 'Empresa, Sedes y RBAC', icon: Lock, badge: '2FA', requiredPermission: 'settings:manage' },
   { id: 'company', label: 'Datos Fiscales y QR', category: 'Empresa, Sedes y RBAC', icon: Building2, requiredPermission: 'settings:manage' },
   { id: 'users', label: 'Usuarios y PIN POS', category: 'Empresa, Sedes y RBAC', icon: Users, requiredPermission: 'settings:users' },
   { id: 'roles', label: 'Matriz RBAC', category: 'Empresa, Sedes y RBAC', icon: ShieldCheck, badge: '23 Mód', requiredPermission: 'settings:roles' },
@@ -137,6 +141,7 @@ export const SettingsView: React.FC = () => {
       case 'seo': return <SeoTab />;
       case 'dialogs': return <DialogsTab />;
       case 'login': return <LoginTab />;
+      case 'security': return <SecurityTab />;
       case 'company': return <CompanyTab />;
       case 'users': return <UsersTab />;
       case 'roles': return <RolesTab />;

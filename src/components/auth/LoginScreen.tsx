@@ -5,12 +5,7 @@ import { User } from '../../types/settings';
 import { AttendanceEvidence } from '../../types/hr';
 import { soundSynth } from '../../utils/audio';
 import { getAccessibleForeground } from '../../utils/themeTokens';
-import {
-  authenticateAndHydrateServer,
-  authenticateServer,
-  getServerToken,
-  hasUnhydratedSettingsUsers,
-} from '../../utils/diskPersistence';
+import { authenticateAndHydrateServer } from '../../utils/diskPersistence';
 import { ToastContainer } from '../common/ToastContainer';
 import { SystemNoticeModal } from '../common/SystemNoticeModal';
 import { AttendancePhotoCheckInPanel } from './AttendancePhotoCheckInPanel';
@@ -76,8 +71,10 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
 
   const triggerErrorShake = () => setShakeNonce((n) => n + 1);
 
-  // Automatic Attendance Verification & TOTP Fallback State
+  // Automatic Attendance Verification & TOTP (2FA / Fallback) State
   const [pendingUser, setPendingUser] = useState<User | null>(null);
+  const [pendingPin, setPendingPin] = useState<string>('');
+  const [totpReason, setTotpReason] = useState<'attendance_unlock' | 'server_2fa'>('attendance_unlock');
   const [totpCode, setTotpCode] = useState('');
   const [totpError, setTotpError] = useState('');
 
@@ -131,77 +128,41 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
     return () => window.clearInterval(timer);
   }, [slides.length, isCarouselPaused]);
 
-  const attemptLogin = async (candidateCode: string) => {
-    if (isSubmitting) return;
-    const clean = candidateCode.replace(/\D/g, '');
-    if (clean.length !== 4 && clean.length !== 6 && clean.length !== 8) {
-      setErrorMsg('Ingresa 8 dígitos (DNI / C.E.) o un PIN autorizado de 4 o 6 dígitos.');
-      triggerErrorShake();
-      inputRef.current?.focus();
-      return;
-    }
-
-    setIsSubmitting(true);
-    let matchedUser: User | undefined;
-    const needsServerHydration = hasUnhydratedSettingsUsers() || !getServerToken();
-    const credResult = verifyLoginCredentials(clean);
-
-    if (needsServerHydration || !credResult.ok || !credResult.user) {
-      const serverAuth = await authenticateAndHydrateServer(clean);
-      if (serverAuth.ok) {
-        try {
-          const raw = localStorage.getItem('gastro_erp_settings_v3');
-          const parsed = raw ? JSON.parse(raw) : null;
-          const hydratedUsers: User[] = Array.isArray(parsed?.users) ? parsed.users : [];
-          matchedUser = hydratedUsers.find((u) => String(u.pin || '').replace(/\D/g, '') === clean);
-          if (!matchedUser && serverAuth.user?.id) {
-            matchedUser = hydratedUsers.find((u) => u.id === serverAuth.user?.id);
-          }
-          if (!matchedUser && serverAuth.user) {
-            matchedUser = {
-              id: serverAuth.user.id || 'bootstrap',
-              name: serverAuth.user.name || 'Super Administrador',
-              email: 'admin@gastroerp.com',
-              phone: '',
-              avatarUrl: '',
-              roleId: serverAuth.user.roleId || 'role-admin',
-              roleName: 'Super Administrador',
-              status: 'active',
-              pin: clean,
-              branchIds: ['all'],
-              createdAt: new Date().toISOString().slice(0, 10),
-              lastLogin: 'En línea ahora',
-            };
-          }
-        } catch {
-          // ignore parse error
-        }
-      } else if (credResult.ok && credResult.user) {
-        matchedUser = credResult.user;
+  const resolveHydratedUser = (
+    cleanPin: string,
+    serverUser?: { id: string; name: string; roleId: string }
+  ): User | undefined => {
+    try {
+      const raw = localStorage.getItem('gastro_erp_settings_v3');
+      const parsed = raw ? JSON.parse(raw) : null;
+      const hydratedUsers: User[] = Array.isArray(parsed?.users) ? parsed.users : [];
+      let found = hydratedUsers.find((u) => String(u.pin || '').replace(/\D/g, '') === cleanPin);
+      if (!found && serverUser?.id) {
+        found = hydratedUsers.find((u) => u.id === serverUser.id);
       }
-    } else {
-      matchedUser = credResult.user;
-    }
-
-    if (!matchedUser) {
-      setIsSubmitting(false);
-      setErrorMsg(credResult.error || 'Credencial inválida. Verifica tu documento o PIN.');
-      triggerErrorShake();
-      inputRef.current?.focus();
-      return;
-    }
-
-    if (!needsServerHydration && credResult.ok && credResult.user && !getServerToken()) {
-      const serverOk = await authenticateServer(clean, true);
-      if (!serverOk) {
-        dispatchToast(
-          'Usuario sin sincronizar',
-          'Este PIN no está registrado en el servidor: tus cambios solo se guardarán en este equipo.',
-          'warning'
-        );
+      if (!found && serverUser) {
+        found = {
+          id: serverUser.id || 'bootstrap',
+          name: serverUser.name || 'Super Administrador',
+          email: 'admin@gastroerp.com',
+          phone: '',
+          avatarUrl: '',
+          roleId: serverUser.roleId || 'role-admin',
+          roleName: 'Super Administrador',
+          status: 'active',
+          pin: cleanPin,
+          branchIds: ['all'],
+          createdAt: new Date().toISOString().slice(0, 10),
+          lastLogin: 'En línea ahora',
+        };
       }
+      return found;
+    } catch {
+      return undefined;
     }
+  };
 
+  const proceedAfterServerVerified = (matchedUser: User, extraNote?: string) => {
     if (matchedUser.status === 'suspended') {
       setIsSubmitting(false);
       setErrorMsg(`La cuenta de ${matchedUser.name} se encuentra suspendida.`);
@@ -216,6 +177,7 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
     if (gateCheck.gated) {
       setIsSubmitting(false);
       setPendingUser(matchedUser);
+      setTotpReason('attendance_unlock');
       setTotpCode('');
       setTotpError('');
       setPanelMode('photo_checkin');
@@ -230,9 +192,109 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
       return;
     }
 
-    completeAuthenticatedSession(
+    const baseNote = hasActiveAttendanceToday(matchedUser.id)
+      ? 'Asistencia Diaria Verificada'
+      : undefined;
+    const combinedNote = [extraNote, baseNote].filter(Boolean).join(' · ') || undefined;
+    completeAuthenticatedSession(matchedUser, combinedNote);
+  };
+
+  const attemptLogin = async (candidateCode: string) => {
+    if (isSubmitting) return;
+    const clean = candidateCode.replace(/\D/g, '');
+    if (clean.length !== 4 && clean.length !== 6 && clean.length !== 8) {
+      setErrorMsg('Ingresa 8 dígitos (DNI / C.E.) o un PIN autorizado de 4 o 6 dígitos.');
+      triggerErrorShake();
+      inputRef.current?.focus();
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    // 1. Validación real en servidor primero (cookie HttpOnly + rate limit estricto + 2FA TOTP admin)
+    const serverAuth = await authenticateAndHydrateServer(clean);
+
+    if (serverAuth.lockedOut) {
+      setIsSubmitting(false);
+      setErrorMsg(
+        serverAuth.error ||
+          'Demasiados intentos fallidos. Acceso bloqueado temporalmente por seguridad.'
+      );
+      triggerErrorShake();
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (serverAuth.requiresTotp) {
+      const candidateUser =
+        resolveHydratedUser(clean, serverAuth.user) ||
+        users.find((u) => u.pin === clean) || {
+          id: serverAuth.user?.id || 'admin',
+          name: serverAuth.user?.name || 'Administrador',
+          email: '',
+          phone: '',
+          avatarUrl: '',
+          roleId: serverAuth.user?.roleId || 'role-admin',
+          roleName: 'Administrador',
+          status: 'active',
+          pin: clean,
+          branchIds: ['all'],
+          createdAt: new Date().toISOString().slice(0, 10),
+          lastLogin: '',
+        };
+      setIsSubmitting(false);
+      setPendingUser(candidateUser);
+      setPendingPin(clean);
+      setTotpReason('server_2fa');
+      setTotpCode('');
+      setTotpError('');
+      setPanelMode('totp_unlock');
+      return;
+    }
+
+    let matchedUser: User | undefined;
+    if (serverAuth.ok) {
+      matchedUser = resolveHydratedUser(clean, serverAuth.user);
+    } else if (!serverAuth.reachable) {
+      // Modo offline / desarrollo local sin PHP: respaldo local controlado
+      const credResult = verifyLoginCredentials(clean);
+      if (credResult.ok && credResult.user) {
+        matchedUser = credResult.user;
+      } else {
+        setIsSubmitting(false);
+        setErrorMsg(credResult.error || 'Credencial inválida. Verifica tu documento o PIN.');
+        triggerErrorShake();
+        inputRef.current?.focus();
+        return;
+      }
+    } else {
+      // Servidor accesible pero rechazó la credencial: jamás saltar a localStorage
+      setIsSubmitting(false);
+      const remainingHint =
+        typeof serverAuth.remainingAttempts === 'number' && serverAuth.remainingAttempts <= 2
+          ? ` (Te quedan ${serverAuth.remainingAttempts} ${
+              serverAuth.remainingAttempts === 1 ? 'intento' : 'intentos'
+            })`
+          : '';
+      setErrorMsg(
+        `${serverAuth.error || 'Credencial inválida. Verifica tu documento o PIN.'}${remainingHint}`
+      );
+      triggerErrorShake();
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (!matchedUser) {
+      setIsSubmitting(false);
+      setErrorMsg('No se pudo cargar el perfil del colaborador autenticado.');
+      triggerErrorShake();
+      inputRef.current?.focus();
+      return;
+    }
+
+    proceedAfterServerVerified(
       matchedUser,
-      hasActiveAttendanceToday(matchedUser.id) ? 'Asistencia Diaria Verificada' : undefined
+      serverAuth.viaCookie ? 'Sesión HttpOnly Verificada' : undefined
     );
   };
 
@@ -269,6 +331,29 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
     }
 
     setIsSubmitting(true);
+
+    if (totpReason === 'server_2fa') {
+      const serverAuth = await authenticateAndHydrateServer(pendingPin || pendingUser.pin, clean);
+      setIsSubmitting(false);
+
+      if (serverAuth.lockedOut) {
+        setTotpError(serverAuth.error || 'Demasiados intentos fallidos. Acceso bloqueado.');
+        triggerErrorShake();
+        return;
+      }
+
+      if (!serverAuth.ok) {
+        setTotpError(serverAuth.error || 'Código 2FA (Google Authenticator) inválido o expirado.');
+        triggerErrorShake();
+        totpInputRef.current?.focus();
+        return;
+      }
+
+      const hydrated = resolveHydratedUser(pendingPin || pendingUser.pin, serverAuth.user) || pendingUser;
+      proceedAfterServerVerified(hydrated, '2FA Google Authenticator Verificado en Servidor');
+      return;
+    }
+
     const verification = await verifyGoogleAuthenticatorUnlock(pendingUser, clean);
     setIsSubmitting(false);
 

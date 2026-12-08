@@ -579,103 +579,174 @@ export const FACTORY_FOOTER_TEMPLATES: StoreFooterTemplate[] = [
 export function convertPresetToFooterTemplate(
   variant: StoreFooterVariant,
   config?: StoreFooterConfig,
-  customName?: string
+  customName?: string,
+  overrideId?: string
 ): StoreFooterTemplate {
   const now = new Date().toISOString();
   const base =
     variant === 'hut_crimson' || variant === 'flame_grill'
       ? structuredClone(FACTORY_FOOTER_TEMPLATES[1])
-      : variant === 'papa_fresh' || variant === 'electric_blue'
+      : variant === 'papa_fresh' || variant === 'electric_blue' || variant === 'costa_azul'
       ? structuredClone(FACTORY_FOOTER_TEMPLATES[2])
       : structuredClone(FACTORY_FOOTER_TEMPLATES[0]);
 
   const palette: Record<
     StoreFooterVariant,
-    { ribbonBg: string; ribbonText: string; bg: string; text: string; label: string }
+    {
+      ribbonBg: string;
+      ribbonText: string;
+      ribbonBorder: string;
+      bg: string;
+      text: string;
+      border: string;
+      legalBg: string;
+      legalText: string;
+      legalBorder: string;
+      label: string;
+    }
   > = {
     default: {
       ribbonBg: '#18181b',
       ribbonText: '#ffffff',
+      ribbonBorder: '#27272a',
       bg: '#0b0c10',
       text: '#e4e4e7',
+      border: '#1f2937',
+      legalBg: '#07080b',
+      legalText: '#a1a1aa',
+      legalBorder: '#18181b',
       label: 'Footer Estándar (Editable)',
     },
     brasas_nocturnas: {
       ribbonBg: '#121319',
       ribbonText: '#f4f4f5',
+      ribbonBorder: '#27272a',
       bg: '#09090d',
       text: '#e4e4e7',
+      border: '#27272a',
+      legalBg: '#060609',
+      legalText: '#a1a1aa',
+      legalBorder: '#1f2029',
       label: 'Footer Brasas Nocturnas (Editable)',
     },
     atelier_botanico: {
       ribbonBg: '#EFE9DC',
       ribbonText: '#1F241F',
+      ribbonBorder: '#DDD5C7',
       bg: '#1B3527',
       text: '#F8F5EE',
+      border: '#2B4C3B',
+      legalBg: '#14291E',
+      legalText: '#B8CBBF',
+      legalBorder: '#234B36',
       label: 'Footer Atelier Botánico (Editable)',
     },
     costa_azul: {
       ribbonBg: '#0F4C81',
       ribbonText: '#ffffff',
+      ribbonBorder: '#0B3A63',
       bg: '#EEF5FA',
       text: '#0A2540',
+      border: '#CFE3F2',
+      legalBg: '#E2EEF7',
+      legalText: '#335370',
+      legalBorder: '#CFE3F2',
       label: 'Footer Costa Azul (Editable)',
     },
     colmena_dorada: {
       ribbonBg: '#2C1D0E',
       ribbonText: '#FBF7EE',
+      ribbonBorder: '#4A3117',
       bg: '#23170B',
       text: '#FBF7EE',
+      border: '#4A3117',
+      legalBg: '#191007',
+      legalText: '#B89F80',
+      legalBorder: '#3C2712',
       label: 'Footer Colmena Dorada (Editable)',
     },
     tostaduria_noir: {
       ribbonBg: '#E6D5C3',
       ribbonText: '#120E0C',
+      ribbonBorder: '#C47A44',
       bg: '#120E0C',
       text: '#E6D5C3',
+      border: '#2E241E',
+      legalBg: '#090706',
+      legalText: '#8C7866',
+      legalBorder: '#241C18',
       label: 'Footer Tostaduría Noir (Editable)',
     },
     hut_crimson: {
       ribbonBg: '#C8102E',
       ribbonText: '#ffffff',
-      bg: '#141417',
+      ribbonBorder: '#a10d24',
+      bg: '#161618',
       text: '#f4f4f5',
+      border: '#27272a',
+      legalBg: '#101012',
+      legalText: '#a1a1aa',
+      legalBorder: '#27272a',
       label: 'Footer Hut Carmesí (Editable)',
     },
     papa_fresh: {
       ribbonBg: '#15803d',
       ribbonText: '#ffffff',
+      ribbonBorder: '#166534',
       bg: '#ffffff',
       text: '#14532d',
+      border: '#dcfce7',
+      legalBg: '#f0fdf4',
+      legalText: '#166534',
+      legalBorder: '#dcfce7',
       label: 'Footer Papa Fresh (Editable)',
     },
     flame_grill: {
       ribbonBg: '#D62300',
       ribbonText: '#ffffff',
-      bg: '#2b160d',
-      text: '#f5ebdc',
+      ribbonBorder: '#b91c1c',
+      bg: '#502314',
+      text: '#F5EBDC',
+      border: '#6b321e',
+      legalBg: '#3a190e',
+      legalText: '#d6c3ab',
+      legalBorder: '#6b321e',
       label: 'Footer Flame Grill (Editable)',
     },
     electric_blue: {
       ribbonBg: '#006491',
       ribbonText: '#ffffff',
+      ribbonBorder: '#004e73',
       bg: '#ffffff',
       text: '#0f172a',
+      border: '#e2e8f0',
+      legalBg: '#f8fafc',
+      legalText: '#475569',
+      legalBorder: '#e2e8f0',
       label: 'Footer Electric Blue (Editable)',
     },
   };
 
   const p = palette[variant] || palette.default;
-  base.id = uid('ftr');
+  base.id = overrideId || uid('ftr');
   base.name = customName?.trim() || p.label;
   base.description = `Convertido desde el diseño preset "${variant}".`;
+
   base.bands.ribbon.bgColor = config?.ribbonBgColor || p.ribbonBg;
   base.bands.ribbon.textColor = config?.ribbonTextColor || p.ribbonText;
+  base.bands.ribbon.borderColor = p.ribbonBorder;
   if (config?.showRibbon !== undefined) {
     base.bands.ribbon.enabled = config.showRibbon;
   }
+
   base.bands.main.bgColor = config?.bgColor || p.bg;
   base.bands.main.textColor = config?.textColor || p.text;
+  base.bands.main.borderColor = p.border;
+
+  base.bands.bottom.bgColor = p.legalBg;
+  base.bands.bottom.textColor = p.legalText;
+  base.bands.bottom.borderColor = p.legalBorder;
+
   base.createdAt = now;
   base.updatedAt = now;
 

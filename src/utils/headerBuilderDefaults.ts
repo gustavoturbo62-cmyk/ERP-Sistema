@@ -668,103 +668,212 @@ export const FACTORY_HEADER_TEMPLATES: StoreHeaderTemplate[] = [
 export function convertPresetToHeaderTemplate(
   variant: StoreHeaderVariant,
   config?: StoreHeaderConfig,
-  customName?: string
+  customName?: string,
+  overrideId?: string
 ): StoreHeaderTemplate {
   const now = new Date().toISOString();
   const baseTemplate =
     variant === 'brasas_nocturnas' || variant === 'tostaduria_noir'
       ? structuredClone(FACTORY_HEADER_TEMPLATES[2])
-      : variant === 'hut_crimson' || variant === 'flame_grill'
+      : variant === 'hut_crimson' || variant === 'flame_grill' || variant === 'electric_blue'
       ? structuredClone(FACTORY_HEADER_TEMPLATES[1])
       : structuredClone(FACTORY_HEADER_TEMPLATES[0]);
 
   const paletteMap: Record<
     StoreHeaderVariant,
-    { bg: string; text: string; subBg: string; subText: string; label: string }
+    {
+      topEnabled: boolean;
+      topBg: string;
+      topText: string;
+      bg: string;
+      text: string;
+      border: string;
+      subEnabled: boolean;
+      subBg: string;
+      subText: string;
+      subBorder: string;
+      drawerBg: string;
+      drawerText: string;
+      label: string;
+    }
   > = {
     default: {
+      topEnabled: false,
+      topBg: '#18181b',
+      topText: '#ffffff',
       bg: '#ffffff',
       text: '#18181b',
+      border: '#e4e4e7',
+      subEnabled: true,
       subBg: '#fafafa',
       subText: '#27272a',
+      subBorder: '#e4e4e7',
+      drawerBg: '#ffffff',
+      drawerText: '#18181b',
       label: 'Cabecera Estándar (Editable)',
     },
     brasas_nocturnas: {
+      topEnabled: false,
+      topBg: '#121319',
+      topText: '#f4f4f5',
       bg: '#09090d',
       text: '#f4f4f5',
+      border: '#27272a',
+      subEnabled: true,
       subBg: '#0f1016',
       subText: '#d4d4d8',
+      subBorder: '#27272a',
+      drawerBg: '#09090d',
+      drawerText: '#f4f4f5',
       label: 'Brasas Nocturnas (Editable)',
     },
     atelier_botanico: {
+      topEnabled: true,
+      topBg: '#234B36',
+      topText: '#F8F5EE',
       bg: '#F8F5EE',
       text: '#1F241F',
-      subBg: '#234B36',
-      subText: '#F8F5EE',
+      border: '#DDD5C7',
+      subEnabled: false,
+      subBg: '#EFE9DC',
+      subText: '#1F241F',
+      subBorder: '#DDD5C7',
+      drawerBg: '#F8F5EE',
+      drawerText: '#1F241F',
       label: 'Atelier Botánico (Editable)',
     },
     costa_azul: {
+      topEnabled: false,
+      topBg: '#0F4C81',
+      topText: '#ffffff',
       bg: '#ffffff',
       text: '#0A2540',
+      border: '#DCEBFA',
+      subEnabled: true,
       subBg: '#EAF3FA',
       subText: '#0F4C81',
+      subBorder: '#DCEBFA',
+      drawerBg: '#ffffff',
+      drawerText: '#0A2540',
       label: 'Costa Azul (Editable)',
     },
     colmena_dorada: {
+      topEnabled: true,
+      topBg: '#2C1D0E',
+      topText: '#FBF7EE',
       bg: '#FBF7EE',
       text: '#2C1D0E',
-      subBg: '#2C1D0E',
-      subText: '#FBF7EE',
+      border: '#E8D8BA',
+      subEnabled: false,
+      subBg: '#F5EBDA',
+      subText: '#2C1D0E',
+      subBorder: '#E8D8BA',
+      drawerBg: '#FBF7EE',
+      drawerText: '#2C1D0E',
       label: 'Colmena Dorada (Editable)',
     },
     tostaduria_noir: {
+      topEnabled: false,
+      topBg: '#1B1512',
+      topText: '#E6D5C3',
       bg: '#120E0C',
       text: '#E6D5C3',
+      border: '#2E241E',
+      subEnabled: true,
       subBg: '#1B1512',
       subText: '#E6D5C3',
+      subBorder: '#2E241E',
+      drawerBg: '#120E0C',
+      drawerText: '#E6D5C3',
       label: 'Tostaduría Noir (Editable)',
     },
     hut_crimson: {
+      topEnabled: false,
+      topBg: '#991b1b',
+      topText: '#ffffff',
       bg: '#C8102E',
       text: '#ffffff',
+      border: '#a10d24',
+      subEnabled: true,
       subBg: '#ffffff',
       subText: '#27272a',
+      subBorder: '#e4e4e7',
+      drawerBg: '#18181b',
+      drawerText: '#ffffff',
       label: 'Hut Carmesí (Editable)',
     },
     papa_fresh: {
+      topEnabled: false,
+      topBg: '#15803d',
+      topText: '#ffffff',
       bg: '#ffffff',
       text: '#14532d',
+      border: '#dcfce7',
+      subEnabled: true,
       subBg: '#15803d',
       subText: '#ffffff',
+      subBorder: '#166534',
+      drawerBg: '#ffffff',
+      drawerText: '#14532d',
       label: 'Papa Fresh (Editable)',
     },
     flame_grill: {
+      topEnabled: false,
+      topBg: '#502314',
+      topText: '#F5EBDC',
       bg: '#D62300',
       text: '#ffffff',
+      border: '#b91c1c',
+      subEnabled: true,
       subBg: '#F5EBDC',
       subText: '#502314',
+      subBorder: '#e7d5bc',
+      drawerBg: '#502314',
+      drawerText: '#F5EBDC',
       label: 'Flame Grill (Editable)',
     },
     electric_blue: {
+      topEnabled: false,
+      topBg: '#004e73',
+      topText: '#ffffff',
       bg: '#006491',
       text: '#ffffff',
+      border: '#004e73',
+      subEnabled: true,
       subBg: '#ffffff',
       subText: '#0f172a',
+      subBorder: '#e2e8f0',
+      drawerBg: '#004e73',
+      drawerText: '#ffffff',
       label: 'Electric Blue (Editable)',
     },
   };
 
   const p = paletteMap[variant] || paletteMap.default;
-  baseTemplate.id = uid('hdr');
+  baseTemplate.id = overrideId || uid('hdr');
   baseTemplate.name = customName?.trim() || p.label;
   baseTemplate.description = `Convertida desde el diseño preset "${variant}".`;
+
+  baseTemplate.rows.top.enabled = p.topEnabled;
+  baseTemplate.rows.top.bgColor = config?.subBarBgColor && p.topEnabled ? config.subBarBgColor : p.topBg;
+  baseTemplate.rows.top.textColor = config?.subBarTextColor && p.topEnabled ? config.subBarTextColor : p.topText;
+  baseTemplate.rows.top.borderColor = p.border;
+
   baseTemplate.rows.main.bgColor = config?.bgColor || p.bg;
   baseTemplate.rows.main.textColor = config?.textColor || p.text;
-  baseTemplate.rows.sub.bgColor = config?.subBarBgColor || p.subBg;
-  baseTemplate.rows.sub.textColor = config?.subBarTextColor || p.subText;
-  if (config?.showSubBar !== undefined) {
-    baseTemplate.rows.sub.enabled = config.showSubBar;
+  baseTemplate.rows.main.borderColor = p.border;
+
+  baseTemplate.rows.sub.enabled =
+    config?.showSubBar !== undefined ? config.showSubBar : p.subEnabled;
+  baseTemplate.rows.sub.bgColor = config?.subBarBgColor && !p.topEnabled ? config.subBarBgColor : p.subBg;
+  baseTemplate.rows.sub.textColor = config?.subBarTextColor && !p.topEnabled ? config.subBarTextColor : p.subText;
+  baseTemplate.rows.sub.borderColor = p.subBorder;
+
+  if (baseTemplate.mobileDrawer) {
+    baseTemplate.mobileDrawer.bgColor = p.drawerBg;
+    baseTemplate.mobileDrawer.textColor = p.drawerText;
   }
+
   baseTemplate.createdAt = now;
   baseTemplate.updatedAt = now;
 

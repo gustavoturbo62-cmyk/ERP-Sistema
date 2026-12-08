@@ -91,6 +91,7 @@ const KH_PUBLIC_WRITE_KEYS = [
 
 const KH_SETTINGS_KEY = 'gastro_erp_settings_v3';
 const KH_RBAC_KEY = 'gastro_erp_rbac_v3';
+const KH_SESSION_COOKIE = 'kh_erp_session';
 const KH_TOKEN_TTL = 60 * 60 * 24 * 7; // 7 días
 
 function kvInit(PDO $pdo): void {
@@ -243,6 +244,14 @@ function sanitizeSettingsForPublic(string $json): string {
                 $data['companyInfo']['facturaloConfig']['token']
             );
         }
+    }
+    if (isset($data['customization']) && is_array($data['customization']) && isset($data['customization']['securityConfig']) && is_array($data['customization']['securityConfig'])) {
+        // Nunca exponer la ruta personalizada del panel ERP ni el subdominio interno a visitantes anónimos
+        unset(
+            $data['customization']['securityConfig']['adminPath'],
+            $data['customization']['securityConfig']['adminSubdomain'],
+            $data['customization']['securityConfig']['cloudflareAccessTeamDomain']
+        );
     }
     $data['__public'] = true;
     return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -446,7 +455,48 @@ function createToken(string $userId, string $name, string $roleId = 'role-admin'
     return ['token' => $payload . '.' . $sig, 'expires' => $exp];
 }
 
+function isHttpsRequest(): bool {
+    if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+        return true;
+    }
+    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
+        return true;
+    }
+    if (!empty($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) {
+        return true;
+    }
+    return false;
+}
+
+function setErpSessionCookie(string $token, int $expires): void {
+    $isSecure = isHttpsRequest();
+    setcookie(KH_SESSION_COOKIE, $token, [
+        'expires'  => $expires,
+        'path'     => '/',
+        'secure'   => $isSecure,
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ]);
+}
+
+function clearErpSessionCookie(): void {
+    $isSecure = isHttpsRequest();
+    setcookie(KH_SESSION_COOKIE, '', [
+        'expires'  => time() - 3600,
+        'path'     => '/',
+        'secure'   => $isSecure,
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ]);
+}
+
 function requestToken(): string {
+    if (!empty($_COOKIE[KH_SESSION_COOKIE]) && is_string($_COOKIE[KH_SESSION_COOKIE])) {
+        $cookieTok = trim($_COOKIE[KH_SESSION_COOKIE]);
+        if ($cookieTok !== '') {
+            return $cookieTok;
+        }
+    }
     if (!empty($_SERVER['HTTP_X_ERP_TOKEN'])) {
         return trim((string)$_SERVER['HTTP_X_ERP_TOKEN']);
     }
@@ -464,6 +514,131 @@ function requestToken(): string {
         }
     }
     return '';
+}
+
+function khNormalizeAdminPath(string $raw): string {
+    $trimmed = strtolower(trim($raw));
+    $trimmed = preg_replace('/[^a-z0-9\/_-]/', '', $trimmed) ?? '';
+    $trimmed = '/' . trim($trimmed, '/');
+    if ($trimmed === '/' || strlen($trimmed) < 2) {
+        return '/admin';
+    }
+    $reserved = ['/api', '/assets', '/producto', '/p', '/trabaja', '/reservas', '/pagar', '/kiosk', '/inbox', '/install', '/webview', '/realtime', '/uploads'];
+    foreach ($reserved as $prefix) {
+        if ($trimmed === $prefix || strpos($trimmed, $prefix . '/') === 0) {
+            return '/admin';
+        }
+    }
+    return $trimmed;
+}
+
+function khGetSecurityConfig(PDO $pdo): array {
+    $defaults = [
+        'adminPath'                  => '/admin',
+        'blockDefaultAdminPath'      => false,
+        'adminSubdomain'             => '',
+        'restrictAdminToSubdomain'   => false,
+        'requireAdminTotp'           => false,
+        'loginMaxAttempts'           => 5,
+        'loginLockoutMinutes'        => 15,
+        'cloudflareAccessEnabled'    => false,
+        'cloudflareAccessTeamDomain' => '',
+    ];
+
+    // Permitir sobrescritura vía variable de entorno ADMIN_PATH si se definió en el servidor
+    $envAdminPath = getenv('ERP_ADMIN_PATH');
+    if (is_string($envAdminPath) && trim($envAdminPath) !== '') {
+        $defaults['adminPath'] = khNormalizeAdminPath($envAdminPath);
+    }
+
+    try {
+        $raw = kvGet($pdo, KH_SETTINGS_KEY);
+        if ($raw !== null) {
+            $parsed = json_decode($raw, true);
+            $sec = is_array($parsed) && isset($parsed['customization']['securityConfig']) && is_array($parsed['customization']['securityConfig'])
+                ? $parsed['customization']['securityConfig']
+                : [];
+            if (!empty($sec['adminPath']) && is_string($sec['adminPath'])) {
+                $defaults['adminPath'] = khNormalizeAdminPath($sec['adminPath']);
+            }
+            if (isset($sec['blockDefaultAdminPath'])) {
+                $defaults['blockDefaultAdminPath'] = (bool)$sec['blockDefaultAdminPath'];
+            }
+            if (isset($sec['adminSubdomain']) && is_string($sec['adminSubdomain'])) {
+                $defaults['adminSubdomain'] = strtolower(trim(preg_replace('/^https?:\/\//i', '', $sec['adminSubdomain'])));
+                $defaults['adminSubdomain'] = rtrim($defaults['adminSubdomain'], '/');
+            }
+            if (isset($sec['restrictAdminToSubdomain'])) {
+                $defaults['restrictAdminToSubdomain'] = (bool)$sec['restrictAdminToSubdomain'];
+            }
+            if (isset($sec['requireAdminTotp'])) {
+                $defaults['requireAdminTotp'] = (bool)$sec['requireAdminTotp'];
+            }
+            if (isset($sec['loginMaxAttempts']) && is_numeric($sec['loginMaxAttempts'])) {
+                $defaults['loginMaxAttempts'] = max(3, min(20, (int)$sec['loginMaxAttempts']));
+            }
+            if (isset($sec['loginLockoutMinutes']) && is_numeric($sec['loginLockoutMinutes'])) {
+                $defaults['loginLockoutMinutes'] = max(1, min(120, (int)$sec['loginLockoutMinutes']));
+            }
+            if (isset($sec['cloudflareAccessEnabled'])) {
+                $defaults['cloudflareAccessEnabled'] = (bool)$sec['cloudflareAccessEnabled'];
+            }
+            if (isset($sec['cloudflareAccessTeamDomain']) && is_string($sec['cloudflareAccessTeamDomain'])) {
+                $defaults['cloudflareAccessTeamDomain'] = strtolower(trim($sec['cloudflareAccessTeamDomain']));
+            }
+        }
+    } catch (Throwable $e) {
+        // Usar defaults seguros si la tabla aún no está lista
+    }
+
+    return $defaults;
+}
+
+/** Decodifica Base32 RFC 4648 para verificación TOTP en servidor. */
+function khBase32Decode(string $secret): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $cleaned = strtoupper(preg_replace('/[^A-Z2-7]/i', '', $secret) ?? '');
+    if ($cleaned === '') return '';
+    $bits = '';
+    $len = strlen($cleaned);
+    for ($i = 0; $i < $len; $i++) {
+        $idx = strpos($alphabet, $cleaned[$i]);
+        if ($idx === false) continue;
+        $bits .= str_pad(decbin($idx), 5, '0', STR_PAD_LEFT);
+    }
+    $bytes = '';
+    $bitLen = strlen($bits);
+    for ($i = 0; $i + 8 <= $bitLen; $i += 8) {
+        $bytes .= chr(bindec(substr($bits, $i, 8)));
+    }
+    return $bytes;
+}
+
+/** Verifica código TOTP RFC 6238 (6 dígitos, 30s) con ventana de tolerancia +-1 paso. */
+function khVerifyTotpCode(string $base32Secret, string $code, int $window = 1, int $stepSeconds = 30, int $digits = 6): bool {
+    $cleanCode = preg_replace('/\D/', '', $code) ?? '';
+    if (strlen($cleanCode) !== $digits) return false;
+    $key = khBase32Decode($base32Secret);
+    if ($key === '') return false;
+
+    $currentStep = (int)floor(time() / $stepSeconds);
+    for ($offset = -$window; $offset <= $window; $offset++) {
+        $counter = $currentStep + $offset;
+        if ($counter < 0) continue;
+        $binCounter = pack('N*', 0) . pack('N*', $counter);
+        $hash = hash_hmac('sha1', $binCounter, $key, true);
+        $pos = ord($hash[19]) & 0x0f;
+        $binary =
+            ((ord($hash[$pos]) & 0x7f) << 24) |
+            ((ord($hash[$pos + 1]) & 0xff) << 16) |
+            ((ord($hash[$pos + 2]) & 0xff) << 8) |
+            (ord($hash[$pos + 3]) & 0xff);
+        $otp = str_pad((string)($binary % (10 ** $digits)), $digits, '0', STR_PAD_LEFT);
+        if (hash_equals($otp, $cleanCode)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** Devuelve el payload del token si es válido; null si no. */

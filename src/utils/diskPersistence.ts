@@ -7,6 +7,7 @@ import {
   saveOfflineSnapshot,
 } from './offlineQueue';
 import { isInboxAppMode, isNativeCapacitor } from './serverUrl';
+import { matchesConfiguredAdminLocation } from './adminRoute';
 
 export type RealtimeConnectionMode = 'sse' | 'polling' | 'connecting' | 'offline';
 export interface RealtimeStatusSnapshot {
@@ -194,7 +195,7 @@ let onServerAuthenticated: (() => void) | null = null;
 function isErpAdminSurface(): boolean {
   if (typeof window === 'undefined') return false;
   if (isInboxAppMode() || isNativeCapacitor()) return true;
-  if (window.location.pathname.startsWith('/admin')) return true;
+  if (matchesConfiguredAdminLocation()) return true;
   try {
     const mod = localStorage.getItem('kh_active_main_module');
     return Boolean(mod && mod !== 'storefront');
@@ -203,8 +204,75 @@ function isErpAdminSurface(): boolean {
   }
 }
 
+export interface ServerSessionCheckResult {
+  reachable: boolean;
+  authenticated: boolean;
+  viaCookie: boolean;
+  expires: number | null;
+  cloudflareAccessEmail: string | null;
+  user: { id: string; name: string; roleId: string } | null;
+}
+
+/** Verifica con el backend si la cookie HttpOnly (o token) sigue vigente. */
+export async function checkServerSession(): Promise<ServerSessionCheckResult> {
+  try {
+    const res = await fetch('/api/auth.php', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'include',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) {
+      return {
+        reachable: false,
+        authenticated: false,
+        viaCookie: false,
+        expires: null,
+        cloudflareAccessEmail: null,
+        user: null,
+      };
+    }
+    const body = await res.json();
+    return {
+      reachable: true,
+      authenticated: Boolean(body?.authenticated),
+      viaCookie: Boolean(body?.viaCookie),
+      expires: typeof body?.expires === 'number' ? body.expires : null,
+      cloudflareAccessEmail:
+        typeof body?.cloudflareAccessEmail === 'string' ? body.cloudflareAccessEmail : null,
+      user: body?.user && typeof body.user === 'object' ? body.user : null,
+    };
+  } catch {
+    return {
+      reachable: false,
+      authenticated: false,
+      viaCookie: false,
+      expires: null,
+      cloudflareAccessEmail: null,
+      user: null,
+    };
+  }
+}
+
+/** Revoca la cookie HttpOnly en servidor y limpia el token local. */
+export async function logoutServerSession(): Promise<void> {
+  clearServerToken();
+  try {
+    await fetch('/api/auth.php', {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+  } catch {
+    // ignore network error on logout
+  }
+}
+
 /** Se llama tras un inicio de sesión correcto para habilitar la escritura protegida en el servidor. */
-export async function authenticateServer(pin: string, force = false): Promise<boolean> {
+export async function authenticateServer(
+  pin: string,
+  force = false,
+  totpCode?: string
+): Promise<boolean> {
   const cleanPin = (pin || '').replace(/\D/g, '');
   if (![4, 6, 8].includes(cleanPin.length)) return false;
   if (Date.now() < authBackoffUntil) return false;
@@ -215,10 +283,15 @@ export async function authenticateServer(pin: string, force = false): Promise<bo
 
   authInFlight = (async () => {
     try {
+      const payload: Record<string, string> = { pin: cleanPin };
+      if (totpCode && totpCode.replace(/\D/g, '').length === 6) {
+        payload.totpCode = totpCode.replace(/\D/g, '');
+      }
       const res = await fetch('/api/auth.php', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: cleanPin }),
+        body: JSON.stringify(payload),
       });
       if (res.status === 429) {
         const retryAfter = parseInt(res.headers.get('Retry-After') || '60', 10);
@@ -237,7 +310,9 @@ export async function authenticateServer(pin: string, force = false): Promise<bo
       }
       const body = await res.json();
       if (!body.success || !body.token) {
-        rejectedPins.add(cleanPin);
+        if (!body.requiresTotp) {
+          rejectedPins.add(cleanPin);
+        }
         return false;
       }
       authBackoffUntil = 0;
@@ -255,46 +330,104 @@ export async function authenticateServer(pin: string, force = false): Promise<bo
   return authInFlight;
 }
 
-/**
- * Autentica contra /api/auth.php e hidrata sincrónicamente las claves protegidas del servidor
- * (incluyendo `users`, `rbac`, `hr`) para permitir login en cualquier dispositivo nuevo.
- */
-export async function authenticateAndHydrateServer(pin: string): Promise<{
+export interface ServerAuthHydrationResult {
   ok: boolean;
+  reachable?: boolean;
+  requiresTotp?: boolean;
+  lockedOut?: boolean;
+  retryAfterSeconds?: number;
+  remainingAttempts?: number;
+  error?: string;
+  viaCookie?: boolean;
   user?: { id: string; name: string; roleId: string };
-}> {
+}
+
+/**
+ * Autentica contra /api/auth.php (con validación 2FA TOTP en servidor si aplica y emisión de cookie HttpOnly)
+ * e hidrata sincrónicamente las claves protegidas del servidor (`users`, `rbac`, `hr`).
+ */
+export async function authenticateAndHydrateServer(
+  pin: string,
+  totpCode?: string
+): Promise<ServerAuthHydrationResult> {
   const cleanPin = (pin || '').replace(/\D/g, '');
-  if (![4, 6, 8].includes(cleanPin.length)) return { ok: false };
-  if (Date.now() < authBackoffUntil) return { ok: false };
+  if (![4, 6, 8].includes(cleanPin.length)) return { ok: false, reachable: false };
+  if (Date.now() < authBackoffUntil) {
+    const remainingSec = Math.max(1, Math.ceil((authBackoffUntil - Date.now()) / 1000));
+    return {
+      ok: false,
+      reachable: true,
+      lockedOut: true,
+      retryAfterSeconds: remainingSec,
+      error: `Acceso bloqueado temporalmente. Intenta en ${Math.ceil(remainingSec / 60)} min.`,
+    };
+  }
 
   try {
+    const payload: Record<string, string> = { pin: cleanPin };
+    if (totpCode && totpCode.replace(/\D/g, '').length === 6) {
+      payload.totpCode = totpCode.replace(/\D/g, '');
+    }
     const res = await fetch('/api/auth.php', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: cleanPin }),
+      body: JSON.stringify(payload),
     });
+    const isJson = (res.headers.get('content-type') || '').includes('json');
     if (res.status === 429) {
-      const retryAfter = parseInt(res.headers.get('Retry-After') || '60', 10);
+      const body429 = isJson ? await res.json().catch(() => ({})) : {};
+      const retryAfter = parseInt(
+        String(body429?.retryAfterSeconds || res.headers.get('Retry-After') || '60'),
+        10
+      );
       const waitSec = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60;
       authBackoffUntil = Date.now() + waitSec * 1000;
-      return { ok: false };
+      return {
+        ok: false,
+        reachable: true,
+        lockedOut: true,
+        retryAfterSeconds: waitSec,
+        remainingAttempts: 0,
+        error:
+          typeof body429?.error === 'string'
+            ? body429.error
+            : `Demasiados intentos fallidos. Intenta en ${Math.ceil(waitSec / 60)} min.`,
+      };
     }
-    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) {
-      if (res.status === 401) rejectedPins.add(cleanPin);
-      return { ok: false };
+    if (!isJson) {
+      return { ok: false, reachable: false };
     }
     const body = await res.json();
-    if (!body?.success || !body?.token) {
-      rejectedPins.add(cleanPin);
-      return { ok: false };
+    if (body?.requiresTotp) {
+      return {
+        ok: false,
+        reachable: true,
+        requiresTotp: true,
+        remainingAttempts:
+          typeof body.remainingAttempts === 'number' ? body.remainingAttempts : undefined,
+        error: typeof body.error === 'string' ? body.error : undefined,
+        user: body.user,
+      };
+    }
+    if (!res.ok || !body?.success || !body?.token) {
+      if (res.status === 401) rejectedPins.add(cleanPin);
+      return {
+        ok: false,
+        reachable: true,
+        remainingAttempts:
+          typeof body?.remainingAttempts === 'number' ? body.remainingAttempts : undefined,
+        error: typeof body?.error === 'string' ? body.error : 'Credencial no autorizada.',
+      };
     }
     authBackoffUntil = 0;
     rejectedPins.delete(cleanPin);
     localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: body.token, expires: body.expires }));
 
-    // Hidratar inmediatamente claves protegidas desde /api/storage con el nuevo token
+    // Hidratar inmediatamente claves protegidas desde /api/storage con cookie HttpOnly + token
     const storageRes = await fetch('/api/storage', {
       cache: 'no-store',
+      credentials: 'include',
       headers: { 'x-erp-token': body.token },
     });
     if (storageRes.ok && (storageRes.headers.get('content-type') || '').includes('json')) {
@@ -309,9 +442,9 @@ export async function authenticateAndHydrateServer(pin: string): Promise<{
       initialReconcileCompleted = true;
     }
 
-    return { ok: true, user: body.user };
+    return { ok: true, reachable: true, viaCookie: Boolean(body.viaCookie), user: body.user };
   } catch {
-    return { ok: false };
+    return { ok: false, reachable: false };
   }
 }
 
@@ -717,6 +850,7 @@ function enqueueServerSync(
             }
             return fetch(`/api/storage/${encodeURIComponent(key)}`, {
               method: 'POST',
+              credentials: 'include',
               headers: {
                 'Content-Type': 'application/json',
                 'x-client-id': CLIENT_ID,
@@ -841,6 +975,7 @@ function enqueueServerSync(
         } else {
           const res = await fetch(`/api/storage/${encodeURIComponent(key)}`, {
             method: 'DELETE',
+            credentials: 'include',
             headers: {
               'x-client-id': CLIENT_ID,
               ...getAuthHeaders(),
@@ -1052,6 +1187,7 @@ export async function forcePersistKeyToServer(
         const doPost = (includeAuth: boolean) =>
           fetch(`/api/storage/${encodeURIComponent(key)}`, {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
               'x-client-id': CLIENT_ID,
@@ -1221,7 +1357,11 @@ export async function initDiskPersistence(): Promise<void> {
     const fetchStartedAt = Date.now();
     try {
       const url = lastHash ? `/api/storage?h=${encodeURIComponent(lastHash)}` : '/api/storage';
-      const res = await fetch(url, { cache: 'no-store', headers: getAuthHeaders() });
+      const res = await fetch(url, {
+        cache: 'no-store',
+        credentials: 'include',
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) {
         publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
         return false;
@@ -1298,6 +1438,7 @@ export async function initDiskPersistence(): Promise<void> {
     try {
       const res = await fetch(`/api/storage/${encodeURIComponent(key)}?t=${Date.now()}`, {
         cache: 'no-store',
+        credentials: 'include',
         headers: getAuthHeaders(),
       });
       if (!res.ok) {
@@ -1342,7 +1483,11 @@ export async function initDiskPersistence(): Promise<void> {
             }
           }
         }
-        const res = await fetch('/api/storage', { cache: 'no-store', headers: getAuthHeaders() });
+        const res = await fetch('/api/storage', {
+          cache: 'no-store',
+          credentials: 'include',
+          headers: getAuthHeaders(),
+        });
         const onServer: Record<string, string> =
           res.ok && (res.headers.get('content-type') || '').includes('json') ? await res.json() : {};
         if (onServer[SETTINGS_KEY] === undefined) {

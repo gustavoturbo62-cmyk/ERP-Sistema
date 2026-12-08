@@ -152,8 +152,30 @@ function resolvePhpTokenSecret() {
   return '';
 }
 
+function extractCookieValue(req, cookieName) {
+  const rawCookie = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
+  if (!rawCookie) return '';
+  const parts = rawCookie.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === cookieName) {
+      try {
+        return decodeURIComponent(part.slice(eqIdx + 1).trim());
+      } catch {
+        return part.slice(eqIdx + 1).trim();
+      }
+    }
+  }
+  return '';
+}
+
 function verifyErpStaffToken(req) {
-  const providedToken = String(req.headers['x-erp-token'] || req.headers['authorization'] || '')
+  const cookieToken = extractCookieValue(req, 'kh_erp_session');
+  const providedToken = String(
+    cookieToken || req.headers['x-erp-token'] || req.headers['authorization'] || ''
+  )
     .replace(/^Bearer\s+/i, '')
     .trim();
   if (!providedToken) return false;
@@ -225,6 +247,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', corsOrigin);
     if (corsOrigin !== '*') {
       res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Client-Id, X-ERP-Token');

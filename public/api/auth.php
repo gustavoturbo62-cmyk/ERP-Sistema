@@ -1,110 +1,239 @@
 <?php
 /**
- * Inicio de sesión de personal ERP para sincronización autenticada con el servidor.
- *   POST /api/auth.php  {"pin":"12345678"}  ->  {success, token, expires, user}
- * El PIN se valida contra los colaboradores guardados en kv_storage, tabla MySQL `users`
- * o contra el PIN de administración de rescate/bootstrap (ADMIN_BOOTSTRAP_PIN en config.local.php)
- * únicamente mientras no existan usuarios configurados.
+ * Autenticación real en servidor para personal ERP (sesión en cookie HttpOnly; Secure; SameSite=Strict).
+ *
+ * Rutas soportadas:
+ *   GET    /api/auth.php                           -> Verifica sesión activa (cookie HttpOnly / X-ERP-Token)
+ *   GET    /api/auth.php?action=check-route&path=  -> Verifica si una ruta/host coincide con el acceso ERP sin exponer la ruta configurada
+ *   POST   /api/auth.php  {"pin","totpCode"?}      -> Valida credencial + 2FA TOTP (si aplica) y emite cookie HttpOnly
+ *   POST   /api/auth.php  {"action":"logout"}      -> Cierra sesión y revoca cookie HttpOnly
+ *   DELETE /api/auth.php                           -> Cierra sesión y revoca cookie HttpOnly
  */
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/storage-lib.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('X-Robots-Tag: noindex, nofollow');
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// --- Cierre de sesión (DELETE) ---
+if ($method === 'DELETE') {
+    clearErpSessionCookie();
+    sendResponse(['success' => true, 'loggedOut' => true]);
+}
+
+$pdo = getDbConnection();
+kvInit($pdo);
+$securityConfig = khGetSecurityConfig($pdo);
+
+// --- Consultas GET (verificación de ruta o estado de sesión) ---
+if ($method === 'GET') {
+    $action = isset($_GET['action']) ? trim((string)$_GET['action']) : '';
+
+    if ($action === 'check-route') {
+        $candidatePath = isset($_GET['path']) ? (string)$_GET['path'] : '/';
+        $candidatePath = strtolower(trim($candidatePath));
+        $candidatePath = '/' . ltrim($candidatePath, '/');
+        $candidatePathNoSlash = rtrim($candidatePath, '/') ?: '/';
+
+        $candidateHost = isset($_GET['host']) && trim((string)$_GET['host']) !== ''
+            ? strtolower(trim((string)$_GET['host']))
+            : strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+        $candidateHost = preg_replace('/:\d+$/', '', $candidateHost) ?? $candidateHost;
+
+        $configuredPath = $securityConfig['adminPath']; // ej. /admin o /khalessi-ops
+        $configuredSubdomain = $securityConfig['adminSubdomain']; // ej. erp.tudominio.com
+        $blockDefaultAdmin = (bool)$securityConfig['blockDefaultAdminPath'];
+        $restrictToSubdomain = (bool)$securityConfig['restrictAdminToSubdomain'] && $configuredSubdomain !== '';
+
+        $isAdminSubdomain = $configuredSubdomain !== '' && strcasecmp($candidateHost, $configuredSubdomain) === 0;
+        $matchesConfiguredPath =
+            $candidatePathNoSlash === $configuredPath ||
+            strpos($candidatePathNoSlash, $configuredPath . '/') === 0;
+        $matchesDefaultAdmin =
+            $candidatePathNoSlash === '/admin' ||
+            strpos($candidatePathNoSlash, '/admin/') === 0;
+
+        $isAdminRoute = false;
+        if ($isAdminSubdomain) {
+            $isAdminRoute = true;
+        } elseif (!$restrictToSubdomain) {
+            if ($matchesConfiguredPath) {
+                $isAdminRoute = true;
+            } elseif ($matchesDefaultAdmin && !$blockDefaultAdmin) {
+                $isAdminRoute = true;
+            }
+        }
+
+        sendResponse([
+            'success'                  => true,
+            'isAdminRoute'             => $isAdminRoute,
+            'isAdminSubdomain'         => $isAdminSubdomain,
+            'restrictAdminToSubdomain' => $restrictToSubdomain,
+            'requireAdminTotp'         => (bool)$securityConfig['requireAdminTotp'],
+            'cloudflareAccessEnabled'  => (bool)$securityConfig['cloudflareAccessEnabled'],
+        ]);
+    }
+
+    // Verificación de sesión actual (cookie HttpOnly o header X-ERP-Token)
+    $token = requestToken();
+    $payload = $token !== '' ? verifyToken($token) : null;
+    $viaCookie = !empty($_COOKIE[KH_SESSION_COOKIE]);
+    $cfEmail = !empty($_SERVER['HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL'])
+        ? trim((string)$_SERVER['HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL'])
+        : null;
+
+    if ($payload === null) {
+        if ($viaCookie) {
+            clearErpSessionCookie();
+        }
+        sendResponse([
+            'success'               => true,
+            'authenticated'         => false,
+            'user'                  => null,
+            'expires'               => null,
+            'viaCookie'             => false,
+            'cloudflareAccessEmail' => $cfEmail,
+        ]);
+    }
+
+    sendResponse([
+        'success'               => true,
+        'authenticated'         => true,
+        'user'                  => [
+            'id'     => (string)($payload['uid'] ?? ''),
+            'name'   => (string)($payload['name'] ?? 'Colaborador'),
+            'roleId' => (string)($payload['roleId'] ?? 'role-admin'),
+        ],
+        'expires'               => (int)($payload['exp'] ?? 0),
+        'viaCookie'             => $viaCookie,
+        'cloudflareAccessEmail' => $cfEmail,
+    ]);
+}
+
+if ($method !== 'POST') {
     sendResponse(['success' => false, 'error' => 'Método no permitido'], 405);
 }
 
-// --- Rate limiting por IP contra fuerza bruta de PIN ---
-const AUTH_MAX_ATTEMPTS = 5;
-const AUTH_WINDOW_SECONDS = 300; // 5 minutos
-
-function getClientIpKey(): string {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-    return hash('sha256', (string)$ip);
+$input = json_decode(file_get_contents('php://input'), true);
+if (!is_array($input)) {
+    $input = [];
 }
 
-function getRateLimitFile(): string {
+if (($input['action'] ?? '') === 'logout') {
+    clearErpSessionCookie();
+    sendResponse(['success' => true, 'loggedOut' => true]);
+}
+
+// --- Rate limiting estricto en login (IP + credencial) ---
+$authMaxAttempts = max(3, min(20, (int)($securityConfig['loginMaxAttempts'] ?? 5)));
+$authWindowSeconds = max(60, min(7200, ((int)($securityConfig['loginLockoutMinutes'] ?? 15)) * 60));
+
+function getClientIpRaw(): string {
+    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+        return trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
+    }
+    return (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+}
+
+function getRateLimitFileForKey(string $keyHash): string {
     $dir = __DIR__ . '/.rate_limit';
     if (!is_dir($dir)) {
         @mkdir($dir, 0750, true);
     }
     if (is_dir($dir) && is_writable($dir)) {
-        return $dir . '/auth_' . getClientIpKey() . '.json';
+        return $dir . '/auth_' . $keyHash . '.json';
     }
-    return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_auth_' . getClientIpKey() . '.json';
+    return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_auth_' . $keyHash . '.json';
 }
 
-function checkRateLimit(): void {
-    $file = getRateLimitFile();
-    if (!is_file($file)) return;
+function readRecentAttempts(string $file, int $windowSeconds): array {
+    if (!is_file($file)) return [];
     $raw = @file_get_contents($file);
     $data = $raw ? json_decode($raw, true) : null;
-    if (!is_array($data)) return;
-
+    if (!is_array($data) || !isset($data['attempts']) || !is_array($data['attempts'])) return [];
     $now = time();
-    $attempts = array_values(array_filter($data['attempts'] ?? [], fn($ts) => is_int($ts) && ($now - $ts) < AUTH_WINDOW_SECONDS));
-    if (count($attempts) >= AUTH_MAX_ATTEMPTS) {
-        $oldest = min($attempts);
-        $retryAfter = max(1, AUTH_WINDOW_SECONDS - ($now - $oldest));
-        header('Retry-After: ' . $retryAfter);
-        sendResponse([
-            'success' => false,
-            'error'   => 'Demasiados intentos fallidos. Intenta nuevamente en unos minutos.',
-        ], 429);
-    }
+    return array_values(array_filter($data['attempts'], fn($ts) => is_int($ts) && ($now - $ts) < $windowSeconds));
 }
 
-function recordFailedAttempt(): void {
-    $file = getRateLimitFile();
+function checkRateLimitStrict(string $ipHash, string $credHash, int $maxAttempts, int $windowSeconds): void {
     $now = time();
-    $attempts = [];
-    if (is_file($file)) {
-        $raw = @file_get_contents($file);
-        $data = $raw ? json_decode($raw, true) : null;
-        if (is_array($data) && isset($data['attempts']) && is_array($data['attempts'])) {
-            $attempts = array_values(array_filter($data['attempts'], fn($ts) => is_int($ts) && ($now - $ts) < AUTH_WINDOW_SECONDS));
+    foreach ([$ipHash, $credHash] as $bucket) {
+        if ($bucket === '') continue;
+        $file = getRateLimitFileForKey($bucket);
+        $attempts = readRecentAttempts($file, $windowSeconds);
+        if (count($attempts) >= $maxAttempts) {
+            $oldest = min($attempts);
+            $retryAfter = max(1, $windowSeconds - ($now - $oldest));
+            $mins = max(1, (int)ceil($retryAfter / 60));
+            header('Retry-After: ' . $retryAfter);
+            sendResponse([
+                'success'           => false,
+                'lockedOut'         => true,
+                'retryAfterSeconds' => $retryAfter,
+                'remainingAttempts' => 0,
+                'error'             => "Demasiados intentos fallidos. Acceso bloqueado temporalmente por {$mins} min.",
+            ], 429);
         }
     }
-    $attempts[] = $now;
-    @file_put_contents($file, json_encode(['attempts' => $attempts]), LOCK_EX);
 }
 
-function clearRateLimit(): void {
-    $file = getRateLimitFile();
-    if (is_file($file)) {
-        @unlink($file);
+function recordFailedAttemptStrict(string $ipHash, string $credHash, int $maxAttempts, int $windowSeconds): int {
+    $now = time();
+    $maxCount = 0;
+    foreach ([$ipHash, $credHash] as $bucket) {
+        if ($bucket === '') continue;
+        $file = getRateLimitFileForKey($bucket);
+        $attempts = readRecentAttempts($file, $windowSeconds);
+        $attempts[] = $now;
+        @file_put_contents($file, json_encode(['attempts' => $attempts]), LOCK_EX);
+        if (count($attempts) > $maxCount) {
+            $maxCount = count($attempts);
+        }
+    }
+    return max(0, $maxAttempts - $maxCount);
+}
+
+function clearRateLimitStrict(string $ipHash, string $credHash): void {
+    foreach ([$ipHash, $credHash] as $bucket) {
+        if ($bucket === '') continue;
+        $file = getRateLimitFileForKey($bucket);
+        if (is_file($file)) {
+            @unlink($file);
+        }
     }
 }
 
-checkRateLimit();
+$pin = isset($input['pin']) ? preg_replace('/\D/', '', (string)$input['pin']) : '';
+$totpCode = isset($input['totpCode']) ? preg_replace('/\D/', '', (string)$input['totpCode']) : '';
 
-$pdo = getDbConnection();
-kvInit($pdo);
+$ipKeyHash = hash('sha256', 'ip:' . getClientIpRaw());
+$credKeyHash = $pin !== '' ? hash('sha256', 'cred:' . getClientIpRaw() . ':' . substr($pin, 0, 8)) : '';
 
-$input = json_decode(file_get_contents('php://input'), true);
-$pin = is_array($input) && isset($input['pin']) ? preg_replace('/\D/', '', (string)$input['pin']) : '';
+checkRateLimitStrict($ipKeyHash, $credKeyHash, $authMaxAttempts, $authWindowSeconds);
 
-function failAuth(): void {
-    recordFailedAttempt();
-    usleep(200000); // 200ms contra fuerza bruta
-    sendResponse(['success' => false, 'error' => 'Credencial no autorizada'], 401);
+function failAuthStrict(string $ipHash, string $credHash, int $maxAttempts, int $windowSeconds, string $message = 'Credencial no autorizada', array $extra = []): void {
+    $remaining = recordFailedAttemptStrict($ipHash, $credHash, $maxAttempts, $windowSeconds);
+    usleep(220000); // 220ms contra fuerza bruta
+    sendResponse(array_merge([
+        'success'           => false,
+        'error'             => $message,
+        'remainingAttempts' => $remaining,
+    ], $extra), 401);
 }
 
 if (!in_array(strlen($pin), [4, 6, 8], true)) {
-    failAuth();
+    failAuthStrict($ipKeyHash, $credKeyHash, $authMaxAttempts, $authWindowSeconds);
 }
 
 $settingsRaw = kvGet($pdo, KH_SETTINGS_KEY);
 $matched = null;
-$hasConfiguredUsers = false;
 
 if ($settingsRaw !== null) {
     $settings = json_decode($settingsRaw, true);
     $users = is_array($settings) && isset($settings['users']) && is_array($settings['users']) ? $settings['users'] : [];
-    if (count($users) > 0) {
-        $hasConfiguredUsers = true;
-    }
-
     foreach ($users as $u) {
         if (isset($u['pin']) && hash_equals(preg_replace('/\D/', '', (string)$u['pin']), $pin)) {
             $matched = $u;
@@ -141,7 +270,7 @@ if ($matched === null) {
     }
 }
 
-// Rescate maestro: ADMIN_BOOTSTRAP_PIN definido en config.local.php siempre permite acceso administrativo de respaldo
+// Rescate maestro: ADMIN_BOOTSTRAP_PIN definido en config.local.php
 if ($matched === null) {
     if (defined('ADMIN_BOOTSTRAP_PIN') && ADMIN_BOOTSTRAP_PIN !== '' && hash_equals((string)ADMIN_BOOTSTRAP_PIN, $pin)) {
         $matched = [
@@ -154,21 +283,109 @@ if ($matched === null) {
 }
 
 if ($matched === null || (isset($matched['status']) && $matched['status'] === 'suspended')) {
-    failAuth();
+    failAuthStrict($ipKeyHash, $credKeyHash, $authMaxAttempts, $authWindowSeconds);
 }
-
-clearRateLimit();
 
 $uid = (string)($matched['id'] ?? 'bootstrap');
 $uname = (string)($matched['name'] ?? 'Colaborador');
 $roleId = (string)($matched['roleId'] ?? 'role-admin');
 
+// --- Verificación 2FA (TOTP) obligatoria en servidor para roles administrativos ---
+function isAdministrativeRole(PDO $pdo, string $roleId): bool {
+    $lower = strtolower($roleId);
+    if (in_array($lower, ['role-admin', 'role-superadmin', 'admin', 'superadmin', 'role-owner'], true)) {
+        return true;
+    }
+    try {
+        $rbacRaw = kvGet($pdo, KH_RBAC_KEY);
+        if ($rbacRaw !== null) {
+            $roles = json_decode($rbacRaw, true);
+            if (is_array($roles)) {
+                foreach ($roles as $r) {
+                    if (is_array($r) && (string)($r['id'] ?? '') === $roleId) {
+                        $perms = is_array($r['permissions'] ?? null) ? $r['permissions'] : [];
+                        if (in_array('settings:manage', $perms, true) || in_array('settings:roles', $perms, true)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        // ignore
+    }
+    return false;
+}
+
+if (!empty($securityConfig['requireAdminTotp']) && isAdministrativeRole($pdo, $roleId)) {
+    $validSecrets = [];
+    $hrRaw = kvGet($pdo, 'gastro_erp_hr_v1');
+    if ($hrRaw !== null) {
+        $hrData = json_decode($hrRaw, true);
+        if (is_array($hrData)) {
+            $profiles = is_array($hrData['profiles'] ?? null) ? $hrData['profiles'] : [];
+            foreach ($profiles as $prof) {
+                if (is_array($prof) && (string)($prof['userId'] ?? '') === $uid) {
+                    if (!empty($prof['totpEnabled']) && !empty($prof['personalTotpSecret'])) {
+                        $validSecrets[] = (string)$prof['personalTotpSecret'];
+                    }
+                    break;
+                }
+            }
+            $hrSettings = is_array($hrData['settings'] ?? null) ? $hrData['settings'] : [];
+            if (!empty($hrSettings['allowMasterTotpUnlock']) && !empty($hrSettings['masterTotpSecret'])) {
+                $validSecrets[] = (string)$hrSettings['masterTotpSecret'];
+            }
+        }
+    }
+
+    // Solo exigir TOTP si existe al menos una llave TOTP configurada en servidor (evita bloqueo total en bootstrap inicial)
+    if (count($validSecrets) > 0) {
+        if ($totpCode === '') {
+            sendResponse([
+                'success'      => false,
+                'requiresTotp' => true,
+                'message'      => 'Se requiere verificación 2FA (Google Authenticator) para roles administrativos.',
+                'user'         => [
+                    'id'     => $uid,
+                    'name'   => $uname,
+                    'roleId' => $roleId,
+                ],
+            ], 200);
+        }
+
+        $totpValid = false;
+        foreach ($validSecrets as $sec) {
+            if (khVerifyTotpCode($sec, $totpCode, 1)) {
+                $totpValid = true;
+                break;
+            }
+        }
+
+        if (!$totpValid) {
+            failAuthStrict(
+                $ipKeyHash,
+                $credKeyHash,
+                $authMaxAttempts,
+                $authWindowSeconds,
+                'Código 2FA (Google Authenticator) inválido o expirado.',
+                ['requiresTotp' => true]
+            );
+        }
+    }
+}
+
+clearRateLimitStrict($ipKeyHash, $credKeyHash);
+
 $t = createToken($uid, $uname, $roleId);
+setErpSessionCookie($t['token'], $t['expires']);
+
 sendResponse([
-    'success' => true,
-    'token'   => $t['token'],
-    'expires' => $t['expires'],
-    'user'    => [
+    'success'   => true,
+    'token'     => $t['token'],
+    'expires'   => $t['expires'],
+    'viaCookie' => true,
+    'user'      => [
         'id'     => $uid,
         'name'   => $uname,
         'roleId' => $roleId,

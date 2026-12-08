@@ -1882,6 +1882,7 @@ interface StoreBuilderContextType {
     source?: StoreHeaderSource,
     customHeaderId?: string
   ) => StoreHeaderTemplate | null;
+  openActiveThemeHeaderEditor: () => void;
 
   // Footer Builder Library (Global + Per-Theme/Page Override)
   footerTemplates: StoreFooterTemplate[];
@@ -1933,6 +1934,7 @@ interface StoreBuilderContextType {
     source?: StoreFooterSource,
     customFooterId?: string
   ) => StoreFooterTemplate | null;
+  openActiveThemeFooterEditor: () => void;
   applyHeaderToActiveTemplate: (headerId: string) => void;
   applyFooterToActiveTemplate: (footerId: string) => void;
   saveBuilderNow: () => Promise<{ ok: boolean; syncedToServer: boolean; reason?: string }>;
@@ -2433,6 +2435,33 @@ export const StoreBuilderProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return created;
   };
 
+  const openActiveThemeHeaderEditor = () => {
+    const effective = resolveEffectiveHeader(
+      activeTemplate.headerSource,
+      activeTemplate.customHeaderId
+    );
+    if (effective) {
+      setActiveEditingHeaderId(effective.id);
+      return;
+    }
+    // Tema en modo preset nativo: abrir/crear su cabecera editable con la paleta exacta del tema
+    const themeDraftId = `hdr-theme-${activeTemplate.id}`;
+    const existingDraft = headerTemplates.find(h => h.id === themeDraftId);
+    if (existingDraft) {
+      setActiveEditingHeaderId(existingDraft.id);
+      return;
+    }
+    const variant: StoreHeaderVariant = activeTemplate.headerVariant || 'default';
+    const created = convertPresetToHeaderTemplate(
+      variant,
+      activeTemplate.headerConfig,
+      `${activeTemplate.name} · Cabecera`,
+      themeDraftId
+    );
+    setHeaderTemplates(prev => [created, ...prev]);
+    setActiveEditingHeaderId(created.id);
+  };
+
   const duplicateHeaderTemplate = (headerId: string): StoreHeaderTemplate | null => {
     const source = headerTemplates.find(h => h.id === headerId);
     if (!source) return null;
@@ -2808,6 +2837,33 @@ export const StoreBuilderProvider: React.FC<{ children: React.ReactNode }> = ({ 
       'success'
     );
     return created;
+  };
+
+  const openActiveThemeFooterEditor = () => {
+    const effective = resolveEffectiveFooter(
+      activeTemplate.footerSource,
+      activeTemplate.customFooterId
+    );
+    if (effective) {
+      setActiveEditingFooterId(effective.id);
+      return;
+    }
+    // Tema en modo preset nativo: abrir/crear su footer editable con la paleta exacta del tema
+    const themeDraftId = `ftr-theme-${activeTemplate.id}`;
+    const existingDraft = footerTemplates.find(f => f.id === themeDraftId);
+    if (existingDraft) {
+      setActiveEditingFooterId(existingDraft.id);
+      return;
+    }
+    const variant: StoreFooterVariant = activeTemplate.footerVariant || 'default';
+    const created = convertPresetToFooterTemplate(
+      variant,
+      activeTemplate.footerConfig,
+      `${activeTemplate.name} · Footer`,
+      themeDraftId
+    );
+    setFooterTemplates(prev => [created, ...prev]);
+    setActiveEditingFooterId(created.id);
   };
 
   const duplicateFooterTemplate = (footerId: string): StoreFooterTemplate | null => {
@@ -3242,6 +3298,8 @@ export const StoreBuilderProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const target = templates.find(t => t.id === templateId);
     if (!target) return;
     setActiveEditingPageId(null);
+    setActiveEditingHeaderIdState(null);
+    setActiveEditingFooterIdState(null);
     setActiveTemplateId(templateId);
     setSelectedBlockId(null);
     dispatchToast(
@@ -3558,6 +3616,7 @@ export const StoreBuilderProvider: React.FC<{ children: React.ReactNode }> = ({ 
         removeHeaderWidget,
         toggleHeaderWidgetVisibility,
         resolveEffectiveHeader,
+        openActiveThemeHeaderEditor,
         footerTemplates,
         globalFooterId,
         setGlobalFooterId,
@@ -3584,6 +3643,7 @@ export const StoreBuilderProvider: React.FC<{ children: React.ReactNode }> = ({ 
         removeFooterWidget,
         toggleFooterWidgetVisibility,
         resolveEffectiveFooter,
+        openActiveThemeFooterEditor,
         applyHeaderToActiveTemplate,
         applyFooterToActiveTemplate,
         saveBuilderNow,

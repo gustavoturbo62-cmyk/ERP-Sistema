@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208211720",
-  "builtAt": "2026-12-08T21:17:20.704Z",
-  "commitSha": "ce75cc59",
-  "message": "feat(webview-menu): release 20261208211429 - grilla 2 columnas con imagen completa, buscador en cabecera y sin selector de local",
-  "totalFiles": 143,
-  "manifestSha256": "aef88cc89ed994d898b7fa9f143bd6e7774fd88d329daf89876c12514112df2d"
+  "buildId": "20261208214903",
+  "builtAt": "2026-12-08T21:49:03.860Z",
+  "commitSha": "950f2e66",
+  "message": "feat(webview-menu): release 20261208211720 - boton circular de busqueda y modal animado moderno",
+  "totalFiles": 144,
+  "manifestSha256": "40734de0177b02d489dd0272db989ce70e49e33c905a4175afd89ec80f79c09e"
 }

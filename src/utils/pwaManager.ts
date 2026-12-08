@@ -1,3 +1,5 @@
+import { getAdminEntryUrl, matchesConfiguredAdminLocation } from './adminRoute';
+
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
@@ -89,8 +91,7 @@ export function getCurrentNotificationSurface(): NotificationSurfaceScope {
   const pathname = window.location.pathname || '/';
   const hash = window.location.hash || '';
   if (
-    pathname.startsWith('/admin') ||
-    hash.startsWith('#admin') ||
+    matchesConfiguredAdminLocation(pathname, hash) ||
     pathname.startsWith('/inbox') ||
     pathname.startsWith('/kiosk') ||
     pathname.startsWith('/portal')
@@ -116,7 +117,7 @@ export async function showBrowserNotification(params: {
 
   const prefix = params.scope === 'admin' ? 'kh-erp' : 'kh-store';
   const cleanTag = params.tag ? `${prefix}-${params.tag}` : `${prefix}-notice`;
-  const targetUrl = params.url || (params.scope === 'admin' ? '/admin' : '/?view=orders');
+  const targetUrl = params.url || (params.scope === 'admin' ? getAdminEntryUrl() : '/?view=orders');
   let storedFavicon = '';
   try {
     storedFavicon = localStorage.getItem('kh_brand_favicon_v1') || '';

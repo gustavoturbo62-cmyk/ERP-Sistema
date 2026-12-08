@@ -11,6 +11,7 @@ import { useSettings } from './SettingsContext';
 import { soundSynth } from '../utils/audio';
 import { hashPassword, isHashedPassword, verifyPassword } from '../utils/passwordHash';
 import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
+import { matchesConfiguredAdminLocation } from '../utils/adminRoute';
 
 const ACCOUNTS_KEY = 'kh_store_customer_accounts_v1';
 const ACTIVE_ACCOUNT_ID_KEY = 'kh_store_active_customer_id_v1';
@@ -1092,7 +1093,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!prevMap) return;
 
     const isStorefront =
-      typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin');
+      typeof window !== 'undefined' && !matchesConfiguredAdminLocation();
     if (!isStorefront) return;
 
     const statusCopy: Record<

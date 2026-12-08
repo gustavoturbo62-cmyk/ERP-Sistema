@@ -1,5 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { authenticateServer, clearServerToken, forcePersistKeyToServer, getServerToken } from '../utils/diskPersistence';
+import {
+  authenticateServer,
+  checkServerSession,
+  clearServerToken,
+  forcePersistKeyToServer,
+  getServerToken,
+  logoutServerSession,
+} from '../utils/diskPersistence';
+import {
+  DEFAULT_SECURITY_CONFIG,
+  cacheAdminRouteConfig,
+  getAdminEntryUrl,
+  matchesConfiguredAdminLocation,
+} from '../utils/adminRoute';
 import {
   TenantCustomization,
   CompanyInfo,
@@ -138,6 +151,7 @@ export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
     twitterCard: 'summary_large_image',
     twitterHandle: '',
   },
+  securityConfig: { ...DEFAULT_SECURITY_CONFIG },
 };
 
 const DEFAULT_COMPANY_INFO: CompanyInfo = {
@@ -660,6 +674,10 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
         ...DEFAULT_CUSTOMIZATION.seoConfig!,
         ...(parsed.customization?.seoConfig || {}),
       },
+      securityConfig: {
+        ...DEFAULT_SECURITY_CONFIG,
+        ...(parsed.customization?.securityConfig || {}),
+      },
     };
 
     const usedOrderIds = new Set<string>();
@@ -1103,12 +1121,40 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const activeTenant = tenants.find(t => t.id === activeTenantId) || tenants[0];
 
+  // Sincronizar caché local de ruta/subdominio ERP al cambiar securityConfig
+  useEffect(() => {
+    if (customization.securityConfig) {
+      cacheAdminRouteConfig(customization.securityConfig);
+    }
+  }, [customization.securityConfig]);
+
+  // Verificación real de sesión contra el backend (cookie HttpOnly): nunca confiar solo en localStorage
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const isErpView =
+      matchesConfiguredAdminLocation() ||
+      (localStorage.getItem('kh_active_main_module') || 'storefront') !== 'storefront';
+    if (!isErpView) return;
+
+    let cancelled = false;
+    void checkServerSession().then((session) => {
+      if (cancelled || !session.reachable) return;
+      if (!session.authenticated) {
+        clearServerToken();
+        setIsAuthenticated(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
   useEffect(() => {
     try {
       localStorage.setItem(AUTH_STORAGE_KEY, isAuthenticated ? 'authenticated' : 'locked');
       if (isAuthenticated && !getServerToken()) {
         const isErpView =
-          window.location.pathname.startsWith('/admin') ||
+          matchesConfiguredAdminLocation() ||
           (localStorage.getItem('kh_active_main_module') || 'storefront') !== 'storefront';
         if (isErpView) {
           const syncedUser = users.find(u => u.id === currentUser.id);
@@ -1569,7 +1615,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
       'Bloqueo / Cierre de Turno',
       `Sesión cerrada manualmente por ${currentUser.name}.`
     );
-    clearServerToken();
+    void logoutServerSession();
     setIsAuthenticated(false);
   };
 
@@ -1923,7 +1969,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
         title,
         body: message,
         tag: options?.browserTag || id,
-        url: options?.browserUrl || (targetScope === 'admin' ? '/admin' : '/?view=orders'),
+        url: options?.browserUrl || (targetScope === 'admin' ? getAdminEntryUrl() : '/?view=orders'),
         icon:
           customization.favicon ||
           customization.logoDark ||
