@@ -5280,8 +5280,18 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         })
       );
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
+      const rawMsg = err && err.message ? String(err.message) : 'Error ejecutando Coach IA';
+      const isTransient = /timeout|aborted|high demand|overloaded|503|429|unavailable|quota|rate limit/i.test(rawMsg);
+      res.writeHead(isTransient ? 200 : 500, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: false,
+          retryable: isTransient,
+          error: isTransient
+            ? `Google Gemini está con alta demanda temporalmente (${rawMsg}). Pulsa "Reintentar ahora" en unos segundos.`
+            : rawMsg,
+        })
+      );
     }
     return true;
   }

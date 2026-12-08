@@ -292,6 +292,8 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
       timestamp: new Date().toISOString(),
       proposals: res.proposals,
       appliedProposalIds: [],
+      isError: !res.ok,
+      retryPrompt: !res.ok ? clean : undefined,
     };
     updateAi({ coachHistory: [...nextHistory, coachMsg] });
 
@@ -740,10 +742,25 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                       className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-xs whitespace-pre-wrap leading-relaxed shadow-xs ${
                         isTrainer
                           ? 'bg-violet-600 text-white'
+                          : msg.isError
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800'
                           : 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700'
                       }`}
                     >
                       {msg.text}
+                      {!isTrainer && msg.isError && msg.retryPrompt && (
+                        <div className="mt-2 pt-2 border-t border-amber-200/70 dark:border-amber-800/60">
+                          <button
+                            type="button"
+                            disabled={isCoachLoading}
+                            onClick={() => void handleSendCoachMessage(msg.retryPrompt)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 whitespace-nowrap shrink-0"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Reintentar ahora
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {!isTrainer && Array.isArray(msg.proposals) && msg.proposals.length > 0 && (

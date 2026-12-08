@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208171837",
-  "builtAt": "2026-12-08T17:18:37.774Z",
-  "commitSha": "6efbc321",
-  "message": "fix(culqi): release 20261208064958 - mantener visible el QR oficial de Culqi mientras se confirma el pago en segundo plano",
+  "buildId": "20261208172508",
+  "builtAt": "2026-12-08T17:25:08.868Z",
+  "commitSha": "ed631465",
+  "message": "feat(ai-coach): release 20261208171837 - entrenador IA en 2 columnas con palabras frecuentes de la Bandeja",
   "totalFiles": 144,
-  "manifestSha256": "4510166c1374b431033370b009d14cc98c612428a46f2dac0107ade29b89b6e5"
+  "manifestSha256": "b6eacc517c876f4cc1f4105be4aa6bc90c2f2b5966641a16bccd55a417c33297"
 }

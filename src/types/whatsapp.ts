@@ -124,6 +124,8 @@ export interface WhatsAppAiCoachMessage {
   timestamp: string;
   proposals?: WhatsAppAiCoachProposal[];
   appliedProposalIds?: string[];
+  isError?: boolean;
+  retryPrompt?: string;
 }
 
 export interface WhatsAppInboxKeywordInsight {

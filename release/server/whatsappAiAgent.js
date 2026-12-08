@@ -2119,9 +2119,10 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
       : rawModel;
 
   // Cadena de respaldo automática ante picos de demanda (HTTP 503 / 429) o modelos retirados (404).
-  // Los modelos recientemente saturados (en cooldown de 3 min) se mueven al final; los retirados se omiten.
+  // Priorizamos modelos rápidos y vigentes (3.5-flash-lite, 3.1-flash-lite, 3.6-flash, 3.8-flash).
+  const normalizedPrimary = primaryModel === 'gemini-3.5-flash' ? 'gemini-3.6-flash' : primaryModel;
   const baseCandidates = Array.from(
-    new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'])
+    new Set([normalizedPrimary, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'])
   ).filter((m) => !retiredModels.has(m));
   const fallbackModels = [
     ...baseCandidates.filter((m) => !isModelInCooldown(m)),
@@ -2132,16 +2133,20 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
   const attempted = new Set();
   const attemptErrors = [];
 
-  const tryCandidate = async (candidateModel, timeoutMs = 15000) => {
+  const tryCandidate = async (candidateModel, timeoutMs = 22000, skipThinkingConfig = false) => {
     attempted.add(candidateModel);
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const genCfg = {
       temperature: typeof temperature === 'number' ? temperature : 0.2,
       maxOutputTokens: typeof maxOutputTokens === 'number' ? maxOutputTokens : 700,
     };
-    // Desactivar thinking pesado en modelos 2.5-flash para respuestas en ~1-3s en lugar de 20s+
-    if (/gemini-2\.5-flash/i.test(candidateModel)) {
-      genCfg.thinkingConfig = { thinkingBudget: 0 };
+    if (!skipThinkingConfig) {
+      // En Gemini 3.x usar thinkingLevel="low" reduce la latencia de 15-25s a ~1.5-4s evitando timeouts.
+      if (/^gemini-3/i.test(candidateModel)) {
+        genCfg.thinkingConfig = { thinkingLevel: 'low' };
+      } else if (/gemini-2\.5-flash/i.test(candidateModel)) {
+        genCfg.thinkingConfig = { thinkingBudget: 0 };
+      }
     }
     const bodyObj = {
       systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -2174,6 +2179,10 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
     }
 
     const errMsg = data?.error?.message || `Gemini HTTP ${resp.status}`;
+    // Si algún modelo específico no soporta thinkingConfig/thinkingLevel, reintentar una vez sin él
+    if (resp.status === 400 && !skipThinkingConfig && /thinking/i.test(errMsg)) {
+      return tryCandidate(candidateModel, timeoutMs, true);
+    }
     attemptErrors.push(`[${candidateModel}] ${errMsg}`);
     const isOverloaded =
       resp.status === 503 ||
@@ -2195,11 +2204,14 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
   let lastError = null;
   for (let i = 0; i < fallbackModels.length; i++) {
     const candidateModel = fallbackModels[i];
-    const perAttemptTimeout = /^gemini-3/i.test(candidateModel) ? 10000 : i === 0 ? 14000 : 18000;
+    const perAttemptTimeout = i === 0 ? 22000 : 20000;
     const res = await tryCandidate(candidateModel, perAttemptTimeout);
     if (res.ok) return res.data;
     lastError = res.error;
     if (!res.retryable) throw lastError;
+    if (i < fallbackModels.length - 1) {
+      await new Promise((r) => setTimeout(r, 300));
+    }
   }
 
   // Auto-descubrir modelos activos disponibles para esta API Key si los candidatos estáticos fallaron
@@ -2208,7 +2220,7 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
     (m) => !attempted.has(m) && !retiredModels.has(m) && !/^gemini-(1\.5|2\.0|2\.5)-/i.test(m)
   );
   for (const candidateModel of discoveredCandidates.slice(0, 3)) {
-    const res = await tryCandidate(candidateModel, 14000);
+    const res = await tryCandidate(candidateModel, 20000);
     if (res.ok) return res.data;
     lastError = res.error;
     if (!res.retryable) throw lastError;
@@ -2553,30 +2565,43 @@ async function runAiCoachTurn({
   const validKbCats = new Set(['politicas', 'faq', 'promociones', 'alergenos', 'otro']);
 
   for (let step = 0; step < 2; step++) {
-    const data = await callGeminiRest({
-      apiKey,
-      model: (geminiConfig && geminiConfig.defaultModel) || 'gemini-3.5-flash-lite',
-      systemInstruction: coachSystemInstruction,
-      contents,
-      temperature: 0.3,
-      tools: COACH_TOOL_DECLARATIONS,
-      maxOutputTokens: 900,
-    });
+    let data;
+    try {
+      data = await callGeminiRest({
+        apiKey,
+        model: (geminiConfig && geminiConfig.defaultModel) || 'gemini-3.5-flash-lite',
+        systemInstruction: coachSystemInstruction,
+        contents,
+        temperature: 0.3,
+        tools: COACH_TOOL_DECLARATIONS,
+        maxOutputTokens: 900,
+      });
+    } catch (stepErr) {
+      if (proposals.length > 0) {
+        const bullets = proposals.map((p) => `• ${p.summary}`).join('\n');
+        return {
+          ok: true,
+          replyText: `Listo, preparé ${proposals.length} propuesta(s) de entrenamiento:\n${bullets}\n\nRevísalas abajo y pulsa "Aplicar al Bot" para activarlas.`,
+          proposals,
+        };
+      }
+      throw stepErr;
+    }
 
     const candidate = data?.candidates?.[0];
     const parts = candidate?.content?.parts || [];
     const functionCalls = parts.filter((p) => p.functionCall);
+    const inlineText = parts
+      .filter((p) => typeof p.text === 'string')
+      .map((p) => p.text)
+      .join('\n')
+      .trim();
 
     if (functionCalls.length === 0) {
-      const replyText = parts
-        .filter((p) => typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
       return {
         ok: true,
         replyText:
-          replyText ||
+          inlineText ||
           (proposals.length > 0
             ? 'Listo, preparé las reglas propuestas abajo. Revísalas y haz clic en "Aplicar al Bot" para activarlas.'
             : 'Entendido. Cuéntame qué regla, producto o situación quieres enseñarle al bot.'),
@@ -2619,6 +2644,20 @@ async function runAiCoachTurn({
         });
       }
     }
+
+    // Optimización de fluidez: si ya tenemos propuestas listas en el 1er turno, responder al instante
+    // sin hacer un segundo viaje innecesario a Gemini (reduce latencia y fallos 503 a la mitad).
+    if (proposals.length > 0) {
+      const bullets = proposals.map((p) => `• ${p.summary}`).join('\n');
+      return {
+        ok: true,
+        replyText:
+          inlineText ||
+          `Listo, preparé ${proposals.length} propuesta(s) de entrenamiento:\n${bullets}\n\nRevísalas abajo y pulsa "Aplicar al Bot" para activarlas.`,
+        proposals,
+      };
+    }
+
     contents.push({ role: 'user', parts: responseParts });
   }
 
