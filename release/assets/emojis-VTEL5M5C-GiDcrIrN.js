@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-BR-fotyj.js";

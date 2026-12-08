@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208024430",
-  "builtAt": "2026-12-08T02:44:30.633Z",
-  "commitSha": "d801282",
-  "message": "feat(whatsapp): release 20261208021814 - fix BSUID @usuario, condicional pedido pagado activo y request_contact_info nativo",
+  "buildId": "20261208025233",
+  "builtAt": "2026-12-08T02:52:33.401Z",
+  "commitSha": "bc35c5d",
+  "message": "fix(ai): release 20261208024430 - failover rapido 14s y cooldown de 3 min cuando Gemini 3.8 esta saturado",
   "totalFiles": 143,
-  "manifestSha256": "4a68b21320a5b5654e950e854926e7cc4a6c758355ff1f8657a8e4cd20414e1e"
+  "manifestSha256": "518477791c99116a8acb34984edcffb37d1d60ec88d0c15f88a82aa5b05cbcef"
 }

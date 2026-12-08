@@ -1887,7 +1887,8 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents, temp
   let lastError = null;
   for (let i = 0; i < fallbackModels.length; i++) {
     const candidateModel = fallbackModels[i];
-    const res = await tryCandidate(candidateModel, i === 0 ? 14000 : 18000);
+    const perAttemptTimeout = /^gemini-3/i.test(candidateModel) ? 10000 : i === 0 ? 14000 : 18000;
+    const res = await tryCandidate(candidateModel, perAttemptTimeout);
     if (res.ok) return res.data;
     lastError = res.error;
     if (!res.retryable) throw lastError;

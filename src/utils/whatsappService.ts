@@ -928,7 +928,7 @@ export async function simulateWhatsAppAiTurn(params: {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(60000),
       body: JSON.stringify({
         sessionId: params.sessionId,
         customerPhone: params.customerPhone,
@@ -966,10 +966,14 @@ export async function simulateWhatsAppAiTurn(params: {
       error: data?.error || `HTTP ${resp.status}`,
     };
   } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError' || /timed out|aborted/i.test(err.message));
     return {
       ok: false,
-      replyText:
-        'No se pudo conectar con el servidor Node.js para ejecutar Gemini en vivo. Verifica que el servidor esté activo en Configuración → Conexiones API.',
+      replyText: isTimeout
+        ? 'Google Gemini tardó demasiado en responder (timeout). Si el modelo actual está saturado, prueba cambiar a gemini-2.5-flash en Configuración → Google Gemini AI.'
+        : 'No se pudo conectar con el servidor Node.js para ejecutar Gemini en vivo. Verifica que el servidor esté activo en Configuración → Conexiones API.',
       toolTrace: [],
       cart: [],
       source: 'local_fallback',
