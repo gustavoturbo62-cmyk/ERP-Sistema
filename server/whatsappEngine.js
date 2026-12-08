@@ -5186,11 +5186,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       const debugSnippet = rawOctuviaSample
         ? JSON.stringify({
+            id: rawOctuviaSample.id,
             type: rawOctuviaSample.type,
             content: rawOctuviaSample.content,
             attachments: rawOctuviaSample.attachments,
             media: rawOctuviaSample.media,
-          }).slice(0, 280)
+            probes: probeStatuses,
+          }).slice(0, 600)
         : `msgId=${msgId} convOctId=${conv?.octuviaConversationId || 'none'} probes=${probeStatuses.join(',')}`;
 
       res.writeHead(200, { 'Content-Type': 'application/json' });

@@ -3476,11 +3476,22 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                         );
                                         dispatchToast('Archivo recuperado', 'Multimedia lista para reproducir.', 'success');
                                       } else {
-                                        dispatchToast(
-                                          'No disponible en proveedor',
-                                          data?.error || 'Octuvia no devolvió enlace descargable para este archivo.',
-                                          'warning'
-                                        );
+                                        openNoticeModal({
+                                          title: 'Diagnóstico Multimedia Octuvia',
+                                          message:
+                                            data?.debug ||
+                                            data?.error ||
+                                            'Octuvia no devolvió enlace descargable para este archivo.',
+                                          tone: 'warning',
+                                          confirmLabel: 'Copiar diagnóstico',
+                                          cancelLabel: 'Cerrar',
+                                          onConfirm: () => {
+                                            void navigator.clipboard?.writeText(
+                                              String(data?.debug || data?.error || '')
+                                            );
+                                            dispatchToast('Copiado', 'Diagnóstico copiado al portapapeles.', 'success');
+                                          },
+                                        });
                                       }
                                     } catch {
                                       dispatchToast('Error de red', 'No se pudo consultar el servidor /realtime.', 'error');

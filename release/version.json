@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208225000",
-  "builtAt": "2026-12-08T22:50:00.463Z",
-  "commitSha": "7dc688dc",
-  "message": "fix(inbox-octuvia): release 20261208224455 - resolucion multi-endpoint de media Octuvia, boton Reintentar y log diagnostico",
+  "buildId": "20261208225340",
+  "builtAt": "2026-12-08T22:53:40.851Z",
+  "commitSha": "8add8c03",
+  "message": "fix(inbox-octuvia): release 20261208225000 - consulta /conversations/{id}/messages y /events en resolve-media + mensaje claro para unsupported",
   "totalFiles": 146,
-  "manifestSha256": "e9f32f1aec1fa6c1491af4d0eddaeed8ffc221a8d205c6838e7609275ff6e0d8"
+  "manifestSha256": "9d62a894bdada3dcdc56ccb4c546aa2686982f6260a76ff2d3d349b806a6c419"
 }
