@@ -201,9 +201,15 @@ export function printThermalTicket(
                 : ''
             }
             ${
-              c.showItemModifiers && item.subOptions && item.subOptions.length > 0
+              c.showItemModifiers && Array.isArray(item.subOptions) && item.subOptions.length > 0
                 ? item.subOptions
-                    .map((s) => `<div style="font-size: 11px; padding-left: 8px;">- ${stripEmojis(s.groupName)}: <strong>${stripEmojis(s.choiceName)}</strong></div>`)
+                    .map((s) => {
+                      const cleanGrp = stripEmojis(String(s.groupName || '')).replace(/:+\s*$/, '').trim();
+                      const rawChoice = stripEmojis(String(s.choiceName || ''));
+                      const hasQty = /\(x\d+\)|\bx\d+\b/i.test(rawChoice);
+                      const qtyTag = typeof s.quantity === 'number' && s.quantity > 1 && !hasQty ? ` (x${s.quantity})` : '';
+                      return `<div style="font-size: 11px; padding-left: 8px;">- ${cleanGrp ? `${cleanGrp}: ` : ''}<strong>${rawChoice}${qtyTag}</strong></div>`;
+                    })
                     .join('')
                 : ''
             }

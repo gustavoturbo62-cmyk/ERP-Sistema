@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208002303",
-  "builtAt": "2026-12-08T00:23:03.667Z",
-  "commitSha": "4628893",
-  "message": "fix(payments): release 20261208001539 - cobrar primero en Culqi antes de emitir pedido en /carta y Tienda + persistencia keepalive",
+  "buildId": "20261208002812",
+  "builtAt": "2026-12-08T00:28:12.912Z",
+  "commitSha": "f1f4813",
+  "message": "feat(kds): release 20261208002303 - mostrar grupos, opciones, sub-opciones, cantidades y extras completos en KDS Cocina y Pedidos",
   "totalFiles": 143,
-  "manifestSha256": "8d533a19809dbb4af5e0d01899d73e0e39d9afec7e2e0153a78dd2bc76b1de5b"
+  "manifestSha256": "7abb0cd9f0138aa90f8679b91a746c5de5451144e5d22ac9d2969c367c995e74"
 }

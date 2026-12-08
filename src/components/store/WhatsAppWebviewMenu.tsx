@@ -362,7 +362,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
       if (!q) return true;
       const subOptNames = (p.subOptions || [])
-        .filter((g) => g.enabled)
+        .filter((g) => g && g.enabled !== false)
         .flatMap((g) => [g.name, ...(g.choices || []).map((c) => c.name)])
         .join(' ');
       const hay = normalizeSearch(`${p.name} ${p.description || ''} ${p.category} ${subOptNames}`);
@@ -394,10 +394,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
     if (product.hasSizes && enabledSizes.length > 0) return true;
     const enabledGroups = (product.subOptions || []).filter(
-      (g) => g && g.enabled && Array.isArray(g.choices) && g.choices.length > 0
+      (g) => g && g.enabled !== false && Array.isArray(g.choices) && g.choices.length > 0
     );
     if (enabledGroups.length > 0) return true;
-    const enabledExtras = (product.allowedExtras || []).filter((e) => e.enabled);
+    const enabledExtras = (product.allowedExtras || []).filter((e) => e && e.enabled !== false);
     if (enabledExtras.length > 0) return true;
     return false;
   };
