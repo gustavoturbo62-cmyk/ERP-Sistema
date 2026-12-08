@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208040443",
-  "builtAt": "2026-12-08T04:04:43.614Z",
-  "commitSha": "02b7406",
-  "message": "fix(octuvia): release - mensaje correcto cuando la conexion WhatsApp de Octuvia rechaza el service key",
+  "buildId": "20261208042117",
+  "builtAt": "2026-12-08T04:21:17.114Z",
+  "commitSha": "c52372f",
+  "message": "fix(octuvia): diferenciar error de conexion WhatsApp (service key) de API Key invalida",
   "totalFiles": 143,
   "files": [
     {
@@ -712,8 +712,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "2aaffb344f7c6bad24225e88ab18ee5fb757bfe6737146321f2b20870dcbb88e",
-      "size": 281852
+      "sha256": "4c47e111b82d77cb595dbfbb21dad9ba70849bfcbbd01e2d716e2073a8265f30",
+      "size": 285234
     },
     {
       "path": "sw.js",

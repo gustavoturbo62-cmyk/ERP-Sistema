@@ -833,32 +833,90 @@ async function sendOctuviaPayload(creds, payload) {
     body.contacts = payload.contacts;
   }
 
-  const resp = await fetchOctuvia(
-    `${OCTUVIA_API_BASE}/messages`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'Idempotency-Key': crypto.randomUUID(),
+  const sendOnce = async (targetAccountId, targetApiKey) => {
+    const reqBody = { ...body, account_id: targetAccountId };
+    const r = await fetchOctuvia(
+      `${OCTUVIA_API_BASE}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${targetApiKey}`,
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify(reqBody),
       },
-      body: JSON.stringify(body),
-    },
-    15000
-  );
-  const data = await resp.json().catch(() => ({}));
+      15000
+    );
+    const d = await r.json().catch(() => ({}));
+    return { resp: r, data: d };
+  };
+
+  let { resp, data } = await sendOnce(accountId, apiKey);
+
+  // Auto-curación: si falla el envío (p. ej. tras pulsar "Reconectar" en Octuvia cambió el acc_...),
+  // consultar GET /v1/accounts?platform=whatsapp para verificar la API Key y descubrir el account_id activo real.
+  let accountsCheckStatus = null;
+  if (!resp.ok && apiKey) {
+    try {
+      const accResp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/accounts?platform=whatsapp`,
+        { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` } },
+        8000
+      );
+      accountsCheckStatus = accResp.status;
+      if (accResp.ok) {
+        const accData = await accResp.json().catch(() => ({}));
+        const list = Array.isArray(accData?.data) ? accData.data : [];
+        const activeAcc =
+          list.find((a) => a && a.id && a.status === 'active') ||
+          list.find((a) => a && a.id) ||
+          null;
+        if (activeAcc && activeAcc.id && activeAcc.id !== accountId) {
+          const freshAccId = String(activeAcc.id).trim();
+          // Actualizar credenciales en memoria/disco y conversaciones vinculadas al account_id viejo
+          if (state.config?.centralizedCredentials?.provider === 'octuvia') {
+            state.config.centralizedCredentials.octuviaAccountId = freshAccId;
+          }
+          for (const c of Object.values(state.conversations)) {
+            if (c && c.octuviaAccountId === accountId) {
+              c.octuviaAccountId = freshAccId;
+            }
+          }
+          persistState();
+          const retry = await sendOnce(freshAccId, apiKey);
+          resp = retry.resp;
+          data = retry.data;
+        }
+      }
+    } catch {
+      // continuar con reporte de error original
+    }
+  }
+
   if (!resp.ok) {
     const rawErr = data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`;
+    const errCode = data?.error?.code ? ` [${data.error.code}]` : '';
+    const isServiceKeyBug = /service key/i.test(rawErr);
     const isAuthError =
-      resp.status === 401 || resp.status === 403 || /service key|api key|unauthori[sz]ed|forbidden/i.test(rawErr);
+      accountsCheckStatus === 401 ||
+      accountsCheckStatus === 403 ||
+      ((resp.status === 401 || resp.status === 403) && !isServiceKeyBug) ||
+      /api key|unauthori[sz]ed|forbidden/i.test(rawErr);
+
+    let friendlyError = `${rawErr}${errCode} (HTTP ${resp.status})`;
+    if (isServiceKeyBug && accountsCheckStatus === 200) {
+      friendlyError = `Fallo interno en el servidor de Octuvia (HTTP ${resp.status}${errCode}: "${rawErr}"). Tu API Key y tu número están activos, pero la API de envíos de Octuvia (api.octuvia.com/v1/messages) está rechazando su propia llave interna. Reporta este mensaje a soporte de Octuvia o responde temporalmente desde app.octuvia.com/inbox.`;
+    } else if (isServiceKeyBug) {
+      friendlyError = `Octuvia rechazó el envío (HTTP ${resp.status}${errCode}: "${rawErr}"). Prueba crear una nueva API Key en app.octuvia.com → API Keys y guardarla en Conexiones API; si persiste, es una caída interna de api.octuvia.com/v1/messages.`;
+    } else if (isAuthError) {
+      friendlyError = `API Key de Octuvia inválida o revocada (HTTP ${resp.status}${errCode}: "${rawErr}"). Crea una nueva API Key en app.octuvia.com → API Keys, pégala en Conexiones API y pulsa Guardar y Sincronizar.`;
+    }
+
     return {
       ok: false,
       simulated: false,
-      error: /service key/i.test(rawErr)
-        ? `Octuvia no pudo enviar con la conexión de WhatsApp (${rawErr}). En Octuvia → WhatsApp pulsa "Reconectar"; luego en el ERP pulsa "Probar y Cargar Números" y "Guardar y Sincronizar".`
-        : isAuthError
-        ? `API Key de Octuvia rechazada (${rawErr}). Genera una nueva API Key en el panel de Octuvia, pégala en Conexiones API y pulsa Guardar y Sincronizar.`
-        : rawErr,
+      error: friendlyError,
       raw: data,
     };
   }
@@ -5229,14 +5287,22 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           matchedConv?.phoneNumberId || null,
           matchedConv?.octuviaAccountId || null
         );
-        const baseCreds = credentialsOverride || (resolved ? resolved.creds : null);
-        const creds = credentialsOverride
-          ? baseCreds
-          : withIncomingAccountOverride(
-              baseCreds,
-              matchedConv?.phoneNumberId || null,
-              matchedConv?.octuviaAccountId || null
-            );
+        const serverCreds = resolved ? resolved.creds : null;
+        // Preferir las credenciales sincronizadas en el servidor si están activas (evita usar una API Key / Account ID vieja cacheada en otra pestaña)
+        const preferredBase =
+          serverCreds && hasValidCredentials(serverCreds)
+            ? serverCreds
+            : credentialsOverride || serverCreds;
+        // En modo centralizado con Octuvia, usar el octuviaAccountId vigente de la configuración antes que uno antiguo guardado en la conversación
+        const effectiveOctuviaAcc =
+          state.config?.numberMode !== 'per_branch' && preferredBase?.octuviaAccountId
+            ? preferredBase.octuviaAccountId
+            : matchedConv?.octuviaAccountId || preferredBase?.octuviaAccountId || null;
+        const creds = withIncomingAccountOverride(
+          preferredBase,
+          matchedConv?.phoneNumberId || null,
+          effectiveOctuviaAcc
+        );
 
         // Auto-reparar destinatarios corruptos (>15 dígitos, típico de BSUID truncado sin prefijo XX. como 29633735419581864)
         if (isCorruptedBsuidDigits(effectiveTo)) {
