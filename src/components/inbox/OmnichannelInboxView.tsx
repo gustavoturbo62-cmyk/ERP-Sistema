@@ -1404,13 +1404,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         const compressed = await compressImageFile(file, {
           maxWidth: 1280,
           maxHeight: 1280,
-          quality: 0.78,
-          outputFormat: 'image/webp',
+          quality: 0.82,
+          outputFormat: 'image/jpeg',
         });
+        const jpgName = /\.jpe?g$/i.test(filename)
+          ? filename
+          : filename.replace(/\.[^.]+$/, '') + '.jpg';
         setPendingMedia({
           mediaType: 'image',
           mediaUrl: compressed.dataUrl,
-          mediaFilename: filename,
+          mediaFilename: jpgName,
         });
         return;
       } catch {
@@ -1418,10 +1421,10 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       }
     }
 
-    if (file.size > 6 * 1024 * 1024) {
+    if (file.size > 16 * 1024 * 1024) {
       openNoticeModal({
         title: 'Archivo demasiado pesado',
-        message: 'El archivo supera los 6 MB. Comprímelo o usa una versión más ligera para poder sincronizarlo entre dispositivos.',
+        message: 'El archivo supera los 16 MB (límite de WhatsApp para videos, audios y documentos). Comprímelo o usa una versión más ligera.',
         tone: 'warning',
         confirmLabel: 'Entendido',
         hideCancel: true,
@@ -1467,20 +1470,43 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const preferredMimes = [
+        'audio/ogg;codecs=opus',
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/mp4',
+        'audio/mpeg',
+        'audio/webm;codecs=opus',
+      ];
+      const supportedMime =
+        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+      const baseMime = (supportedMime || recorder.mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase();
+      const extMap: Record<string, string> = {
+        'audio/ogg': 'ogg',
+        'audio/mp4': 'm4a',
+        'audio/mpeg': 'mp3',
+        'audio/webm': 'webm',
+      };
+      const fileExt = extMap[baseMime] || 'ogg';
+      const startedAt = Date.now();
       recordingChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) recordingChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(recordingChunksRef.current, { type: 'audio/webm' });
+        const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const blob = new Blob(recordingChunksRef.current, { type: baseMime });
         stream.getTracks().forEach((t) => t.stop());
         const reader = new FileReader();
         reader.onload = () => {
           setPendingMedia({
             mediaType: 'audio',
             mediaUrl: String(reader.result || ''),
-            mediaFilename: `nota_de_voz_${recordingSeconds}s.webm`,
+            mediaFilename: `nota_de_voz_${elapsedSec}s.${fileExt}`,
           });
         };
         reader.readAsDataURL(blob);
@@ -1495,6 +1521,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       }, 1000);
     } catch {
       setIsRecordingVoice(false);
+      dispatchToast(
+        'Micrófono no disponible',
+        'Permite el acceso al micrófono en tu navegador para grabar notas de voz.',
+        'warning'
+      );
     }
   };
 
@@ -4198,7 +4229,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx"
+                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
                     onChange={handleAttachFile}
                     className="hidden"
                   />

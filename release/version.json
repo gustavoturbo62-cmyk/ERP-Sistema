@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208173526",
-  "builtAt": "2026-12-08T17:35:26.054Z",
-  "commitSha": "49396486",
-  "message": "perf(ai-coach): release 20261208172508 - thinkingLevel low en Gemini 3, coach en 1 turno, timeouts ampliados y boton Reintentar",
+  "buildId": "20261208174943",
+  "builtAt": "2026-12-08T17:49:43.750Z",
+  "commitSha": "41d8306a",
+  "message": "feat(ai-agent): release 20261208173526 - botones nativos, listas y CTA URL de WhatsApp API para Agente IA, Coach y Simulador",
   "totalFiles": 144,
-  "manifestSha256": "a9fa3382ecd1da6610dcc50db2c02a25482cf7492083557926c1b8b54a934a10"
+  "manifestSha256": "36eb39097b06bc2cb9c78f262a2ec98eb625ac22d79920ea2e6d0bd31c67338e"
 }

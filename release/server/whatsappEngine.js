@@ -1307,12 +1307,22 @@ function stripLooseUrlsForCta(rawText) {
 }
 
 async function uploadMediaToMeta(creds, dataUrl, filename) {
-  const match = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+  const match = String(dataUrl || '').match(/^data:([^;]+)(?:;[^,]*)?;base64,(.+)$/);
   if (!match) {
     throw new Error('Formato dataUrl inválido para subir multimedia');
   }
-  const mimeType = match[1] || 'application/octet-stream';
-  const buffer = Buffer.from(match[2], 'base64');
+  let mimeType = (match[1] || 'application/octet-stream').trim().toLowerCase();
+  let buffer = Buffer.from(match[2], 'base64');
+  let finalFilename = filename || 'archivo';
+  if (mimeType === 'audio/webm' || mimeType === 'video/webm') {
+    const converted = transcodeWebmAudioToOgg(buffer);
+    if (converted) {
+      buffer = converted;
+      mimeType = 'audio/ogg';
+      finalFilename = finalFilename.replace(/\.webm$/i, '.ogg');
+      if (!/\.ogg$/i.test(finalFilename)) finalFilename = `${finalFilename}.ogg`;
+    }
+  }
   const use360 = is360Dialog(creds);
   const version = creds.apiVersion || 'v25.0';
   const endpoint = use360
@@ -1324,7 +1334,7 @@ async function uploadMediaToMeta(creds, dataUrl, filename) {
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
   form.append('type', mimeType);
-  form.append('file', new Blob([buffer], { type: mimeType }), filename || 'archivo');
+  form.append('file', new Blob([buffer], { type: mimeType }), finalFilename);
 
   const resp = await fetch(endpoint, {
     method: 'POST',
@@ -1338,6 +1348,32 @@ async function uploadMediaToMeta(creds, dataUrl, filename) {
   return data.id;
 }
 
+const { execFileSync } = require('child_process');
+const os = require('os');
+
+function transcodeWebmAudioToOgg(inputBuffer) {
+  const tmpId = `wa_aud_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const inPath = path.join(os.tmpdir(), `${tmpId}.webm`);
+  const outPath = path.join(os.tmpdir(), `${tmpId}.ogg`);
+  try {
+    fs.writeFileSync(inPath, inputBuffer);
+    execFileSync('ffmpeg', ['-y', '-i', inPath, '-c:a', 'libopus', '-b:a', '32k', '-vn', outPath], {
+      timeout: 15000,
+      stdio: 'ignore',
+    });
+    if (fs.existsSync(outPath)) {
+      const outBuf = fs.readFileSync(outPath);
+      if (outBuf.length > 0) return outBuf;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    try { fs.unlinkSync(inPath); } catch {}
+    try { fs.unlinkSync(outPath); } catch {}
+  }
+}
+
 async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFilename, caption, replyToMessageId }) {
   const cleanTo = normalizePhone(toPhone);
   if (!cleanTo) return { ok: false, error: 'Número de destino inválido' };
@@ -1349,22 +1385,32 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
 
   if (isOctuvia(creds)) {
     if (String(mediaUrl || '').startsWith('data:')) {
-      const match = String(mediaUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+      const match = String(mediaUrl || '').match(/^data:([^;]+)(?:;[^,]*)?;base64,(.+)$/);
       if (!match) {
         return { ok: false, error: 'Formato dataUrl inválido para subir multimedia a Octuvia' };
       }
-      const mimeType = match[1] || 'application/octet-stream';
-      const buffer = Buffer.from(match[2], 'base64');
+      let mimeType = (match[1] || 'application/octet-stream').trim().toLowerCase();
+      let buffer = Buffer.from(match[2], 'base64');
+      let finalFilename = mediaFilename || `adjunto_${Date.now()}`;
+      if (normalizedType === 'audio' && (mimeType === 'audio/webm' || mimeType === 'video/webm')) {
+        const converted = transcodeWebmAudioToOgg(buffer);
+        if (converted) {
+          buffer = converted;
+          mimeType = 'audio/ogg';
+          finalFilename = finalFilename.replace(/\.webm$/i, '.ogg');
+          if (!/\.ogg$/i.test(finalFilename)) finalFilename = `${finalFilename}.ogg`;
+        }
+      }
       const form = new FormData();
       form.append('account_id', String(creds.octuviaAccountId).trim());
       form.append('to', toE164(cleanTo));
       form.append('type', normalizedType);
-      form.append('file', new Blob([buffer], { type: mimeType }), mediaFilename || `adjunto_${Date.now()}`);
+      form.append('file', new Blob([buffer], { type: mimeType }), finalFilename);
       if (caption && normalizedType !== 'audio') {
         form.append('caption', String(caption).slice(0, 1024));
       }
-      if (normalizedType === 'document' && mediaFilename) {
-        form.append('filename', String(mediaFilename).slice(0, 240));
+      if (normalizedType === 'document' && finalFilename) {
+        form.append('filename', String(finalFilename).slice(0, 240));
       }
       const cleanReplyId = String(replyToMessageId || '').trim();
       if (cleanReplyId.startsWith('msg_')) {
@@ -3564,12 +3610,26 @@ function guessMediaExtension(mimeType, mediaFilename, mediaType) {
     'image/webp': 'webp',
     'image/gif': 'gif',
     'audio/ogg': 'ogg',
+    'audio/opus': 'ogg',
     'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
     'audio/mp4': 'm4a',
+    'audio/aac': 'aac',
     'audio/amr': 'amr',
+    'audio/wav': 'wav',
+    'audio/webm': 'webm',
     'video/mp4': 'mp4',
     'video/3gpp': '3gp',
+    'video/quicktime': 'mov',
+    'video/webm': 'webm',
     'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'text/csv': 'csv',
+    'text/plain': 'txt',
+    'application/zip': 'zip',
   };
   if (map[mime]) return map[mime];
   if (mediaType === 'image') return 'jpg';
@@ -3587,14 +3647,107 @@ function guessMimeFromExt(filename) {
     webp: 'image/webp',
     gif: 'image/gif',
     ogg: 'audio/ogg',
+    oga: 'audio/ogg',
+    opus: 'audio/ogg',
     mp3: 'audio/mpeg',
     m4a: 'audio/mp4',
+    aac: 'audio/aac',
     amr: 'audio/amr',
+    wav: 'audio/wav',
+    webm: 'audio/webm',
     mp4: 'video/mp4',
+    mov: 'video/quicktime',
     '3gp': 'video/3gpp',
     pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    csv: 'text/csv',
+    txt: 'text/plain',
+    zip: 'application/zip',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function saveDataUrlMediaToDisk(dataUrl, mediaType, mediaFilename, msgId) {
+  const match = String(dataUrl || '').match(/^data:([^;]+)(?:;[^,]*)?;base64,(.+)$/);
+  if (!match) return null;
+  try {
+    const mimeType = (match[1] || 'application/octet-stream').trim().toLowerCase();
+    const buf = Buffer.from(match[2], 'base64');
+    if (buf.length === 0 || buf.length > 20 * 1024 * 1024) return null;
+    if (!fs.existsSync(OCTUVIA_MEDIA_DIR)) {
+      fs.mkdirSync(OCTUVIA_MEDIA_DIR, { recursive: true });
+    }
+    const ext = guessMediaExtension(mimeType, mediaFilename, mediaType);
+    const safeBase = String(msgId || `out_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`).replace(/[^a-zA-Z0-9_-]/g, '');
+    const storedName = `${safeBase}.${ext}`;
+    fs.writeFileSync(path.join(OCTUVIA_MEDIA_DIR, storedName), buf);
+    return buildOctuviaMediaProxyUrl(storedName);
+  } catch {
+    return null;
+  }
+}
+
+function extractOctuviaMessageMedia(obj) {
+  const content = (obj && obj.content && typeof obj.content === 'object') ? obj.content : {};
+  const rawType = String(obj?.type || obj?.message_type || content.type || '').toLowerCase();
+  const att0 = Array.isArray(obj?.attachments) && obj.attachments[0] ? obj.attachments[0] : null;
+  const pickUrl = (...candidates) => {
+    for (const c of candidates) {
+      const s = String(c || '').trim();
+      if (s && /^https?:\/\//i.test(s)) return s;
+    }
+    return null;
+  };
+
+  if (rawType === 'image') {
+    return {
+      mediaType: 'image',
+      mediaUrl: pickUrl(content.image?.url, content.image?.link, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaFilename: content.image?.filename || content.filename || att0?.filename || null,
+      caption: String(content.image?.caption || content.caption || ''),
+      isSticker: false,
+    };
+  }
+  if (rawType === 'sticker') {
+    return {
+      mediaType: 'image',
+      mediaUrl: pickUrl(content.sticker?.url, content.sticker?.link, content.media?.url, content.media_url, content.url, obj?.media_url, att0?.url),
+      mediaFilename: 'sticker.webp',
+      caption: '',
+      isSticker: true,
+    };
+  }
+  if (rawType === 'video') {
+    return {
+      mediaType: 'video',
+      mediaUrl: pickUrl(content.video?.url, content.video?.link, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaFilename: content.video?.filename || content.filename || att0?.filename || 'video.mp4',
+      caption: String(content.video?.caption || content.caption || ''),
+      isSticker: false,
+    };
+  }
+  if (rawType === 'audio' || rawType === 'voice' || rawType === 'ptt') {
+    return {
+      mediaType: 'audio',
+      mediaUrl: pickUrl(content.audio?.url, content.audio?.link, content.voice?.url, content.ptt?.url, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaFilename: content.audio?.filename || content.voice?.filename || content.filename || att0?.filename || 'audio.ogg',
+      caption: '',
+      isSticker: false,
+    };
+  }
+  if (rawType === 'document' || rawType === 'file') {
+    return {
+      mediaType: 'document',
+      mediaUrl: pickUrl(content.document?.url, content.document?.link, content.file?.url, content.media?.url, content.media_url, content.file_url, content.url, obj?.media_url, att0?.url),
+      mediaFilename: content.document?.filename || content.file?.filename || content.filename || att0?.filename || 'documento',
+      caption: String(content.document?.caption || content.caption || ''),
+      isSticker: false,
+    };
+  }
+  return null;
 }
 
 async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId) {
@@ -3874,10 +4027,23 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       if (conv.messages.some((m) => m.id === msgId)) {
         return;
       }
+      const extractedMedia = extractOctuviaMessageMedia(obj);
+      let finalMediaUrl = null;
+      if (extractedMedia && extractedMedia.mediaUrl) {
+        finalMediaUrl =
+          (await cacheOctuviaMediaToDisk(
+            creds,
+            extractedMedia.mediaUrl,
+            extractedMedia.mediaType,
+            extractedMedia.mediaFilename,
+            msgId
+          )) || extractedMedia.mediaUrl;
+      }
       const bodyText =
         obj.content?.text?.body ||
+        extractedMedia?.caption ||
         obj.content?.caption ||
-        `[${obj.type || 'mensaje'}]`;
+        (extractedMedia ? '' : `[${obj.type || 'mensaje'}]`);
       conv.controlMode = 'human';
       const handoffMins = Number(state.config?.humanHandoffMinutes ?? 30);
       if (handoffMins > 0) {
@@ -3892,6 +4058,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         text: String(bodyText),
         timestamp: nowIso,
         status: 'sent',
+        ...(extractedMedia ? { mediaType: extractedMedia.mediaType } : {}),
+        ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
+        ...(extractedMedia?.mediaFilename ? { mediaFilename: extractedMedia.mediaFilename } : {}),
+        ...(extractedMedia?.isSticker ? { isSticker: true } : {}),
       });
       if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
         conv.messages = conv.messages.slice(-MAX_MESSAGES_PER_CHAT);
@@ -3979,28 +4149,16 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     } else if (msgType === 'button') {
       buttonId = String(content.button?.payload || '');
       userText = String(content.button?.text || buttonId);
-    } else if (msgType === 'image') {
-      mediaType = 'image';
-      mediaUrl = content.image?.url || content.url || null;
-      userText = String(content.image?.caption || content.caption || '');
-    } else if (msgType === 'sticker') {
-      mediaType = 'image';
-      mediaUrl = content.sticker?.url || content.url || null;
-      mediaFilename = 'sticker.webp';
-      userText = '';
-    } else if (msgType === 'video') {
-      mediaType = 'video';
-      mediaUrl = content.video?.url || content.url || null;
-      userText = String(content.video?.caption || content.caption || '');
-    } else if (msgType === 'audio') {
-      mediaType = 'audio';
-      mediaUrl = content.audio?.url || content.url || null;
-      userText = '';
-    } else if (msgType === 'document') {
-      mediaType = 'document';
-      mediaUrl = content.document?.url || content.url || null;
-      mediaFilename = content.document?.filename || 'documento';
-      userText = String(content.document?.caption || content.caption || '');
+    } else if (['image', 'sticker', 'video', 'audio', 'voice', 'ptt', 'document', 'file'].includes(msgType)) {
+      const extracted = extractOctuviaMessageMedia(obj);
+      if (extracted) {
+        mediaType = extracted.mediaType;
+        mediaUrl = extracted.mediaUrl;
+        mediaFilename = extracted.mediaFilename;
+        userText = extracted.caption || '';
+      } else {
+        userText = `[${msgType}]`;
+      }
     } else {
       userText = `[${msgType}]`;
     }
@@ -4718,13 +4876,34 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       return true;
     }
     try {
-      const buf = fs.readFileSync(fullPath);
+      const stat = fs.statSync(fullPath);
+      const totalSize = stat.size;
+      const mimeType = guessMimeFromExt(safeName);
+      const rangeHeader = String(req.headers.range || '').trim();
+      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+        const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+        const start = startStr ? Math.max(0, parseInt(startStr, 10) || 0) : 0;
+        const end = endStr ? Math.min(totalSize - 1, parseInt(endStr, 10) || totalSize - 1) : totalSize - 1;
+        if (start <= end && start < totalSize) {
+          const chunkSize = end - start + 1;
+          res.writeHead(206, {
+            'Content-Type': mimeType,
+            'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': chunkSize,
+            'Cache-Control': 'public, max-age=604800',
+          });
+          fs.createReadStream(fullPath, { start, end }).pipe(res);
+          return true;
+        }
+      }
       res.writeHead(200, {
-        'Content-Type': guessMimeFromExt(safeName),
-        'Content-Length': buf.length,
+        'Content-Type': mimeType,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': totalSize,
         'Cache-Control': 'public, max-age=604800',
       });
-      res.end(buf);
+      fs.createReadStream(fullPath).pipe(res);
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -5427,7 +5606,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
   // 5. Enviar respuesta manual de un asesor humano (texto o multimedia — WhatsApp, Messenger o Instagram)
   if (pathname === '/api/whatsapp/send-message' && req.method === 'POST') {
     try {
-      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const rawBuf = await readBodyBuffer(req, Math.max(maxBodyBytes, 24 * 1024 * 1024));
       const {
         channel = 'whatsapp',
         branchId,
@@ -5591,20 +5770,25 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       // Sincronizar respuesta del asesor en state.conversations y pausar bot (controlMode = 'human')
       const nowIso = new Date().toISOString();
+      const outgoingMsgId = result.messageId || `wa_agent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const persistedMediaUrl =
+        mediaUrl && mediaType && String(mediaUrl).startsWith('data:')
+          ? saveDataUrlMediaToDisk(mediaUrl, mediaType, mediaFilename, outgoingMsgId) || mediaUrl
+          : mediaUrl;
       if (matchedConv) {
         matchedConv.controlMode = 'human';
         matchedConv.lastMessageAt = nowIso;
         if (!Array.isArray(matchedConv.messages)) matchedConv.messages = [];
         matchedConv.messages.push({
-          id: result.messageId || `wa_agent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: outgoingMsgId,
           sender: 'agent',
           senderName: 'Asesor',
-          text: String(text || mediaFilename || mediaType || ''),
+          text: String(cleanCaption || (persistedMediaUrl ? '' : text || mediaFilename || mediaType || '')),
           timestamp: nowIso,
           status: result.ok ? 'sent' : 'failed',
           ...(result.ok ? {} : { errorMessage: result.error || 'Error al enviar mensaje por WhatsApp API' }),
           ...(mediaType ? { mediaType } : {}),
-          ...(mediaUrl ? { mediaUrl } : {}),
+          ...(persistedMediaUrl ? { mediaUrl: persistedMediaUrl } : {}),
           ...(mediaFilename ? { mediaFilename } : {}),
           ...(location ? { location } : {}),
           ...(ctaUrl ? { interactiveType: 'cta_url', ctaUrl, ctaLabel: ctaLabel || 'Visitar' } : {}),
@@ -7005,7 +7189,19 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               const content = rm?.content || {};
               const mType = String(rm?.type || 'text').toLowerCase();
               const isIn = String(rm?.direction || '').toLowerCase() === 'inbound';
-              let txt = content?.text?.body || content?.caption || '';
+              const syncMedia = extractOctuviaMessageMedia(rm);
+              let syncMediaUrl = null;
+              if (syncMedia && syncMedia.mediaUrl) {
+                syncMediaUrl =
+                  (await cacheOctuviaMediaToDisk(
+                    { octuviaApiKey: cleanKey },
+                    syncMedia.mediaUrl,
+                    syncMedia.mediaType,
+                    syncMedia.mediaFilename,
+                    mid
+                  )) || syncMedia.mediaUrl;
+              }
+              let txt = content?.text?.body || syncMedia?.caption || content?.caption || '';
               let loc = null;
               if (mType === 'location' && content.location) {
                 loc = {
@@ -7016,7 +7212,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 };
                 txt = `Ubicación compartida: ${loc.name || loc.address || `${loc.lat}, ${loc.lng}`}`;
               }
-              if (!txt) txt = `[${mType}]`;
+              if (!txt && !syncMediaUrl) txt = `[${mType}]`;
               conv.messages.push({
                 id: mid,
                 sender: isIn ? 'customer' : 'agent',
@@ -7024,6 +7220,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 text: String(txt),
                 timestamp: rm?.created_at || new Date().toISOString(),
                 status: rm?.status || (isIn ? undefined : 'sent'),
+                ...(syncMedia ? { mediaType: syncMedia.mediaType } : {}),
+                ...(syncMediaUrl ? { mediaUrl: syncMediaUrl } : {}),
+                ...(syncMedia?.mediaFilename ? { mediaFilename: syncMedia.mediaFilename } : {}),
+                ...(syncMedia?.isSticker ? { isSticker: true } : {}),
                 ...(loc ? { location: loc } : {}),
               });
             }
