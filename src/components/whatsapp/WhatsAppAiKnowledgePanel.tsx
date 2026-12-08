@@ -114,7 +114,8 @@ const RECOMMENDED_EXAMPLES: WhatsAppAiTrainingExample[] = [
 
 const COACH_QUICK_PROMPTS: string[] = [
   'Revisa mi carta actual con sus sub-opciones y sugiéreme 3 reglas clave para vender mejor.',
-  'Explícale al bot cómo ofrecer pizzas mitad y mitad, preguntar sub-opciones obligatorias y sugerir borde de queso.',
+  'Cuando escriban "carta" o "tienda", respóndeles con un botón CTA nativo hacia nuestra Tienda Online.',
+  'Cuando quieran hacer un pedido, muéstrales 3 botones rápidos de WhatsApp: Delivery, Recojo en tienda y Ver Carta.',
   'Cuando el cliente elija pagar con Yape o Plin, dale nuestro número oficial y pídele captura del comprobante.',
   'Si el cliente pide solo una pizza sin bebida ni entrada, recomienda brevemente 1 acompañamiento real disponible.',
 ];

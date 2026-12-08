@@ -13,6 +13,7 @@ import {
   WhatsAppAiAgentConfig,
   WhatsAppAiCoachMessage,
   WhatsAppAiCoachProposal,
+  WhatsAppAiInteractiveReply,
   WhatsAppAiToolTrace,
   WhatsAppInboxKeywordInsight,
   WhatsAppInboxPhraseInsight,
@@ -933,6 +934,7 @@ export async function simulateWhatsAppAiTurn(params: {
   cart: Array<{ productId: string; productName: string; unitPrice: number; quantity: number; sizeName?: string }>;
   createdOrder?: { orderNumber: string; total: number; branchId: string; deliveryAddress: string; paymentMethod: string };
   handoffTriggered?: boolean;
+  interactiveReply?: WhatsAppAiInteractiveReply;
   source: 'gemini_server' | 'local_fallback';
   error?: string;
 }> {
@@ -967,6 +969,7 @@ export async function simulateWhatsAppAiTurn(params: {
         cart: Array.isArray(data.cart) ? data.cart : [],
         createdOrder: data.createdOrder,
         handoffTriggered: Boolean(data.handoffTriggered),
+        interactiveReply: data.interactiveReply || undefined,
         source: 'gemini_server',
       };
     }

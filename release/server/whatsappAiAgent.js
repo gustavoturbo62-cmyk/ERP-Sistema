@@ -326,6 +326,53 @@ const TOOL_DECLARATIONS = [
       required: ['tipo_comprobante', 'numero_documento', 'nombre_o_razon_social'],
     },
   },
+  {
+    name: 'enviar_interaccion_whatsapp',
+    description:
+      'Adjunta botones nativos interactivos de WhatsApp API a tu respuesta actual para que el cliente toque en lugar de escribir. Soporta: "buttons" (hasta 3 botones rápidos de máx. 20 caracteres), "list" (menú desplegable de hasta 10 opciones) o "cta_url" (botón con enlace web, por ejemplo para abrir la Tienda Online).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        tipo: {
+          type: 'STRING',
+          description: 'Tipo de interacción WhatsApp: "buttons" (máx. 3 botones), "list" (hasta 10 opciones en menú desplegable) o "cta_url" (botón con link).',
+        },
+        botones: {
+          type: 'ARRAY',
+          description: 'Lista de botones/opciones (obligatorio para tipo="buttons" o "list").',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              titulo: { type: 'STRING', description: 'Texto corto del botón (máx. 20 caracteres en buttons, 24 en list).' },
+              descripcion: { type: 'STRING', description: 'Descripción opcional breve (solo para tipo="list", máx. 72 caracteres).' },
+            },
+            required: ['titulo'],
+          },
+        },
+        texto_boton_lista: {
+          type: 'STRING',
+          description: 'Solo para tipo="list": texto del botón que abre el menú desplegable (ej. "Ver opciones", máx. 20 chars).',
+        },
+        cta_texto: {
+          type: 'STRING',
+          description: 'Solo para tipo="cta_url": texto del botón de enlace (ej. "Ver Tienda Online", máx. 20 chars).',
+        },
+        cta_url: {
+          type: 'STRING',
+          description: 'Solo para tipo="cta_url": URL https:// del destino. Si se omite, usa automáticamente el enlace oficial de la Tienda Online.',
+        },
+        encabezado: {
+          type: 'STRING',
+          description: 'Opcional: título breve arriba del mensaje (máx. 60 caracteres).',
+        },
+        pie: {
+          type: 'STRING',
+          description: 'Opcional: pie de mensaje breve (máx. 60 caracteres).',
+        },
+      },
+      required: ['tipo'],
+    },
+  },
 ];
 
 function resolveBranchOverride(prod, branchId) {
@@ -1889,6 +1936,80 @@ async function executeErpTool(toolName, args, ctx) {
     };
   }
 
+  if (toolName === 'enviar_interaccion_whatsapp') {
+    const rawType = String(a.tipo || 'buttons').toLowerCase().trim();
+    const headerText = a.encabezado ? String(a.encabezado).trim().slice(0, 60) : undefined;
+    const footerText = a.pie ? String(a.pie).trim().slice(0, 60) : undefined;
+    const defaultStoreUrl = String((state.config && state.config.storefrontBaseUrl) || '').trim();
+
+    if (rawType === 'cta_url') {
+      const targetUrl = String(a.cta_url || defaultStoreUrl).trim();
+      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+        return {
+          result: { ok: false, error: 'No hay una URL https:// configurada para el botón CTA.' },
+          summary: 'CTA URL sin enlace configurado',
+        };
+      }
+      const ctaLabel = String(a.cta_texto || 'Abrir Tienda').trim().slice(0, 20) || 'Abrir Tienda';
+      const interactiveReply = {
+        interactiveType: 'cta_url',
+        options: [],
+        headerText,
+        footerText,
+        ctaLabel,
+        ctaUrl: targetUrl,
+      };
+      return {
+        result: { ok: true, tipo: 'cta_url', ctaLabel, ctaUrl: targetUrl },
+        summary: `Botón CTA WhatsApp: "${ctaLabel}"`,
+        interactiveReply,
+      };
+    }
+
+    const isList = rawType === 'list';
+    const maxItems = isList ? 10 : 3;
+    const maxTitleLen = isList ? 24 : 20;
+    const rawButtons = Array.isArray(a.botones) ? a.botones : [];
+    const options = rawButtons
+      .slice(0, maxItems)
+      .map((b, idx) => {
+        const label = String((b && (b.titulo || b.label || b.title)) || '')
+          .trim()
+          .slice(0, maxTitleLen);
+        if (!label) return null;
+        const description =
+          isList && b && b.descripcion ? String(b.descripcion).trim().slice(0, 72) : undefined;
+        return {
+          id: `ai_btn_${idx + 1}`,
+          label,
+          ...(description ? { description } : {}),
+        };
+      })
+      .filter(Boolean);
+
+    if (options.length === 0) {
+      return {
+        result: { ok: false, error: 'Debes indicar al menos 1 botón u opción en "botones".' },
+        summary: 'Interacción WhatsApp sin botones válidos',
+      };
+    }
+
+    const interactiveReply = {
+      interactiveType: isList ? 'list' : 'buttons',
+      options,
+      headerText,
+      footerText,
+      listButtonText: isList ? String(a.texto_boton_lista || 'Ver opciones').trim().slice(0, 20) : undefined,
+    };
+    return {
+      result: { ok: true, tipo: interactiveReply.interactiveType, cantidad: options.length },
+      summary: isList
+        ? `Menú lista WhatsApp (${options.length} opciones)`
+        : `Botones WhatsApp: ${options.map((o) => o.label).join(' · ')}`,
+      interactiveReply,
+    };
+  }
+
   return {
     result: { ok: false, error: `Herramienta desconocida: ${toolName}` },
     summary: `Herramienta desconocida: ${toolName}`,
@@ -2020,6 +2141,7 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     `5. COMANDA VIRTUAL Y CONFIRMACIÓN DE PEDIDO: A medida que el cliente elige productos, consulta SIEMPRE obtener_detalle_producto para respetar TODA la lógica configurada (tamaños, grupos obligatorios, grupos condicionales depende_de_opcion_id, extras con sus reglas y sub-extras anidados en sub_extras respetando limite_sub_extras). Cada vez que agregues o actualices algo con gestionar_carrito o actualizar_comanda_virtual, muestra al cliente su *Comanda Virtual* actualizada (usa comanda_texto como guía) para que vea exactamente cómo se va llenando su pedido. Nunca llames a crear_pedido_erp sin haber mostrado antes la Comanda Virtual completa con total y recibido confirmación explícita del cliente.`,
     `5B. CUENTA DE CLIENTE EN EL CHAT: Puedes usar consultar_cuenta_cliente para verificar si el cliente ya está registrado (y aprovechar su nombre y direcciones guardadas). Si el cliente desea crear su cuenta o registrarse para acumular puntos y agilizar futuros pedidos, pídele sus datos (nombre completo; celular de 9 dígitos si no es visible; DNI, correo y dirección opcionales) y regístralo automáticamente con registrar_cuenta_cliente.`,
     `5C. FACTURACIÓN ELECTRÓNICA SUNAT (Facturalo.pe): Si el cliente solicita boleta o factura de su pedido, usa primero consultar_ruc_dni para validar su RUC (11 dígitos) o DNI (8 dígitos) y confirmar su razón social/nombre, luego llama a emitir_comprobante_sunat para emitir el comprobante oficial ante SUNAT y enviarle el PDF automáticamente por este chat. Si preguntan por el tipo de cambio del dólar SUNAT, usa consultar_tipo_cambio_sunat.`,
+    `5D. BOTONES Y ACCIONES NATIVAS DE WHATSAPP: Puedes llamar a enviar_interaccion_whatsapp para adjuntar botones nativos tocables a tu respuesta (tipo="buttons" hasta 3 botones de máx. 20 caracteres, tipo="list" hasta 10 opciones en menú desplegable, o tipo="cta_url" para un botón con enlace a la Tienda Online). Úsalo cuando el dueño te lo indique en las reglas/ejemplos o cuando ofrecer 2-3 opciones rápidas (ej. tamaños, modalidad Delivery/Recojo, métodos de pago o abrir la tienda online) haga la conversación más ágil.`,
     aiConfig && aiConfig.allowUpselling
       ? `6. UPSELLING NATURAL: Cuando el cliente arme un pedido sin bebida o complemento, ofrece brevemente 1 acompañamiento real disponible.`
       : '',
@@ -2300,6 +2422,7 @@ async function runAiAgentTurn({
   let createdOrder = null;
   let createdAccount = null;
   let handoffTriggered = false;
+  let interactiveReply = null;
 
   const strictMode = aiConfig.strictAntiHallucination !== false;
   const effectiveTemperature = strictMode
@@ -2337,6 +2460,7 @@ async function runAiAgentTurn({
         createdOrder,
         createdAccount,
         handoffTriggered,
+        interactiveReply,
       };
     }
 
@@ -2363,6 +2487,7 @@ async function runAiAgentTurn({
       if (exec.createdOrder) createdOrder = exec.createdOrder;
       if (exec.createdAccount) createdAccount = exec.createdAccount;
       if (exec.handoffTriggered) handoffTriggered = true;
+      if (exec.interactiveReply) interactiveReply = exec.interactiveReply;
 
       responseParts.push({
         functionResponse: {
@@ -2381,6 +2506,7 @@ async function runAiAgentTurn({
     toolTrace,
     createdOrder,
     handoffTriggered,
+    interactiveReply,
   };
 }
 
@@ -2523,7 +2649,8 @@ async function runAiCoachTurn({
     `2. Si el administrador te hace una pregunta o pide sugerencias sobre cómo mejorar el bot para su carta real, respóndele usando los productos, sub-opciones y sedes reales listados abajo, y ofrece propuestas concretas si ayuda.`,
     `3. Nunca inventes precios ni productos que no estén en el catálogo real de abajo. Si notas que falta un dato (ej. monto mínimo de delivery o número Yape), pregúntale brevemente al dueño.`,
     `4. Cuando el administrador pregunte por las palabras más comunes de la Bandeja o pida analizar qué escribe la gente para no dejar de responder, enumera claramente las palabras y consultas más repetidas de BANDEJA REAL DE CLIENTES, indica cuáles aún no están cubiertas en las fichas KB/ejemplos/guardrails actuales, y genera propuestas con proponer_cambio_entrenamiento para que el bot nunca deje sin respuesta a esos clientes.`,
-    `5. Sé claro, breve y práctico en tus respuestas al dueño (máx. 5-7 líneas cuando analices la bandeja, 3-5 líneas en el resto).`,
+    `5. El Agente IA tiene la herramienta nativa enviar_interaccion_whatsapp para responder en WhatsApp con botones rápidos (tipo="buttons", máx. 3 botones de 20 chars), menús desplegables (tipo="list", hasta 10 opciones) o botón CTA con enlace (tipo="cta_url", ej. Tienda Online). Cuando el dueño pida que el bot responda con botones, listas o botón de tienda, incluye explícitamente en la regla/ficha/instrucción que el bot debe usar enviar_interaccion_whatsapp con esas opciones exactas.`,
+    `6. Sé claro, breve y práctico en tus respuestas al dueño (máx. 5-7 líneas cuando analices la bandeja, 3-5 líneas en el resto).`,
     `EMPRESA CONFIGURADA:`,
     `- Marca: ${cp.brandName || 'N/A'} | Rubro: ${cp.businessVertical || 'pizzeria'} | Tel: ${cp.phone || 'N/A'}`,
     cp.wallets && cp.wallets.length > 0

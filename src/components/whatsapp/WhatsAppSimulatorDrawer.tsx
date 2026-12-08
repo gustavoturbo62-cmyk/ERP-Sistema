@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   GraduationCap,
+  List,
   RotateCcw,
   Send,
   ShoppingBag,
@@ -14,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
-import { WhatsAppAiToolTrace, WhatsAppModuleConfig } from '../../types/whatsapp';
+import { WhatsAppAiInteractiveReply, WhatsAppAiToolTrace, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   applyCoachProposalsToAiConfig,
   buildWhatsAppCompanyProfile,
@@ -29,6 +31,7 @@ interface SimulatorMessage {
   sender: 'customer' | 'bot';
   text: string;
   toolTrace?: WhatsAppAiToolTrace[];
+  interactiveReply?: WhatsAppAiInteractiveReply;
   timestamp: string;
 }
 
@@ -216,6 +219,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
       sender: 'bot',
       text: res.replyText,
       toolTrace: res.toolTrace,
+      interactiveReply: res.interactiveReply,
       timestamp: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, botMsg]);
@@ -330,8 +334,82 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                       : 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700'
                   }`}
                 >
+                  {!isUser && msg.interactiveReply?.headerText && (
+                    <div className="font-bold text-[11px] text-zinc-900 dark:text-white mb-1">
+                      {msg.interactiveReply.headerText}
+                    </div>
+                  )}
                   {msg.text}
+                  {!isUser && msg.interactiveReply?.footerText && (
+                    <div className="text-[10px] text-zinc-400 dark:text-zinc-400 mt-1.5">
+                      {msg.interactiveReply.footerText}
+                    </div>
+                  )}
                 </div>
+
+                {/* Botones / Lista / CTA nativos de WhatsApp */}
+                {!isUser && msg.interactiveReply && (
+                  <div className="mt-1.5 w-full max-w-[88%] space-y-1">
+                    {msg.interactiveReply.interactiveType === 'cta_url' && msg.interactiveReply.ctaUrl && (
+                      <a
+                        href={msg.interactiveReply.ctaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors shadow-xs"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        {msg.interactiveReply.ctaLabel || 'Abrir enlace'}
+                      </a>
+                    )}
+
+                    {msg.interactiveReply.interactiveType === 'buttons' &&
+                      msg.interactiveReply.options.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                          {msg.interactiveReply.options.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={isLoading}
+                              onClick={() => void handleSend(opt.label)}
+                              className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50 transition-colors shadow-xs text-center"
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                    {msg.interactiveReply.interactiveType === 'list' &&
+                      msg.interactiveReply.options.length > 0 && (
+                        <div className="rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs">
+                          <div className="px-3 py-1.5 bg-emerald-50/80 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/70 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            <List className="w-3.5 h-3.5 shrink-0" />
+                            {msg.interactiveReply.listButtonText || 'Ver opciones'}
+                          </div>
+                          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                            {msg.interactiveReply.options.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={isLoading}
+                                onClick={() => void handleSend(opt.label)}
+                                className="w-full text-left px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 disabled:opacity-50 transition-colors"
+                              >
+                                <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                                  {opt.label}
+                                </div>
+                                {opt.description && (
+                                  <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                                    {opt.description}
+                                  </div>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 {(hasTools || canCorrect) && (
                   <div className="mt-1.5 max-w-[92%] space-y-1.5">

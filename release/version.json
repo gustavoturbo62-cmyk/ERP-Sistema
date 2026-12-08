@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208172508",
-  "builtAt": "2026-12-08T17:25:08.868Z",
-  "commitSha": "ed631465",
-  "message": "feat(ai-coach): release 20261208171837 - entrenador IA en 2 columnas con palabras frecuentes de la Bandeja",
+  "buildId": "20261208173526",
+  "builtAt": "2026-12-08T17:35:26.054Z",
+  "commitSha": "49396486",
+  "message": "perf(ai-coach): release 20261208172508 - thinkingLevel low en Gemini 3, coach en 1 turno, timeouts ampliados y boton Reintentar",
   "totalFiles": 144,
-  "manifestSha256": "b6eacc517c876f4cc1f4105be4aa6bc90c2f2b5966641a16bccd55a417c33297"
+  "manifestSha256": "a9fa3382ecd1da6610dcc50db2c02a25482cf7492083557926c1b8b54a934a10"
 }

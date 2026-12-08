@@ -3034,10 +3034,16 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                   },
                 });
                 if (aiRes.ok && aiRes.replyText) {
+                  const ir = aiRes.interactiveReply || null;
                   reply = {
                     text: aiRes.replyText,
-                    interactiveType: 'text',
-                    options: [],
+                    interactiveType: (ir && ir.interactiveType) || 'text',
+                    options: (ir && Array.isArray(ir.options) ? ir.options : []),
+                    ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
+                    ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
+                    ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
+                    ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
+                    ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
                   };
                 }
               } catch (aiErr) {
@@ -4268,7 +4274,17 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               },
             });
             if (aiRes.ok && aiRes.replyText) {
-              reply = { text: aiRes.replyText, interactiveType: 'text', options: [] };
+              const ir = aiRes.interactiveReply || null;
+              reply = {
+                text: aiRes.replyText,
+                interactiveType: (ir && ir.interactiveType) || 'text',
+                options: (ir && Array.isArray(ir.options) ? ir.options : []),
+                ...(ir && ir.headerText ? { headerText: ir.headerText } : {}),
+                ...(ir && ir.footerText ? { footerText: ir.footerText } : {}),
+                ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
+                ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
+                ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
+              };
             }
           } catch (aiErr) {
             console.warn('[OctuviaAiAgent] Fallback por error Gemini:', aiErr.message);
@@ -5099,6 +5115,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           cart: simConv.cart || [],
           createdOrder: aiRes.createdOrder || undefined,
           handoffTriggered: Boolean(aiRes.handoffTriggered),
+          interactiveReply: aiRes.interactiveReply || undefined,
         })
       );
     } catch (err) {

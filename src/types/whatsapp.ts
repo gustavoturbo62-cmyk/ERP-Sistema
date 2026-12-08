@@ -236,6 +236,16 @@ export interface WhatsAppAiToolTrace {
   resultSummary: string;
 }
 
+export interface WhatsAppAiInteractiveReply {
+  interactiveType: 'buttons' | 'list' | 'cta_url';
+  options: Array<{ id: string; label: string; description?: string }>;
+  headerText?: string;
+  footerText?: string;
+  listButtonText?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+}
+
 export type WhatsAppApiProvider = 'meta_cloud' | '360dialog' | 'octuvia';
 
 export type OctuviaConnectLinkStatus =
