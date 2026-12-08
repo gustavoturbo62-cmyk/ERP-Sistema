@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208031348",
-  "builtAt": "2026-12-08T03:13:48.758Z",
-  "commitSha": "b8e73b7",
-  "message": "fix(ai-simulator): release 20261208025233 - timeout 60s en Simulador IA, mensaje claro y failover 10s en Gemini 3.x",
+  "buildId": "20261208034419",
+  "builtAt": "2026-12-08T03:44:19.214Z",
+  "commitSha": "b3cbfeb",
+  "message": "fix(ai): release 20261208031348 - migrar a Gemini 3.5 Flash Lite (Google retiro 2.5 para cuentas nuevas) y omitir modelos retirados",
   "totalFiles": 143,
   "files": [
     {
@@ -712,8 +712,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "58134d93b035694c2c23c0b3e5e2edc853344404bed66cd7e8bbc54c47216757",
-      "size": 278131
+      "sha256": "a9ad15bbe1f3a8fc29c41877f39fada051fc359c09e46b2a121902dcb0c7bf42",
+      "size": 279410
     },
     {
       "path": "sw.js",

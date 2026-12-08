@@ -534,19 +534,27 @@ function getAllOctuviaWebhookSecrets() {
 }
 
 function verifyOctuviaSignature(rawBodyStr, headers, signingSecret) {
-  if (!signingSecret) return true;
+  return checkOctuviaSignature(rawBodyStr, headers, signingSecret).ok;
+}
+
+// Tolerancia amplia de timestamp: Octuvia reintenta eventos (p. ej. mientras el servidor Node se reiniciaba)
+// con el timestamp original. La firma HMAC sigue siendo obligatoria y los duplicados se descartan por event.id.
+const OCTUVIA_SIGNATURE_MAX_AGE_SECONDS = 6 * 60 * 60;
+
+function checkOctuviaSignature(rawBodyStr, headers, signingSecret) {
+  if (!signingSecret) return { ok: true };
   const ts = String(headers['x-octuvia-timestamp'] || '').trim();
   const sigHeader = String(headers['x-octuvia-signature'] || '').trim();
-  if (!ts || !sigHeader) return false;
+  if (!ts || !sigHeader) return { ok: false, reason: 'missing_headers' };
   const rawTsNum = Number(ts);
   const tsSeconds = rawTsNum > 1e12 ? rawTsNum / 1000 : rawTsNum;
-  if (!Number.isFinite(tsSeconds) || Math.abs(Date.now() / 1000 - tsSeconds) > 300) {
-    return false;
+  if (!Number.isFinite(tsSeconds) || Math.abs(Date.now() / 1000 - tsSeconds) > OCTUVIA_SIGNATURE_MAX_AGE_SECONDS) {
+    return { ok: false, reason: 'expired' };
   }
   const expected =
     'v1=' +
     crypto.createHmac('sha256', signingSecret).update(`${ts}.${rawBodyStr}`).digest('hex');
-  return sigHeader.split(',').some((part) => {
+  const match = sigHeader.split(',').some((part) => {
     try {
       const a = Buffer.from(part.trim(), 'utf8');
       const b = Buffer.from(expected, 'utf8');
@@ -556,6 +564,7 @@ function verifyOctuviaSignature(rawBodyStr, headers, signingSecret) {
       return false;
     }
   });
+  return match ? { ok: true } : { ok: false, reason: 'mismatch' };
 }
 
 function normalizeOctuviaInteractive(interactive) {
@@ -839,10 +848,15 @@ async function sendOctuviaPayload(creds, payload) {
   );
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
+    const rawErr = data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`;
+    const isAuthError =
+      resp.status === 401 || resp.status === 403 || /service key|api key|unauthori[sz]ed|forbidden/i.test(rawErr);
     return {
       ok: false,
       simulated: false,
-      error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+      error: isAuthError
+        ? `API Key de Octuvia rechazada (${rawErr}). Genera una nueva API Key en el panel de Octuvia, pégala en Conexiones API y pulsa Guardar y Sincronizar.`
+        : rawErr,
       raw: data,
     };
   }
@@ -4477,16 +4491,20 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const secrets = getAllOctuviaWebhookSecrets();
 
       if (secrets.length > 0) {
-        const valid = secrets.some((sec) => verifyOctuviaSignature(rawStr, req.headers, sec));
+        const checks = secrets.map((sec) => checkOctuviaSignature(rawStr, req.headers, sec));
+        const valid = checks.some((c) => c.ok);
         if (!valid) {
+          const expired = checks.some((c) => c.reason === 'expired');
           appendLog({
             direction: 'inbound',
             channelType: 'webhook',
             branchId: 'central',
             toPhone: 'octuvia',
-            summary: 'Firma X-Octuvia-Signature inválida o timestamp expirado',
+            summary: expired
+              ? 'Evento Octuvia reintentado con timestamp de más de 6 h (descartado)'
+              : 'Firma X-Octuvia-Signature no coincide: el Webhook Secret guardado no corresponde al endpoint de Octuvia',
             status: 'failed',
-            errorMessage: 'Invalid X-Octuvia-Signature',
+            errorMessage: expired ? 'Expired X-Octuvia-Timestamp' : 'Invalid X-Octuvia-Signature (secret mismatch)',
           });
           persistState();
           res.writeHead(401, { 'Content-Type': 'application/json' });

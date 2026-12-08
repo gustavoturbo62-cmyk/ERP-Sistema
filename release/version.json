@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208031348",
-  "builtAt": "2026-12-08T03:13:48.758Z",
-  "commitSha": "b8e73b7",
-  "message": "fix(ai-simulator): release 20261208025233 - timeout 60s en Simulador IA, mensaje claro y failover 10s en Gemini 3.x",
+  "buildId": "20261208034419",
+  "builtAt": "2026-12-08T03:44:19.214Z",
+  "commitSha": "b3cbfeb",
+  "message": "fix(ai): release 20261208031348 - migrar a Gemini 3.5 Flash Lite (Google retiro 2.5 para cuentas nuevas) y omitir modelos retirados",
   "totalFiles": 143,
-  "manifestSha256": "573ad06c45613be5bfdec499192e588e4d3facf34774184b45f65fb153b5e019"
+  "manifestSha256": "ccc6956ae24bcea9cea8324169cc044abe0b95d48149f90e9dd2daea0a2e07e7"
 }
