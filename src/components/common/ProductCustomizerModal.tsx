@@ -772,7 +772,19 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
         (group.choices || []).forEach((choice) => {
           if (!isChoiceActive(group, choice)) return;
           const q = choice.isMultiple ? subOptionQuantities[choice.id] || 0 : 1;
-          chips.push(q > 1 ? `${choice.name} x${q}` : choice.name);
+          const nestedSelected = selectedNestedChoices[choice.id] || [];
+          const nestedLabels: string[] = [];
+          (choice.nestedChoices || []).forEach((nest) => {
+            if (nest.isMultiple) {
+              const nq = nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0;
+              if (nq > 0) nestedLabels.push(nq > 1 ? `${nest.name} x${nq}` : nest.name);
+            } else if (nestedSelected.includes(nest.id)) {
+              nestedLabels.push(nest.name);
+            }
+          });
+          let label = q > 1 ? `${choice.name} x${q}` : choice.name;
+          if (nestedLabels.length > 0) label += ` (${nestedLabels.join(', ')})`;
+          chips.push(label);
         });
       });
       enabledExtras.forEach((ext) => {

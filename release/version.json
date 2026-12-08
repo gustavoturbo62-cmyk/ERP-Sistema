@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208002812",
-  "builtAt": "2026-12-08T00:28:12.912Z",
-  "commitSha": "f1f4813",
-  "message": "feat(kds): release 20261208002303 - mostrar grupos, opciones, sub-opciones, cantidades y extras completos en KDS Cocina y Pedidos",
+  "buildId": "20261208003350",
+  "builtAt": "2026-12-08T00:33:50.609Z",
+  "commitSha": "eae6797",
+  "message": "fix(carta-webview): release 20261208002812 - detectar subOptions/extras con enabled !== false para abrir siempre el personalizador de sabores + comanda termica",
   "totalFiles": 143,
-  "manifestSha256": "7abb0cd9f0138aa90f8679b91a746c5de5451144e5d22ac9d2969c367c995e74"
+  "manifestSha256": "0574f08250ffc950daec11b215fa6948688d877f3e6846983417aac95a7e4a1c"
 }
