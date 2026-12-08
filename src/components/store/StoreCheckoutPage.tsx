@@ -553,9 +553,9 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
           customerPhone,
         });
 
-        if (!res.ok) {
+        if (!res.ok || !res.referenceId) {
           setIsSubmitting(false);
-          dispatchToast('Pago Cancelado', res.errorMessage || 'No se completó el pago en Culqi.', 'warning');
+          dispatchToast('Pago no completado', res.errorMessage || 'No se completó el pago en Culqi. No se generó ningún pedido.', 'warning');
           return;
         }
 

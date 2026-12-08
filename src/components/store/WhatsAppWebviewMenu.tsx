@@ -39,6 +39,7 @@ import {
   resolveSizePrice,
 } from '../../utils/productPricing';
 import { buildWhatsAppEndpoint, loadWhatsAppConfig } from '../../utils/whatsappService';
+import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   calculateDynamicDeliveryFee,
   isRealCulqiPublicKey,
@@ -71,7 +72,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
   initialPhone,
 }) => {
-  const { products, createOrder, markOrderPaid, customers } = useOrderCatalog();
+  const { products, createOrder, customers } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast } = useSettings();
   const { allCustomerAccounts } = useStoreCustomer();
 
@@ -659,33 +660,41 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       let isPaidNow = false;
 
       if (selectedPayment === 'culqi') {
-        if (hasRealCulqi && culqiConfig) {
-          const res = await openOfficialCulqiCheckout({
-            config: culqiConfig,
-            storeTitle: `${brandName} · Carta Express`,
-            amountSoles: grandTotal,
-            accentColor: primaryColor,
-            logoUrl: brandLogoUrl || undefined,
-            skipBackendCharge: true,
-          });
-          if (!res.ok || !res.referenceId) {
-            setPaymentError(res.errorMessage || 'El pago fue cancelado o rechazado.');
-            setIsPaying(false);
-            return;
-          }
-          paymentRef = res.referenceId;
-          finalPaymentMethod = res.methodUsed === 'yape' ? 'yape_plin' : 'culqi';
-          isPaidNow = true;
-        } else {
-          paymentRef = `CULQI-${Date.now().toString(36).toUpperCase()}`;
-          finalPaymentMethod = 'culqi';
-          isPaidNow = true;
+        if (!hasRealCulqi || !culqiConfig) {
+          setPaymentError('La pasarela Culqi no está configurada con llaves reales. Contacta al administrador.');
+          setIsPaying(false);
+          return;
         }
+        // Cobrar PRIMERO en la pasarela Culqi (sin skipBackendCharge) ANTES de emitir cualquier pedido en el ERP
+        const res = await openOfficialCulqiCheckout({
+          config: culqiConfig,
+          storeTitle: `${brandName} · Carta Express`,
+          amountSoles: grandTotal,
+          accentColor: primaryColor,
+          logoUrl: brandLogoUrl || undefined,
+          customerEmail: customerEmail.trim() || 'cliente@pizzakhalessi.com',
+          customerName: customerName.trim() || matchedAccountName || 'Cliente WhatsApp',
+          customerPhone: customerPhoneInput.trim() || String(initialPhone || '').trim(),
+        });
+        if (!res.ok || !res.referenceId) {
+          setPaymentError(res.errorMessage || 'El pago no se completó. No se generó ningún pedido.');
+          setIsPaying(false);
+          return;
+        }
+        paymentRef = res.referenceId;
+        finalPaymentMethod = res.methodUsed === 'yape' ? 'yape_plin' : 'culqi';
+        isPaidNow = true;
       } else if (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') {
         isPaidNow = true;
       } else if (selectedPayment === 'efectivo') {
         paymentRef = cashTendered.trim() ? `Efectivo (paga con S/ ${cashTendered.trim()})` : 'Efectivo';
         isPaidNow = true;
+      }
+
+      if (!isPaidNow) {
+        setPaymentError('El pago debe completarse antes de emitir el pedido.');
+        setIsPaying(false);
+        return;
       }
 
       const resolvedPhone = customerPhoneInput.trim() || String(initialPhone || '').trim();
@@ -699,7 +708,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         .filter(Boolean)
         .join(' · ');
 
-      // 1) Crear pedido oficial en ERP
+      // 1) Recién AHORA (con pago 100% aprobado en Culqi/pasarela) emitir el pedido oficial en el ERP como PAGADO
       const created = createOrder({
         tenantId: selectedTenantId,
         channel: deliveryType === 'recojo' ? 'pos-takeaway' : 'online',
@@ -707,9 +716,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         customerPhone: resolvedPhone,
         ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
         deliveryAddress: resolvedAddress,
-        deliveryReference: resolvedRef || 'Pedido confirmado desde Carta Express Webview',
+        deliveryReference: resolvedRef || 'Pedido pagado y confirmado desde Carta Express Webview',
         paymentMethod: finalPaymentMethod,
-        paymentStatus: isPaidNow ? 'pagado' : 'pendiente',
+        paymentStatus: 'pagado',
         culqiReference: paymentRef || undefined,
         subtotal,
         deliveryFee: effectiveDeliveryFee,
@@ -718,39 +727,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         estimatedMinutes: 35,
         items: cart,
       });
-
-      // 2) Si fue Culqi real, confirmar cobro con el servidor PHP
-      if (selectedPayment === 'culqi' && hasRealCulqi && paymentRef) {
-        try {
-          const chargeResp = await fetch('/api/culqi-pay.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              orderId: created.id,
-              tokenId: paymentRef,
-              email: customerEmail.trim() || 'cliente@pizzakhalessi.com',
-              methodUsed: finalPaymentMethod === 'yape_plin' ? 'yape' : 'tarjeta',
-              sandbox: false,
-            }),
-          });
-          const ct = chargeResp.headers.get('content-type') || '';
-          if (ct.includes('application/json')) {
-            const chargeData = await chargeResp.json();
-            if (!chargeResp.ok || !chargeData?.ok) {
-              throw new Error(chargeData?.error || 'No se pudo procesar el cobro en Culqi.');
-            }
-          }
-          markOrderPaid(created.id);
-        } catch (chargeErr) {
-          setPaymentError(
-            chargeErr instanceof Error ? chargeErr.message : 'Error al validar cobro Culqi.'
-          );
-          setIsPaying(false);
-          return;
+      try {
+        const latestOrdersJson = localStorage.getItem('kh_orders_list');
+        if (latestOrdersJson) {
+          void forcePersistKeyToServer('kh_orders_list', latestOrdersJson);
         }
+      } catch {
+        // noop
       }
 
-      // 3) Sincronizar pedido confirmado + datos registrados del cliente al servidor Node.js WhatsApp
+      // 2) Sincronizar pedido confirmado + datos registrados al servidor Node.js (keepalive: true para que termine incluso si cierran el Webview)
       const targetPhoneForBot = String(initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
@@ -758,6 +744,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
           await fetch(endpoint, {
             method: 'POST',
+            keepalive: true,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               phone: targetPhoneForBot,
@@ -770,7 +757,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               address: resolvedAddress,
               reference: resolvedRef,
               paymentMethod: finalPaymentMethod,
-              paymentStatus: isPaidNow ? 'pagado' : 'pendiente',
+              paymentStatus: 'pagado',
               paymentReference: paymentRef,
               confirmedOrder: created,
               items: cart.map((it) => ({

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208000309",
-  "builtAt": "2026-12-08T00:03:09.073Z",
-  "commitSha": "bd28067",
-  "message": "fix(orders): release 20261207234844 - blindar subOptions/extras en Pedidos, KDS y POS + normalizar items creados por bot",
+  "buildId": "20261208001539",
+  "builtAt": "2026-12-08T00:15:39.795Z",
+  "commitSha": "8de1e5b",
+  "message": "fix(orders): release 20261208000309 - sanitizar items/pedidos para eliminar undefined y agregar modal Ver detalle en perfil de Bandeja",
   "totalFiles": 143,
-  "manifestSha256": "0c8576c4f1190cd67b73c6fe7982dcb57fd168b5e7dc87e8b74c05c648aefa42"
+  "manifestSha256": "0b933d76d003cf5ee95fa4269d619331c1e46929a6cf93bee492e5b2985fd23c"
 }
