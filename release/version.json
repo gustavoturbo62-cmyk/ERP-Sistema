@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209173843",
-  "builtAt": "2026-12-09T17:38:43.175Z",
-  "commitSha": "73fbf1ac",
-  "message": "feat(octuvia): visto, escribiendo, multimedia (POST/GET /v1/media con retry) y reacciones WA/FB/IG (release 20261209171829)",
+  "buildId": "20261209184241",
+  "builtAt": "2026-12-09T18:42:41.908Z",
+  "commitSha": "022aff5d",
+  "message": "fix(octuvia): voice_note nativo en audios y evitar probes 404 en media processing (release 20261209173843)",
   "totalFiles": 152,
-  "manifestSha256": "364e8e31a0ca63ce5a8cc53a1aa4fe58f58352cb05d314d97e4bc4e1fe5b5e8e"
+  "manifestSha256": "051f964fffd593d0287eef9cfe3f0957f130ee4db668d8cb5ad6b0c47368ed65"
 }

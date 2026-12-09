@@ -1691,7 +1691,8 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
       form.append('to', toE164(cleanTo));
       form.append('type', normalizedType);
       form.append('file', new Blob([buffer], { type: mimeType }), finalFilename);
-      if (normalizedType === 'audio') {
+      const isOggVoiceNote = normalizedType === 'audio' && mimeType.includes('ogg');
+      if (isOggVoiceNote) {
         form.append('voice_note', 'true');
       }
       if (caption && normalizedType !== 'audio') {
@@ -1724,7 +1725,7 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
           if (uploaded.ok && (uploaded.mediaId || uploaded.url)) {
             const mediaPayload = {
               ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
-              ...(normalizedType === 'audio' ? { voice_note: true } : {}),
+              ...(isOggVoiceNote ? { voice_note: true } : {}),
               ...(caption && normalizedType !== 'audio' ? { caption: String(caption).slice(0, 1024) } : {}),
               ...(normalizedType === 'document' && finalFilename
                 ? { filename: String(finalFilename).slice(0, 240) }
@@ -2052,9 +2053,10 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
             error: uploaded.error || 'No se pudo subir el archivo a Octuvia para Messenger/Instagram.',
           };
         }
+        const isOggSocialVoice = octType === 'audio' && mimeType.includes('ogg');
         const mediaPayload = {
           ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
-          ...(octType === 'audio' ? { voice_note: true } : {}),
+          ...(isOggSocialVoice ? { voice_note: true } : {}),
           ...(text && !text.startsWith('Adjunto:') && octType !== 'audio'
             ? { caption: text.slice(0, 1024) }
             : {}),
@@ -6935,7 +6937,14 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       persistState();
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(result));
+      res.end(
+        JSON.stringify({
+          ...result,
+          ...(persistedMediaUrl && !String(persistedMediaUrl).startsWith('data:')
+            ? { mediaUrl: persistedMediaUrl }
+            : {}),
+        })
+      );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -7166,7 +7175,14 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       persistState();
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(result));
+      res.end(
+        JSON.stringify({
+          ...result,
+          ...(persistedMediaUrl && !String(persistedMediaUrl).startsWith('data:')
+            ? { mediaUrl: persistedMediaUrl }
+            : {}),
+        })
+      );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

@@ -2131,7 +2131,7 @@ export async function sendMetaTemplateReply(params: {
   templateLanguage?: string;
   bodyText: string;
   variables?: string[];
-}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; error?: string }> {
+}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; mediaUrl?: string; error?: string }> {
   const creds = resolveActiveCredentials(params.config, params.branchId);
   const cleanPhone = normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-template');
@@ -2180,6 +2180,7 @@ export async function sendMetaTemplateReply(params: {
       ok: Boolean(data?.ok),
       simulated: Boolean(data?.simulated),
       messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
+      mediaUrl: typeof data?.mediaUrl === 'string' && data.mediaUrl.trim() ? data.mediaUrl.trim() : undefined,
       error: data?.error,
     };
   } catch (err) {
@@ -2201,7 +2202,7 @@ export async function sendAgentWhatsAppReply(params: {
   ctaLabel?: string;
   ctaUrl?: string;
   replyToMessageId?: string;
-}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; error?: string }> {
+}): Promise<{ ok: boolean; simulated?: boolean; messageId?: string; mediaUrl?: string; error?: string }> {
   const channel: OmnichannelType = params.channel || 'whatsapp';
   const isSocial = channel === 'facebook' || channel === 'instagram';
   const creds = resolveActiveCredentials(params.config, params.branchId);
@@ -2289,6 +2290,7 @@ export async function sendAgentWhatsAppReply(params: {
       ok: Boolean(data?.ok),
       simulated: Boolean(data?.simulated),
       messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
+      mediaUrl: typeof data?.mediaUrl === 'string' && data.mediaUrl.trim() ? data.mediaUrl.trim() : undefined,
       error: data?.error,
     };
   } catch (err) {

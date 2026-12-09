@@ -2097,6 +2097,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   return {
                     ...m,
                     ...(res.messageId ? { id: res.messageId } : {}),
+                    ...(res.mediaUrl ? { mediaUrl: res.mediaUrl } : {}),
                     status: res.ok ? 'sent' : res.simulated ? m.status : 'failed',
                     ...(res.ok ? { errorMessage: undefined } : res.error ? { errorMessage: res.error } : {}),
                   };
