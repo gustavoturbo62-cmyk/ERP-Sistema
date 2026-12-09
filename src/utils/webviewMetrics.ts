@@ -5,6 +5,10 @@ export type WebviewMetricEventType =
   | 'product_view'
   | 'add_to_cart'
   | 'checkout_start'
+  | 'checkout_step_payment'
+  | 'checkout_pay_clicked'
+  | 'checkout_validation_error'
+  | 'checkout_gps_blocked'
   | 'order_completed';
 
 export interface WebviewMetricsSummary {
@@ -14,6 +18,10 @@ export interface WebviewMetricsSummary {
   productViews: number;
   addToCartSessions: number;
   checkoutSessions: number;
+  checkoutPaymentStepSessions?: number;
+  checkoutPayClicks?: number;
+  checkoutValidationErrors?: number;
+  checkoutGpsBlocks?: number;
   ordersCompleted: number;
   conversionRate: number;
   cartConversionRate: number;
@@ -266,6 +274,14 @@ function buildLocalFallbackReport(days: number, branchId: string): WebviewMetric
   const checkoutSessions = new Set(
     inPeriod.filter((e) => e.eventType === 'checkout_start').map((e) => e.sessionId)
   ).size;
+  const checkoutPaymentStepSessions = new Set(
+    inPeriod.filter((e) => e.eventType === 'checkout_step_payment').map((e) => e.sessionId)
+  ).size;
+  const checkoutPayClicks = inPeriod.filter((e) => e.eventType === 'checkout_pay_clicked').length;
+  const checkoutValidationErrors = inPeriod.filter(
+    (e) => e.eventType === 'checkout_validation_error'
+  ).length;
+  const checkoutGpsBlocks = inPeriod.filter((e) => e.eventType === 'checkout_gps_blocked').length;
   const completed = inPeriod.filter((e) => e.eventType === 'order_completed');
   const ordersCompleted = completed.length;
   const totalRevenue = Number(
@@ -380,6 +396,10 @@ function buildLocalFallbackReport(days: number, branchId: string): WebviewMetric
       productViews,
       addToCartSessions,
       checkoutSessions,
+      checkoutPaymentStepSessions,
+      checkoutPayClicks,
+      checkoutValidationErrors,
+      checkoutGpsBlocks,
       ordersCompleted,
       conversionRate,
       cartConversionRate,

@@ -632,11 +632,34 @@ async function executeErpTool(toolName, args, ctx) {
       : [];
 
     const requiredGroups = subOptions.filter((g) => g.obligatorio && !g.depende_de_opcion_id).map((g) => g.nombre);
+    const includedItems = [
+      ...subOptions.flatMap((g) =>
+        (g.opciones || [])
+          .filter((c) => c.incluido)
+          .map((c) => (c.cantidad_gratis && c.cantidad_gratis > 1 ? `${c.nombre} (x${c.cantidad_gratis})` : c.nombre))
+      ),
+      ...extras.filter((e) => e.incluido).map((e) => e.nombre),
+    ];
+    const nestedGroupsSummary = subOptions
+      .flatMap((g) =>
+        (g.opciones || [])
+          .filter((c) => Array.isArray(c.sub_opciones_anidadas) && c.sub_opciones_anidadas.length > 0)
+          .map((c) => `${c.nombre} (${c.sub_opciones_anidadas.map((nc) => nc.nombre).slice(0, 6).join(', ')})`)
+      );
+
     const logicNotes = [];
     if (prod.dineInOnly) logicNotes.push('Este producto es SOLO PARA CONSUMO EN SALÓN (no disponible para delivery).');
     if (prod.productType === 'half_and_half') logicNotes.push('Pizza Mitad y Mitad: el cliente debe elegir 2 sabores reales de pizzas y el precio corresponde al tamaño elegido.');
     if (sizes.length > 1) logicNotes.push(`Tiene ${sizes.length} tamaños: pregunta cuál prefiere si no lo indicó.`);
+    if (includedItems.length > 0) {
+      logicNotes.push(
+        `ESTA PROMO/PRODUCTO YA INCLUYE SIN COSTO EXTRA: ${includedItems.join(', ')}. Menciona que ya viene incluido y NO lo ofrezcas ni lo cobres aparte.`
+      );
+    }
     if (requiredGroups.length > 0) logicNotes.push(`Sub-opciones OBLIGATORIAS antes de agregar al carrito: ${requiredGroups.join(', ')}.`);
+    if (nestedGroupsSummary.length > 0) {
+      logicNotes.push(`Tiene sub-extras/sub-opciones anidadas disponibles: ${nestedGroupsSummary.join(' | ')}.`);
+    }
 
     return {
       result: {

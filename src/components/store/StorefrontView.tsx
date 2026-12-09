@@ -34,6 +34,11 @@ import {
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
 import {
+  buildWhatsAppOrderSummary,
+  buildWhatsAppSendUrl,
+  resolveBranchWhatsAppDigits,
+} from '../../utils/whatsappOrderSummary';
+import {
   getNotificationPermissionState,
   requestOrderNotifications,
   showOrderStatusNotification,
@@ -4726,6 +4731,37 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                   </div>
                 )}
             </div>
+
+            {liveConfirmedOrder && (() => {
+              const orderBranch =
+                tenants.find((t) => t.id === liveConfirmedOrder.tenantId) || activeTenant;
+              const waDigits = resolveBranchWhatsAppDigits(orderBranch, companyInfo);
+              if (!waDigits) return null;
+              const summaryText = buildWhatsAppOrderSummary({
+                order: liveConfirmedOrder,
+                branchName: orderBranch?.name || companyInfo.commercialName,
+                deliveryType:
+                  liveConfirmedOrder.tableNumber || qrTableContext
+                    ? 'mesa'
+                    : liveConfirmedOrder.channel === 'pos-takeaway' || deliveryType === 'pickup'
+                      ? 'recojo'
+                      : 'delivery',
+                address: liveConfirmedOrder.deliveryAddress,
+                reference: liveConfirmedOrder.deliveryReference,
+                paymentRef: orderConfirmed.culqiReference || liveConfirmedOrder.culqiReference,
+              });
+              const waUrl = buildWhatsAppSendUrl(waDigits, summaryText);
+              return (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full whitespace-nowrap shrink-0 py-3.5 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1fb858] text-white font-black text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition"
+                >
+                  <span>Enviar resumen por WhatsApp ({orderBranch?.name || 'Sede'})</span>
+                </a>
+              );
+            })()}
 
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button

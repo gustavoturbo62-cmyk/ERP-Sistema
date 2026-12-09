@@ -50,7 +50,17 @@ if ($method === 'POST') {
         sendResponse(['success' => false, 'error' => 'Payload inválido'], 400);
     }
 
-    $allowedEvents = ['page_view', 'product_view', 'add_to_cart', 'checkout_start', 'order_completed'];
+    $allowedEvents = [
+        'page_view',
+        'product_view',
+        'add_to_cart',
+        'checkout_start',
+        'checkout_step_payment',
+        'checkout_pay_clicked',
+        'checkout_validation_error',
+        'checkout_gps_blocked',
+        'order_completed',
+    ];
     $eventType = isset($input['eventType']) ? trim((string)$input['eventType']) : '';
     if (!in_array($eventType, $allowedEvents, true)) {
         sendResponse(['success' => false, 'error' => 'Evento no soportado'], 400);
@@ -130,6 +140,10 @@ $stSummary = $pdo->prepare("
         SUM(CASE WHEN event_type = 'product_view' THEN 1 ELSE 0 END) AS product_views,
         COUNT(DISTINCT CASE WHEN event_type = 'add_to_cart' THEN session_id END) AS add_to_cart_sessions,
         COUNT(DISTINCT CASE WHEN event_type = 'checkout_start' THEN session_id END) AS checkout_sessions,
+        COUNT(DISTINCT CASE WHEN event_type = 'checkout_step_payment' THEN session_id END) AS checkout_payment_step_sessions,
+        SUM(CASE WHEN event_type = 'checkout_pay_clicked' THEN 1 ELSE 0 END) AS checkout_pay_clicks,
+        SUM(CASE WHEN event_type = 'checkout_validation_error' THEN 1 ELSE 0 END) AS checkout_validation_errors,
+        SUM(CASE WHEN event_type = 'checkout_gps_blocked' THEN 1 ELSE 0 END) AS checkout_gps_blocks,
         SUM(CASE WHEN event_type = 'order_completed' THEN 1 ELSE 0 END) AS orders_completed,
         COALESCE(SUM(CASE WHEN event_type = 'order_completed' THEN order_total ELSE 0 END), 0) AS total_revenue
     FROM webview_menu_events
@@ -155,6 +169,10 @@ $uniqueSessions = (int)($sumRow['unique_sessions'] ?? 0);
 $productViews = (int)($sumRow['product_views'] ?? 0);
 $addToCartSessions = (int)($sumRow['add_to_cart_sessions'] ?? 0);
 $checkoutSessions = (int)($sumRow['checkout_sessions'] ?? 0);
+$checkoutPaymentStepSessions = (int)($sumRow['checkout_payment_step_sessions'] ?? 0);
+$checkoutPayClicks = (int)($sumRow['checkout_pay_clicks'] ?? 0);
+$checkoutValidationErrors = (int)($sumRow['checkout_validation_errors'] ?? 0);
+$checkoutGpsBlocks = (int)($sumRow['checkout_gps_blocks'] ?? 0);
 $ordersCompleted = (int)($sumRow['orders_completed'] ?? 0);
 $totalRevenue = round((float)($sumRow['total_revenue'] ?? 0), 2);
 $prevViews = (int)($prevRow['prev_views'] ?? 0);
@@ -289,9 +307,13 @@ sendResponse([
         'uniqueVisitors'     => $uniqueVisitors,
         'uniqueSessions'     => $uniqueSessions,
         'productViews'       => $productViews,
-        'addToCartSessions'  => $addToCartSessions,
-        'checkoutSessions'   => $checkoutSessions,
-        'ordersCompleted'    => $ordersCompleted,
+        'addToCartSessions'           => $addToCartSessions,
+        'checkoutSessions'            => $checkoutSessions,
+        'checkoutPaymentStepSessions' => $checkoutPaymentStepSessions,
+        'checkoutPayClicks'           => $checkoutPayClicks,
+        'checkoutValidationErrors'    => $checkoutValidationErrors,
+        'checkoutGpsBlocks'           => $checkoutGpsBlocks,
+        'ordersCompleted'             => $ordersCompleted,
         'conversionRate'     => $conversionRate,
         'cartConversionRate' => $cartConversionRate,
         'totalRevenue'       => $totalRevenue,

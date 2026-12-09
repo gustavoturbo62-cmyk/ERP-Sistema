@@ -165,10 +165,10 @@ export function isWebviewPreviewMode(): boolean {
 function extractElementInfo(target: EventTarget | null): { label: string; tag: string } {
   if (!(target instanceof Element)) return { label: '', tag: '' };
 
-  const interactive =
+  const interactiveMatch =
     target.closest('[data-track-label]') ||
-    target.closest('button, a, [role="button"], input, select, textarea, article') ||
-    target;
+    target.closest('button, a, [role="button"], input, select, textarea, article');
+  const interactive = interactiveMatch || target;
 
   const tag = (interactive.tagName || '').toLowerCase().slice(0, 24);
   const explicit =
@@ -181,6 +181,11 @@ function extractElementInfo(target: EventTarget | null): { label: string; tag: s
     return { label: explicit.trim().replace(/\s+/g, ' ').slice(0, 80), tag };
   }
 
+  // Evitar contaminar el ranking de "Zonas más tocadas" con toques en contenedores <div>/fondos sin interacción
+  if (!interactiveMatch && ['div', 'section', 'main', 'body', 'html', 'span', 'header'].includes(tag)) {
+    return { label: '', tag };
+  }
+
   const text = (interactive.textContent || '').replace(/\s+/g, ' ').trim();
   if (text) {
     return { label: text.slice(0, 70), tag };
@@ -191,7 +196,7 @@ function extractElementInfo(target: EventTarget | null): { label: string; tag: s
     return { label: imgAlt.trim().slice(0, 70), tag };
   }
 
-  return { label: tag ? `<${tag}>` : '', tag };
+  return { label: interactiveMatch && tag ? `<${tag}>` : '', tag };
 }
 
 function saveLocalHeatmapPoints(entries: LocalHeatmapEntry[]): void {

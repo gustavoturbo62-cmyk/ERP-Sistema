@@ -648,8 +648,8 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
 
     recordStoreOrder(newOrder.id);
 
-    // Notificar confirmación automática al WhatsApp del cliente (vía Octuvia) si tiene celular y pagó o vino desde WhatsApp
-    if (customerPhone.trim() && (isAutoPaid || waPrefill?.fromWhatsApp)) {
+    // Notificar confirmación automática al WhatsApp del cliente para CUALQUIER método de pago (Culqi, Yape/Plin, Transferencia o Efectivo)
+    if (customerPhone.trim()) {
       void fetch('/api/culqi-pay.php?action=notify_store_order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

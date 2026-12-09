@@ -19,13 +19,15 @@ import {
   Wallet,
   Building2,
   Banknote,
-  Lock,
   CheckCircle2,
   Loader2,
   ShieldCheck,
   AlertCircle,
   UserCheck,
   Navigation,
+  Copy,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -57,6 +59,11 @@ import {
   BehaviorCaptureController,
   startWebviewBehaviorCapture,
 } from '../../utils/webviewBehavior';
+import {
+  buildWhatsAppOrderSummary,
+  buildWhatsAppSendUrl,
+  resolveBranchWhatsAppDigits,
+} from '../../utils/whatsappOrderSummary';
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
@@ -73,6 +80,47 @@ const normalizeSearch = (value: string) =>
     .trim();
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
+
+const WV_DRAFT_STORAGE_KEY = 'kh_wv_draft_v1';
+const WV_DRAFT_TTL_MS = 2 * 60 * 60 * 1000;
+
+interface WebviewCheckoutDraft {
+  ts: number;
+  cart: OrderItem[];
+  deliveryType: 'delivery' | 'recojo';
+  address: string;
+  reference: string;
+  customerName: string;
+  customerPhoneInput: string;
+  selectedPayment?: ActivePaymentOptionId;
+  operationCode: string;
+  cashTendered: string;
+}
+
+function loadWebviewDraft(): Partial<WebviewCheckoutDraft> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = sessionStorage.getItem(WV_DRAFT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<WebviewCheckoutDraft>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    if (parsed.ts && Date.now() - parsed.ts > WV_DRAFT_TTL_MS) {
+      sessionStorage.removeItem(WV_DRAFT_STORAGE_KEY);
+      return {};
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function clearWebviewDraft(): void {
+  try {
+    sessionStorage.removeItem(WV_DRAFT_STORAGE_KEY);
+  } catch {
+    // noop
+  }
+}
 
 export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
@@ -129,12 +177,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, [searchModalOpen]);
 
+  const initialDraft = useMemo(() => loadWebviewDraft(), []);
+
   // Producto actualmente abierto en el personalizador (con todas sus lógicas, extras y sub-extras)
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
 
-  // Carrito / Comanda Virtual del Webview
-  const [cart, setCart] = useState<OrderItem[]>([]);
+  // Carrito / Comanda Virtual del Webview (persistido en sessionStorage para no perderse al cambiar a Yape/Plin)
+  const [cart, setCart] = useState<OrderItem[]>(() =>
+    Array.isArray(initialDraft.cart) ? initialDraft.cart : []
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<'comanda' | 'entrega_pago'>('comanda');
+  const [invalidField, setInvalidField] = useState<'address' | 'operationCode' | null>(null);
+  const addressInputRef = useRef<HTMLInputElement>(null);
+  const operationCodeInputRef = useRef<HTMLInputElement>(null);
+  const paymentStepTrackedRef = useRef(false);
+  const gpsBlockedTrackedRef = useRef(false);
 
   // Registro ligero de visitas y embudo de la Carta WebView (sin bloquear render)
   const pageViewTrackedRef = useRef(false);
@@ -179,11 +237,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       });
     }
   }, [drawerOpen, cart.length, selectedTenantId, initialPhone]);
-  const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>('delivery');
-  const [address, setAddress] = useState('');
-  const [reference, setReference] = useState('');
-  const [customerName, setCustomerName] = useState('');
+  const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>(
+    () => (initialDraft.deliveryType === 'recojo' ? 'recojo' : 'delivery')
+  );
+  const [address, setAddress] = useState(() => String(initialDraft.address || ''));
+  const [reference, setReference] = useState(() => String(initialDraft.reference || ''));
+  const [customerName, setCustomerName] = useState(() => String(initialDraft.customerName || ''));
   const [customerPhoneInput, setCustomerPhoneInput] = useState(() => {
+    if (initialDraft.customerPhoneInput) return String(initialDraft.customerPhoneInput);
     const clean = String(initialPhone || '').trim();
     return /^[A-Z]{2}\./i.test(clean) || /^\d{16,}$/.test(clean) ? '' : clean;
   });
@@ -191,9 +252,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [customerEmail, setCustomerEmail] = useState('');
   const [matchedAccountName, setMatchedAccountName] = useState<string | null>(null);
 
-  // Estado de pago obligatorio antes de enviar a WhatsApp
-  const [operationCode, setOperationCode] = useState('');
-  const [cashTendered, setCashTendered] = useState('');
+  // Estado de pago y confirmación
+  const [operationCode, setOperationCode] = useState(() => String(initialDraft.operationCode || ''));
+  const [cashTendered, setCashTendered] = useState(() => String(initialDraft.cashTendered || ''));
   const [isPaying, setIsPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -399,11 +460,85 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   }, [companyInfo.checkoutPaymentMethods, culqiConfig?.enabled, hasRealCulqi, activeWallets, activeBankAccounts]);
 
   const [selectedPayment, setSelectedPayment] = useState<ActivePaymentOptionId>(
-    () => enabledPaymentMethods[0]?.id || 'culqi'
+    () => initialDraft.selectedPayment || enabledPaymentMethods[0]?.id || 'culqi'
   );
   const [culqiFlow, setCulqiFlow] = useState<CulqiPreferredFlow>(() =>
     culqiConfig?.yapeEnabled !== false ? 'yape_express' : 'tarjeta'
   );
+
+  // Persistir borrador del carrito y datos de checkout en sessionStorage (sobrevive al salto a Yape/Plin)
+  useEffect(() => {
+    if (confirmedOrder) return;
+    try {
+      const draft: WebviewCheckoutDraft = {
+        ts: Date.now(),
+        cart,
+        deliveryType,
+        address,
+        reference,
+        customerName,
+        customerPhoneInput,
+        selectedPayment,
+        operationCode,
+        cashTendered,
+      };
+      sessionStorage.setItem(WV_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // noop
+    }
+  }, [
+    confirmedOrder,
+    cart,
+    deliveryType,
+    address,
+    reference,
+    customerName,
+    customerPhoneInput,
+    selectedPayment,
+    operationCode,
+    cashTendered,
+  ]);
+
+  // Volver al Paso 1 si el carrito se vacía
+  useEffect(() => {
+    if (cart.length === 0 && checkoutStep !== 'comanda') {
+      setCheckoutStep('comanda');
+    }
+  }, [cart.length, checkoutStep]);
+
+  // Registrar avance al Paso 2 (Entrega y Pago)
+  useEffect(() => {
+    if (drawerOpen && checkoutStep === 'entrega_pago' && cart.length > 0 && !paymentStepTrackedRef.current) {
+      paymentStepTrackedRef.current = true;
+      trackWebviewEvent({
+        eventType: 'checkout_step_payment',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+      });
+    }
+  }, [drawerOpen, checkoutStep, cart.length, selectedTenantId, initialPhone]);
+
+  const handleCopyText = async (text: string, label: string) => {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(clean);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      dispatchToast('Copiado', `${label}: ${clean}`, 'success');
+    } catch {
+      dispatchToast('No se pudo copiar', `Copia manualmente: ${clean}`, 'warning');
+    }
+  };
 
   useEffect(() => {
     if (!enabledPaymentMethods.some((m) => m.id === selectedPayment) && enabledPaymentMethods[0]) {
@@ -432,7 +567,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const filteredProducts = useMemo(() => {
     const q = normalizeSearch(searchQuery);
-    return visibleProducts.filter((p) => {
+    const matches = visibleProducts.filter((p) => {
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
       if (!q) return true;
       const subOptNames = (p.subOptions || [])
@@ -442,6 +577,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const hay = normalizeSearch(`${p.name} ${p.description || ''} ${p.category} ${subOptNames}`);
       return q.split(/\s+/).every((word) => hay.includes(word));
     });
+    // Priorizar productos con badge destacado arriba del pliegue cuando se muestra "Todos" sin búsqueda
+    if (selectedCategory === 'all' && !q) {
+      return [...matches].sort((a, b) => {
+        const aBadge = a.badge?.trim() ? 1 : 0;
+        const bBadge = b.badge?.trim() ? 1 : 0;
+        return bBadge - aBadge;
+      });
+    }
+    return matches;
   }, [visibleProducts, selectedCategory, searchQuery]);
 
   const getProductDisplayPrice = (product: Product): { price: number; isFrom: boolean; compareAt?: number } => {
@@ -646,99 +790,69 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const isDeliveryBlockedByCoverage =
     deliveryType === 'delivery' && Boolean(userCoords) && deliveryComputation.isOutOfRange;
 
+  useEffect(() => {
+    if (drawerOpen && isDeliveryBlockedByCoverage && !gpsBlockedTrackedRef.current) {
+      gpsBlockedTrackedRef.current = true;
+      trackWebviewEvent({
+        eventType: 'checkout_gps_blocked',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+        productName: deliveryComputation.matchedBracketLabel || 'out_of_range',
+      });
+    }
+  }, [drawerOpen, isDeliveryBlockedByCoverage, selectedTenantId, initialPhone, deliveryComputation.matchedBracketLabel]);
+
   const brandName = customization.appName || companyInfo.commercialName || 'Carta Express';
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
   const primaryColor = customization.primaryColor || '#e11d48';
 
-  const resolveBranchWhatsAppDigits = () => {
-    const candidates = [
-      currentBranch?.operations?.phone,
-      companyInfo?.socialLinks?.whatsapp,
-      companyInfo?.phone,
-    ];
-    for (const c of candidates) {
-      const digits = String(c || '').replace(/\D/g, '');
-      if (digits.length === 9 && digits.startsWith('9')) return `51${digits}`;
-      if (digits.length >= 10) return digits;
-    }
-    return '';
-  };
-
-  const buildConfirmedWhatsAppText = (order: Order, refCode: string) => {
-    const lines: string[] = [];
-    lines.push(`✅ *PEDIDO CONFIRMADO #${order.orderNumber}*`);
-    if (currentBranch?.name) lines.push(`🏪 Sede: *${currentBranch.name}*`);
-    if (order.customerName) lines.push(`👤 Cliente: *${order.customerName}*${order.customerDni ? ` (DNI ${order.customerDni})` : ''}`);
-    lines.push('');
-    order.items.forEach((it, idx) => {
-      const sizeStr = it.size?.name ? ` (${it.size.name})` : '';
-      lines.push(`${idx + 1}. *${it.quantity}x ${it.productName}*${sizeStr} — *${formatSoles(it.totalPrice)}*`);
-      if (it.halfAndHalf?.firstHalfName && it.halfAndHalf?.secondHalfName) {
-        lines.push(`   • Mitades: ${it.halfAndHalf.firstHalfName} / ${it.halfAndHalf.secondHalfName}`);
-      }
-      if (Array.isArray(it.subOptions) && it.subOptions.length > 0) {
-        it.subOptions.forEach((so) => {
-          const qtyStr = so.quantity && so.quantity > 1 ? ` x${so.quantity}` : '';
-          const deltaStr = so.priceDelta > 0 ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})` : '';
-          lines.push(`   • ${so.groupName.replace(/:+$/, '')}: ${so.choiceName}${qtyStr}${deltaStr}`);
-        });
-      }
-      if (Array.isArray(it.extras) && it.extras.length > 0) {
-        const extStr = it.extras
-          .map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
-          .join(', ');
-        lines.push(`   • Extras: ${extStr}`);
-      }
-      if (it.notes?.trim()) {
-        lines.push(`   • Nota: ${it.notes.trim()}`);
-      }
+  const buildConfirmedWhatsAppText = (order: Order, refCode: string) =>
+    buildWhatsAppOrderSummary({
+      order,
+      branchName: currentBranch?.name || brandName,
+      deliveryType,
+      address: deliveryType === 'delivery' ? address.trim() : undefined,
+      reference: deliveryType === 'delivery' ? reference.trim() : undefined,
+      gpsCoords: deliveryType === 'delivery' ? userCoords : null,
+      needsManualCoverageCheck: deliveryType === 'delivery' && isDeliveryBlockedByCoverage,
+      paymentRef: refCode,
+      cashTendered,
     });
-    lines.push('');
-    lines.push(`🚚 Entrega: *${deliveryType === 'recojo' ? 'Recojo en sucursal' : 'Delivery'}*`);
-    if (deliveryType === 'delivery' && order.deliveryAddress) {
-      lines.push(`📍 Dirección: ${order.deliveryAddress}${order.deliveryReference ? ` (${order.deliveryReference})` : ''}`);
-    }
-    const payLabels: Record<string, string> = {
-      culqi: 'Tarjeta / Yape Online (Pagado)',
-      yape_plin: 'Yape / Plin (Pagado)',
-      transferencia: 'Transferencia (Pagado)',
-      efectivo: 'Efectivo (Confirmado)',
-    };
-    lines.push(`💳 Pago: *${payLabels[order.paymentMethod] || order.paymentMethod}*${refCode ? ` · Op: ${refCode}` : ''}`);
-    if (order.deliveryFee > 0) {
-      lines.push(`🛵 Delivery: ${formatSoles(order.deliveryFee)}`);
-    }
-    lines.push(`💰 *TOTAL: ${formatSoles(order.total)}*`);
-    return lines.join('\n');
-  };
 
   const redirectToWhatsAppChat = (order: Order, refCode: string) => {
-    const waDigits = resolveBranchWhatsAppDigits();
+    const waDigits = resolveBranchWhatsAppDigits(currentBranch, companyInfo);
     const summaryText = buildConfirmedWhatsAppText(order, refCode);
-    if (waDigits) {
-      window.location.href = `https://wa.me/${waDigits}?text=${encodeURIComponent(summaryText)}`;
+    const waUrl = buildWhatsAppSendUrl(waDigits, summaryText);
+    if (waUrl) {
+      window.location.href = waUrl;
     } else {
-      dispatchToast('Pedido confirmado', `Tu pedido #${order.orderNumber} fue registrado.`, 'success');
+      dispatchToast('Pedido confirmado', `Tu pedido #${String(order.orderNumber || '').replace(/^#+/, '')} fue registrado.`, 'success');
     }
   };
 
   const handlePayAndConfirm = async () => {
     if (cart.length === 0 || isPaying) return;
     setPaymentError(null);
+    setInvalidField(null);
 
-    if (deliveryType === 'delivery' && isDeliveryBlockedByCoverage) {
-      setPaymentError('Tu ubicación está fuera de nuestra zona de cobertura de delivery. Puedes elegir Recojo en local.');
-      return;
-    }
+    trackWebviewEvent({
+      eventType: 'checkout_pay_clicked',
+      branchId: selectedTenantId,
+      hasPhone: Boolean(initialPhone),
+      productName: `${deliveryType}:${selectedPayment}`,
+    });
+
     if (deliveryType === 'delivery' && !address.trim()) {
-      setPaymentError('Ingresa tu dirección de entrega para continuar con el pago.');
-      return;
-    }
-    if (
-      (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') &&
-      operationCode.trim().length < 4
-    ) {
-      setPaymentError('Ingresa el número de operación del pago para validar y activar el envío.');
+      setPaymentError('Ingresa tu dirección de entrega para continuar.');
+      setInvalidField('address');
+      trackWebviewEvent({
+        eventType: 'checkout_validation_error',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+        productName: 'missing_address',
+      });
+      addressInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => addressInputRef.current?.focus(), 180);
       return;
     }
 
@@ -750,7 +864,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       if (selectedPayment === 'culqi') {
         if (!hasRealCulqi || !culqiConfig) {
-          setPaymentError('La pasarela Culqi no está configurada con llaves reales. Contacta al administrador.');
+          setPaymentError('La pasarela Culqi no está configurada con llaves reales. Elige Yape/Plin o Efectivo.');
+          trackWebviewEvent({
+            eventType: 'checkout_validation_error',
+            branchId: selectedTenantId,
+            hasPhone: Boolean(initialPhone),
+            productName: 'culqi_not_configured',
+          });
           setIsPaying(false);
           return;
         }
@@ -767,7 +887,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           preferredFlow: culqiFlow,
         });
         if (!res.ok || !res.referenceId) {
-          setPaymentError(res.errorMessage || 'El pago no se completó. No se generó ningún pedido.');
+          setPaymentError(res.errorMessage || 'El pago no se completó. Puedes intentar nuevamente o elegir Yape/Efectivo.');
+          trackWebviewEvent({
+            eventType: 'checkout_validation_error',
+            branchId: selectedTenantId,
+            hasPhone: Boolean(initialPhone),
+            productName: 'culqi_cancelled_or_failed',
+          });
           setIsPaying(false);
           return;
         }
@@ -775,7 +901,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         finalPaymentMethod =
           res.methodUsed === 'yape' || res.methodUsed === 'billetera' ? 'yape_plin' : 'culqi';
         isPaidNow = true;
-      } else if (selectedPayment === 'yape_plin' || selectedPayment === 'transferencia') {
+      } else if (selectedPayment === 'yape_plin') {
+        paymentRef = operationCode.trim()
+          ? `Op: ${operationCode.trim()}`
+          : 'Yape/Plin (constancia por WhatsApp)';
+        isPaidNow = true;
+      } else if (selectedPayment === 'transferencia') {
+        paymentRef = operationCode.trim()
+          ? `Op: ${operationCode.trim()}`
+          : 'Transferencia (constancia por WhatsApp)';
         isPaidNow = true;
       } else if (selectedPayment === 'efectivo') {
         paymentRef = cashTendered.trim() ? `Efectivo (paga con S/ ${cashTendered.trim()})` : 'Efectivo';
@@ -793,6 +927,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const resolvedAddress = deliveryType === 'recojo' ? 'Recojo en Sucursal' : address.trim();
       const resolvedRef = [
         reference.trim(),
+        isDeliveryBlockedByCoverage ? 'Validar cobertura manual' : '',
         userCoords ? `GPS: https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}` : '',
         paymentRef ? `Pago: ${paymentRef}` : '',
       ]
@@ -901,7 +1036,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       setConfirmedOrder(created);
       setPaymentRefUsed(paymentRef);
-      dispatchToast('¡Pago confirmado!', `Pedido #${created.orderNumber} listo. Redirigiendo a WhatsApp...`, 'success');
+      clearWebviewDraft();
+      dispatchToast('¡Pedido confirmado!', `Pedido #${created.orderNumber} listo. Redirigiendo a WhatsApp...`, 'success');
 
       // 4) Redirigir automáticamente al chat de WhatsApp ya con el pedido confirmado
       window.setTimeout(() => {
@@ -1075,6 +1211,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               return (
                 <div
                   key={product.id}
+                  data-track-label={`Producto: ${product.name}`}
                   onClick={() => handleQuickAddOrCustomize(product, true)}
                   role="button"
                   tabIndex={0}
@@ -1111,11 +1248,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         🍽️
                       </div>
                     )}
-                    {discountPct >= 5 && (
+                    {discountPct >= 5 ? (
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-xs">
                         -{discountPct}%
                       </span>
-                    )}
+                    ) : product.badge?.trim() ? (
+                      <span
+                        style={{ backgroundColor: primaryColor }}
+                        className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-white text-[10px] font-black shadow-xs max-w-[75%] truncate"
+                      >
+                        {product.badge.trim()}
+                      </span>
+                    ) : null}
                     {!isAvailable && (
                       <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold shadow-xs">
                         Agotado
@@ -1137,6 +1281,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       <h2 className="text-[13px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-snug line-clamp-2">
                         {product.name}
                       </h2>
+                      {product.description?.trim() && (
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug line-clamp-2">
+                          {product.description.trim()}
+                        </p>
+                      )}
                       {(customizable || product.productType === 'half_and_half' || product.dineInOnly) && (
                         <div className="flex flex-wrap items-center gap-1">
                           {product.productType === 'half_and_half' ? (
@@ -1174,6 +1323,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                       <button
                         type="button"
+                        data-track-label={`CTA: ${product.name}`}
                         disabled={!isAvailable}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1370,7 +1520,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           <div className="max-w-lg mx-auto pointer-events-auto">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
+              data-track-label="Abrir Checkout"
+              onClick={() => {
+                setCheckoutStep('comanda');
+                setDrawerOpen(true);
+              }}
               style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
               className="w-full h-14 px-4 rounded-2xl text-white shadow-[0_12px_30px_-8px_rgba(0,0,0,0.35)] flex items-center justify-between gap-3 active:scale-[0.98] transition-transform duration-150 select-none"
             >
@@ -1380,10 +1534,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 </span>
                 <div className="text-left leading-tight">
                   <div className="text-sm font-black">
-                    {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} confirmado` : 'Ver comanda y pagar'}
+                    {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} confirmado` : 'Ver mi pedido'}
                   </div>
                   <div className="text-[10px] text-white/85">
-                    {confirmedOrder ? 'Toca para volver al chat de WhatsApp' : 'Completa el pago para confirmar tu pedido'}
+                    {confirmedOrder ? 'Toca para volver al chat de WhatsApp' : 'Confirmar entrega y forma de pago'}
                   </div>
                 </div>
               </div>
@@ -1418,21 +1572,48 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           >
             {/* Sheet Handle & Header */}
             <div className="pt-2.5 pb-3 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-lg">{confirmedOrder ? '✅' : '🧾'}</span>
-                <div>
-                  <h3 className="text-sm font-black text-zinc-900 dark:text-white">
-                    {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} Confirmado` : `Tu Comanda (${totalItemsCount})`}
-                  </h3>
-                  <p className="text-[11px] text-zinc-500">
+              <div className="flex items-center gap-2 min-w-0">
+                {!confirmedOrder && checkoutStep === 'entrega_pago' && cart.length > 0 ? (
+                  <button
+                    type="button"
+                    data-track-label="Checkout Volver a Comanda"
+                    onClick={() => {
+                      setCheckoutStep('comanda');
+                      setPaymentError(null);
+                    }}
+                    className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-200 shrink-0 active:scale-95 transition"
+                    aria-label="Volver a tu comanda"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <span className="text-lg shrink-0">{confirmedOrder ? '✅' : '🧾'}</span>
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-black text-zinc-900 dark:text-white truncate">
+                      {confirmedOrder
+                        ? `Pedido #${confirmedOrder.orderNumber} Confirmado`
+                        : checkoutStep === 'comanda'
+                          ? `Tu Comanda (${totalItemsCount})`
+                          : 'Entrega y Pago'}
+                    </h3>
+                    {!confirmedOrder && cart.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-extrabold text-zinc-500 dark:text-zinc-400 whitespace-nowrap shrink-0">
+                        {checkoutStep === 'comanda' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 truncate">
                     {currentBranch?.name || brandName}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                data-track-label="Cerrar Checkout"
                 onClick={() => setDrawerOpen(false)}
-                className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500"
+                className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1444,18 +1625,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
                   <div className="flex items-center gap-2 text-xs font-black text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>¡Pago realizado y pedido #{confirmedOrder.orderNumber} confirmado!</span>
+                    <span>¡Pedido #{confirmedOrder.orderNumber} confirmado!</span>
                   </div>
                   <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90">
                     Tus datos y pedido ya están registrados. Toca el botón de abajo para regresar a tu chat de WhatsApp.
                   </p>
-                </div>
-              )}
-
-              {paymentError && (
-                <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{paymentError}</span>
                 </div>
               )}
 
@@ -1465,8 +1639,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 </p>
               ) : (
                 <>
-                  {/* Items */}
-                  <div className="space-y-2">
+                  {/* PASO 1 (o Resumen tras confirmar): Items */}
+                  {(checkoutStep === 'comanda' || Boolean(confirmedOrder)) && (
+                    <div className="space-y-2">
                     {cart.map((it) => (
                       <div
                         key={it.itemId}
@@ -1536,16 +1711,21 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         )}
                       </div>
                     ))}
-                  </div>
+                    </div>
+                  )}
 
-                  {/* Delivery & Datos */}
-                  {!confirmedOrder && (
-                    <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                  {/* PASO 2: Delivery, Datos y Método de Pago */}
+                  {!confirmedOrder && checkoutStep === 'entrega_pago' && (
+                    <div className="space-y-2.5">
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => setDeliveryType('delivery')}
-                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                          data-track-label="Entrega: Delivery"
+                          onClick={() => {
+                            setDeliveryType('delivery');
+                            setPaymentError(null);
+                          }}
+                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                             deliveryType === 'delivery'
                               ? 'border-transparent text-white'
                               : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
@@ -1557,8 +1737,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDeliveryType('recojo')}
-                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                          data-track-label="Entrega: Recojo"
+                          onClick={() => {
+                            setDeliveryType('recojo');
+                            setPaymentError(null);
+                            setInvalidField(null);
+                          }}
+                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                             deliveryType === 'recojo'
                               ? 'border-transparent text-white'
                               : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
@@ -1575,7 +1760,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           type="text"
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
-                          placeholder="Tu nombre completo"
+                          placeholder="Tu nombre"
                           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                         />
                         <input
@@ -1589,11 +1774,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                       {deliveryType === 'delivery' && (
                         <div className="space-y-2">
-                          {/* Tarjeta de Geolocalización y Cobertura Delivery */}
+                          {/* Tarjeta de Geolocalización (Ayuda opcional — nunca bloquea el envío manual) */}
                           <div
                             className={`p-3 rounded-2xl border space-y-2 ${
                               isDeliveryBlockedByCoverage
-                                ? 'bg-rose-500/10 border-rose-500/30'
+                                ? 'bg-amber-500/10 border-amber-500/35'
                                 : userCoords
                                   ? 'bg-emerald-500/10 border-emerald-500/25'
                                   : 'bg-zinc-100/80 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700'
@@ -1604,7 +1789,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 <Navigation
                                   className={`w-3.5 h-3.5 shrink-0 ${
                                     isDeliveryBlockedByCoverage
-                                      ? 'text-rose-500'
+                                      ? 'text-amber-600 dark:text-amber-400'
                                       : userCoords
                                         ? 'text-emerald-600 dark:text-emerald-400'
                                         : 'text-zinc-500'
@@ -1614,14 +1799,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                   {isLocating
                                     ? 'Detectando tu ubicación...'
                                     : isDeliveryBlockedByCoverage
-                                      ? 'Sin cobertura delivery en tu zona'
+                                      ? 'GPS fuera de zona habitual'
                                       : userCoords
                                         ? `Cobertura confirmada (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
-                                        : 'Calcula el envío con tu GPS'}
+                                        : 'Autocompletar con GPS (opcional)'}
                                 </span>
                               </div>
                               <button
                                 type="button"
+                                data-track-label="Actualizar GPS"
                                 disabled={isLocating}
                                 onClick={() => requestUserLocation(false)}
                                 className="px-2.5 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
@@ -1632,7 +1818,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                             {geoError && (
                               <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                                {geoError}
+                                {geoError} Puedes escribir tu dirección manualmente abajo.
                               </p>
                             )}
 
@@ -1649,16 +1835,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                             {isDeliveryBlockedByCoverage && (
                               <div className="space-y-1.5">
-                                <p className="text-[11px] text-rose-700 dark:text-rose-300">
-                                  {deliveryComputation.matchedBracketLabel}. Ninguna sede cercana llega por delivery hasta tu ubicación actual.
+                                <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                                  Tu GPS marca lejos de la sede ({deliveryComputation.matchedBracketLabel}). Si pides para otra dirección, escríbela abajo y validamos tu cobertura por WhatsApp, o elige Recojo.
                                 </p>
                                 <button
                                   type="button"
+                                  data-track-label="Cambiar a Recojo desde GPS"
                                   onClick={() => {
                                     setDeliveryType('recojo');
                                     setPaymentError(null);
+                                    setInvalidField(null);
                                   }}
-                                  className="h-8 px-3 rounded-xl bg-rose-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                                  className="h-8 px-3 rounded-xl bg-amber-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                                 >
                                   <Store className="w-3.5 h-3.5" />
                                   Cambiar a Recojo en local cercano
@@ -1668,17 +1856,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           </div>
 
                           <input
+                            ref={addressInputRef}
                             type="text"
                             value={address}
-                            onChange={(e) => setAddress(e.target.value)}
-                            placeholder="Dirección de entrega *"
-                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                            onChange={(e) => {
+                              setAddress(e.target.value);
+                              if (invalidField === 'address') setInvalidField(null);
+                              if (paymentError) setPaymentError(null);
+                            }}
+                            placeholder="Dirección exacta de entrega *"
+                            className={`w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                              invalidField === 'address'
+                                ? 'ring-2 ring-rose-500 bg-rose-50/70 dark:bg-rose-950/30'
+                                : 'focus:ring-2 focus:ring-zinc-300 dark:focus:ring-zinc-600'
+                            }`}
                           />
                           <input
                             type="text"
                             value={reference}
                             onChange={(e) => setReference(e.target.value)}
-                            placeholder="Referencia (opcional)"
+                            placeholder="Referencia / Piso / Dpto (opcional)"
                             className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                           />
                         </div>
@@ -1781,9 +1978,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                               <button
                                 key={pm.id}
                                 type="button"
+                                data-track-label={`Método: ${pm.label}`}
                                 onClick={() => {
                                   setSelectedPayment(pm.id);
                                   setPaymentError(null);
+                                  setInvalidField(null);
                                 }}
                                 className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2 ${
                                   isSelected
@@ -1860,29 +2059,44 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         {selectedPayment === 'yape_plin' && activeWallets.length > 0 && (
                           <div className="p-3 rounded-2xl bg-purple-500/5 border border-purple-500/20 space-y-2">
                             {activeWallets.map((w) => (
-                              <div key={w.id} className="flex items-center gap-3">
-                                {w.qrImageUrl && (
-                                  <img
-                                    src={w.qrImageUrl}
-                                    alt={`QR ${w.provider}`}
-                                    className="w-16 h-16 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
-                                  />
-                                )}
-                                <div className="min-w-0 text-xs space-y-0.5">
-                                  <div className="font-black text-zinc-900 dark:text-white">
-                                    {w.provider}: {w.phone}
-                                  </div>
-                                  <div className="text-[11px] text-zinc-500 truncate">
-                                    Titular: {w.holderName}
+                              <div key={w.id} className="flex items-center justify-between gap-2.5">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {w.qrImageUrl && (
+                                    <img
+                                      src={w.qrImageUrl}
+                                      alt={`QR ${w.provider}`}
+                                      className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0 text-xs space-y-0.5">
+                                    <div className="font-black text-zinc-900 dark:text-white truncate">
+                                      {w.provider}: {w.phone}
+                                    </div>
+                                    <div className="text-[11px] text-zinc-500 truncate">
+                                      Titular: {w.holderName}
+                                    </div>
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  data-track-label={`Copiar ${w.provider}`}
+                                  onClick={() => void handleCopyText(w.phone, w.provider)}
+                                  className="h-8 px-2.5 rounded-xl bg-purple-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  Copiar
+                                </button>
                               </div>
                             ))}
+                            <p className="text-[11px] text-purple-800 dark:text-purple-200 leading-snug">
+                              1. Copia el número y yapea <strong>{formatSoles(grandTotal)}</strong> · 2. Confirma abajo y envía tu captura en WhatsApp.
+                            </p>
                             <input
+                              ref={operationCodeInputRef}
                               type="text"
                               value={operationCode}
                               onChange={(e) => setOperationCode(e.target.value)}
-                              placeholder="Ingresa el N° de operación Yape/Plin *"
+                              placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
                               className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-purple-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                             />
                           </div>
@@ -1891,25 +2105,36 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         {selectedPayment === 'transferencia' && activeBankAccounts.length > 0 && (
                           <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/20 space-y-2">
                             {activeBankAccounts.map((b) => (
-                              <div key={b.id} className="text-xs space-y-0.5">
-                                <div className="font-black text-zinc-900 dark:text-white">
-                                  {b.bankName} ({b.accountType})
-                                </div>
-                                <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
-                                  N°: {b.accountNumber}
-                                </div>
-                                {b.cci && (
-                                  <div className="font-mono text-[10px] text-zinc-500">
-                                    CCI: {b.cci}
+                              <div key={b.id} className="flex items-start justify-between gap-2 text-xs">
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="font-black text-zinc-900 dark:text-white">
+                                    {b.bankName} ({b.accountType})
                                   </div>
-                                )}
+                                  <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate">
+                                    N°: {b.accountNumber}
+                                  </div>
+                                  {b.cci && (
+                                    <div className="font-mono text-[10px] text-zinc-500 truncate">
+                                      CCI: {b.cci}
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  data-track-label={`Copiar ${b.bankName}`}
+                                  onClick={() => void handleCopyText(b.accountNumber, b.bankName)}
+                                  className="h-8 px-2.5 rounded-xl bg-blue-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  Copiar
+                                </button>
                               </div>
                             ))}
                             <input
                               type="text"
                               value={operationCode}
                               onChange={(e) => setOperationCode(e.target.value)}
-                              placeholder="Ingresa el N° de operación de transferencia *"
+                              placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
                               className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-blue-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                             />
                           </div>
@@ -1931,35 +2156,59 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               )}
             </div>
 
-            {/* Footer: Compuerta de pago + Enviar a WhatsApp (sin botón Copiar) */}
+            {/* Footer fijo: Error siempre visible + Resumen + CTA único */}
             {cart.length > 0 && (
-              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2">
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5">
+                {paymentError && (
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{paymentError}</span>
+                  </div>
+                )}
+
                 <div className="space-y-0.5 text-xs">
                   <div className="flex items-center justify-between text-zinc-500">
                     <span>Subtotal</span>
                     <span>{formatSoles(subtotal)}</span>
                   </div>
-                  <div className="flex items-center justify-between text-zinc-500">
-                    <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
-                    <span className={effectiveDeliveryFee === 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
-                      {isDeliveryBlockedByCoverage
-                        ? 'Sin cobertura'
-                        : effectiveDeliveryFee > 0
-                          ? formatSoles(effectiveDeliveryFee)
-                          : 'Gratis'}
-                    </span>
-                  </div>
+                  {checkoutStep === 'entrega_pago' && (
+                    <div className="flex items-center justify-between text-zinc-500">
+                      <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
+                      <span className={effectiveDeliveryFee === 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
+                        {isDeliveryBlockedByCoverage
+                          ? 'A confirmar por WhatsApp'
+                          : effectiveDeliveryFee > 0
+                            ? formatSoles(effectiveDeliveryFee)
+                            : 'Gratis'}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-sm font-black text-zinc-900 dark:text-white pt-1">
-                    <span>Total a pagar</span>
-                    <span>{formatSoles(grandTotal)}</span>
+                    <span>{checkoutStep === 'comanda' ? 'Subtotal' : 'Total a pagar'}</span>
+                    <span>{formatSoles(checkoutStep === 'comanda' ? subtotal : grandTotal)}</span>
                   </div>
                 </div>
 
                 {!confirmedOrder ? (
-                  <div className="space-y-2">
+                  checkoutStep === 'comanda' ? (
                     <button
                       type="button"
-                      disabled={isPaying || isDeliveryBlockedByCoverage}
+                      data-track-label="Checkout Paso 2: Entrega y Pago"
+                      onClick={() => {
+                        setCheckoutStep('entrega_pago');
+                        setPaymentError(null);
+                      }}
+                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
+                      style={{ backgroundColor: primaryColor }}
+                    >
+                      <span>Continuar a entrega y pago</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-track-label="Confirmar y Enviar Pedido"
+                      disabled={isPaying}
                       onClick={handlePayAndConfirm}
                       className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                       style={{ backgroundColor: primaryColor }}
@@ -1967,37 +2216,24 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       {isPaying ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Procesando pago...</span>
-                        </>
-                      ) : isDeliveryBlockedByCoverage ? (
-                        <>
-                          <AlertCircle className="w-4 h-4" />
-                          <span>Fuera de zona de delivery</span>
+                          <span>Confirmando pedido...</span>
                         </>
                       ) : (
                         <>
-                          <CreditCard className="w-4 h-4" />
+                          {selectedPayment === 'culqi' ? <CreditCard className="w-4 h-4" /> : <Send className="w-4 h-4" />}
                           <span>
                             {selectedPayment === 'culqi'
                               ? `Pagar ${formatSoles(grandTotal)} ahora`
-                              : `Confirmar pago (${formatSoles(grandTotal)})`}
+                              : `Confirmar y enviar por WhatsApp (${formatSoles(grandTotal)})`}
                           </span>
                         </>
                       )}
                     </button>
-
-                    <button
-                      type="button"
-                      disabled
-                      className="w-full h-11 px-4 rounded-2xl bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Enviar a WhatsApp (se activa al completar el pago)</span>
-                    </button>
-                  </div>
+                  )
                 ) : (
                   <button
                     type="button"
+                    data-track-label="Volver a WhatsApp Confirmado"
                     onClick={() => redirectToWhatsAppChat(confirmedOrder, paymentRefUsed)}
                     className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}

@@ -149,12 +149,35 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           .filter((c) => !c.isMultiple && (c.isDefault || c.isIncluded))
           .slice(0, group.maxSelection)
           .map((c) => c.id);
-        if (defaults.length > 0) initialMulti[group.id] = defaults;
+        if (defaults.length > 0) {
+          initialMulti[group.id] = defaults;
+        } else if (group.required) {
+          const fallbackChoice =
+            group.choices.find((c) => !c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
+            group.choices.find((c) => !c.isMultiple);
+          if (fallbackChoice) initialMulti[group.id] = [fallbackChoice.id];
+        }
       } else if (!hasMultipleChoice) {
         const def =
           group.choices.find((c) => c.isDefault || c.isIncluded) ||
-          (group.required ? group.choices[0] : undefined);
+          (group.required
+            ? group.choices.find((c) => (c.priceDelta ?? 0) <= 0) || group.choices[0]
+            : undefined);
         if (def) initialSingle[group.id] = def.id;
+      } else if (group.required) {
+        // Si el grupo obligatorio usa contadores múltiples y ninguno vino preseleccionado, marcar 1 en la primera opción sin recargo
+        const totalMultipleSelected = group.choices.reduce(
+          (acc, c) => acc + (c.isMultiple ? initialQtys[c.id] || 0 : 0),
+          0
+        );
+        if (totalMultipleSelected === 0) {
+          const fallbackMulti =
+            group.choices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
+            group.choices.find((c) => c.isMultiple);
+          if (fallbackMulti) {
+            initialQtys[fallbackMulti.id] = 1;
+          }
+        }
       }
     });
 

@@ -388,6 +388,40 @@ export const WebviewMetricsPanel: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {summary && (
+            <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Diagnóstico en Checkout
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="px-2.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/70 dark:border-zinc-700/60 flex items-center justify-between text-xs">
+                  <span className="text-zinc-500 dark:text-zinc-400 truncate">Paso 2 (Pago)</span>
+                  <span className="font-black text-zinc-900 dark:text-white tabular-nums">
+                    {(summary.checkoutPaymentStepSessions ?? 0).toLocaleString()}
+                  </span>
+                </div>
+                <div className="px-2.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/70 dark:border-zinc-700/60 flex items-center justify-between text-xs">
+                  <span className="text-zinc-500 dark:text-zinc-400 truncate">Clics Confirmar</span>
+                  <span className="font-black text-zinc-900 dark:text-white tabular-nums">
+                    {(summary.checkoutPayClicks ?? 0).toLocaleString()}
+                  </span>
+                </div>
+                <div className="px-2.5 py-2 rounded-xl bg-rose-500/5 border border-rose-500/20 flex items-center justify-between text-xs">
+                  <span className="text-rose-700 dark:text-rose-300 truncate">Errores validación</span>
+                  <span className="font-black text-rose-700 dark:text-rose-300 tabular-nums">
+                    {(summary.checkoutValidationErrors ?? 0).toLocaleString()}
+                  </span>
+                </div>
+                <div className="px-2.5 py-2 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center justify-between text-xs">
+                  <span className="text-amber-700 dark:text-amber-300 truncate">Alertas GPS</span>
+                  <span className="font-black text-amber-700 dark:text-amber-300 tabular-nums">
+                    {(summary.checkoutGpsBlocks ?? 0).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-7 p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col justify-between gap-4">
