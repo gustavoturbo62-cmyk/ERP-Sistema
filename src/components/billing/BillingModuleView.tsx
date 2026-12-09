@@ -22,9 +22,12 @@ import {
   Sparkles,
   Copy,
   Eye,
+  Minus,
   Send,
+  Trash2,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
+import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { SunatInvoiceRecord, Order } from '../../types/catalog';
 import {
   emitInvoiceFacturalo,
@@ -56,6 +59,7 @@ type BillingTab = 'comprobantes' | 'herramientas';
 
 export const BillingModuleView: React.FC = () => {
   const { activeTenant, branchScope, companyInfo, customization, dispatchToast, openNoticeModal } = useSettings();
+  const { products } = useOrderCatalog();
 
   const [activeTab, setActiveTab] = useState<BillingTab>('comprobantes');
   const [invoices, setInvoices] = useState<SunatInvoiceRecord[]>(() => loadSunatInvoices());
@@ -64,18 +68,75 @@ export const BillingModuleView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | SunatInvoiceRecord['status']>('all');
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
 
-  // Emisión Manual Modal
+  // Emisión Manual Modal (interactivo con ítems, catálogo y auto-consulta)
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [manualType, setManualType] = useState<'boleta' | 'factura'>('factura');
   const [manualDoc, setManualDoc] = useState('');
   const [manualName, setManualName] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [manualPhone, setManualPhone] = useState('');
-  const [manualConcept, setManualConcept] = useState('Consumo de alimentos y bebidas');
-  const [manualTotal, setManualTotal] = useState('');
+  const [manualPaymentMethod, setManualPaymentMethod] = useState<'efectivo' | 'yape_plin' | 'tarjeta' | 'transferencia'>('yape_plin');
+  const [manualLookupBadge, setManualLookupBadge] = useState('');
+  const [manualItems, setManualItems] = useState<
+    Array<{ id: string; productId?: string; description: string; quantity: number; unitPrice: string }>
+  >([{ id: 'row-1', description: 'Consumo de alimentos y bebidas', quantity: 1, unitPrice: '' }]);
+  const [catalogSearch, setCatalogSearch] = useState('');
   const [manualSendWhatsApp, setManualSendWhatsApp] = useState(true);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isEmitting, setIsEmitting] = useState(false);
+
+  const manualTotalNum = useMemo(() => {
+    return manualItems.reduce((acc, row) => {
+      const price = Number(row.unitPrice);
+      const qty = Math.max(1, Number(row.quantity) || 1);
+      return acc + (Number.isFinite(price) && price > 0 ? price * qty : 0);
+    }, 0);
+  }, [manualItems]);
+
+  const manualSubtotalNum = useMemo(() => Number((manualTotalNum / 1.18).toFixed(2)), [manualTotalNum]);
+  const manualIgvNum = useMemo(() => Number((manualTotalNum - manualSubtotalNum).toFixed(2)), [manualTotalNum, manualSubtotalNum]);
+
+  const filteredQuickProducts = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    const list = products.filter((p) => p.isAvailable !== false);
+    if (!q) return list.slice(0, 6);
+    return list.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8);
+  }, [products, catalogSearch]);
+
+  const handleAddCatalogProductToInvoice = (prod: { id: string; name: string; price: number }) => {
+    setManualItems((prev) => {
+      const existingIdx = prev.findIndex((r) => r.productId === prod.id);
+      if (existingIdx >= 0) {
+        return prev.map((r, i) => (i === existingIdx ? { ...r, quantity: r.quantity + 1 } : r));
+      }
+      // Si la única fila actual es la por defecto vacía, reemplazarla
+      if (
+        prev.length === 1 &&
+        !prev[0].productId &&
+        (!prev[0].unitPrice || Number(prev[0].unitPrice) <= 0)
+      ) {
+        return [
+          {
+            id: `row-${Date.now()}`,
+            productId: prod.id,
+            description: prod.name,
+            quantity: 1,
+            unitPrice: String(prod.price),
+          },
+        ];
+      }
+      return [
+        ...prev,
+        {
+          id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          productId: prod.id,
+          description: prod.name,
+          quantity: 1,
+          unitPrice: String(prod.price),
+        },
+      ];
+    });
+  };
 
   // Modal Envío WhatsApp
   const [waModalInvoice, setWaModalInvoice] = useState<SunatInvoiceRecord | null>(null);
@@ -164,20 +225,68 @@ export const BillingModuleView: React.FC = () => {
     return `${window.location.origin}/api/facturalo/webhook`;
   }, []);
 
-  const handleLookupManualDoc = async () => {
-    const clean = manualDoc.replace(/\D/g, '');
-    setIsLookingUp(true);
+  const findSavedClientByDoc = (cleanDoc: string) => {
+    const prevInv = invoices.find((i) => String(i.customerDocument || '').replace(/\D/g, '') === cleanDoc);
+    let crmAddr = '';
+    let crmPhone = '';
+    let crmName = '';
     try {
-      if (manualType === 'factura') {
+      const rawCrm = localStorage.getItem('kh_customers_crm_v1');
+      if (rawCrm) {
+        const list = JSON.parse(rawCrm);
+        if (Array.isArray(list)) {
+          const found = list.find(
+            (c: Record<string, unknown>) =>
+              String(c?.dni || c?.document || c?.ruc || '').replace(/\D/g, '') === cleanDoc
+          );
+          if (found) {
+            crmName = String(found.name || found.fullName || '').trim();
+            crmAddr = String(found.address || found.fiscalAddress || '').trim();
+            crmPhone = String(found.phone || found.whatsapp || '').replace(/\D/g, '');
+          }
+        }
+      }
+    } catch {
+      // noop
+    }
+    return {
+      name: prevInv?.customerName || crmName || '',
+      address: prevInv?.customerAddress || crmAddr || '',
+      phone: (prevInv?.customerPhone || crmPhone || '').replace(/\D/g, ''),
+    };
+  };
+
+  const handleLookupManualDoc = async (docOverride?: string, typeOverride?: 'boleta' | 'factura') => {
+    const targetType = typeOverride || manualType;
+    const clean = (docOverride ?? manualDoc).replace(/\D/g, '');
+    setIsLookingUp(true);
+    setManualLookupBadge('');
+    try {
+      const saved = findSavedClientByDoc(clean);
+      if (targetType === 'factura') {
         if (clean.length !== 11) {
           dispatchToast('RUC Inválido', 'Ingresa 11 dígitos para consultar RUC.', 'warning');
           return;
         }
         const res = await lookupRucFacturalo(clean);
         if (res.success) {
-          setManualName(res.razonSocial);
-          setManualAddress(res.direccion);
-          dispatchToast('RUC Validado', `${res.razonSocial} (${res.estado} · ${res.condicion})`, 'success');
+          const resolvedName = res.razonSocial || saved.name;
+          const resolvedDir = res.direccion || saved.address;
+          setManualName(resolvedName);
+          if (resolvedDir) setManualAddress(resolvedDir);
+          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualLookupBadge(`${res.estado || 'ACTIVO'} · ${res.condicion || 'HABIDO'}`);
+          dispatchToast(
+            'RUC Validado',
+            `${resolvedName}${resolvedDir ? ` — ${resolvedDir}` : ''}`,
+            'success'
+          );
+        } else if (saved.name) {
+          setManualName(saved.name);
+          if (saved.address) setManualAddress(saved.address);
+          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualLookupBadge('Historial local');
+          dispatchToast('Cliente recuperado del historial', saved.name, 'info');
         } else {
           dispatchToast('Sin Resultados', res.message, 'warning');
         }
@@ -188,9 +297,23 @@ export const BillingModuleView: React.FC = () => {
         }
         const res = await lookupDniFacturalo(clean);
         if (res.success) {
-          setManualName(res.fullName);
-          if (res.direccion) setManualAddress(res.direccion);
-          dispatchToast('DNI Validado', res.fullName, 'success');
+          const resolvedName = res.fullName || saved.name;
+          const resolvedDir = res.direccion || saved.address;
+          setManualName(resolvedName);
+          if (resolvedDir) setManualAddress(resolvedDir);
+          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualLookupBadge(res.source === 'facturalo' ? 'RENIEC verificado' : 'Padrón verificado');
+          dispatchToast(
+            'DNI Validado',
+            `${resolvedName}${resolvedDir ? ` — ${resolvedDir}` : ''}`,
+            'success'
+          );
+        } else if (saved.name) {
+          setManualName(saved.name);
+          if (saved.address) setManualAddress(saved.address);
+          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualLookupBadge('Historial local');
+          dispatchToast('Cliente recuperado del historial', saved.name, 'info');
         } else {
           dispatchToast('Sin Resultados', res.message, 'warning');
         }
@@ -201,9 +324,21 @@ export const BillingModuleView: React.FC = () => {
   };
 
   const handleEmitManual = async () => {
-    const totalNum = Number(manualTotal);
-    if (!manualDoc.trim() || !manualName.trim() || !Number.isFinite(totalNum) || totalNum <= 0) {
-      dispatchToast('Datos Incompletos', 'Completa documento, razón social/nombre y monto mayor a 0.', 'warning');
+    const validItems = manualItems
+      .map((row) => ({
+        ...row,
+        qty: Math.max(1, Number(row.quantity) || 1),
+        price: Number(row.unitPrice),
+      }))
+      .filter((row) => row.description.trim() && Number.isFinite(row.price) && row.price > 0);
+
+    const totalNum = validItems.reduce((sum, r) => sum + r.price * r.qty, 0);
+    if (!manualDoc.trim() || !manualName.trim() || validItems.length === 0 || totalNum <= 0) {
+      dispatchToast(
+        'Datos Incompletos',
+        'Completa documento, razón social/nombre y al menos un ítem con precio mayor a 0.',
+        'warning'
+      );
       return;
     }
 
@@ -222,25 +357,23 @@ export const BillingModuleView: React.FC = () => {
         invoiceDocument: manualDoc.trim(),
         invoiceBusinessName: manualName.trim(),
         invoiceFiscalAddress: manualAddress.trim(),
-        paymentMethod: 'transferencia',
+        paymentMethod: manualPaymentMethod,
         paymentStatus: 'pagado',
-        items: [
-          {
-            itemId: `item-${Date.now()}`,
-            productId: 'manual-concept',
-            productName: manualConcept.trim() || 'Consumo de alimentos',
-            productImage: '',
-            subOptions: [],
-            extras: [],
-            unitPrice: totalNum,
-            quantity: 1,
-            totalPrice: totalNum,
-          },
-        ],
+        items: validItems.map((row, idx) => ({
+          itemId: `item-${Date.now()}-${idx}`,
+          productId: row.productId || `manual-concept-${idx}`,
+          productName: row.description.trim(),
+          productImage: '',
+          subOptions: [],
+          extras: [],
+          unitPrice: row.price,
+          quantity: row.qty,
+          totalPrice: Number((row.price * row.qty).toFixed(2)),
+        })),
         subtotal: Number((totalNum / 1.18).toFixed(2)),
         deliveryFee: 0,
         discount: 0,
-        total: totalNum,
+        total: Number(totalNum.toFixed(2)),
         status: 'entregado',
         createdAt: new Date().toISOString(),
         estimatedMinutes: 0,
@@ -300,7 +433,9 @@ export const BillingModuleView: React.FC = () => {
       setManualName('');
       setManualAddress('');
       setManualPhone('');
-      setManualTotal('');
+      setManualLookupBadge('');
+      setCatalogSearch('');
+      setManualItems([{ id: `row-${Date.now()}`, description: 'Consumo de alimentos y bebidas', quantity: 1, unitPrice: '' }]);
     } finally {
       setIsEmitting(false);
     }
@@ -1187,15 +1322,21 @@ export const BillingModuleView: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-3xl bg-erp-card border border-erp-border p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-zinc-950 dark:text-white">
-                Emitir Comprobante Electrónico (Facturalo.pe v3)
-              </h3>
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-erp-card border border-erp-border p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-red-500" />
+                  Emitir Comprobante Electrónico (Facturalo.pe v3)
+                </h3>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Consulta automática de RUC/DNI, selección rápida de productos y cálculo de IGV en vivo.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsManualModalOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1206,89 +1347,293 @@ export const BillingModuleView: React.FC = () => {
                 <button
                   key={t}
                   type="button"
-                  onClick={() => setManualType(t)}
-                  className={`py-2 rounded-xl border text-xs font-black uppercase ${
+                  onClick={() => {
+                    setManualType(t);
+                    setManualLookupBadge('');
+                  }}
+                  className={`py-2.5 rounded-xl border text-xs font-black uppercase transition-colors ${
                     manualType === t
                       ? 'saas-option-active font-bold'
                       : 'saas-option font-semibold text-erp-muted'
                   }`}
                 >
-                  {t === 'factura' ? 'Factura (RUC)' : 'Boleta (DNI)'}
+                  {t === 'factura' ? 'Factura (RUC 11)' : 'Boleta (DNI 8)'}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-2.5">
+            {/* Bloque Cliente + Consulta automática */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  1. Datos del Cliente
+                </span>
+                {manualLookupBadge && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    {manualLookupBadge}
+                  </span>
+                )}
+              </div>
               <div className="flex gap-2">
                 <input
                   type="text"
                   maxLength={manualType === 'factura' ? 11 : 8}
                   value={manualDoc}
-                  onChange={(e) => setManualDoc(e.target.value.replace(/\D/g, ''))}
-                  placeholder={manualType === 'factura' ? 'RUC (11 dígitos)' : 'DNI (8 dígitos)'}
-                  className="flex-1 px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setManualDoc(digits);
+                    const targetLen = manualType === 'factura' ? 11 : 8;
+                    if (digits.length === targetLen && !isLookingUp) {
+                      void handleLookupManualDoc(digits, manualType);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleLookupManualDoc();
+                    }
+                  }}
+                  placeholder={manualType === 'factura' ? 'RUC (11 dígitos) — consulta automática' : 'DNI (8 dígitos) — consulta automática'}
+                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
                 />
                 <button
                   type="button"
                   onClick={() => void handleLookupManualDoc()}
                   disabled={isLookingUp}
-                  className="saas-btn-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
+                  className="saas-btn-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
                 >
-                  {isLookingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Consultar'}
+                  {isLookingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  <span>{isLookingUp ? 'Consultando…' : 'Consultar'}</span>
                 </button>
               </div>
-              <input
-                type="text"
-                value={manualName}
-                onChange={(e) => setManualName(e.target.value)}
-                placeholder={manualType === 'factura' ? 'Razón Social' : 'Nombre completo'}
-                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
-              />
-              <input
-                type="text"
-                value={manualAddress}
-                onChange={(e) => setManualAddress(e.target.value)}
-                placeholder="Dirección fiscal (opcional)"
-                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
-              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={manualName}
+                  onChange={(e) => setManualName(e.target.value)}
+                  placeholder={manualType === 'factura' ? 'Razón Social *' : 'Nombre completo *'}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-semibold text-zinc-900 dark:text-white"
+                />
                 <input
                   type="text"
                   value={manualPhone}
                   onChange={(e) => setManualPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
                   placeholder="WhatsApp cliente (ej. 999888777)"
-                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={manualTotal}
-                  onChange={(e) => setManualTotal(e.target.value)}
-                  placeholder="Total con IGV (S/)"
-                  className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs font-bold text-zinc-900 dark:text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
                 />
               </div>
               <input
                 type="text"
-                value={manualConcept}
-                onChange={(e) => setManualConcept(e.target.value)}
-                placeholder="Concepto / Glosa"
-                className="w-full px-3 py-2 rounded-xl bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+                value={manualAddress}
+                onChange={(e) => setManualAddress(e.target.value)}
+                placeholder="Dirección fiscal / domicilio (se autocompleta al consultar)"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
               />
-              <label className="flex items-center gap-2 pt-1 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={manualSendWhatsApp}
-                  onChange={(e) => setManualSendWhatsApp(e.target.checked)}
-                  className="rounded border-zinc-300"
-                />
-                <MessageCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Enviar comprobante PDF automáticamente por WhatsApp al emitir</span>
-              </label>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Bloque Ítems + Selector rápido de catálogo */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  2. Detalle del Comprobante ({manualItems.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setManualItems((prev) => [
+                      ...prev,
+                      {
+                        id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                        description: '',
+                        quantity: 1,
+                        unitPrice: '',
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-erp-border bg-white dark:bg-zinc-950 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500 whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3 h-3" /> Agregar ítem
+                </button>
+              </div>
+
+              {/* Acceso rápido a productos del catálogo */}
+              {products.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder="Agregar rápido desde tu carta (busca pizza, combo, bebida…)"
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border text-[11px] text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {filteredQuickProducts.map((p) => {
+                      const prodPrice = Number(p.basePrice || p.sizes?.[0]?.price || 0);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleAddCatalogProductToInvoice({ id: p.id, name: p.name, price: prodPrice })}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border hover:border-red-500 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 transition-colors"
+                        >
+                          <Plus className="w-3 h-3 text-red-500 shrink-0" />
+                          <span className="truncate max-w-[140px]">{p.name}</span>
+                          <span className="font-mono font-bold text-zinc-500">S/{prodPrice.toFixed(2)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Filas editables de ítems */}
+              <div className="space-y-2">
+                {manualItems.map((row) => {
+                  const rowTotal = (Number(row.unitPrice) || 0) * Math.max(1, row.quantity);
+                  return (
+                    <div
+                      key={row.id}
+                      className="grid grid-cols-12 gap-1.5 items-center bg-white dark:bg-zinc-950 p-2 rounded-xl border border-erp-border"
+                    >
+                      <input
+                        type="text"
+                        value={row.description}
+                        onChange={(e) =>
+                          setManualItems((prev) =>
+                            prev.map((r) => (r.id === row.id ? { ...r, description: e.target.value } : r))
+                          )
+                        }
+                        placeholder="Descripción del producto o servicio"
+                        className="col-span-12 sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
+                      />
+                      <div className="col-span-5 sm:col-span-2 flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualItems((prev) =>
+                              prev.map((r) =>
+                                r.id === row.id ? { ...r, quantity: Math.max(1, r.quantity - 1) } : r
+                              )
+                            )
+                          }
+                          className="p-1 rounded-md border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-6 text-center text-xs font-mono font-bold text-zinc-900 dark:text-white">
+                          {row.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualItems((prev) =>
+                              prev.map((r) => (r.id === row.id ? { ...r, quantity: r.quantity + 1 } : r))
+                            )
+                          }
+                          className="p-1 rounded-md border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value={row.unitPrice}
+                        onChange={(e) =>
+                          setManualItems((prev) =>
+                            prev.map((r) => (r.id === row.id ? { ...r, unitPrice: e.target.value } : r))
+                          )
+                        }
+                        placeholder="P. Unit S/"
+                        className="col-span-5 sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-mono font-bold text-zinc-900 dark:text-white"
+                      />
+                      <div className="col-span-2 sm:col-span-1 flex items-center justify-end">
+                        {manualItems.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => setManualItems((prev) => prev.filter((r) => r.id !== row.id))}
+                            title="Quitar ítem"
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-red-500 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-mono font-bold text-zinc-500">
+                            {rowTotal > 0 ? `S/${rowTotal.toFixed(0)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Método de pago + Resumen IGV en vivo */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
+              <div className="p-3 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2 flex flex-col justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Método de Pago
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'yape_plin', label: 'Yape / Plin' },
+                      { id: 'efectivo', label: 'Efectivo' },
+                      { id: 'tarjeta', label: 'Tarjeta' },
+                      { id: 'transferencia', label: 'Transferencia' },
+                    ] as const
+                  ).map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setManualPaymentMethod(pm.id)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        manualPaymentMethod === pm.id
+                          ? 'saas-option-active'
+                          : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2 pt-1 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={manualSendWhatsApp}
+                    onChange={(e) => setManualSendWhatsApp(e.target.checked)}
+                    className="rounded border-zinc-300"
+                  />
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>Enviar automáticamente por WhatsApp</span>
+                </label>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-zinc-900 dark:bg-zinc-950 text-white border border-zinc-800 flex flex-col justify-center space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span>Op. Gravada (Subtotal)</span>
+                  <span className="font-mono font-semibold text-zinc-200">S/ {manualSubtotalNum.toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span>I.G.V. (18%)</span>
+                  <span className="font-mono font-semibold text-zinc-200">S/ {manualIgvNum.toFixed(2)}</span>
+                </div>
+                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wide text-zinc-300">Total a Emitir</span>
+                  <span className="text-lg font-black font-mono text-emerald-400">
+                    S/ {manualTotalNum.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setIsManualModalOpen(false)}
@@ -1298,9 +1643,9 @@ export const BillingModuleView: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={isEmitting}
+                disabled={isEmitting || manualTotalNum <= 0}
                 onClick={() => void handleEmitManual()}
-                className="saas-btn-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 disabled:opacity-50"
               >
                 {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Emitir a SUNAT</span>

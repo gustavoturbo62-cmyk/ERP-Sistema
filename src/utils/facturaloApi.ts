@@ -370,6 +370,23 @@ export async function lookupDniFacturalo(rawDni: string): Promise<FacturaloDniRe
           .join(' ');
 
       if (nombreCompleto && nombreCompleto.trim().length > 2) {
+        const rawDir = String(
+          data?.direccion_completa ||
+            data?.direccion ||
+            data?.domicilio_fiscal ||
+            data?.domicilioFiscal ||
+            data?.domicilio ||
+            ''
+        ).trim();
+        const locParts = [data?.distrito, data?.provincia, data?.departamento]
+          .map((p) => String(p || '').trim())
+          .filter(Boolean);
+        const locSuffix = locParts.join(', ');
+        const fullDir =
+          rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())
+            ? `${rawDir} - ${locSuffix}`
+            : rawDir || locSuffix;
+
         return {
           success: true,
           dni,
@@ -377,7 +394,7 @@ export async function lookupDniFacturalo(rawDni: string): Promise<FacturaloDniRe
           nombres: data?.nombres,
           apellidoPaterno: data?.apellido_paterno || data?.apellidoPaterno,
           apellidoMaterno: data?.apellido_materno || data?.apellidoMaterno,
-          direccion: data?.direccion,
+          direccion: fullDir,
           ubigeo: data?.ubigeo,
           source: 'facturalo',
           message: 'DNI verificado con éxito vía API Facturalo.pe (RENIEC).',
@@ -463,6 +480,23 @@ export async function lookupRucFacturalo(rawRuc: string): Promise<FacturaloRucRe
         '';
 
       if (razonSocial) {
+        const rawDir = String(
+          data?.direccion_completa ||
+            data?.direccion ||
+            data?.domicilio_fiscal ||
+            data?.domicilioFiscal ||
+            data?.domicilio ||
+            ''
+        ).trim();
+        const locParts = [data?.distrito, data?.provincia, data?.departamento]
+          .map((p) => String(p || '').trim())
+          .filter(Boolean);
+        const locSuffix = locParts.join(', ');
+        const fullDir =
+          rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())
+            ? `${rawDir} - ${locSuffix}`
+            : rawDir || locSuffix;
+
         return {
           success: true,
           ruc,
@@ -470,7 +504,7 @@ export async function lookupRucFacturalo(rawRuc: string): Promise<FacturaloRucRe
           nombreComercial: data?.nombre_comercial || data?.nombreComercial || '',
           estado: data?.estado || 'ACTIVO',
           condicion: data?.condicion || 'HABIDO',
-          direccion: data?.direccion || data?.direccion_completa || data?.domicilioFiscal || '',
+          direccion: fullDir,
           departamento: data?.departamento || '',
           provincia: data?.provincia || '',
           distrito: data?.distrito || '',
