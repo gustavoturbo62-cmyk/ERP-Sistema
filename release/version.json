@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209184241",
-  "builtAt": "2026-12-09T18:42:41.908Z",
-  "commitSha": "022aff5d",
-  "message": "fix(octuvia): voice_note nativo en audios y evitar probes 404 en media processing (release 20261209173843)",
+  "buildId": "20261209203321",
+  "builtAt": "2026-12-09T20:33:21.383Z",
+  "commitSha": "9da4187d",
+  "message": "fix(inbox): persistir mediaUrl al enviar archivos y usar voice_note solo en OGG (release 20261209184241)",
   "totalFiles": 152,
-  "manifestSha256": "051f964fffd593d0287eef9cfe3f0957f130ee4db668d8cb5ad6b0c47368ed65"
+  "manifestSha256": "3acd8aa32fb1c8610f4526bc0916d1f7a0cd34dd1c3f9c004c53ec72654dca39"
 }

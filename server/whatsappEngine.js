@@ -6072,7 +6072,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 2C. Servir archivos multimedia cacheados localmente desde webhooks de Octuvia (GET)
+  // 2C. Servir archivos multimedia cacheados localmente desde webhooks de Octuvia (GET) con auto-recuperación si falta en disco
   if (pathname.startsWith('/api/whatsapp/octuvia-media/') && req.method === 'GET') {
     const rawName = decodeURIComponent(pathname.slice('/api/whatsapp/octuvia-media/'.length) || '');
     const safeName = path.basename(rawName);
@@ -6081,16 +6081,101 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       res.end(JSON.stringify({ ok: false, error: 'Nombre de archivo inválido' }));
       return true;
     }
-    const fullPath = path.join(OCTUVIA_MEDIA_DIR, safeName);
-    if (!fs.existsSync(fullPath)) {
+    let resolvedFilePath = path.join(OCTUVIA_MEDIA_DIR, safeName);
+    let resolvedFileName = safeName;
+
+    // 1) Si no existe exacto, buscar mismo baseId con otra extensión en disco (ej. .m4a vs .ogg o .jpeg vs .jpg)
+    if (!fs.existsSync(resolvedFilePath)) {
+      const baseId = safeName.replace(/\.[^.]+$/, '');
+      if (baseId && fs.existsSync(OCTUVIA_MEDIA_DIR)) {
+        try {
+          const alt = fs.readdirSync(OCTUVIA_MEDIA_DIR).find((f) => f.startsWith(`${baseId}.`));
+          if (alt) {
+            resolvedFileName = alt;
+            resolvedFilePath = path.join(OCTUVIA_MEDIA_DIR, alt);
+          }
+        } catch {
+          // noop
+        }
+      }
+
+      // 2) Auto-recuperación en vivo desde Octuvia API si el archivo no está en disco
+      if (!fs.existsSync(resolvedFilePath) && baseId && baseId.startsWith('msg_')) {
+        try {
+          let foundConv = null;
+          let foundMsg = null;
+          for (const conv of Object.values(state.conversations || {})) {
+            if (!conv || !Array.isArray(conv.messages)) continue;
+            const m = conv.messages.find((item) => item && item.id === baseId);
+            if (m) {
+              foundConv = conv;
+              foundMsg = m;
+              break;
+            }
+          }
+          const resolvedCreds = resolveCredentials(foundConv?.branchId || null, null);
+          const apiKey = String(
+            resolvedCreds?.creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || ''
+          ).trim();
+          if (apiKey) {
+            let mediaIdToFetch = String(foundMsg?.mediaId || '').trim();
+            let directUrlToFetch = '';
+            if (!mediaIdToFetch && foundConv?.octuviaConversationId) {
+              const cmResp = await fetchOctuvia(
+                `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(foundConv.octuviaConversationId))}/messages?limit=50`,
+                { headers: { Authorization: `Bearer ${apiKey}` } },
+                10000
+              ).catch(() => null);
+              if (cmResp && cmResp.ok) {
+                const cmJson = await cmResp.json().catch(() => ({}));
+                const list = Array.isArray(cmJson?.data) ? cmJson.data : [];
+                const matchedRm = list.find((rm) => String(rm?.id || '') === baseId);
+                if (matchedRm) {
+                  const ext = extractOctuviaMessageMedia(matchedRm);
+                  if (ext?.mediaId) mediaIdToFetch = ext.mediaId;
+                  if (ext?.mediaUrl) directUrlToFetch = ext.mediaUrl;
+                }
+              }
+            }
+            if (mediaIdToFetch || directUrlToFetch) {
+              const recoveredUrl = await cacheOctuviaMediaToDisk(
+                { octuviaApiKey: apiKey },
+                directUrlToFetch,
+                foundMsg?.mediaType || 'document',
+                foundMsg?.mediaFilename || safeName,
+                baseId,
+                mediaIdToFetch || null,
+                foundConv?.octuviaAccountId || null
+              );
+              if (recoveredUrl) {
+                const recBase = path.basename(decodeURIComponent(recoveredUrl.split('?')[0]));
+                const recPath = path.join(OCTUVIA_MEDIA_DIR, recBase);
+                if (fs.existsSync(recPath)) {
+                  resolvedFileName = recBase;
+                  resolvedFilePath = recPath;
+                  if (foundMsg && foundMsg.mediaUrl !== recoveredUrl) {
+                    foundMsg.mediaUrl = recoveredUrl;
+                    persistState();
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+          // noop
+        }
+      }
+    }
+
+    if (!fs.existsSync(resolvedFilePath)) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: 'Archivo multimedia no encontrado' }));
       return true;
     }
     try {
-      const stat = fs.statSync(fullPath);
+      const stat = fs.statSync(resolvedFilePath);
       const totalSize = stat.size;
-      const mimeType = guessMimeFromExt(safeName);
+      const mimeType = guessMimeFromExt(resolvedFileName);
       const rangeHeader = String(req.headers.range || '').trim();
       if (rangeHeader && rangeHeader.startsWith('bytes=')) {
         const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
@@ -6105,7 +6190,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             'Content-Length': chunkSize,
             'Cache-Control': 'public, max-age=604800',
           });
-          fs.createReadStream(fullPath, { start, end }).pipe(res);
+          fs.createReadStream(resolvedFilePath, { start, end }).pipe(res);
           return true;
         }
       }
@@ -6115,7 +6200,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         'Content-Length': totalSize,
         'Cache-Control': 'public, max-age=604800',
       });
-      fs.createReadStream(fullPath).pipe(res);
+      fs.createReadStream(resolvedFilePath).pipe(res);
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

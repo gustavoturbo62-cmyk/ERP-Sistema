@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209184241",
-  "builtAt": "2026-12-09T18:42:41.908Z",
-  "commitSha": "022aff5d",
-  "message": "fix(octuvia): voice_note nativo en audios y evitar probes 404 en media processing (release 20261209173843)",
+  "buildId": "20261209203321",
+  "builtAt": "2026-12-09T20:33:21.383Z",
+  "commitSha": "9da4187d",
+  "message": "fix(inbox): persistir mediaUrl al enviar archivos y usar voice_note solo en OGG (release 20261209184241)",
   "totalFiles": 152,
   "files": [
     {
@@ -757,8 +757,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "fb194586d1207dae628f274a2f5ddb7d278dfdca79687ff2e316be7f49381385",
-      "size": 375142
+      "sha256": "14c6c875699a3b8d1f4380468b990ec0d6021746e8df186075f06a3030c7721a",
+      "size": 378815
     },
     {
       "path": "sw.js",
