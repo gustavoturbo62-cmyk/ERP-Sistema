@@ -50,6 +50,8 @@ const loadInboxAppView = () =>
   import('./components/inbox/InboxAppView').then(m => ({ default: m.InboxAppView }));
 const loadWhatsAppWebviewMenu = () =>
   import('./components/store/WhatsAppWebviewMenu').then(m => ({ default: m.WhatsAppWebviewMenu }));
+const loadPublicInvoiceView = () =>
+  import('./components/billing/PublicInvoiceView').then(m => ({ default: m.PublicInvoiceView }));
 
 const MainLayout = lazyWithRetry(loadMainLayout);
 const LoginScreen = lazyWithRetry(loadLoginScreen);
@@ -63,6 +65,7 @@ const InstallerWizardView = lazyWithRetry(loadInstallerWizardView);
 const LazyHRProvider = lazyWithRetry(loadHRProvider);
 const InboxAppView = lazyWithRetry(loadInboxAppView);
 const WhatsAppWebviewMenu = lazyWithRetry(loadWhatsAppWebviewMenu);
+const PublicInvoiceView = lazyWithRetry(loadPublicInvoiceView);
 
 /**
  * Dispara en paralelo la descarga del chunk JS correspondiente a la ruta inicial
@@ -345,6 +348,9 @@ export function App() {
     };
   }, [isInstallRoute]);
 
+  const publicInvoiceMatch = currentPath.match(/^\/comprobante\/([^/]+)\/?$/);
+  const publicInvoiceRef = publicInvoiceMatch ? decodeURIComponent(publicInvoiceMatch[1]) : null;
+
   const payOrderMatch = currentPath.match(/^\/pagar\/([^/]+)\/?$/);
   const payOrderId =
     (payOrderMatch ? decodeURIComponent(payOrderMatch[1]) : null) ||
@@ -373,6 +379,16 @@ export function App() {
   const reservationTenantSlug = reservationsRouteMatch?.[1]
     ? decodeURIComponent(reservationsRouteMatch[1])
     : null;
+
+  if (publicInvoiceRef) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
+          <PublicInvoiceView invoiceRef={publicInvoiceRef} />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
 
   if (isInstallRoute) {
     return (

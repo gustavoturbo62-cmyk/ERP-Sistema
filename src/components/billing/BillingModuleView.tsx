@@ -21,6 +21,7 @@ import {
   Building2,
   Sparkles,
   Copy,
+  Eye,
   Send,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
@@ -302,6 +303,21 @@ export const BillingModuleView: React.FC = () => {
       setManualTotal('');
     } finally {
       setIsEmitting(false);
+    }
+  };
+
+  const getPublicInvoiceUrl = (inv: SunatInvoiceRecord) => {
+    const ref = encodeURIComponent(inv.serieNumero || inv.id);
+    return `${window.location.origin}/comprobante/${ref}`;
+  };
+
+  const handleCopyPublicInvoiceUrl = async (inv: SunatInvoiceRecord) => {
+    const url = getPublicInvoiceUrl(inv);
+    try {
+      await navigator.clipboard.writeText(url);
+      dispatchToast('Enlace público copiado', `${inv.serieNumero}: ${url}`, 'success');
+    } catch {
+      dispatchToast('Enlace público', url, 'info');
     }
   };
 
@@ -812,6 +828,23 @@ export const BillingModuleView: React.FC = () => {
                         </td>
                         <td className="py-3 px-3 text-right">
                           <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                            <a
+                              href={getPublicInvoiceUrl(inv)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Abrir vista pública del comprobante"
+                              className="px-2.5 py-1 rounded-lg border border-blue-500/35 bg-blue-500/10 text-blue-700 dark:text-blue-300 text-[11px] font-bold hover:bg-blue-500/20 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                            >
+                              <Eye className="w-3 h-3" /> Ver
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyPublicInvoiceUrl(inv)}
+                              title="Copiar enlace público del comprobante"
+                              className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 text-[11px] font-bold hover:border-zinc-400 dark:hover:border-zinc-500 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                            >
+                              <Copy className="w-3 h-3" /> Copiar URL
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleOpenWhatsAppModal(inv)}

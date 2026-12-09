@@ -9371,8 +9371,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
-      const creds = resolveCredentials(branchId);
-      if (!creds || !creds.enabled) {
+      const resolved = resolveCredentials(branchId, null);
+      const creds = resolved ? resolved.creds : null;
+      if (!creds || !hasValidCredentials(creds)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'No hay credenciales de WhatsApp activas configuradas.' }));
         return true;
@@ -9389,6 +9390,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const igvNum = Number(invoice.igv || 0);
       const pdfUrl = String(invoice.ticketPdfUrl || invoice.pdfUrl || '').trim();
       const isLivePdf = /^https?:\/\//i.test(pdfUrl) && !pdfUrl.includes('docs.facturalo.pe/demo-');
+      const publicBase = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+        .trim()
+        .replace(/\/+$/, '');
+      const publicViewUrl = `${publicBase}/comprobante/${encodeURIComponent(serieNumero)}`;
 
       const summaryLines = [
         `🧾 *${docLabel} — ${brandName}*`,
@@ -9398,7 +9403,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         invoice.customerDocument ? `• Documento: ${invoice.customerDocument}` : null,
         `• IGV (18%): S/ ${igvNum.toFixed(2)}`,
         `• *Total: S/ ${totalNum.toFixed(2)}*`,
-        pdfUrl ? `\n🔗 Descargar PDF: ${pdfUrl}` : null,
+        isLivePdf ? `\n🔗 Descargar PDF: ${pdfUrl}` : null,
+        `\n📄 Ver comprobante online: ${publicViewUrl}`,
         `\n¡Gracias por tu preferencia!`,
       ].filter(Boolean);
       const summaryText = summaryLines.join('\n');
@@ -9429,8 +9435,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       appendLog({
         direction: 'outbound',
-        branchId,
-        phone: cleanPhone,
+        channelType: 'invoice_pdf',
+        branchId: resolved?.branchId || branchId,
+        toPhone: cleanPhone,
         status: 'sent',
         summary: `Comprobante ${serieNumero} enviado por WhatsApp (${mode})`,
       });
