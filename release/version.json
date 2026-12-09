@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209014255",
-  "builtAt": "2026-12-09T01:42:55.632Z",
-  "commitSha": "afc938c0",
-  "message": "feat(bot-apk): release 20261208235146 - estabilidad bot IA + notificaciones multi-rol APK con favicon y fix permisos motorizado",
+  "buildId": "20261209063500",
+  "builtAt": "2026-12-09T06:35:00.120Z",
+  "commitSha": "b7380858",
+  "message": "perf(whatsapp-inbox): release 20261209014255 - persistencia async, cache incremental /state, chats ligeros y BSUID opcional",
   "totalFiles": 151,
-  "manifestSha256": "e4aaddbdd36e4c3225dd3b7f1317fc68432cbd57b63edb7119560d03d46df0e6"
+  "manifestSha256": "ba8c33c0e0d69e316d8626cbaf5879cb6fb632f79dcb7990c98c0db196e769ee"
 }
