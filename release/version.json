@@ -1,8 +1,8 @@
 {
-  "buildId": "20261208235146",
-  "builtAt": "2026-12-08T23:51:46.106Z",
-  "commitSha": "ce896eab",
-  "message": "feat(metrics-carta): release 20261208230515 - mapa de calor y grabacion de sesiones (rrweb) en /carta",
+  "buildId": "20261209014255",
+  "builtAt": "2026-12-09T01:42:55.632Z",
+  "commitSha": "afc938c0",
+  "message": "feat(bot-apk): release 20261208235146 - estabilidad bot IA + notificaciones multi-rol APK con favicon y fix permisos motorizado",
   "totalFiles": 151,
-  "manifestSha256": "22c4d594fe34f913bfa40a2d6a88a012e0c9bef675ee5c0bffc2546c9f5146f3"
+  "manifestSha256": "e4aaddbdd36e4c3225dd3b7f1317fc68432cbd57b63edb7119560d03d46df0e6"
 }

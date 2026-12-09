@@ -547,9 +547,14 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   // Sincronización periódica con el servidor Node.js (/api/whatsapp/state) para recibir mensajes entrantes del Webhook de Meta
   useEffect(() => {
     let cancelled = false;
+    let lastServerVersion = '';
     const syncFromServer = async () => {
-      const res = await fetchWhatsAppServerState(config.realtimeServerUrl);
-      if (cancelled || !res.ok || res.conversations.length === 0) return;
+      const res = await fetchWhatsAppServerState(config.realtimeServerUrl, lastServerVersion || undefined);
+      if (cancelled || !res.ok) return;
+      if (res.version) {
+        lastServerVersion = res.version;
+      }
+      if (res.unchanged || res.conversations.length === 0) return;
 
       updateConversations((prev) => {
         let changed = false;
@@ -667,7 +672,13 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       if (document.visibilityState === 'visible') {
         void syncFromServer();
       }
-    }, 4000);
+    }, 15000);
+    const onVisibilitySync = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromServer();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilitySync);
 
     // Escucha en tiempo real vía SSE (/realtime/stream) para mostrar mensajes y checks al instante
     const onSseWhatsAppMessage = (ev: Event) => {
@@ -839,6 +850,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilitySync);
       window.removeEventListener('kh-sse-whatsapp-message', onSseWhatsAppMessage);
       window.removeEventListener('kh-sse-whatsapp-status', onSseWhatsAppStatus);
       window.removeEventListener('kh-sse-whatsapp-alert', onSseWhatsAppAlert);

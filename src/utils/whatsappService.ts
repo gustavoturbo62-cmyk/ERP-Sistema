@@ -194,7 +194,7 @@ export const DEFAULT_CHATBOT_FLOW_NODES: WhatsAppFlowNode[] = [
     type: 'welcome',
     enabled: true,
     detectActivePaidOrder: true,
-    requestContactPhoneForBsuid: true,
+    requestContactPhoneForBsuid: false,
     triggerKeywords: ['hola', 'buenas', 'inicio', 'menu', 'menú', 'hi'],
     messageBody:
       '¡Hola! Bienvenido a *{{marca}}* 🍕🔥\n¿Qué deseas hacer hoy?',
@@ -489,9 +489,37 @@ export function saveInboxNotes(notes: InboxNoteItem[]): void {
   }
 }
 
+const MAX_STORED_CONVERSATIONS = 60;
+const MAX_STORED_MESSAGES_PER_CONV = 80;
+const MAX_INLINE_DATA_URI_CHARS = 4096;
+
+function sanitizeConversationsForStorage(conversations: WhatsAppConversation[]): WhatsAppConversation[] {
+  return conversations.slice(0, MAX_STORED_CONVERSATIONS).map((conv) => {
+    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+    const trimmedMsgs =
+      msgs.length > MAX_STORED_MESSAGES_PER_CONV
+        ? msgs.slice(msgs.length - MAX_STORED_MESSAGES_PER_CONV)
+        : msgs;
+    let mutated = trimmedMsgs !== msgs;
+    const cleanMsgs = trimmedMsgs.map((m) => {
+      if (
+        typeof m.mediaUrl === 'string' &&
+        m.mediaUrl.startsWith('data:') &&
+        m.mediaUrl.length > MAX_INLINE_DATA_URI_CHARS
+      ) {
+        mutated = true;
+        return { ...m, mediaUrl: undefined };
+      }
+      return m;
+    });
+    return mutated ? { ...conv, messages: cleanMsgs } : conv;
+  });
+}
+
 export function saveWhatsAppConversations(conversations: WhatsAppConversation[]): void {
   try {
-    localStorage.setItem(WHATSAPP_CONVERSATIONS_KEY, JSON.stringify(conversations.slice(0, 60)));
+    const sanitized = sanitizeConversationsForStorage(conversations);
+    localStorage.setItem(WHATSAPP_CONVERSATIONS_KEY, JSON.stringify(sanitized));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('kh-whatsapp-conversations-updated'));
     }
@@ -1256,9 +1284,20 @@ export function applyCoachProposalsToAiConfig(
 }
 
 export async function fetchWhatsAppServerState(
-  serverBaseUrl?: string
-): Promise<{ ok: boolean; conversations: WhatsAppConversation[]; logs: WhatsAppDeliveryLog[]; error?: string }> {
-  const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/state');
+  serverBaseUrl?: string,
+  lastVersion?: string
+): Promise<{
+  ok: boolean;
+  unchanged?: boolean;
+  version?: string;
+  conversations: WhatsAppConversation[];
+  logs: WhatsAppDeliveryLog[];
+  error?: string;
+}> {
+  const baseEndpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/state');
+  const endpoint = lastVersion
+    ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}v=${encodeURIComponent(lastVersion)}`
+    : baseEndpoint;
   try {
     const resp = await fetch(endpoint, {
       method: 'GET',
@@ -1268,6 +1307,10 @@ export async function fetchWhatsAppServerState(
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data?.ok) {
       return { ok: false, conversations: [], logs: [], error: data?.error || `HTTP ${resp.status}` };
+    }
+    const version = data.version !== undefined ? String(data.version) : lastVersion;
+    if (data.unchanged === true) {
+      return { ok: true, unchanged: true, version, conversations: [], logs: [] };
     }
     const conversations: WhatsAppConversation[] = Array.isArray(data.conversations)
       ? data.conversations.map((c: Partial<WhatsAppConversation>) => ({
@@ -1279,7 +1322,7 @@ export async function fetchWhatsAppServerState(
         }))
       : [];
     const logs: WhatsAppDeliveryLog[] = Array.isArray(data.logs) ? data.logs : [];
-    return { ok: true, conversations, logs };
+    return { ok: true, unchanged: false, version, conversations, logs };
   } catch (err) {
     return {
       ok: false,

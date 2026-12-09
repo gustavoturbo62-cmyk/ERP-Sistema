@@ -497,9 +497,17 @@ function loadState() {
 const state = loadState();
 const processedOctuviaEvents = new Set(state.processedOctuviaEventIds || []);
 
-function persistState() {
+let stateVersion = 1;
+let persistTimer = null;
+let persistInFlight = false;
+let persistPending = false;
+let persistDirty = false;
+
+function writeStateSyncNow() {
+  if (!persistDirty) return;
+  persistDirty = false;
   try {
-    const serialized = JSON.stringify(state, null, 2);
+    const serialized = JSON.stringify(state);
     const tmpFile = `${STATE_FILE}.tmp`;
     fs.writeFileSync(tmpFile, serialized, 'utf8');
     try {
@@ -516,6 +524,62 @@ function persistState() {
     console.warn('[WhatsAppEngine] Error guardando whatsapp_state.json:', err.message);
   }
 }
+
+async function flushPersistAsync() {
+  if (persistInFlight) {
+    persistPending = true;
+    return;
+  }
+  if (!persistDirty) return;
+  persistInFlight = true;
+  persistDirty = false;
+  const tmpFile = `${STATE_FILE}.tmp`;
+  try {
+    const serialized = JSON.stringify(state);
+    await fs.promises.writeFile(tmpFile, serialized, 'utf8');
+    try {
+      await fs.promises.rename(tmpFile, STATE_FILE);
+    } catch {
+      await fs.promises.writeFile(STATE_FILE, serialized, 'utf8');
+      try {
+        await fs.promises.unlink(tmpFile);
+      } catch {
+        // noop
+      }
+    }
+  } catch (err) {
+    console.warn('[WhatsAppEngine] Error guardando whatsapp_state.json:', err.message);
+  } finally {
+    persistInFlight = false;
+    if (persistPending || persistDirty) {
+      persistPending = false;
+      persistTimer = setTimeout(() => {
+        persistTimer = null;
+        void flushPersistAsync();
+      }, 250);
+    }
+  }
+}
+
+function persistState() {
+  stateVersion += 1;
+  persistDirty = true;
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void flushPersistAsync();
+  }, 400);
+}
+
+process.once('beforeExit', writeStateSyncNow);
+process.once('SIGINT', () => {
+  writeStateSyncNow();
+  process.exit(0);
+});
+process.once('SIGTERM', () => {
+  writeStateSyncNow();
+  process.exit(0);
+});
 
 function appendLog(entry) {
   state.logs.unshift({
@@ -2518,7 +2582,7 @@ function buildBotReply(conv, userInput, buttonId) {
       isValidE164Digits(normalizePhone(conv.sharedPhone || '')) ||
       isValidE164Digits(normalizePhone(conv.customerAccount?.phone || ''))
   );
-  const shouldRequestContactPhone = welcomeNode?.requestContactPhoneForBsuid !== false;
+  const shouldRequestContactPhone = welcomeNode?.requestContactPhoneForBsuid === true;
   if (shouldRequestContactPhone && !hasRealPhone) {
     conv.pendingStep = 'awaiting_contact_phone';
     const defaultReqMsg =
@@ -7949,12 +8013,28 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 7. Obtener conversaciones y logs almacenados en el servidor
+  // 7. Obtener conversaciones y logs almacenados en el servidor (con caché incremental por versión)
   if (pathname === '/api/whatsapp/state' && req.method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const reqVersion = String((parsedUrl && parsedUrl.query && parsedUrl.query.v) || '').trim();
+    const currentVersion = String(stateVersion);
+    if (reqVersion && reqVersion === currentVersion) {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        ETag: `"v${currentVersion}"`,
+      });
+      res.end(JSON.stringify({ ok: true, unchanged: true, version: currentVersion }));
+      return true;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      ETag: `"v${currentVersion}"`,
+    });
     res.end(
       JSON.stringify({
         ok: true,
+        version: currentVersion,
         conversations: Object.values(state.conversations),
         logs: state.logs,
       })

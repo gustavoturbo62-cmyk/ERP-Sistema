@@ -447,7 +447,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
         keywords: welcomeNode?.triggerKeywords || [],
         triggerMode: welcomeNode?.triggerMode || 'keywords',
         detectActivePaidOrder: welcomeNode?.detectActivePaidOrder !== false,
-        requestContactPhoneForBsuid: welcomeNode?.requestContactPhoneForBsuid !== false,
+        requestContactPhoneForBsuid: welcomeNode?.requestContactPhoneForBsuid === true,
         isSelected: sidebarTarget === 'trigger',
         onSelectTrigger: handleSelectTrigger,
       },
@@ -953,7 +953,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                   <label className="flex items-start gap-2.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={welcomeNode.requestContactPhoneForBsuid !== false}
+                      checked={welcomeNode.requestContactPhoneForBsuid === true}
                       onChange={(e) =>
                         onUpdateNode(welcomeNode.id, { requestContactPhoneForBsuid: e.target.checked })
                       }
@@ -968,7 +968,7 @@ const InnerFlowCanvas: React.FC<WhatsAppFlowCanvasProps> = ({
                       </span>
                     </div>
                   </label>
-                  {welcomeNode.requestContactPhoneForBsuid !== false && (
+                  {welcomeNode.requestContactPhoneForBsuid === true && (
                     <textarea
                       rows={3}
                       value={
