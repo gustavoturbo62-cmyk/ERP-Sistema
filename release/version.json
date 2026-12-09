@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209224315",
-  "builtAt": "2026-12-09T22:43:15.245Z",
-  "commitSha": "9819ca2c",
-  "message": "feat(billing): autocompletado DNI/RUC con direccion y modal interactivo de emision SUNAT (release 20261209213511)",
+  "buildId": "20261209225338",
+  "builtAt": "2026-12-09T22:53:38.139Z",
+  "commitSha": "2b9cc5d3",
+  "message": "feat(billing): direccion RUC10/DNI, buscar contacto Bandeja, vista previa en vivo y nuevo diseno factura ERP (release 20261209224315)",
   "totalFiles": 155,
-  "manifestSha256": "0fcfca3ea8987bbe9720b3442ac316fcd089c82146a7f12e19542326e6a35dc0"
+  "manifestSha256": "48df76cd79b56df3146254f7ece53e986d600441a2e1f092f6010b1ae5b14f7c"
 }
