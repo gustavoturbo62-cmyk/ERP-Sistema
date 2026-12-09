@@ -2513,8 +2513,46 @@ function buildBotReply(conv, userInput, buttonId) {
     });
   };
 
-  // 3. Consulta de estado de pedido
-  if (conv.pendingStep === 'awaiting_order_lookup' || lower.includes('#') || /^ped[- ]?\d+/i.test(lower)) {
+  // 2d. Resumen de pedido confirmado enviado desde la Carta WebView (/carta) o Tienda Virtual
+  const isIncomingConfirmedOrderSummary =
+    (lower.includes('pedido confirmado') && (lower.includes('detalle del pedido') || lower.includes('total a pagar') || lower.includes('total:'))) ||
+    (lower.includes('detalle del pedido') && lower.includes('total a pagar'));
+
+  if (isIncomingConfirmedOrderSummary) {
+    conv.pendingStep = null;
+    const numMatch = rawText.match(/#([A-Z0-9-]{2,20})/i);
+    const extractedOrderNum = numMatch ? numMatch[1].trim() : '';
+    if (extractedOrderNum) {
+      conv.linkedOrderNumber = extractedOrderNum;
+    }
+    const expectsPaymentProof =
+      lower.includes('envio de captura') ||
+      lower.includes('envío de captura') ||
+      lower.includes('adjunta aqui tu captura') ||
+      lower.includes('adjunta aquí tu captura');
+
+    const orderLabel = extractedOrderNum ? ` *#${extractedOrderNum}*` : '';
+    const replyText = expectsPaymentProof
+      ? `✅ *¡Recibimos tu pedido${orderLabel}!*\n\nQuedamos atentos a tu captura de pago por este mismo chat para validar y empezar a prepararlo de inmediato. 🙌`
+      : `✅ *¡Recibimos tu pedido${orderLabel}!*\n\nTu comanda ya fue registrada en nuestra sede. Te avisaremos por este mismo chat cada avance de tu pedido. 🙌`;
+
+    return {
+      text: replyText,
+      interactiveType: 'buttons',
+      options: [
+        { id: 'node:welcome', label: 'Menú principal' },
+        { id: 'node:handoff', label: 'Hablar con asesor' },
+      ],
+    };
+  }
+
+  // 3. Consulta de estado de pedido (solo cuando el cliente pide consulta o escribe un código corto de pedido, nunca en mensajes largos con #)
+  const isShortOrderCodeLookup =
+    /^#?[a-z]{0,4}[- ]?\d{2,8}$/i.test(lower.trim()) ||
+    /^ped[- ]?\d+/i.test(lower.trim()) ||
+    (lower.length <= 40 && /#[a-z]{0,4}[- ]?\d{2,8}/i.test(lower));
+
+  if (conv.pendingStep === 'awaiting_order_lookup' || isShortOrderCodeLookup) {
     conv.pendingStep = null;
     const digits = lower.replace(/\D/g, '');
     const myPhone = normalizePhone(conv.customerPhone);

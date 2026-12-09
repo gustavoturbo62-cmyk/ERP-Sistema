@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209073706",
-  "builtAt": "2026-12-09T07:37:06.316Z",
-  "commitSha": "29a3a629",
-  "message": "feat(recordings): release 20261209063938 - descarga directa de video sin compartir pantalla",
+  "buildId": "20261209075004",
+  "builtAt": "2026-12-09T07:50:04.517Z",
+  "commitSha": "798717ea",
+  "message": "feat(carta-whatsapp): optimizar checkout 2 pasos, resumen WhatsApp por sede, diagnostico y regla YA INCLUYE en bot IA",
   "totalFiles": 152,
   "files": [
     {
@@ -757,8 +757,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "696499644252dd6dac4cb9895b13e86fd197500a6fac290ea2ded7195569f337",
-      "size": 338760
+      "sha256": "0064b19b1e37f876ffb85b9062d76da737bb742e3d4da27a015b0400c04e2380",
+      "size": 340590
     },
     {
       "path": "sw.js",
