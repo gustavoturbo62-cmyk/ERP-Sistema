@@ -333,13 +333,18 @@ export function createDefaultWhatsAppConfig(): WhatsAppModuleConfig {
     branchCredentials: {},
     metaSocialChannels: {
       facebookEnabled: false,
+      facebookProvider: 'octuvia',
+      facebookOctuviaAccountId: '',
       facebookPageId: '',
       facebookPageName: '',
       facebookAccessToken: '',
       instagramEnabled: false,
+      instagramProvider: 'octuvia',
+      instagramOctuviaAccountId: '',
       instagramAccountId: '',
       instagramUsername: '',
       instagramAccessToken: '',
+      octuviaApiKeyOverride: '',
     },
     orderNotifications: DEFAULT_ORDER_NOTIFICATION_RULES,
     flowNodes: DEFAULT_CHATBOT_FLOW_NODES,
@@ -382,6 +387,16 @@ export function loadWhatsAppConfig(): WhatsAppModuleConfig {
       metaSocialChannels: {
         ...defaults.metaSocialChannels,
         ...(parsed.metaSocialChannels || {}),
+        facebookProvider:
+          parsed.metaSocialChannels?.facebookProvider ||
+          (parsed.metaSocialChannels?.facebookPageId && parsed.metaSocialChannels?.facebookAccessToken
+            ? 'meta_direct'
+            : 'octuvia'),
+        instagramProvider:
+          parsed.metaSocialChannels?.instagramProvider ||
+          (parsed.metaSocialChannels?.instagramAccountId && parsed.metaSocialChannels?.instagramAccessToken
+            ? 'meta_direct'
+            : 'octuvia'),
       },
       orderNotifications:
         Array.isArray(parsed.orderNotifications) && parsed.orderNotifications.length > 0
@@ -1412,9 +1427,12 @@ export async function testMetaConnection(
 
 export async function testMetaSocialConnection(params: {
   channel: 'facebook' | 'instagram';
+  provider?: 'octuvia' | 'meta_direct';
+  octuviaApiKey?: string;
+  octuviaAccountId?: string;
   pageId?: string;
   accountId?: string;
-  accessToken: string;
+  accessToken?: string;
   apiVersion?: string;
   serverBaseUrl?: string;
 }): Promise<{ ok: boolean; id?: string; name?: string; username?: string; category?: string; error?: string }> {
@@ -1426,9 +1444,12 @@ export async function testMetaSocialConnection(params: {
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         channel: params.channel,
+        provider: params.provider || 'meta_direct',
+        octuviaApiKey: params.octuviaApiKey || '',
+        octuviaAccountId: params.octuviaAccountId || '',
         pageId: params.pageId || '',
         accountId: params.accountId || '',
-        accessToken: params.accessToken,
+        accessToken: params.accessToken || '',
         apiVersion: params.apiVersion || 'v21.0',
       }),
     });
@@ -1446,7 +1467,70 @@ export async function testMetaSocialConnection(params: {
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Error de red al probar conexión con Meta Graph API',
+      error: err instanceof Error ? err.message : 'Error de red al probar conexión de redes sociales',
+    };
+  }
+}
+
+export async function listOctuviaSocialAccounts(params: {
+  octuviaApiKey?: string;
+  serverBaseUrl?: string;
+}): Promise<{
+  ok: boolean;
+  accounts?: Array<{
+    id: string;
+    name: string;
+    platform: string;
+    channel: OmnichannelType;
+    status: string;
+    username?: string;
+    pageId?: string;
+    phoneNumber?: string;
+  }>;
+  facebookAccounts?: Array<{
+    id: string;
+    name: string;
+    platform: string;
+    channel: OmnichannelType;
+    status: string;
+    username?: string;
+    pageId?: string;
+  }>;
+  instagramAccounts?: Array<{
+    id: string;
+    name: string;
+    platform: string;
+    channel: OmnichannelType;
+    status: string;
+    username?: string;
+    pageId?: string;
+  }>;
+  error?: string;
+}> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/octuvia/social-accounts');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        octuviaApiKey: params.octuviaApiKey || '',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+    }
+    return {
+      ok: true,
+      accounts: Array.isArray(data.accounts) ? data.accounts : [],
+      facebookAccounts: Array.isArray(data.facebookAccounts) ? data.facebookAccounts : [],
+      instagramAccounts: Array.isArray(data.instagramAccounts) ? data.instagramAccounts : [],
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al consultar cuentas de Octuvia',
     };
   }
 }
@@ -2042,11 +2126,34 @@ export async function sendAgentWhatsAppReply(params: {
   const cleanRecipient = isSocial ? String(params.toPhone || '').trim() : normalizeWhatsAppPhone(params.toPhone);
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-message');
 
+  const effectiveOctuviaKey = String(
+    social?.octuviaApiKeyOverride ||
+      creds?.octuviaApiKey ||
+      params.config.centralizedCredentials?.octuviaApiKey ||
+      ''
+  ).trim();
+  const fbUsesOctuvia =
+    social?.facebookProvider === 'octuvia' ||
+    Boolean(social?.facebookOctuviaAccountId && !(social?.facebookPageId && social?.facebookAccessToken));
+  const igUsesOctuvia =
+    social?.instagramProvider === 'octuvia' ||
+    Boolean(social?.instagramOctuviaAccountId && !(social?.instagramAccountId && social?.instagramAccessToken));
+
   const hasSocialCreds =
     channel === 'facebook'
-      ? Boolean(social?.facebookEnabled && social?.facebookPageId && social?.facebookAccessToken)
+      ? Boolean(
+          social?.facebookEnabled &&
+            (fbUsesOctuvia
+              ? social?.facebookOctuviaAccountId && effectiveOctuviaKey
+              : social?.facebookPageId && social?.facebookAccessToken)
+        )
       : channel === 'instagram'
-        ? Boolean(social?.instagramEnabled && social?.instagramAccountId && social?.instagramAccessToken)
+        ? Boolean(
+            social?.instagramEnabled &&
+              (igUsesOctuvia
+                ? social?.instagramOctuviaAccountId && effectiveOctuviaKey
+                : social?.instagramAccountId && social?.instagramAccessToken)
+          )
         : false;
 
   if (isSocial ? !hasSocialCreds : !hasActiveWhatsAppCredentials(creds)) {
@@ -2080,7 +2187,9 @@ export async function sendAgentWhatsAppReply(params: {
         ...(params.ctaLabel ? { ctaLabel: params.ctaLabel } : {}),
         ...(params.ctaUrl ? { ctaUrl: params.ctaUrl } : {}),
         ...(params.replyToMessageId ? { replyToMessageId: params.replyToMessageId } : {}),
-        ...(isSocial ? { socialCredentialsOverride: social } : { credentialsOverride: creds }),
+        ...(isSocial
+          ? { socialCredentialsOverride: social, credentialsOverride: creds }
+          : { credentialsOverride: creds }),
       }),
     });
     const data = await resp.json().catch(() => ({}));

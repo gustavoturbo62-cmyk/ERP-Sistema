@@ -1686,6 +1686,125 @@ function getMetaSocialConfig(override) {
   return override && typeof override === 'object' ? { ...base, ...override } : base;
 }
 
+function normalizeOctuviaPlatformToChannel(rawPlatform) {
+  const p = String(rawPlatform || '').trim().toLowerCase();
+  if (!p) return '';
+  if (p === 'instagram' || p === 'ig' || p === 'instagram_dm' || p === 'instagram_direct') return 'instagram';
+  if (p === 'facebook' || p === 'messenger' || p === 'facebook_messenger' || p === 'fb' || p === 'page') return 'facebook';
+  if (p === 'whatsapp' || p === 'wa') return 'whatsapp';
+  return '';
+}
+
+function detectOctuviaChannel(event, obj, accountId) {
+  const candidates = [
+    event?.platform,
+    event?.channel,
+    event?.data?.platform,
+    event?.data?.channel,
+    obj?.platform,
+    obj?.channel,
+    obj?.account?.platform,
+    obj?.conversation?.platform,
+  ];
+  for (const cand of candidates) {
+    const mapped = normalizeOctuviaPlatformToChannel(cand);
+    if (mapped) return mapped;
+  }
+  const cleanAcc = String(accountId || event?.account_id || obj?.account_id || '').trim();
+  if (cleanAcc) {
+    const social = getMetaSocialConfig();
+    if (social.instagramOctuviaAccountId && String(social.instagramOctuviaAccountId).trim() === cleanAcc) {
+      return 'instagram';
+    }
+    if (social.facebookOctuviaAccountId && String(social.facebookOctuviaAccountId).trim() === cleanAcc) {
+      return 'facebook';
+    }
+  }
+  if (obj && typeof obj === 'object') {
+    if (obj.contact?.instagram || obj.instagram) return 'instagram';
+    if (obj.contact?.facebook || obj.contact?.messenger || obj.facebook || obj.messenger) return 'facebook';
+  }
+  return 'whatsapp';
+}
+
+function extractOctuviaSocialContactTarget(obj, channel, preferField = 'from') {
+  if (!obj || typeof obj !== 'object') return '';
+  const directionCandidates =
+    preferField === 'to'
+      ? [obj.to, obj.to_user_id, obj.recipient_id, obj.recipient?.id, obj.recipient]
+      : [obj.from, obj.from_user_id, obj.sender_id, obj.sender?.id, obj.sender];
+
+  const platformContact =
+    channel === 'instagram'
+      ? [obj.contact?.instagram?.id, obj.contact?.instagram?.igsid, obj.contact?.instagram?.user_id, obj.contact?.igsid]
+      : [obj.contact?.facebook?.id, obj.contact?.messenger?.id, obj.contact?.facebook?.psid, obj.contact?.psid];
+
+  const rawCandidates = [
+    ...directionCandidates,
+    ...platformContact,
+    obj.contact?.platform_id,
+    obj.contact?.external_id,
+    obj.contact?.user_id,
+    obj.contact?.id,
+  ];
+  for (const cand of rawCandidates) {
+    if (cand && typeof cand === 'object') continue;
+    const s = String(cand || '').trim();
+    if (!s) continue;
+    if (/^(conv|msg|acc|evt)_/i.test(s)) continue;
+    return s;
+  }
+  return '';
+}
+
+function extractOctuviaSocialProfileName(obj, channel, fallbackId) {
+  const fallback =
+    channel === 'instagram'
+      ? `Instagram ${String(fallbackId || '').slice(-4)}`
+      : `Messenger ${String(fallbackId || '').slice(-4)}`;
+  if (!obj || typeof obj !== 'object') return fallback;
+  const contact = obj.contact || {};
+  const rawName = String(
+    contact.name ||
+      contact.full_name ||
+      contact[channel]?.name ||
+      contact.messenger?.name ||
+      ''
+  ).trim();
+  const rawUser = String(
+    contact.username ||
+      contact[channel]?.username ||
+      contact.instagram?.username ||
+      ''
+  )
+    .trim()
+    .replace(/^@/, '');
+  if (channel === 'instagram') {
+    if (rawName && rawUser && !rawName.toLowerCase().includes(rawUser.toLowerCase())) {
+      return `${rawName} (@${rawUser})`;
+    }
+    return rawName || (rawUser ? `@${rawUser}` : fallback);
+  }
+  return rawName || (rawUser ? `@${rawUser}` : fallback);
+}
+
+function resolveOctuviaApiKeyForSocial(socialOverride = null, credentialsOverride = null) {
+  const social = getMetaSocialConfig(socialOverride);
+  const directOverride = String(social.octuviaApiKeyOverride || '').trim();
+  if (directOverride) return directOverride;
+  const credsOverrideKey = String(credentialsOverride?.octuviaApiKey || '').trim();
+  if (credsOverrideKey) return credsOverrideKey;
+  const centralKey = String(state.config?.centralizedCredentials?.octuviaApiKey || '').trim();
+  if (centralKey) return centralKey;
+  const branchCreds = Object.values(state.config?.branchCredentials || {});
+  for (const bc of branchCreds) {
+    if (bc && bc.octuviaApiKey && String(bc.octuviaApiKey).trim()) {
+      return String(bc.octuviaApiKey).trim();
+    }
+  }
+  return String(process.env.OCTUVIA_API_KEY || '').trim();
+}
+
 function getMetaGraphApiVersion() {
   return String(state.config?.centralizedCredentials?.apiVersion || 'v21.0').trim() || 'v21.0';
 }
@@ -1724,7 +1843,110 @@ async function fetchMetaSocialUserProfile(channel, senderId, accessToken, apiVer
   }
 }
 
-async function sendMetaSocialMessage(channel, recipientId, payload = {}, socialOverride = null) {
+async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, social = {}, octuviaOverrides = null) {
+  const cleanRecipient = String(recipientId || '').trim();
+  const isInstagram = channel === 'instagram';
+  const octuviaApiKey =
+    String(octuviaOverrides?.octuviaApiKey || '').trim() ||
+    resolveOctuviaApiKeyForSocial(social, octuviaOverrides);
+  const octuviaAccountId =
+    String(octuviaOverrides?.octuviaAccountId || '').trim() ||
+    String(isInstagram ? social.instagramOctuviaAccountId : social.facebookOctuviaAccountId || '').trim();
+
+  if (!octuviaApiKey || !octuviaAccountId) {
+    return {
+      ok: false,
+      simulated: true,
+      error: isInstagram
+        ? 'Falta API Key de Octuvia o Account ID de Instagram en Octuvia (acc_...)'
+        : 'Falta API Key de Octuvia o Account ID de Facebook en Octuvia (acc_...)',
+    };
+  }
+
+  const text = String(payload.text || '').trim();
+  const mediaType = String(payload.mediaType || '').trim().toLowerCase();
+  const mediaUrl = String(payload.mediaUrl || '').trim();
+  const hasPublicMediaUrl = /^https?:\/\//i.test(mediaUrl);
+
+  const postToOctuvia = async (bodyObj) => {
+    const resp = await fetchOctuvia(
+      `${OCTUVIA_API_BASE}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${octuviaApiKey}`,
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify(bodyObj),
+      },
+      15000
+    );
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        error: data?.error?.message || data?.message || `Error Octuvia HTTP ${resp.status}`,
+        raw: data,
+      };
+    }
+    const msgId =
+      data?.id ||
+      data?.data?.id ||
+      data?.message_id ||
+      data?.data?.message_id ||
+      `oct_${channel}_${Date.now()}`;
+    return { ok: true, messageId: String(msgId), raw: data };
+  };
+
+  try {
+    if (mediaUrl && mediaType) {
+      if (!hasPublicMediaUrl) {
+        if (!text) {
+          return {
+            ok: false,
+            error:
+              'Para enviar archivos a Messenger/Instagram vía Octuvia se requiere una URL pública HTTPS.',
+          };
+        }
+      } else {
+        const octType = ['image', 'video', 'audio', 'document'].includes(mediaType) ? mediaType : 'image';
+        const mediaPayload = {
+          url: mediaUrl,
+          ...(text && !text.startsWith('Adjunto:') ? { caption: text.slice(0, 1024) } : {}),
+          ...(payload.mediaFilename ? { filename: String(payload.mediaFilename) } : {}),
+        };
+        const mediaRes = await postToOctuvia({
+          account_id: octuviaAccountId,
+          to: cleanRecipient,
+          type: octType,
+          [octType]: mediaPayload,
+        });
+        return mediaRes;
+      }
+    }
+
+    if (!text) {
+      return { ok: false, error: 'El mensaje está vacío' };
+    }
+    return await postToOctuvia({
+      account_id: octuviaAccountId,
+      to: cleanRecipient,
+      type: 'text',
+      text: { body: text.slice(0, 2000) },
+    });
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Error enviando mensaje social vía Octuvia' };
+  }
+}
+
+async function sendMetaSocialMessage(
+  channel,
+  recipientId,
+  payload = {},
+  socialOverride = null,
+  octuviaOverrides = null
+) {
   const cleanRecipient = String(recipientId || '').trim();
   if (!cleanRecipient) {
     return { ok: false, error: 'Destinatario de Messenger/Instagram inválido' };
@@ -1734,8 +1956,29 @@ async function sendMetaSocialMessage(channel, recipientId, payload = {}, socialO
   const version = getMetaGraphApiVersion();
   const isInstagram = channel === 'instagram';
   const enabled = isInstagram ? Boolean(social.instagramEnabled) : Boolean(social.facebookEnabled);
+  const provider = isInstagram ? social.instagramProvider : social.facebookProvider;
+  const octuviaAccId =
+    String(octuviaOverrides?.octuviaAccountId || '').trim() ||
+    String(isInstagram ? social.instagramOctuviaAccountId : social.facebookOctuviaAccountId || '').trim();
   const accountId = String(isInstagram ? social.instagramAccountId : social.facebookPageId || '').trim();
   const accessToken = String(isInstagram ? social.instagramAccessToken : social.facebookAccessToken || '').trim();
+
+  const usesOctuvia =
+    provider === 'octuvia' ||
+    Boolean(octuviaAccId && !(accountId && accessToken));
+
+  if (usesOctuvia) {
+    if (!enabled && !octuviaOverrides?.octuviaAccountId) {
+      return {
+        ok: false,
+        simulated: true,
+        error: isInstagram
+          ? 'Instagram DM vía Octuvia está desactivado'
+          : 'Facebook Messenger vía Octuvia está desactivado',
+      };
+    }
+    return await sendOctuviaSocialMessage(channel, cleanRecipient, payload, social, octuviaOverrides);
+  }
 
   if (!enabled || !accountId || !accessToken) {
     return {
@@ -4315,11 +4558,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   }
 
   const accountId = String(event.account_id || event.data?.object?.account_id || '').trim();
+  const detectedChannel = detectOctuviaChannel(event, event.data?.object, accountId);
+  const isSocialEvent = detectedChannel === 'facebook' || detectedChannel === 'instagram';
   const resolved = resolveCredentials(null, null, accountId);
   const creds = withIncomingAccountOverride(resolved ? resolved.creds : null, null, accountId);
   const branchId = resolved?.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
   const sseBranchId =
-    state.config && state.config.numberMode === 'per_branch' ? branchId : 'all';
+    state.config && state.config.numberMode === 'per_branch' && !isSocialEvent ? branchId : 'all';
 
   if (eventType === 'webhook.test') {
     appendLog({
@@ -4346,18 +4591,26 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
   // Eventos de conversación: conversation.created y conversation.attribution_added
   if (eventType === 'conversation.created' || eventType === 'conversation.attribution_added') {
     const obj = event.data?.object || {};
-    const contactPhone = extractOctuviaContactTarget(obj, 'from');
+    const contactPhone = isSocialEvent
+      ? extractOctuviaSocialContactTarget(obj, detectedChannel, 'from')
+      : extractOctuviaContactTarget(obj, 'from');
     if (contactPhone) {
-      migrateCorruptedBsuidConversation(branchId, contactPhone, obj.id || null);
+      if (!isSocialEvent) {
+        migrateCorruptedBsuidConversation(branchId, contactPhone, obj.id || null);
+      }
       const nowIso = obj.last_message_at || obj.created_at || new Date().toISOString();
-      const convKey = `${branchId}:${contactPhone}`;
+      const convKey = isSocialEvent
+        ? `${detectedChannel}_${branchId}_${contactPhone}`
+        : `${branchId}:${contactPhone}`;
       let conv = state.conversations[convKey];
       if (!conv) {
         conv = {
           id: convKey,
-          channel: 'whatsapp',
+          channel: detectedChannel,
           customerPhone: contactPhone,
-          customerName: String(obj.contact?.name || (isWhatsAppUserId(contactPhone) ? contactPhone : `+${contactPhone}`)).trim(),
+          customerName: isSocialEvent
+            ? extractOctuviaSocialProfileName(obj, detectedChannel, contactPhone)
+            : String(obj.contact?.name || (isWhatsAppUserId(contactPhone) ? contactPhone : `+${contactPhone}`)).trim(),
           branchId,
           controlMode: 'bot',
           currentNodeId: 'welcome',
@@ -4367,9 +4620,12 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           unreadCount: Number(obj.unread_count || 0),
           lastMessageAt: nowIso,
           lastCustomerMessageAt: obj.last_inbound_at || nowIso,
+          ...(accountId ? { octuviaAccountId: accountId } : {}),
           messages: [],
         };
         state.conversations[convKey] = conv;
+      } else if (!conv.channel) {
+        conv.channel = detectedChannel;
       }
       if (obj.id) conv.octuviaConversationId = String(obj.id);
       if (obj.window_expires_at) conv.windowExpiresAt = String(obj.window_expires_at);
@@ -4492,18 +4748,26 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     const obj = event.data?.object || {};
     const src = String(obj.source || '').toLowerCase();
     if (src !== 'api') {
-      const toPhone = extractOctuviaContactTarget(obj, 'to');
+      const toPhone = isSocialEvent
+        ? extractOctuviaSocialContactTarget(obj, detectedChannel, 'to')
+        : extractOctuviaContactTarget(obj, 'to');
       if (!toPhone) return;
-      migrateCorruptedBsuidConversation(branchId, toPhone, obj.conversation_id || null);
+      if (!isSocialEvent) {
+        migrateCorruptedBsuidConversation(branchId, toPhone, obj.conversation_id || null);
+      }
       const nowIso = obj.created_at || new Date().toISOString();
-      const convKey = `${branchId}:${toPhone}`;
+      const convKey = isSocialEvent
+        ? `${detectedChannel}_${branchId}_${toPhone}`
+        : `${branchId}:${toPhone}`;
       let conv = state.conversations[convKey];
       if (!conv) {
         conv = {
           id: convKey,
-          channel: 'whatsapp',
+          channel: detectedChannel,
           customerPhone: toPhone,
-          customerName: obj.contact?.name || (isWhatsAppUserId(toPhone) ? toPhone : `+${toPhone}`),
+          customerName: isSocialEvent
+            ? extractOctuviaSocialProfileName(obj, detectedChannel, toPhone)
+            : obj.contact?.name || (isWhatsAppUserId(toPhone) ? toPhone : `+${toPhone}`),
           branchId,
           controlMode: 'human',
           currentNodeId: 'welcome',
@@ -4608,11 +4872,17 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     if (obj.id && inboundMessageDedup.hasOrMark(`oct:${obj.id}`)) {
       return;
     }
-    const fromPhone = extractOctuviaContactTarget(obj, 'from');
+    const fromPhone = isSocialEvent
+      ? extractOctuviaSocialContactTarget(obj, detectedChannel, 'from')
+      : extractOctuviaContactTarget(obj, 'from');
     if (!fromPhone) return;
-    migrateCorruptedBsuidConversation(branchId, fromPhone, obj.conversation_id || null);
+    if (!isSocialEvent) {
+      migrateCorruptedBsuidConversation(branchId, fromPhone, obj.conversation_id || null);
+    }
 
-    const profileName = String(obj.contact?.name || (isWhatsAppUserId(fromPhone) ? fromPhone : `+${fromPhone}`)).trim();
+    const profileName = isSocialEvent
+      ? extractOctuviaSocialProfileName(obj, detectedChannel, fromPhone)
+      : String(obj.contact?.name || (isWhatsAppUserId(fromPhone) ? fromPhone : `+${fromPhone}`)).trim();
     const content = obj.content || {};
     const msgType = String(obj.type || obj.message_type || content.type || 'text').toLowerCase();
 
@@ -4736,12 +5006,14 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
 
     const nowIso = obj.created_at || new Date().toISOString();
     const nextWindowExpiresIso = new Date(Date.parse(nowIso) + 24 * 60 * 60 * 1000).toISOString();
-    const convKey = `${branchId}:${fromPhone}`;
+    const convKey = isSocialEvent
+      ? `${detectedChannel}_${branchId}_${fromPhone}`
+      : `${branchId}:${fromPhone}`;
     let conv = state.conversations[convKey];
     if (!conv) {
       conv = {
         id: convKey,
-        channel: 'whatsapp',
+        channel: detectedChannel,
         customerPhone: fromPhone,
         customerName: profileName,
         branchId,
@@ -4760,7 +5032,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       };
       state.conversations[convKey] = conv;
     } else if (accountId && conv.octuviaAccountId && conv.octuviaAccountId !== accountId) {
-      // El cliente escribió a un nuevo número conectado en Octuvia: reiniciar flujo y reactivar bot para ese número
+      // El cliente escribió a un nuevo número/página conectado en Octuvia: reiniciar flujo y reactivar bot
       conv.octuviaAccountId = accountId;
       conv.controlMode = 'bot';
       conv.pausedUntil = undefined;
@@ -4769,6 +5041,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     } else if (accountId && !conv.octuviaAccountId) {
       conv.octuviaAccountId = accountId;
     }
+    if (!conv.channel) conv.channel = detectedChannel;
 
     conv.customerName = profileName;
     conv.lastMessageAt = nowIso;
@@ -5123,28 +5396,38 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
 
           let sendRes;
           try {
-            sendRes = await sendInteractiveOrText(
-              creds,
-              fromPhone,
-              reply.text,
-              reply.interactiveType,
-              reply.options,
-              null,
-              {
-                ctaUrl: reply.ctaUrl,
-                ctaLabel: reply.ctaLabel,
-                headerText: reply.headerText,
-                footerText: reply.footerText,
-                carouselCards: reply.carouselCards,
-                flowMeta: reply.flowMeta,
-                locationMode: reply.locationMode,
-                location: reply.location,
-                contactCard: reply.contactCard,
-                callMeta: reply.callMeta,
-                productMeta: reply.productMeta,
-                catalogMeta: reply.catalogMeta,
-              }
-            );
+            if (isSocialEvent) {
+              sendRes = await sendMetaSocialMessage(
+                detectedChannel,
+                fromPhone,
+                { text: reply.text },
+                null,
+                { octuviaAccountId: accountId, octuviaApiKey: creds?.octuviaApiKey || '' }
+              );
+            } else {
+              sendRes = await sendInteractiveOrText(
+                creds,
+                fromPhone,
+                reply.text,
+                reply.interactiveType,
+                reply.options,
+                null,
+                {
+                  ctaUrl: reply.ctaUrl,
+                  ctaLabel: reply.ctaLabel,
+                  headerText: reply.headerText,
+                  footerText: reply.footerText,
+                  carouselCards: reply.carouselCards,
+                  flowMeta: reply.flowMeta,
+                  locationMode: reply.locationMode,
+                  location: reply.location,
+                  contactCard: reply.contactCard,
+                  callMeta: reply.callMeta,
+                  productMeta: reply.productMeta,
+                  catalogMeta: reply.catalogMeta,
+                }
+              );
+            }
           } catch (sendErr) {
             sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta por Octuvia' };
           }
@@ -6427,7 +6710,11 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           targetChannel,
           cleanTo,
           { text: text || '', mediaType, mediaUrl, mediaFilename },
-          socialCredentialsOverride
+          socialCredentialsOverride,
+          {
+            octuviaAccountId: matchedConv?.octuviaAccountId || '',
+            octuviaApiKey: credentialsOverride?.octuviaApiKey || '',
+          }
         );
       } else {
         const resolved = resolveCredentials(
@@ -7598,12 +7885,15 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
-  // 6C. Probar conexión de Facebook Messenger o Instagram Direct (Meta Graph API)
+  // 6C. Probar conexión de Facebook Messenger o Instagram Direct (Octuvia o Meta Graph API directa)
   if (pathname === '/api/whatsapp/test-social-connection' && req.method === 'POST') {
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const {
         channel = 'facebook',
+        provider = 'meta_direct',
+        octuviaApiKey = '',
+        octuviaAccountId = '',
         pageId = '',
         accountId = '',
         accessToken = '',
@@ -7611,6 +7901,81 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       } = JSON.parse(rawBuf.toString('utf8') || '{}');
 
       const isInstagram = channel === 'instagram';
+
+      if (provider === 'octuvia') {
+        const cleanKey =
+          String(octuviaApiKey || '').trim() || resolveOctuviaApiKeyForSocial();
+        const cleanAccId = String(octuviaAccountId || '').trim();
+        if (!cleanKey) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: 'Falta la API Key de Octuvia. Configúrala primero en la sección de WhatsApp (Octuvia) o pégala arriba.',
+            })
+          );
+          return true;
+        }
+        const accResp = await fetchOctuvia(
+          `${OCTUVIA_API_BASE}/accounts`,
+          { method: 'GET', headers: { Authorization: `Bearer ${cleanKey}` } },
+          15000
+        );
+        const accData = await accResp.json().catch(() => ({}));
+        if (!accResp.ok) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: accData?.error?.message || accData?.message || `Error Octuvia HTTP ${accResp.status}`,
+            })
+          );
+          return true;
+        }
+        const rawList = Array.isArray(accData?.data) ? accData.data : Array.isArray(accData) ? accData : [];
+        const matched = cleanAccId
+          ? rawList.find((a) => a && String(a.id || '').trim() === cleanAccId)
+          : rawList.find((a) => a && normalizeOctuviaPlatformToChannel(a.platform) === (isInstagram ? 'instagram' : 'facebook'));
+
+        if (!matched) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: cleanAccId
+                ? `No se encontró la cuenta ${cleanAccId} en tu workspace de Octuvia.`
+                : isInstagram
+                  ? 'No se encontró ninguna cuenta de Instagram conectada en Octuvia.'
+                  : 'No se encontró ninguna página de Facebook conectada en Octuvia.',
+            })
+          );
+          return true;
+        }
+
+        const igUser = String(matched.instagram?.username || matched.username || '').trim().replace(/^@/, '');
+        const displayName = String(
+          matched.name ||
+            matched.facebook?.page_name ||
+            matched.messenger?.page_name ||
+            matched.instagram?.name ||
+            igUser ||
+            matched.id
+        ).trim();
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            channel: isInstagram ? 'instagram' : 'facebook',
+            id: String(matched.id),
+            name: displayName,
+            username: igUser,
+            category: matched.platform || '',
+          })
+        );
+        return true;
+      }
+
       const targetId = String(isInstagram ? accountId : pageId).trim();
       const token = String(accessToken || '').trim();
       if (!targetId || !token) {
@@ -7654,6 +8019,93 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           name: data.name || '',
           username: data.username || '',
           category: data.category || '',
+        })
+      );
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 6D. Descubrir cuentas de Facebook Messenger e Instagram conectadas en Octuvia (GET /v1/accounts)
+  if (pathname === '/api/whatsapp/octuvia/social-accounts' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { octuviaApiKey = '' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const cleanKey = String(octuviaApiKey || '').trim() || resolveOctuviaApiKeyForSocial();
+      if (!cleanKey) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: 'Falta la API Key de Octuvia (octuvia_live_…). Configúrala en WhatsApp o pégala para detectar tus páginas.',
+          })
+        );
+        return true;
+      }
+
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/accounts`,
+        {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${cleanKey}` },
+        },
+        15000
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.error?.message || data?.message || `Error Octuvia HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+
+      const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+      const accounts = rawList.map((acc) => {
+        const ch = normalizeOctuviaPlatformToChannel(acc?.platform) || 'whatsapp';
+        const username = String(acc?.instagram?.username || acc?.username || '').trim().replace(/^@/, '');
+        const pageId = String(
+          acc?.facebook?.page_id ||
+            acc?.messenger?.page_id ||
+            acc?.instagram?.account_id ||
+            acc?.instagram?.ig_user_id ||
+            acc?.page_id ||
+            ''
+        ).trim();
+        const name = String(
+          acc?.name ||
+            acc?.facebook?.page_name ||
+            acc?.messenger?.page_name ||
+            acc?.instagram?.name ||
+            (username ? `@${username}` : '') ||
+            acc?.whatsapp?.phone_number ||
+            acc?.id ||
+            ''
+        ).trim();
+        return {
+          id: String(acc?.id || ''),
+          name,
+          platform: String(acc?.platform || ch),
+          channel: ch,
+          status: String(acc?.status || 'active'),
+          username,
+          pageId,
+          phoneNumber: String(acc?.whatsapp?.phone_number || ''),
+        };
+      });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          accounts,
+          facebookAccounts: accounts.filter((a) => a.channel === 'facebook'),
+          instagramAccounts: accounts.filter((a) => a.channel === 'instagram'),
         })
       );
     } catch (err) {
@@ -7900,16 +8352,27 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       let importedCount = 0;
 
       for (const rc of rawConvs) {
-        const phone = extractOctuviaContactTarget(rc, 'from');
+        const convAccId = String(rc?.account_id || cleanAcc || '').trim();
+        const convChannel = detectOctuviaChannel(null, rc, convAccId);
+        const isSocialConv = convChannel === 'facebook' || convChannel === 'instagram';
+        const phone = isSocialConv
+          ? extractOctuviaSocialContactTarget(rc, convChannel, 'from')
+          : extractOctuviaContactTarget(rc, 'from');
         if (!phone) continue;
-        migrateCorruptedBsuidConversation(defaultBranch, phone, rc?.id || null);
-        const convKey = `${defaultBranch}:${phone}`;
+        if (!isSocialConv) {
+          migrateCorruptedBsuidConversation(defaultBranch, phone, rc?.id || null);
+        }
+        const convKey = isSocialConv
+          ? `${convChannel}_${defaultBranch}_${phone}`
+          : `${defaultBranch}:${phone}`;
         const existing = state.conversations[convKey];
         const conv = existing || {
           id: convKey,
-          channel: 'whatsapp',
+          channel: convChannel,
           customerPhone: phone,
-          customerName: String(rc?.contact?.name || (isWhatsAppUserId(phone) ? phone : `+${phone}`)).trim(),
+          customerName: isSocialConv
+            ? extractOctuviaSocialProfileName(rc, convChannel, phone)
+            : String(rc?.contact?.name || (isWhatsAppUserId(phone) ? phone : `+${phone}`)).trim(),
           branchId: defaultBranch,
           controlMode: 'human',
           currentNodeId: 'welcome',
@@ -7921,8 +8384,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           lastCustomerMessageAt: rc?.last_inbound_at || rc?.last_message_at || new Date().toISOString(),
           messages: [],
         };
+        if (!conv.channel) conv.channel = convChannel;
         if (rc?.id) conv.octuviaConversationId = String(rc.id);
-        const convAccId = String(rc?.account_id || cleanAcc || '').trim();
         if (convAccId) conv.octuviaAccountId = convAccId;
         if (rc?.window_expires_at) conv.windowExpiresAt = String(rc.window_expires_at);
         if (rc?.last_attribution || rc?.first_attribution) {

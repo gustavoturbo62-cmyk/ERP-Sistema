@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209075004",
-  "builtAt": "2026-12-09T07:50:04.517Z",
-  "commitSha": "798717ea",
-  "message": "feat(carta-whatsapp): optimizar checkout 2 pasos, resumen WhatsApp por sede, diagnostico y regla YA INCLUYE en bot IA",
+  "buildId": "20261209162422",
+  "builtAt": "2026-12-09T16:24:22.057Z",
+  "commitSha": "5883ca62",
+  "message": "fix(whatsapp-bot): reconocer resumen de pedido confirmado de /carta sin disparar consulta de estado",
   "totalFiles": 152,
-  "manifestSha256": "263c0beea8136f343dcc09e5f0be984870dcd392e1065542f8f123d43e2df4b5"
+  "manifestSha256": "dec32b5e07162f64fb529c355fdccedc2693e7230e19e70b35ec865ba66a507e"
 }

@@ -868,7 +868,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             (c) =>
               !c.branchId ||
               c.branchId === activeTenant.id ||
-              (isCentralizedWa && (c.channel || 'whatsapp') === 'whatsapp')
+              (isCentralizedWa &&
+                ['whatsapp', 'facebook', 'instagram'].includes(c.channel || 'whatsapp'))
           );
     return base.filter((c) => !c.isBlocked && !blocked.has(c.customerPhone));
   }, [conversations, branchScope, activeTenant.id, opsConfig.blockedPhones, config.numberMode]);
@@ -1042,14 +1043,37 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       latestConfig.numberMode === 'per_branch'
         ? latestConfig.branchCredentials[activeTenant.id] || latestConfig.centralizedCredentials
         : latestConfig.centralizedCredentials;
-    if (!creds?.octuviaApiKey?.trim()) {
+    const social = latestConfig.metaSocialChannels;
+    const effectiveKey = String(
+      (channelFilter === 'facebook' || channelFilter === 'instagram'
+        ? social?.octuviaApiKeyOverride
+        : '') ||
+        creds?.octuviaApiKey ||
+        latestConfig.centralizedCredentials?.octuviaApiKey ||
+        ''
+    ).trim();
+    if (!effectiveKey) {
       dispatchToast('Octuvia no configurado', 'Configura tu API Key de Octuvia en Conexiones API.', 'warning');
+      return;
+    }
+    const targetAccountId =
+      channelFilter === 'facebook'
+        ? String(social?.facebookOctuviaAccountId || '').trim()
+        : channelFilter === 'instagram'
+          ? String(social?.instagramOctuviaAccountId || '').trim()
+          : String(creds?.octuviaAccountId || '').trim();
+    if ((channelFilter === 'facebook' || channelFilter === 'instagram') && !targetAccountId) {
+      dispatchToast(
+        `${channelFilter === 'instagram' ? 'Instagram' : 'Facebook'} no vinculado`,
+        `Ve a Conexiones API → Facebook Messenger & Instagram Direct y pulsa "Detectar desde Octuvia".`,
+        'warning'
+      );
       return;
     }
     setIsImportingOctuvia(true);
     const res = await syncOctuviaConversations({
-      octuviaApiKey: creds.octuviaApiKey.trim(),
-      accountId: creds.octuviaAccountId?.trim() || '',
+      octuviaApiKey: effectiveKey,
+      accountId: targetAccountId,
       limit: 25,
       serverBaseUrl: latestConfig.realtimeServerUrl,
     });
@@ -1062,11 +1086,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       updateConversations((prev) => {
         const next = [...prev];
         for (const srv of res.conversations || []) {
+          const srvCh = srv.channel || 'whatsapp';
+          const isSoc = srvCh === 'facebook' || srvCh === 'instagram';
           const idx = next.findIndex(
             (c) =>
               c.id === srv.id ||
-              (c.channel === 'whatsapp' &&
-                normalizeWhatsAppPhone(c.customerPhone) === normalizeWhatsAppPhone(srv.customerPhone))
+              (isSoc
+                ? c.channel === srvCh &&
+                  String(c.customerPhone || '').trim() === String(srv.customerPhone || '').trim()
+                : c.channel === 'whatsapp' &&
+                  normalizeWhatsAppPhone(c.customerPhone) === normalizeWhatsAppPhone(srv.customerPhone))
           );
           if (idx === -1) {
             next.unshift({

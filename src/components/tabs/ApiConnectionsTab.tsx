@@ -19,6 +19,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import {
   OctuviaAccountSummary,
   OctuviaConnectLinkRecord,
+  OctuviaSocialAccountSummary,
   OctuviaTemplateItem,
   OctuviaWhatsAppProfile,
   WhatsAppDeliveryLog,
@@ -36,6 +37,7 @@ import {
   fetchWhatsAppServerState,
   getOctuviaConnectLinkStatus,
   getScheduleStatus,
+  listOctuviaSocialAccounts,
   loadWhatsAppConfig,
   loadWhatsAppLogs,
   reconnectOctuviaAccount,
@@ -43,6 +45,7 @@ import {
   register360DialogWebhook,
   registerOctuviaWebhook,
   saveWhatsAppConfig,
+  syncOctuviaConversations,
   syncWhatsAppConfigToServer,
   testMetaConnection,
   testMetaSocialConnection,
@@ -69,6 +72,10 @@ export const ApiConnectionsTab: React.FC = () => {
   const [isTestingMeta, setIsTestingMeta] = useState(false);
   const [isTestingFacebook, setIsTestingFacebook] = useState(false);
   const [isTestingInstagram, setIsTestingInstagram] = useState(false);
+  const [isDiscoveringSocialAccounts, setIsDiscoveringSocialAccounts] = useState(false);
+  const [isSyncingSocialChats, setIsSyncingSocialChats] = useState<'facebook' | 'instagram' | null>(null);
+  const [octuviaFacebookAccounts, setOctuviaFacebookAccounts] = useState<OctuviaSocialAccountSummary[]>([]);
+  const [octuviaInstagramAccounts, setOctuviaInstagramAccounts] = useState<OctuviaSocialAccountSummary[]>([]);
   const [isRegisteringWebhook, setIsRegisteringWebhook] = useState(false);
   const [isTestingOctuviaWebhook, setIsTestingOctuviaWebhook] = useState(false);
   const [isReconnectingOctuvia, setIsReconnectingOctuvia] = useState(false);
@@ -402,13 +409,172 @@ export const ApiConnectionsTab: React.FC = () => {
     }
   };
 
+  const effectiveSocialOctuviaApiKey = String(
+    config.metaSocialChannels.octuviaApiKeyOverride ||
+      currentCreds.octuviaApiKey ||
+      config.centralizedCredentials.octuviaApiKey ||
+      ''
+  ).trim();
+
+  const handleDiscoverOctuviaSocialAccounts = async () => {
+    setIsDiscoveringSocialAccounts(true);
+    const res = await listOctuviaSocialAccounts({
+      octuviaApiKey: effectiveSocialOctuviaApiKey,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsDiscoveringSocialAccounts(false);
+
+    if (!res.ok) {
+      openNoticeModal({
+        title: 'No se pudieron detectar cuentas en Octuvia',
+        message:
+          res.error ||
+          'Verifica que tu API Key de Octuvia esté configurada y tenga permisos para leer cuentas de Facebook e Instagram.',
+        tone: 'danger',
+        confirmLabel: 'Entendido',
+        hideCancel: true,
+      });
+      return;
+    }
+
+    const fbList = res.facebookAccounts || [];
+    const igList = res.instagramAccounts || [];
+    setOctuviaFacebookAccounts(fbList);
+    setOctuviaInstagramAccounts(igList);
+
+    if (fbList.length === 0 && igList.length === 0) {
+      dispatchToast(
+        'Sin páginas FB/IG detectadas en Octuvia',
+        'No aparecieron cuentas de Facebook ni Instagram en este workspace de Octuvia. Verifica la pestaña Cuentas en Octuvia.',
+        'warning'
+      );
+      return;
+    }
+
+    const pickedFb =
+      fbList.find((a) => a.id === config.metaSocialChannels.facebookOctuviaAccountId) ||
+      fbList.find((a) => a.status === 'active') ||
+      fbList[0] ||
+      null;
+    const pickedIg =
+      igList.find((a) => a.id === config.metaSocialChannels.instagramOctuviaAccountId) ||
+      igList.find((a) => a.status === 'active') ||
+      igList[0] ||
+      null;
+
+    let updatedCfg = config;
+    updateConfig((prev) => {
+      updatedCfg = {
+        ...prev,
+        metaSocialChannels: {
+          ...prev.metaSocialChannels,
+          ...(pickedFb
+            ? {
+                facebookEnabled: true,
+                facebookProvider: 'octuvia',
+                facebookOctuviaAccountId: pickedFb.id,
+                facebookPageName: pickedFb.name || prev.metaSocialChannels.facebookPageName,
+                ...(pickedFb.pageId ? { facebookPageId: pickedFb.pageId } : {}),
+              }
+            : {}),
+          ...(pickedIg
+            ? {
+                instagramEnabled: true,
+                instagramProvider: 'octuvia',
+                instagramOctuviaAccountId: pickedIg.id,
+                instagramUsername: pickedIg.username || pickedIg.name || prev.metaSocialChannels.instagramUsername,
+                ...(pickedIg.pageId ? { instagramAccountId: pickedIg.pageId } : {}),
+              }
+            : {}),
+        },
+      };
+      return updatedCfg;
+    });
+
+    const summaryParts: string[] = [];
+    if (pickedFb) summaryParts.push(`Facebook: ${pickedFb.name}`);
+    if (pickedIg) summaryParts.push(`Instagram: ${pickedIg.username ? `@${pickedIg.username}` : pickedIg.name}`);
+    dispatchToast(
+      'Canales vinculados desde Octuvia',
+      `${summaryParts.join(' · ')}. Ya puedes recibir y responder chats en las pestañas FB e IG de la Bandeja.`,
+      'success'
+    );
+
+    void syncWhatsAppConfigToServer({
+      config: updatedCfg,
+      products,
+      brandName: customization.appName,
+      geminiConfig: {
+        apiKey: geminiConfig.apiKey,
+        defaultModel: geminiConfig.defaultModel,
+        temperature: geminiConfig.temperature,
+      },
+      branches: tenants.map((t) => ({
+        id: t.id,
+        name: t.name,
+        address: t.operations?.address,
+        lat: t.operations?.latitude,
+        lng: t.operations?.longitude,
+        deliveryRadiusKm: t.operations?.deliveryRadiusKm,
+        deliveryFee: t.operations?.deliveryTariff?.baseFallbackFeeSoles ?? 0,
+      })),
+      orders,
+    });
+  };
+
+  const handleSyncSocialChats = async (channel: 'facebook' | 'instagram') => {
+    const isIg = channel === 'instagram';
+    const accountId = String(
+      isIg
+        ? config.metaSocialChannels.instagramOctuviaAccountId
+        : config.metaSocialChannels.facebookOctuviaAccountId || ''
+    ).trim();
+    if (!effectiveSocialOctuviaApiKey || !accountId) {
+      dispatchToast(
+        'Faltan credenciales de Octuvia',
+        `Primero detecta o ingresa el Account ID de ${isIg ? 'Instagram' : 'Facebook'} en Octuvia.`,
+        'warning'
+      );
+      return;
+    }
+    setIsSyncingSocialChats(channel);
+    const res = await syncOctuviaConversations({
+      octuviaApiKey: effectiveSocialOctuviaApiKey,
+      accountId,
+      limit: 25,
+      serverBaseUrl: config.realtimeServerUrl,
+    });
+    setIsSyncingSocialChats(null);
+    if (res.ok) {
+      dispatchToast(
+        `Chats de ${isIg ? 'Instagram' : 'Facebook'} sincronizados`,
+        `Se importaron ${res.imported || 0} conversación(es) hacia la pestaña ${isIg ? 'IG' : 'FB'} de la Bandeja.`,
+        'success'
+      );
+    } else {
+      dispatchToast(
+        'No se pudieron importar chats',
+        res.error || 'Octuvia no devolvió conversaciones recientes para esta cuenta.',
+        'error'
+      );
+    }
+  };
+
   const handleTestSocialChannel = async (channel: 'facebook' | 'instagram') => {
     const isIg = channel === 'instagram';
+    const provider = isIg
+      ? config.metaSocialChannels.instagramProvider || 'octuvia'
+      : config.metaSocialChannels.facebookProvider || 'octuvia';
     if (isIg) setIsTestingInstagram(true);
     else setIsTestingFacebook(true);
 
     const res = await testMetaSocialConnection({
       channel,
+      provider,
+      octuviaApiKey: effectiveSocialOctuviaApiKey,
+      octuviaAccountId: isIg
+        ? config.metaSocialChannels.instagramOctuviaAccountId
+        : config.metaSocialChannels.facebookOctuviaAccountId,
       pageId: config.metaSocialChannels.facebookPageId,
       accountId: config.metaSocialChannels.instagramAccountId,
       accessToken: isIg
@@ -429,8 +595,14 @@ export const ApiConnectionsTab: React.FC = () => {
           metaSocialChannels: {
             ...prev.metaSocialChannels,
             ...(isIg
-              ? { instagramUsername: res.username || res.name || prev.metaSocialChannels.instagramUsername }
-              : { facebookPageName: res.name || prev.metaSocialChannels.facebookPageName }),
+              ? {
+                  instagramUsername: res.username || res.name || prev.metaSocialChannels.instagramUsername,
+                  ...(provider === 'octuvia' && res.id ? { instagramOctuviaAccountId: res.id } : {}),
+                }
+              : {
+                  facebookPageName: res.name || prev.metaSocialChannels.facebookPageName,
+                  ...(provider === 'octuvia' && res.id ? { facebookOctuviaAccountId: res.id } : {}),
+                }),
           },
         };
         return updatedCfg;
@@ -1761,216 +1933,490 @@ export const ApiConnectionsTab: React.FC = () => {
         )}
       </div>
 
-      {/* Canales Sociales Meta (Facebook Messenger & Instagram DM) */}
+      {/* Canales Sociales Meta (Facebook Messenger & Instagram DM vía Octuvia o Meta Direct) */}
       <div className="saas-card p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-base text-zinc-900 dark:text-white">
-              Facebook Messenger & Instagram DM (Meta Graph API)
+              Facebook Messenger & Instagram Direct (Octuvia / Meta)
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Conecta tu Página de Facebook y cuenta profesional de Instagram para recibir y responder mensajes en tiempo real desde la Bandeja Omnicanal.
+              Conecta tu Página de Facebook y cuenta profesional de Instagram (vía Octuvia o Meta Graph API) para recibir y responder en las pestañas FB e IG de la Bandeja.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSyncServer}
-            disabled={isSyncingServer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
-            Sincronizar con servidor
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleDiscoverOctuviaSocialAccounts()}
+              disabled={isDiscoveringSocialAccounts}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Link2 className={`w-3.5 h-3.5 ${isDiscoveringSocialAccounts ? 'animate-spin' : ''}`} />
+              {isDiscoveringSocialAccounts ? 'Detectando...' : 'Detectar desde Octuvia'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSyncServer}
+              disabled={isSyncingServer}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
+              Sincronizar con servidor
+            </button>
+          </div>
         </div>
 
-        {/* Webhook compartido para Messenger e Instagram */}
-        <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-2">
-          <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200">
-            Webhook compartido en Meta for Developers (Messenger e Instagram)
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
-              <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Callback URL:</span>
-              <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
-                {currentCreds.webhookUrl}
-              </code>
-              <button
-                type="button"
-                onClick={() => handleCopyText(currentCreds.webhookUrl, 'Webhook URL')}
-                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
-                title="Copiar Webhook URL"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
+        {/* Estado de Octuvia para FB/IG */}
+        {((config.metaSocialChannels.facebookProvider || 'octuvia') === 'octuvia' ||
+          (config.metaSocialChannels.instagramProvider || 'octuvia') === 'octuvia') && (
+          <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-800/60 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
+                Conexión unificada vía Octuvia (mismo Webhook y API Key de WhatsApp)
+              </div>
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/80 dark:bg-zinc-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 w-fit">
+                {effectiveSocialOctuviaApiKey ? (
+                  <>
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                    API Key Octuvia lista
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-3 h-3 text-amber-500" />
+                    Falta API Key Octuvia
+                  </>
+                )}
+              </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
-              <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Verify Token:</span>
-              <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
-                {currentCreds.verifyToken}
-              </code>
-              <button
-                type="button"
-                onClick={() => handleCopyText(currentCreds.verifyToken, 'Verify Token')}
-                className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
-                title="Copiar Verify Token"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
+            <p className="text-[11px] text-indigo-800/80 dark:text-indigo-200/80">
+              Si ya vinculaste tu página de Facebook e Instagram en Octuvia, pulsa{' '}
+              <strong>Detectar desde Octuvia</strong> para importar automáticamente sus Account IDs (<code className="font-mono">acc_…</code>) y habilitarlos en la Bandeja. El webhook de Octuvia (<code className="font-mono">/api/whatsapp/octuvia-webhook</code>) recibe mensajes de WhatsApp, Facebook e Instagram al mismo tiempo.
+            </p>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="password"
+                value={config.metaSocialChannels.octuviaApiKeyOverride || ''}
+                onChange={(e) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    metaSocialChannels: {
+                      ...prev.metaSocialChannels,
+                      octuviaApiKeyOverride: e.target.value.trim(),
+                    },
+                  }))
+                }
+                placeholder={
+                  currentCreds.octuviaApiKey
+                    ? 'Opcional: usar otra API Key de Octuvia (vacío = reutiliza la de WhatsApp)'
+                    : 'Pega tu API Key de Octuvia (octuvia_live_…)'
+                }
+                className="flex-1 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-950 text-xs font-mono"
+              />
             </div>
           </div>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-            Suscribe los campos <code className="font-mono text-zinc-700 dark:text-zinc-300">messages</code>,{' '}
-            <code className="font-mono text-zinc-700 dark:text-zinc-300">messaging_postbacks</code> y{' '}
-            <code className="font-mono text-zinc-700 dark:text-zinc-300">message_reads</code> en los productos Messenger e Instagram de tu App de Meta.
-          </p>
-        </div>
+        )}
+
+        {/* Webhook compartido para Meta Direct (solo si alguno usa Meta Graph API directa) */}
+        {((config.metaSocialChannels.facebookProvider || 'octuvia') === 'meta_direct' ||
+          (config.metaSocialChannels.instagramProvider || 'octuvia') === 'meta_direct') && (
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-2">
+            <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200">
+              Webhook compartido en Meta for Developers (solo modo Meta Direct)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
+                <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Callback URL:</span>
+                <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
+                  {currentCreds.webhookUrl}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(currentCreds.webhookUrl, 'Webhook URL')}
+                  className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
+                  title="Copiar Webhook URL"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5">
+                <span className="text-[10px] font-semibold text-zinc-500 shrink-0">Verify Token:</span>
+                <code className="text-[11px] font-mono text-zinc-800 dark:text-zinc-200 truncate flex-1">
+                  {currentCreds.verifyToken}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText(currentCreds.verifyToken, 'Verify Token')}
+                  className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
+                  title="Copiar Verify Token"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Suscribe los campos <code className="font-mono text-zinc-700 dark:text-zinc-300">messages</code>,{' '}
+              <code className="font-mono text-zinc-700 dark:text-zinc-300">messaging_postbacks</code> y{' '}
+              <code className="font-mono text-zinc-700 dark:text-zinc-300">message_reads</code> en los productos Messenger e Instagram de tu App de Meta.
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Facebook Messenger */}
-          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold text-sm text-[#0084FF]">Facebook Messenger</span>
-                {config.metaSocialChannels.facebookPageName && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-[10px] font-semibold text-[#0084FF] truncate">
-                    <CheckCircle2 className="w-3 h-3 shrink-0" />
-                    {config.metaSocialChannels.facebookPageName}
-                  </span>
+          {(() => {
+            const fbProvider = config.metaSocialChannels.facebookProvider || 'octuvia';
+            return (
+              <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-sm text-[#0084FF]">Facebook Messenger</span>
+                    {config.metaSocialChannels.facebookPageName && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-[10px] font-semibold text-[#0084FF] truncate">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        {config.metaSocialChannels.facebookPageName}
+                      </span>
+                    )}
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={config.metaSocialChannels.facebookEnabled}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            facebookEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-[#0084FF]"
+                    />
+                    Activo
+                  </label>
+                </div>
+
+                {/* Selector de proveedor FB */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        metaSocialChannels: { ...prev.metaSocialChannels, facebookProvider: 'octuvia' },
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      fbProvider === 'octuvia'
+                        ? 'bg-white dark:bg-zinc-800 text-[#0084FF] shadow-sm'
+                        : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Octuvia (Recomendado)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        metaSocialChannels: { ...prev.metaSocialChannels, facebookProvider: 'meta_direct' },
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      fbProvider === 'meta_direct'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm'
+                        : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Meta Graph API directa
+                  </button>
+                </div>
+
+                {fbProvider === 'octuvia' ? (
+                  <div className="space-y-2.5">
+                    {octuviaFacebookAccounts.length > 0 && (
+                      <select
+                        value={config.metaSocialChannels.facebookOctuviaAccountId || ''}
+                        onChange={(e) => {
+                          const chosen = octuviaFacebookAccounts.find((a) => a.id === e.target.value);
+                          updateConfig((prev) => ({
+                            ...prev,
+                            metaSocialChannels: {
+                              ...prev.metaSocialChannels,
+                              facebookEnabled: true,
+                              facebookOctuviaAccountId: e.target.value,
+                              ...(chosen?.name ? { facebookPageName: chosen.name } : {}),
+                              ...(chosen?.pageId ? { facebookPageId: chosen.pageId } : {}),
+                            },
+                          }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 text-xs font-medium"
+                      >
+                        <option value="">Selecciona una página detectada…</option>
+                        {octuviaFacebookAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} ({acc.id}) — {acc.status}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      type="text"
+                      value={config.metaSocialChannels.facebookOctuviaAccountId || ''}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            facebookOctuviaAccountId: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Octuvia Account ID de Facebook (ej. acc_...)"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      value={config.metaSocialChannels.facebookPageId}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            facebookPageId: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Facebook Page ID"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                    <input
+                      type="password"
+                      value={config.metaSocialChannels.facebookAccessToken}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            facebookAccessToken: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Page Access Token (Meta)"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                  </>
                 )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {fbProvider === 'octuvia' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncSocialChats('facebook')}
+                      disabled={isSyncingSocialChats === 'facebook'}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isSyncingSocialChats === 'facebook' ? 'animate-spin' : ''}`}
+                      />
+                      {isSyncingSocialChats === 'facebook' ? 'Importando...' : 'Importar chats FB'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleTestSocialChannel('facebook')}
+                    disabled={isTestingFacebook}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0084FF]/40 text-[#0084FF] hover:bg-[#0084FF]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Plug className={`w-3.5 h-3.5 ${isTestingFacebook ? 'animate-pulse' : ''}`} />
+                    {isTestingFacebook ? 'Verificando...' : 'Probar Messenger'}
+                  </button>
+                </div>
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={config.metaSocialChannels.facebookEnabled}
-                  onChange={(e) =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      metaSocialChannels: {
-                        ...prev.metaSocialChannels,
-                        facebookEnabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="accent-[#0084FF]"
-                />
-                Activo
-              </label>
-            </div>
-            <input
-              type="text"
-              value={config.metaSocialChannels.facebookPageId}
-              onChange={(e) =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  metaSocialChannels: {
-                    ...prev.metaSocialChannels,
-                    facebookPageId: e.target.value.trim(),
-                  },
-                }))
-              }
-              placeholder="Facebook Page ID"
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
-            />
-            <input
-              type="password"
-              value={config.metaSocialChannels.facebookAccessToken}
-              onChange={(e) =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  metaSocialChannels: {
-                    ...prev.metaSocialChannels,
-                    facebookAccessToken: e.target.value.trim(),
-                  },
-                }))
-              }
-              placeholder="Page Access Token (Meta)"
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
-            />
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => void handleTestSocialChannel('facebook')}
-                disabled={isTestingFacebook}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0084FF]/40 text-[#0084FF] hover:bg-[#0084FF]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
-              >
-                <Plug className={`w-3.5 h-3.5 ${isTestingFacebook ? 'animate-pulse' : ''}`} />
-                {isTestingFacebook ? 'Verificando...' : 'Probar Messenger'}
-              </button>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Instagram DM */}
-          <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold text-sm text-[#E1306C]">Instagram Direct (DM)</span>
-                {config.metaSocialChannels.instagramUsername && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 dark:bg-pink-950/50 text-[10px] font-semibold text-[#E1306C] truncate">
-                    <CheckCircle2 className="w-3 h-3 shrink-0" />
-                    @{config.metaSocialChannels.instagramUsername.replace(/^@/, '')}
-                  </span>
+          {(() => {
+            const igProvider = config.metaSocialChannels.instagramProvider || 'octuvia';
+            return (
+              <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-sm text-[#E1306C]">Instagram Direct (DM)</span>
+                    {config.metaSocialChannels.instagramUsername && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 dark:bg-pink-950/50 text-[10px] font-semibold text-[#E1306C] truncate">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        @{config.metaSocialChannels.instagramUsername.replace(/^@/, '')}
+                      </span>
+                    )}
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={config.metaSocialChannels.instagramEnabled}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            instagramEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-[#E1306C]"
+                    />
+                    Activo
+                  </label>
+                </div>
+
+                {/* Selector de proveedor IG */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        metaSocialChannels: { ...prev.metaSocialChannels, instagramProvider: 'octuvia' },
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      igProvider === 'octuvia'
+                        ? 'bg-white dark:bg-zinc-800 text-[#E1306C] shadow-sm'
+                        : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Octuvia (Recomendado)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        metaSocialChannels: { ...prev.metaSocialChannels, instagramProvider: 'meta_direct' },
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      igProvider === 'meta_direct'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm'
+                        : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    Meta Graph API directa
+                  </button>
+                </div>
+
+                {igProvider === 'octuvia' ? (
+                  <div className="space-y-2.5">
+                    {octuviaInstagramAccounts.length > 0 && (
+                      <select
+                        value={config.metaSocialChannels.instagramOctuviaAccountId || ''}
+                        onChange={(e) => {
+                          const chosen = octuviaInstagramAccounts.find((a) => a.id === e.target.value);
+                          updateConfig((prev) => ({
+                            ...prev,
+                            metaSocialChannels: {
+                              ...prev.metaSocialChannels,
+                              instagramEnabled: true,
+                              instagramOctuviaAccountId: e.target.value,
+                              ...(chosen?.username || chosen?.name
+                                ? { instagramUsername: chosen.username || chosen.name }
+                                : {}),
+                              ...(chosen?.pageId ? { instagramAccountId: chosen.pageId } : {}),
+                            },
+                          }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border border-pink-200 dark:border-pink-800 bg-pink-50/40 dark:bg-pink-950/20 text-xs font-medium"
+                      >
+                        <option value="">Selecciona una cuenta detectada…</option>
+                        {octuviaInstagramAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.username ? `@${acc.username}` : acc.name} ({acc.id}) — {acc.status}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <input
+                      type="text"
+                      value={config.metaSocialChannels.instagramOctuviaAccountId || ''}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            instagramOctuviaAccountId: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Octuvia Account ID de Instagram (ej. acc_...)"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      value={config.metaSocialChannels.instagramAccountId}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            instagramAccountId: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Instagram Business Account ID"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                    <input
+                      type="password"
+                      value={config.metaSocialChannels.instagramAccessToken}
+                      onChange={(e) =>
+                        updateConfig((prev) => ({
+                          ...prev,
+                          metaSocialChannels: {
+                            ...prev.metaSocialChannels,
+                            instagramAccessToken: e.target.value.trim(),
+                          },
+                        }))
+                      }
+                      placeholder="Instagram Access Token (Meta)"
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
+                    />
+                  </>
                 )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {igProvider === 'octuvia' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncSocialChats('instagram')}
+                      disabled={isSyncingSocialChats === 'instagram'}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isSyncingSocialChats === 'instagram' ? 'animate-spin' : ''}`}
+                      />
+                      {isSyncingSocialChats === 'instagram' ? 'Importando...' : 'Importar chats IG'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleTestSocialChannel('instagram')}
+                    disabled={isTestingInstagram}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E1306C]/40 text-[#E1306C] hover:bg-[#E1306C]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Plug className={`w-3.5 h-3.5 ${isTestingInstagram ? 'animate-pulse' : ''}`} />
+                    {isTestingInstagram ? 'Verificando...' : 'Probar Instagram'}
+                  </button>
+                </div>
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={config.metaSocialChannels.instagramEnabled}
-                  onChange={(e) =>
-                    updateConfig((prev) => ({
-                      ...prev,
-                      metaSocialChannels: {
-                        ...prev.metaSocialChannels,
-                        instagramEnabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="accent-[#E1306C]"
-                />
-                Activo
-              </label>
-            </div>
-            <input
-              type="text"
-              value={config.metaSocialChannels.instagramAccountId}
-              onChange={(e) =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  metaSocialChannels: {
-                    ...prev.metaSocialChannels,
-                    instagramAccountId: e.target.value.trim(),
-                  },
-                }))
-              }
-              placeholder="Instagram Business Account ID"
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
-            />
-            <input
-              type="password"
-              value={config.metaSocialChannels.instagramAccessToken}
-              onChange={(e) =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  metaSocialChannels: {
-                    ...prev.metaSocialChannels,
-                    instagramAccessToken: e.target.value.trim(),
-                  },
-                }))
-              }
-              placeholder="Instagram Access Token (Meta)"
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono"
-            />
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => void handleTestSocialChannel('instagram')}
-                disabled={isTestingInstagram}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E1306C]/40 text-[#E1306C] hover:bg-[#E1306C]/10 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
-              >
-                <Plug className={`w-3.5 h-3.5 ${isTestingInstagram ? 'animate-pulse' : ''}`} />
-                {isTestingInstagram ? 'Verificando...' : 'Probar Instagram'}
-              </button>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       </div>
 

@@ -314,15 +314,33 @@ export interface WhatsAppMetaCredentials {
   webhookUrl: string;
 }
 
+export type SocialChannelProvider = 'octuvia' | 'meta_direct';
+
+export interface OctuviaSocialAccountSummary {
+  id: string;
+  name: string;
+  platform: string;
+  channel: OmnichannelType;
+  status: string;
+  username?: string;
+  pageId?: string;
+  phoneNumber?: string;
+}
+
 export interface MetaSocialChannelsConfig {
   facebookEnabled: boolean;
+  facebookProvider?: SocialChannelProvider;
+  facebookOctuviaAccountId?: string;
   facebookPageId: string;
   facebookPageName: string;
   facebookAccessToken: string;
   instagramEnabled: boolean;
+  instagramProvider?: SocialChannelProvider;
+  instagramOctuviaAccountId?: string;
   instagramAccountId: string;
   instagramUsername: string;
   instagramAccessToken: string;
+  octuviaApiKeyOverride?: string;
 }
 
 export interface WhatsAppOrderNotificationRule {
