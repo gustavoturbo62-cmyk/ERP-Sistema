@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209171829",
-  "builtAt": "2026-12-09T17:18:29.284Z",
-  "commitSha": "4499351a",
-  "message": "feat(inbox): conectar Facebook Messenger e Instagram Direct via Octuvia (release 20261209162422)",
+  "buildId": "20261209173843",
+  "builtAt": "2026-12-09T17:38:43.175Z",
+  "commitSha": "73fbf1ac",
+  "message": "feat(octuvia): visto, escribiendo, multimedia (POST/GET /v1/media con retry) y reacciones WA/FB/IG (release 20261209171829)",
   "totalFiles": 152,
   "files": [
     {
@@ -757,8 +757,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "73f0bd3d658d93fbdac10246d2fafaad19c455225f0e4be0adde1798f3c2690c",
-      "size": 374121
+      "sha256": "72b816c1c3ba8870d710f26734e5b1dc492d40db74dee1d7fe2542813c58d257",
+      "size": 374624
     },
     {
       "path": "sw.js",

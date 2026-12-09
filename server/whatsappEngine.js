@@ -1009,6 +1009,7 @@ async function sendOctuviaPayload(creds, payload) {
       ...(m.media_id ? { media_id: m.media_id } : m.id ? { media_id: m.id } : {}),
       ...(m.caption ? { caption: m.caption } : {}),
       ...(m.filename ? { filename: m.filename } : {}),
+      ...(m.voice_note ? { voice_note: true } : {}),
     };
   } else if (payload.type === 'location' && payload.location) {
     body.location = payload.location;
@@ -1690,6 +1691,9 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
       form.append('to', toE164(cleanTo));
       form.append('type', normalizedType);
       form.append('file', new Blob([buffer], { type: mimeType }), finalFilename);
+      if (normalizedType === 'audio') {
+        form.append('voice_note', 'true');
+      }
       if (caption && normalizedType !== 'audio') {
         form.append('caption', String(caption).slice(0, 1024));
       }
@@ -1720,6 +1724,7 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
           if (uploaded.ok && (uploaded.mediaId || uploaded.url)) {
             const mediaPayload = {
               ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
+              ...(normalizedType === 'audio' ? { voice_note: true } : {}),
               ...(caption && normalizedType !== 'audio' ? { caption: String(caption).slice(0, 1024) } : {}),
               ...(normalizedType === 'document' && finalFilename
                 ? { filename: String(finalFilename).slice(0, 240) }
@@ -2049,6 +2054,7 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
         }
         const mediaPayload = {
           ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
+          ...(octType === 'audio' ? { voice_note: true } : {}),
           ...(text && !text.startsWith('Adjunto:') && octType !== 'audio'
             ? { caption: text.slice(0, 1024) }
             : {}),
@@ -4643,6 +4649,7 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
 
   // Si Octuvia no entregó URL directa en el webhook, consultar GET /v1/media/{media_id}
   // Nota oficial Octuvia: status="processing" significa que se está descargando de WhatsApp (reintentar unos segundos)
+  let octuviaMediaKnownStatus = '';
   if (!cleanUrl && apiKey && cleanMediaId) {
     const retryDelaysMs = [0, 1200, 2000, 3000, 4000];
     for (let attempt = 0; attempt < retryDelaysMs.length; attempt += 1) {
@@ -4665,6 +4672,7 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
           const j = await resp.json().catch(() => ({}));
           const payloadObj = j?.data || j || {};
           const mediaStatus = String(payloadObj.status || '').toLowerCase();
+          if (mediaStatus) octuviaMediaKnownStatus = mediaStatus;
           const candidate = findFirstHttpUrlDeep(payloadObj);
           if (candidate) {
             cleanUrl = candidate;
@@ -4689,8 +4697,8 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
     }
   }
 
-  // Fallback a rutas alternativas si aún no tenemos URL
-  if (!cleanUrl && apiKey) {
+  // Fallback a rutas alternativas solo si GET /v1/media/{id} no devolvió un estado oficial conocido
+  if (!cleanUrl && apiKey && !['processing', 'failed', 'expired'].includes(octuviaMediaKnownStatus)) {
     const probeEndpoints = [];
     if (cleanMediaId) {
       probeEndpoints.push({ tag: 'media_dl', url: `${OCTUVIA_API_BASE}/media/${encodeURIComponent(cleanMediaId)}/download` });
