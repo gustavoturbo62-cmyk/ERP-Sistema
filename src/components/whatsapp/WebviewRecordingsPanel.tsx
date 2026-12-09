@@ -29,6 +29,10 @@ import {
   SessionRecordingDetail,
   SessionRecordingMeta,
 } from '../../utils/webviewBehavior';
+import {
+  SessionVideoExportController,
+  startDirectSessionVideoExport,
+} from '../../utils/sessionVideoExporter';
 
 interface WebviewRecordingsPanelProps {
   days: number;
@@ -88,14 +92,13 @@ export const WebviewRecordingsPanel: React.FC<WebviewRecordingsPanelProps> = ({
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [totalTime, setTotalTime] = useState<number>(0);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
+  const [preparingExport, setPreparingExport] = useState<boolean>(false);
 
   const playerMountRef = useRef<HTMLDivElement | null>(null);
   const replayerRef = useRef<Replayer | null>(null);
   const tickTimerRef = useRef<number | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const exportStreamRef = useRef<MediaStream | null>(null);
+  const videoExportCtrlRef = useRef<SessionVideoExportController | null>(null);
   const onReplayFinishExportRef = useRef<(() => void) | null>(null);
-  const exportAbortedRef = useRef<boolean>(false);
 
   const loadList = async () => {
     setLoadingList(true);
@@ -118,27 +121,14 @@ export const WebviewRecordingsPanel: React.FC<WebviewRecordingsPanelProps> = ({
   }, [recordings, outcomeFilter]);
 
   const stopVideoExport = (abort = false) => {
-    exportAbortedRef.current = abort;
     onReplayFinishExportRef.current = null;
-    const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
-      try {
-        rec.stop();
-      } catch {
-        // ignore
-      }
+    const ctrl = videoExportCtrlRef.current;
+    videoExportCtrlRef.current = null;
+    if (ctrl) {
+      if (abort) ctrl.cancel();
+      else ctrl.finishAndSave();
     }
-    mediaRecorderRef.current = null;
-    if (exportStreamRef.current) {
-      exportStreamRef.current.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // ignore
-        }
-      });
-      exportStreamRef.current = null;
-    }
+    setPreparingExport(false);
     setIsExportingVideo(false);
   };
 
@@ -319,160 +309,68 @@ export const WebviewRecordingsPanel: React.FC<WebviewRecordingsPanelProps> = ({
       stopVideoExport(false);
       return;
     }
+    if (preparingExport) return;
 
     const rep = replayerRef.current;
     const mountEl = playerMountRef.current;
-    if (!rep || !mountEl || !activeSessionId) return;
-
-    if (!navigator.mediaDevices?.getDisplayMedia || typeof MediaRecorder === 'undefined') {
-      dispatchToast(
-        'Navegador no compatible',
-        'Tu navegador no soporta la exportación directa a video. Usa Google Chrome o Microsoft Edge en escritorio.',
-        'warning'
-      );
-      return;
-    }
+    if (!rep || !mountEl || !activeSessionId || !activeDetail) return;
 
     const sessionShort = activeSessionId.slice(-8);
+    setPreparingExport(true);
 
     try {
       rep.pause(0);
       setCurrentTime(0);
       setIsPlaying(false);
-      mountEl.scrollIntoView({ block: 'center', behavior: 'instant' });
 
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          displaySurface: 'browser',
-          frameRate: { ideal: 30, max: 60 },
+      const ctrl = await startDirectSessionVideoExport({
+        mountEl,
+        viewportW: activeDetail.recording.viewportW || 390,
+        viewportH: activeDetail.recording.viewportH || 780,
+        sessionId: activeSessionId,
+        primaryColor: customization.primaryColor || '#dc2626',
+        onFinished: (filename) => {
+          videoExportCtrlRef.current = null;
+          onReplayFinishExportRef.current = null;
+          setPreparingExport(false);
+          setIsExportingVideo(false);
+          dispatchToast(
+            'Video descargado',
+            `Se descargó ${filename} correctamente.`,
+            'success'
+          );
         },
-        audio: false,
-        preferCurrentTab: true,
-        selfBrowserSurface: 'include',
-        surfaceSwitching: 'exclude',
-      } as DisplayMediaStreamOptions);
+        onError: (msg) => {
+          videoExportCtrlRef.current = null;
+          onReplayFinishExportRef.current = null;
+          setPreparingExport(false);
+          setIsExportingVideo(false);
+          dispatchToast('Error al generar video', msg, 'error');
+        },
+      });
 
-      const videoTrack = displayStream.getVideoTracks()[0];
-      if (!videoTrack) {
-        displayStream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-
-      // Recortar exactamente al contenedor del reproductor usando Region Capture (Chrome / Edge)
-      const cropTargetApi = (window as unknown as {
-        CropTarget?: { fromElement?: (el: Element) => Promise<unknown> };
-      }).CropTarget;
-      const croppableTrack = videoTrack as MediaStreamTrack & {
-        cropTo?: (target: unknown) => Promise<void>;
-      };
-
-      if (cropTargetApi?.fromElement && typeof croppableTrack.cropTo === 'function') {
-        try {
-          const target = await cropTargetApi.fromElement(mountEl);
-          await croppableTrack.cropTo(target);
-        } catch {
-          // Si el usuario eligió otra ventana o pantalla completa, continuamos grabando el stream sin recorte
-        }
-      }
-
-      const mimeCandidates = [
-        { mime: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
-        { mime: 'video/mp4', ext: 'mp4' },
-        { mime: 'video/webm;codecs=vp9', ext: 'webm' },
-        { mime: 'video/webm;codecs=vp8', ext: 'webm' },
-        { mime: 'video/webm', ext: 'webm' },
-      ];
-      const chosen =
-        mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || {
-          mime: '',
-          ext: 'webm',
-        };
-
-      const recorder = new MediaRecorder(
-        displayStream,
-        chosen.mime
-          ? { mimeType: chosen.mime, videoBitsPerSecond: 4_000_000 }
-          : undefined
-      );
-
-      const chunks: Blob[] = [];
-      exportAbortedRef.current = false;
-      exportStreamRef.current = displayStream;
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          chunks.push(ev.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const wasAborted = exportAbortedRef.current;
-        if (exportStreamRef.current) {
-          exportStreamRef.current.getTracks().forEach((t) => {
-            try {
-              t.stop();
-            } catch {
-              // ignore
-            }
-          });
-          exportStreamRef.current = null;
-        }
-        mediaRecorderRef.current = null;
-        onReplayFinishExportRef.current = null;
-        setIsExportingVideo(false);
-
-        if (wasAborted || chunks.length === 0) return;
-
-        const blob = new Blob(chunks, { type: chosen.mime || 'video/webm' });
-        if (blob.size === 0) return;
-
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `sesion-${sessionShort}.${chosen.ext}`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-
-        dispatchToast(
-          'Video descargado',
-          `Se guardó sesion-${sessionShort}.${chosen.ext} correctamente.`,
-          'success'
-        );
-      };
-
-      videoTrack.onended = () => {
-        replayerRef.current?.pause();
-        setIsPlaying(false);
-        stopVideoExport(false);
-      };
-
+      videoExportCtrlRef.current = ctrl;
       onReplayFinishExportRef.current = () => {
         stopVideoExport(false);
       };
 
+      setPreparingExport(false);
       setIsExportingVideo(true);
-      recorder.start(250);
       rep.play(0);
       setIsPlaying(true);
 
       dispatchToast(
-        'Grabando video...',
-        `Reproduciendo sesión #${sessionShort} a ${speed}x. El archivo se descargará automáticamente al terminar.`,
+        'Generando video...',
+        `Exportando sesión #${sessionShort} a ${speed}x. Se descargará automáticamente al terminar.`,
         'info'
       );
     } catch (err) {
       stopVideoExport(true);
-      const errName = err instanceof DOMException ? err.name : '';
-      if (errName !== 'NotAllowedError' && errName !== 'AbortError') {
-        dispatchToast(
-          'No se pudo exportar el video',
-          'Verifica los permisos de captura de pantalla del navegador e inténtalo de nuevo.',
-          'error'
-        );
-      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el video de la sesión.';
+      dispatchToast('No se pudo exportar el video', message, 'error');
     }
   };
 
@@ -728,19 +626,25 @@ export const WebviewRecordingsPanel: React.FC<WebviewRecordingsPanelProps> = ({
                   {activeDetail && activeDetail.events && activeDetail.events.length >= 2 && (
                     <button
                       type="button"
+                      disabled={preparingExport}
                       onClick={() => void handleDownloadVideo()}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60 ${
                         isExportingVideo
                           ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-sm'
                           : 'border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                       }`}
                       title={
                         isExportingVideo
-                          ? 'Detener grabación y descargar ahora'
-                          : 'Exportar y descargar esta sesión como archivo de video'
+                          ? 'Detener y descargar el video generado hasta ahora'
+                          : 'Generar y descargar esta sesión directamente como archivo de video'
                       }
                     >
-                      {isExportingVideo ? (
+                      {preparingExport ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Preparando...
+                        </>
+                      ) : isExportingVideo ? (
                         <>
                           <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                           <Square className="w-3 h-3 fill-current" />
@@ -773,7 +677,7 @@ export const WebviewRecordingsPanel: React.FC<WebviewRecordingsPanelProps> = ({
                 <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/30 border-b border-rose-200/70 dark:border-rose-900/50 flex items-center justify-between gap-2 text-[11px] text-rose-700 dark:text-rose-300">
                   <span className="inline-flex items-center gap-2 font-medium">
                     <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0" />
-                    Grabando video de la sesión ({formatDuration(currentTime)} / {formatDuration(totalTime)}). Mantén esta pestaña visible hasta que termine.
+                    Generando video de la sesión ({totalTime > 0 ? Math.min(100, Math.round((currentTime / totalTime) * 100)) : 0}% · {formatDuration(currentTime)} / {formatDuration(totalTime)}). Se descargará automáticamente al finalizar.
                   </span>
                 </div>
               )}

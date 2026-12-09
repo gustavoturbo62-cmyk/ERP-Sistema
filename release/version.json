@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209063500",
-  "builtAt": "2026-12-09T06:35:00.120Z",
-  "commitSha": "b7380858",
-  "message": "perf(whatsapp-inbox): release 20261209014255 - persistencia async, cache incremental /state, chats ligeros y BSUID opcional",
+  "buildId": "20261209063938",
+  "builtAt": "2026-12-09T06:39:38.079Z",
+  "commitSha": "e103dcfe",
+  "message": "feat(recordings): release 20261209063500 - boton descargar video en grabaciones de pantalla",
   "totalFiles": 151,
-  "manifestSha256": "ba8c33c0e0d69e316d8626cbaf5879cb6fb632f79dcb7990c98c0db196e769ee"
+  "manifestSha256": "68fa7e2b45e661c5bdc8ad1196db07a76cf9b87bf76e1eea911bce8b78974663"
 }
