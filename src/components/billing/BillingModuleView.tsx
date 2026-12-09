@@ -53,7 +53,9 @@ import {
   saveSunatInvoices,
   appendSunatInvoiceRecord,
 } from '../../utils/posOperations';
+import { loadWhatsAppConversations } from '../../utils/whatsappService';
 import { FacturaloConfig } from '../../types/settings';
+import { InvoiceDocumentTemplate } from './InvoiceDocumentTemplate';
 
 type BillingTab = 'comprobantes' | 'herramientas';
 
@@ -75,6 +77,9 @@ export const BillingModuleView: React.FC = () => {
   const [manualName, setManualName] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const [manualPhone, setManualPhone] = useState('');
+  const [phoneInputMode, setPhoneInputMode] = useState<'manual' | 'inbox'>('manual');
+  const [inboxContactSearch, setInboxContactSearch] = useState('');
+  const [mobileModalTab, setMobileModalTab] = useState<'form' | 'preview'>('form');
   const [manualPaymentMethod, setManualPaymentMethod] = useState<'efectivo' | 'yape_plin' | 'tarjeta' | 'transferencia'>('yape_plin');
   const [manualLookupBadge, setManualLookupBadge] = useState('');
   const [manualItems, setManualItems] = useState<
@@ -102,6 +107,39 @@ export const BillingModuleView: React.FC = () => {
     if (!q) return list.slice(0, 6);
     return list.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8);
   }, [products, catalogSearch]);
+
+  const inboxContacts = useMemo(() => {
+    if (!isManualModalOpen) return [];
+    const convs = loadWhatsAppConversations();
+    const q = inboxContactSearch.trim().toLowerCase();
+    return convs
+      .filter((c) => {
+        if ((c.channel || 'whatsapp') !== 'whatsapp') return false;
+        const phone = String(c.customerPhone || '').replace(/\D/g, '');
+        if (phone.length < 7) return false;
+        if (!q) return true;
+        return (
+          String(c.customerName || '').toLowerCase().includes(q) ||
+          phone.includes(q.replace(/\D/g, '') || q)
+        );
+      })
+      .slice(0, 12);
+  }, [isManualModalOpen, inboxContactSearch]);
+
+  const previewCompanyInfo = useMemo(
+    () => ({
+      appName: customization?.appName || companyInfo.commercialName || 'Pizza Khalessi',
+      legalName: companyInfo.legalName || companyInfo.commercialName || customization?.appName || 'Pizza Khalessi',
+      commercialName: companyInfo.commercialName || customization?.appName || 'Pizza Khalessi',
+      ruc: companyInfo.taxId || '',
+      address: companyInfo.address || activeTenant.operations?.address || '',
+      phone: companyInfo.phone || '',
+      email: companyInfo.email || '',
+      logoUrl: customization?.logoLight || customization?.storeHeaderLogo || '',
+      primaryColor: customization?.primaryColor || '#DC2626',
+    }),
+    [customization, companyInfo, activeTenant]
+  );
 
   const handleAddCatalogProductToInvoice = (prod: { id: string; name: string; price: number }) => {
     setManualItems((prev) => {
@@ -1322,334 +1360,537 @@ export const BillingModuleView: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-erp-card border border-erp-border p-5 sm:p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between gap-2">
+          <div className="w-full max-w-6xl max-h-[92vh] overflow-hidden rounded-3xl bg-erp-card border border-erp-border shadow-2xl flex flex-col">
+            {/* Header del modal */}
+            <div className="px-5 sm:px-6 py-4 border-b border-erp-border flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-red-500" />
                   Emitir Comprobante Electrónico (Facturalo.pe v3)
                 </h3>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Consulta automática de RUC/DNI, selección rápida de productos y cálculo de IGV en vivo.
+                  Consulta automática de RUC/DNI, contactos de Bandeja, edición rápida y vista previa en vivo.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsManualModalOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {(['factura', 'boleta'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => {
-                    setManualType(t);
-                    setManualLookupBadge('');
-                  }}
-                  className={`py-2.5 rounded-xl border text-xs font-black uppercase transition-colors ${
-                    manualType === t
-                      ? 'saas-option-active font-bold'
-                      : 'saas-option font-semibold text-erp-muted'
-                  }`}
-                >
-                  {t === 'factura' ? 'Factura (RUC 11)' : 'Boleta (DNI 8)'}
-                </button>
-              ))}
-            </div>
-
-            {/* Bloque Cliente + Consulta automática */}
-            <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                  1. Datos del Cliente
-                </span>
-                {manualLookupBadge && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                    <CheckCircle2 className="w-3 h-3" />
-                    {manualLookupBadge}
-                  </span>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  maxLength={manualType === 'factura' ? 11 : 8}
-                  value={manualDoc}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '');
-                    setManualDoc(digits);
-                    const targetLen = manualType === 'factura' ? 11 : 8;
-                    if (digits.length === targetLen && !isLookingUp) {
-                      void handleLookupManualDoc(digits, manualType);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleLookupManualDoc();
-                    }
-                  }}
-                  placeholder={manualType === 'factura' ? 'RUC (11 dígitos) — consulta automática' : 'DNI (8 dígitos) — consulta automática'}
-                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
-                />
+              <div className="flex items-center gap-2">
+                <div className="flex lg:hidden p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-erp-border">
+                  <button
+                    type="button"
+                    onClick={() => setMobileModalTab('form')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                      mobileModalTab === 'form' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    Formulario
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileModalTab('preview')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                      mobileModalTab === 'preview' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    Vista previa
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => void handleLookupManualDoc()}
-                  disabled={isLookingUp}
-                  className="saas-btn-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                  onClick={() => setIsManualModalOpen(false)}
+                  className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
                 >
-                  {isLookingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                  <span>{isLookingUp ? 'Consultando…' : 'Consultar'}</span>
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={manualName}
-                  onChange={(e) => setManualName(e.target.value)}
-                  placeholder={manualType === 'factura' ? 'Razón Social *' : 'Nombre completo *'}
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-semibold text-zinc-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={manualPhone}
-                  onChange={(e) => setManualPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                  placeholder="WhatsApp cliente (ej. 999888777)"
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
-                />
-              </div>
-              <input
-                type="text"
-                value={manualAddress}
-                onChange={(e) => setManualAddress(e.target.value)}
-                placeholder="Dirección fiscal / domicilio (se autocompleta al consultar)"
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
-              />
             </div>
 
-            {/* Bloque Ítems + Selector rápido de catálogo */}
-            <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                  2. Detalle del Comprobante ({manualItems.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setManualItems((prev) => [
-                      ...prev,
-                      {
-                        id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                        description: '',
-                        quantity: 1,
-                        unitPrice: '',
-                      },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-erp-border bg-white dark:bg-zinc-950 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500 whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3 h-3" /> Agregar ítem
-                </button>
-              </div>
+            {/* Cuerpo 2 columnas: Formulario (izq) + Vista Previa en Vivo (der) */}
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-erp-border">
+              {/* Columna Izquierda: Formulario */}
+              <div className={`lg:col-span-7 p-5 space-y-4 ${mobileModalTab === 'preview' ? 'hidden lg:block' : ''}`}>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['factura', 'boleta'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        setManualType(t);
+                        setManualLookupBadge('');
+                      }}
+                      className={`py-2.5 rounded-xl border text-xs font-black uppercase transition-colors ${
+                        manualType === t
+                          ? 'saas-option-active font-bold'
+                          : 'saas-option font-semibold text-erp-muted'
+                      }`}
+                    >
+                      {t === 'factura' ? 'Factura (RUC 11)' : 'Boleta (DNI 8)'}
+                    </button>
+                  ))}
+                </div>
 
-              {/* Acceso rápido a productos del catálogo */}
-              {products.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                {/* Bloque 1: Datos del Cliente */}
+                <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      1. Datos del Cliente
+                    </span>
+                    {manualLookupBadge && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {manualLookupBadge}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex gap-2">
                     <input
                       type="text"
-                      value={catalogSearch}
-                      onChange={(e) => setCatalogSearch(e.target.value)}
-                      placeholder="Agregar rápido desde tu carta (busca pizza, combo, bebida…)"
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border text-[11px] text-zinc-900 dark:text-white"
+                      maxLength={manualType === 'factura' ? 11 : 8}
+                      value={manualDoc}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '');
+                        setManualDoc(digits);
+                        const targetLen = manualType === 'factura' ? 11 : 8;
+                        if (digits.length === targetLen && !isLookingUp) {
+                          void handleLookupManualDoc(digits, manualType);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleLookupManualDoc();
+                        }
+                      }}
+                      placeholder={
+                        manualType === 'factura'
+                          ? 'RUC (11 dígitos) — consulta automática'
+                          : 'DNI (8 dígitos) — consulta automática'
+                      }
+                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
                     />
+                    <button
+                      type="button"
+                      onClick={() => void handleLookupManualDoc()}
+                      disabled={isLookingUp}
+                      className="saas-btn-primary px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                    >
+                      {isLookingUp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      <span>{isLookingUp ? 'Consultando…' : 'Consultar'}</span>
+                    </button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {filteredQuickProducts.map((p) => {
-                      const prodPrice = Number(p.basePrice || p.sizes?.[0]?.price || 0);
-                      return (
+
+                  <input
+                    type="text"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    placeholder={manualType === 'factura' ? 'Razón Social *' : 'Nombre completo *'}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-semibold text-zinc-900 dark:text-white"
+                  />
+
+                  <input
+                    type="text"
+                    value={manualAddress}
+                    onChange={(e) => setManualAddress(e.target.value)}
+                    placeholder="Dirección fiscal / domicilio (se autocompleta si figura en SUNAT/CRM)"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                  />
+
+                  {/* WhatsApp: 2 opciones — Agregar número o Buscar contacto en Bandeja */}
+                  <div className="pt-1 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
+                        <MessageCircle className="w-3 h-3 text-emerald-500" />
+                        WhatsApp del Cliente
+                      </span>
+                      <div className="inline-flex p-0.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-800">
                         <button
-                          key={p.id}
                           type="button"
-                          onClick={() => handleAddCatalogProductToInvoice({ id: p.id, name: p.name, price: prodPrice })}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border hover:border-red-500 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 transition-colors"
+                          onClick={() => setPhoneInputMode('manual')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap ${
+                            phoneInputMode === 'manual'
+                              ? 'bg-white dark:bg-zinc-950 text-zinc-900 dark:text-white shadow-sm'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                          }`}
                         >
-                          <Plus className="w-3 h-3 text-red-500 shrink-0" />
-                          <span className="truncate max-w-[140px]">{p.name}</span>
-                          <span className="font-mono font-bold text-zinc-500">S/{prodPrice.toFixed(2)}</span>
+                          Agregar número
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhoneInputMode('inbox')}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap ${
+                            phoneInputMode === 'inbox'
+                              ? 'bg-white dark:bg-zinc-950 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          Buscar en Bandeja
+                        </button>
+                      </div>
+                    </div>
+
+                    {phoneInputMode === 'manual' ? (
+                      <input
+                        type="text"
+                        value={manualPhone}
+                        onChange={(e) => setManualPhone(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                        placeholder="WhatsApp cliente (ej. 999888777)"
+                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
+                      />
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={inboxContactSearch}
+                            onChange={(e) => setInboxContactSearch(e.target.value)}
+                            placeholder="Buscar contacto en tu Bandeja por nombre o teléfono…"
+                            className="w-full pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-zinc-950 border border-emerald-500/40 text-xs text-zinc-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="max-h-36 overflow-y-auto rounded-xl border border-erp-border bg-white dark:bg-zinc-950 divide-y divide-erp-border">
+                          {inboxContacts.length === 0 ? (
+                            <div className="p-3 text-[11px] text-zinc-400 text-center">
+                              No se encontraron contactos en la Bandeja con ese filtro.
+                            </div>
+                          ) : (
+                            inboxContacts.map((conv) => {
+                              const convPhone = String(conv.customerPhone || '').replace(/\D/g, '');
+                              const convAddr =
+                                (Array.isArray(conv.savedAddresses) && conv.savedAddresses[0]?.address) || '';
+                              const isSelected = manualPhone && convPhone.endsWith(manualPhone.slice(-9));
+                              return (
+                                <button
+                                  key={conv.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setManualPhone(convPhone);
+                                    if (!manualName.trim() && conv.customerName && !/^\+?\d+$/.test(conv.customerName)) {
+                                      setManualName(conv.customerName);
+                                    }
+                                    if (!manualAddress.trim() && convAddr) {
+                                      setManualAddress(convAddr);
+                                    }
+                                    setPhoneInputMode('manual');
+                                    dispatchToast(
+                                      'Contacto seleccionado',
+                                      `${conv.customerName} (${convPhone})`,
+                                      'success'
+                                    );
+                                  }}
+                                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-emerald-500/10 transition-colors ${
+                                    isSelected ? 'bg-emerald-500/10' : ''
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                                      {conv.customerName || `+${convPhone}`}
+                                    </div>
+                                    <div className="text-[10px] text-zinc-500 truncate">
+                                      <span className="font-mono">+{convPhone}</span>
+                                      {convAddr ? ` · ${convAddr}` : ''}
+                                    </div>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                                    Seleccionar
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bloque 2: Detalle del Comprobante (edición fácil) */}
+                <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      2. Detalle del Comprobante ({manualItems.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setManualItems((prev) => [
+                          ...prev,
+                          {
+                            id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                            description: '',
+                            quantity: 1,
+                            unitPrice: '',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-erp-border bg-white dark:bg-zinc-950 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500 whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3 h-3" /> Agregar ítem
+                    </button>
+                  </div>
+
+                  {/* Acceso rápido a productos de la carta */}
+                  {products.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={catalogSearch}
+                          onChange={(e) => setCatalogSearch(e.target.value)}
+                          placeholder="Agregar rápido desde tu carta (busca pizza, combo, bebida…)"
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border text-[11px] text-zinc-900 dark:text-white"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {filteredQuickProducts.map((p) => {
+                          const prodPrice = Number(p.basePrice || p.sizes?.[0]?.price || 0);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => handleAddCatalogProductToInvoice({ id: p.id, name: p.name, price: prodPrice })}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border hover:border-red-500 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 transition-colors"
+                            >
+                              <Plus className="w-3 h-3 text-red-500 shrink-0" />
+                              <span className="truncate max-w-[140px]">{p.name}</span>
+                              <span className="font-mono font-bold text-zinc-500">S/{prodPrice.toFixed(2)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Encabezado de columnas de ítems */}
+                  <div className="hidden sm:grid grid-cols-12 gap-2 px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <div className="col-span-5">Descripción</div>
+                    <div className="col-span-3 text-center">Cantidad</div>
+                    <div className="col-span-2">P. Unit (S/)</div>
+                    <div className="col-span-2 text-right">Importe</div>
+                  </div>
+
+                  {/* Filas editables con cantidad editable directamente */}
+                  <div className="space-y-2">
+                    {manualItems.map((row) => {
+                      const rowTotal = (Number(row.unitPrice) || 0) * Math.max(1, row.quantity);
+                      return (
+                        <div
+                          key={row.id}
+                          className="grid grid-cols-12 gap-2 items-center bg-white dark:bg-zinc-950 p-2.5 rounded-xl border border-erp-border"
+                        >
+                          <div className="col-span-12 sm:col-span-5">
+                            <input
+                              type="text"
+                              value={row.description}
+                              onChange={(e) =>
+                                setManualItems((prev) =>
+                                  prev.map((r) => (r.id === row.id ? { ...r, description: e.target.value } : r))
+                                )
+                              }
+                              placeholder="Descripción del producto o servicio"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-medium text-zinc-900 dark:text-white"
+                            />
+                          </div>
+                          <div className="col-span-5 sm:col-span-3 flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualItems((prev) =>
+                                  prev.map((r) =>
+                                    r.id === row.id ? { ...r, quantity: Math.max(1, r.quantity - 1) } : r
+                                  )
+                                )
+                              }
+                              className="p-1.5 rounded-lg border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white shrink-0"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={row.quantity}
+                              onChange={(e) => {
+                                const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                setManualItems((prev) =>
+                                  prev.map((r) => (r.id === row.id ? { ...r, quantity: val } : r))
+                                );
+                              }}
+                              className="w-12 text-center py-1 rounded-lg bg-erp-subcard border border-erp-border text-xs font-mono font-bold text-zinc-900 dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualItems((prev) =>
+                                  prev.map((r) =>
+                                    r.id === row.id ? { ...r, quantity: r.quantity + 1 } : r
+                                  )
+                                )
+                              }
+                              className="p-1.5 rounded-lg border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white shrink-0"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="col-span-4 sm:col-span-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={row.unitPrice}
+                              onChange={(e) =>
+                                setManualItems((prev) =>
+                                  prev.map((r) => (r.id === row.id ? { ...r, unitPrice: e.target.value } : r))
+                                )
+                              }
+                              placeholder="0.00"
+                              className="w-full px-2 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-mono font-bold text-zinc-900 dark:text-white text-right"
+                            />
+                          </div>
+                          <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1">
+                            <span className="text-xs font-mono font-black text-zinc-900 dark:text-white whitespace-nowrap">
+                              S/{rowTotal.toFixed(2)}
+                            </span>
+                            {manualItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setManualItems((prev) => prev.filter((r) => r.id !== row.id))}
+                                title="Quitar ítem"
+                                className="p-1 rounded-lg text-zinc-400 hover:text-red-500 hover:bg-red-500/10 shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
                 </div>
-              )}
 
-              {/* Filas editables de ítems */}
-              <div className="space-y-2">
-                {manualItems.map((row) => {
-                  const rowTotal = (Number(row.unitPrice) || 0) * Math.max(1, row.quantity);
-                  return (
-                    <div
-                      key={row.id}
-                      className="grid grid-cols-12 gap-1.5 items-center bg-white dark:bg-zinc-950 p-2 rounded-xl border border-erp-border"
-                    >
-                      <input
-                        type="text"
-                        value={row.description}
-                        onChange={(e) =>
-                          setManualItems((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, description: e.target.value } : r))
-                          )
-                        }
-                        placeholder="Descripción del producto o servicio"
-                        className="col-span-12 sm:col-span-6 px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs text-zinc-900 dark:text-white"
-                      />
-                      <div className="col-span-5 sm:col-span-2 flex items-center justify-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualItems((prev) =>
-                              prev.map((r) =>
-                                r.id === row.id ? { ...r, quantity: Math.max(1, r.quantity - 1) } : r
-                              )
-                            )
-                          }
-                          className="p-1 rounded-md border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="w-6 text-center text-xs font-mono font-bold text-zinc-900 dark:text-white">
-                          {row.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setManualItems((prev) =>
-                              prev.map((r) => (r.id === row.id ? { ...r, quantity: r.quantity + 1 } : r))
-                            )
-                          }
-                          className="p-1 rounded-md border border-erp-border text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.1"
-                        value={row.unitPrice}
-                        onChange={(e) =>
-                          setManualItems((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, unitPrice: e.target.value } : r))
-                          )
-                        }
-                        placeholder="P. Unit S/"
-                        className="col-span-5 sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-mono font-bold text-zinc-900 dark:text-white"
-                      />
-                      <div className="col-span-2 sm:col-span-1 flex items-center justify-end">
-                        {manualItems.length > 1 ? (
-                          <button
-                            type="button"
-                            onClick={() => setManualItems((prev) => prev.filter((r) => r.id !== row.id))}
-                            title="Quitar ítem"
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-red-500 hover:bg-red-500/10"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ) : (
-                          <span className="text-[10px] font-mono font-bold text-zinc-500">
-                            {rowTotal > 0 ? `S/${rowTotal.toFixed(0)}` : ''}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Método de pago + Resumen IGV en vivo */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
-              <div className="p-3 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2 flex flex-col justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                  Método de Pago
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      { id: 'yape_plin', label: 'Yape / Plin' },
-                      { id: 'efectivo', label: 'Efectivo' },
-                      { id: 'tarjeta', label: 'Tarjeta' },
-                      { id: 'transferencia', label: 'Transferencia' },
-                    ] as const
-                  ).map((pm) => (
-                    <button
-                      key={pm.id}
-                      type="button"
-                      onClick={() => setManualPaymentMethod(pm.id)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
-                        manualPaymentMethod === pm.id
-                          ? 'saas-option-active'
-                          : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-600 dark:text-zinc-300'
-                      }`}
-                    >
-                      {pm.label}
-                    </button>
-                  ))}
-                </div>
-                <label className="flex items-center gap-2 pt-1 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={manualSendWhatsApp}
-                    onChange={(e) => setManualSendWhatsApp(e.target.checked)}
-                    className="rounded border-zinc-300"
-                  />
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Enviar automáticamente por WhatsApp</span>
-                </label>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-zinc-900 dark:bg-zinc-950 text-white border border-zinc-800 flex flex-col justify-center space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <span>Op. Gravada (Subtotal)</span>
-                  <span className="font-mono font-semibold text-zinc-200">S/ {manualSubtotalNum.toFixed(2)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <span>I.G.V. (18%)</span>
-                  <span className="font-mono font-semibold text-zinc-200">S/ {manualIgvNum.toFixed(2)}</span>
-                </div>
-                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
-                  <span className="text-xs font-black uppercase tracking-wide text-zinc-300">Total a Emitir</span>
-                  <span className="text-lg font-black font-mono text-emerald-400">
-                    S/ {manualTotalNum.toFixed(2)}
+                {/* Método de pago + envío WhatsApp */}
+                <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    3. Método de Pago y Entrega
                   </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'yape_plin', label: 'Yape / Plin' },
+                        { id: 'efectivo', label: 'Efectivo' },
+                        { id: 'tarjeta', label: 'Tarjeta' },
+                        { id: 'transferencia', label: 'Transferencia' },
+                      ] as const
+                    ).map((pm) => (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => setManualPaymentMethod(pm.id)}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
+                          manualPaymentMethod === pm.id
+                            ? 'saas-option-active'
+                            : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        {pm.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 pt-0.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={manualSendWhatsApp}
+                      onChange={(e) => setManualSendWhatsApp(e.target.checked)}
+                      className="rounded border-zinc-300"
+                    />
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>Enviar automáticamente por WhatsApp al emitir</span>
+                  </label>
                 </div>
+              </div>
+
+              {/* Columna Derecha: Vista Previa en Tiempo Real */}
+              <div
+                className={`lg:col-span-5 p-5 bg-zinc-100/80 dark:bg-zinc-950/60 space-y-3 ${
+                  mobileModalTab === 'form' ? 'hidden lg:block' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-red-500" />
+                    Vista previa en tiempo real
+                  </span>
+                  <span className="text-[10px] font-semibold text-zinc-400">Diseño oficial del sistema</span>
+                </div>
+                <InvoiceDocumentTemplate
+                  compact
+                  invoice={{
+                    documentType: manualType === 'factura' ? '01' : '03',
+                    serieNumero: manualType === 'factura' ? 'F001-PREVIA' : 'B001-PREVIA',
+                    customerName: manualName.trim() || 'Nombre o Razón Social',
+                    customerDocument: manualDoc.trim() || (manualType === 'factura' ? '20000000000' : '00000000'),
+                    customerAddress: manualAddress.trim(),
+                    customerPhone: manualPhone.trim(),
+                    paymentMethodLabel:
+                      manualPaymentMethod === 'yape_plin'
+                        ? 'Yape / Plin'
+                        : manualPaymentMethod === 'efectivo'
+                          ? 'Efectivo'
+                          : manualPaymentMethod === 'tarjeta'
+                            ? 'Tarjeta'
+                            : 'Transferencia',
+                    subtotal: manualSubtotalNum,
+                    igv: manualIgvNum,
+                    total: manualTotalNum,
+                    status: 'borrador',
+                    createdAt: new Date().toISOString(),
+                  }}
+                  items={manualItems.map((row) => {
+                    const price = Number(row.unitPrice) || 0;
+                    const qty = Math.max(1, Number(row.quantity) || 1);
+                    return {
+                      name: row.description.trim() || 'Producto / Servicio',
+                      quantity: qty,
+                      unitPrice: price,
+                      total: Number((price * qty).toFixed(2)),
+                    };
+                  })}
+                  company={previewCompanyInfo}
+                />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsManualModalOpen(false)}
-                className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isEmitting || manualTotalNum <= 0}
-                onClick={() => void handleEmitManual()}
-                className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Emitir a SUNAT</span>
-              </button>
+            {/* Footer fijo con acciones en una sola línea */}
+            <div className="px-5 sm:px-6 py-3.5 border-t border-erp-border bg-erp-card flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-4 text-xs">
+                <span className="text-zinc-500">
+                  Subtotal: <strong className="font-mono text-zinc-900 dark:text-white">S/ {manualSubtotalNum.toFixed(2)}</strong>
+                </span>
+                <span className="text-zinc-500">
+                  IGV: <strong className="font-mono text-zinc-900 dark:text-white">S/ {manualIgvNum.toFixed(2)}</strong>
+                </span>
+                <span className="text-zinc-900 dark:text-white font-black text-sm">
+                  Total: <span className="font-mono text-emerald-600 dark:text-emerald-400">S/ {manualTotalNum.toFixed(2)}</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsManualModalOpen(false)}
+                  className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isEmitting || manualTotalNum <= 0}
+                  onClick={() => void handleEmitManual()}
+                  className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Emitir a SUNAT</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

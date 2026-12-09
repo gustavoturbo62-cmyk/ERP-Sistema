@@ -112,7 +112,7 @@ try {
             $company['address'] = (string)($cp['fiscalAddress'] ?? $cp['address'] ?? '');
             $company['phone'] = (string)($cp['phone'] ?? '');
             $company['email'] = (string)($cp['email'] ?? '');
-            $company['logoUrl'] = (string)($cust['logoUrl'] ?? $cp['logoUrl'] ?? '');
+            $company['logoUrl'] = (string)($cust['logoLight'] ?? $cust['storeHeaderLogo'] ?? $cust['logoUrl'] ?? $cp['logoUrl'] ?? '');
             $company['primaryColor'] = (string)($cust['primaryColor'] ?? '#DC2626');
         }
     }

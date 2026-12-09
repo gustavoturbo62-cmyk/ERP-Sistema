@@ -241,7 +241,60 @@ function titleCase(str: string): string {
   return str
     .trim()
     .toLowerCase()
-    .replace(/\b\p{L}/gu, (char) => char.toUpperCase());
+    .replace(/(^|[\s,./-])(\p{L})/gu, (_, sep: string, char: string) => `${sep}${char.toUpperCase()}`);
+}
+
+/**
+ * Calcula el RUC 10 oficial SUNAT (dígito verificador módulo 11) a partir de un DNI peruano de 8 dígitos.
+ */
+function computeRuc10FromDni(dni: string): string {
+  const clean = dni.replace(/\D/g, '');
+  if (clean.length !== 8) return '';
+  const base = `10${clean}`;
+  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    sum += Number(base[i]) * weights[i];
+  }
+  const rem = 11 - (sum % 11);
+  const check = rem === 10 ? 0 : rem === 11 ? 1 : rem;
+  return `${base}${check}`;
+}
+
+function extractAddressFromFacturaloPayload(data: any): string {
+  if (!data || typeof data !== 'object') return '';
+  const directCandidates = [
+    data.direccion_completa,
+    data.direccion,
+    data.domicilio_fiscal,
+    data.domicilioFiscal,
+    data.direccion_fiscal,
+    data.domicilio,
+    data.address,
+  ];
+  let rawDir = '';
+  for (const c of directCandidates) {
+    const s = String(c || '').trim();
+    if (s && s !== '-' && s !== '---' && s.toLowerCase() !== 'null') {
+      rawDir = s;
+      break;
+    }
+  }
+  if (!rawDir) {
+    const via = [data.tipo_via, data.nombre_via || data.via_nombre, data.numero, data.interior, data.zona_tipo, data.zona_codigo]
+      .map((v) => String(v || '').trim())
+      .filter((v) => v && v !== '-' && v !== '---')
+      .join(' ');
+    if (via) rawDir = via;
+  }
+  const locParts = [data.distrito, data.provincia, data.departamento]
+    .map((p) => String(p || '').trim())
+    .filter((p) => p && p !== '-' && p !== '---');
+  const locSuffix = locParts.join(', ');
+  if (rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())) {
+    return `${rawDir} - ${locSuffix}`;
+  }
+  return rawDir || locSuffix;
 }
 
 /**
@@ -370,22 +423,31 @@ export async function lookupDniFacturalo(rawDni: string): Promise<FacturaloDniRe
           .join(' ');
 
       if (nombreCompleto && nombreCompleto.trim().length > 2) {
-        const rawDir = String(
-          data?.direccion_completa ||
-            data?.direccion ||
-            data?.domicilio_fiscal ||
-            data?.domicilioFiscal ||
-            data?.domicilio ||
-            ''
-        ).trim();
-        const locParts = [data?.distrito, data?.provincia, data?.departamento]
-          .map((p) => String(p || '').trim())
-          .filter(Boolean);
-        const locSuffix = locParts.join(', ');
-        const fullDir =
-          rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())
-            ? `${rawDir} - ${locSuffix}`
-            : rawDir || locSuffix;
+        let fullDir = extractAddressFromFacturaloPayload(data);
+
+        // Si RENIEC no devolvió domicilio, intentar consultar el RUC 10 (persona natural en SUNAT) para recuperar dirección
+        if (!fullDir) {
+          const ruc10 = computeRuc10FromDni(dni);
+          if (ruc10.length === 11) {
+            try {
+              const rucResp = await callFacturaloApi({
+                url: `${cleanBase}/consulta/ruc/${ruc10}`,
+                method: 'GET',
+                headers: {
+                  Authorization: authHeader,
+                  Accept: 'application/json',
+                },
+              });
+              if (rucResp.ok) {
+                const rucData = rucResp.data?.data || rucResp.data;
+                const rucDir = extractAddressFromFacturaloPayload(rucData);
+                if (rucDir) fullDir = rucDir;
+              }
+            } catch {
+              // noop
+            }
+          }
+        }
 
         return {
           success: true,
@@ -480,22 +542,7 @@ export async function lookupRucFacturalo(rawRuc: string): Promise<FacturaloRucRe
         '';
 
       if (razonSocial) {
-        const rawDir = String(
-          data?.direccion_completa ||
-            data?.direccion ||
-            data?.domicilio_fiscal ||
-            data?.domicilioFiscal ||
-            data?.domicilio ||
-            ''
-        ).trim();
-        const locParts = [data?.distrito, data?.provincia, data?.departamento]
-          .map((p) => String(p || '').trim())
-          .filter(Boolean);
-        const locSuffix = locParts.join(', ');
-        const fullDir =
-          rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())
-            ? `${rawDir} - ${locSuffix}`
-            : rawDir || locSuffix;
+        const fullDir = extractAddressFromFacturaloPayload(data);
 
         return {
           success: true,

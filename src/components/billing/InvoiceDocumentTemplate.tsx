@@ -1,0 +1,309 @@
+import React from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Phone,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+
+export interface InvoiceTemplateItem {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  notes?: string;
+}
+
+export interface InvoiceTemplateCompany {
+  appName: string;
+  legalName: string;
+  commercialName: string;
+  ruc: string;
+  address: string;
+  phone: string;
+  email: string;
+  logoUrl: string;
+  primaryColor: string;
+}
+
+export interface InvoiceTemplateData {
+  documentType: '01' | '03' | '07';
+  serieNumero: string;
+  customerName: string;
+  customerDocument: string;
+  customerAddress?: string;
+  customerPhone?: string;
+  orderNumber?: string;
+  paymentMethodLabel?: string;
+  subtotal: number;
+  igv: number;
+  total: number;
+  status: 'aceptado' | 'pendiente' | 'observado' | 'anulado' | 'borrador';
+  hash?: string;
+  relatedSerieNumero?: string;
+  createdAt: string;
+}
+
+interface InvoiceDocumentTemplateProps {
+  invoice: InvoiceTemplateData;
+  items: InvoiceTemplateItem[];
+  company: InvoiceTemplateCompany;
+  compact?: boolean;
+}
+
+export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = ({
+  invoice,
+  items,
+  company,
+  compact = false,
+}) => {
+  const accent = company.primaryColor || '#DC2626';
+
+  const docTitle =
+    invoice.documentType === '01'
+      ? 'Factura Electrónica'
+      : invoice.documentType === '07'
+        ? 'Nota de Crédito Electrónica'
+        : 'Boleta de Venta Electrónica';
+
+  const statusMeta =
+    invoice.status === 'aceptado'
+      ? { label: 'Aceptado SUNAT', cls: 'bg-emerald-500/12 text-emerald-700 border-emerald-200', Icon: CheckCircle2 }
+      : invoice.status === 'anulado'
+        ? { label: 'Anulado', cls: 'bg-rose-500/12 text-rose-700 border-rose-200', Icon: XCircle }
+        : invoice.status === 'observado'
+          ? { label: 'Observado', cls: 'bg-amber-500/12 text-amber-700 border-amber-200', Icon: AlertTriangle }
+          : invoice.status === 'borrador'
+            ? { label: 'Vista Previa', cls: 'bg-blue-500/12 text-blue-700 border-blue-200', Icon: ShieldCheck }
+            : { label: 'Pendiente SUNAT', cls: 'bg-amber-500/12 text-amber-700 border-amber-200', Icon: Clock };
+
+  const StatusIcon = statusMeta.Icon;
+
+  const formattedDate = (() => {
+    try {
+      return new Date(invoice.createdAt).toLocaleString('es-PE', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return invoice.createdAt;
+    }
+  })();
+
+  const displayItems: InvoiceTemplateItem[] =
+    items.length > 0
+      ? items
+      : [
+          {
+            name: invoice.orderNumber
+              ? `Consumo de restaurante — Pedido #${invoice.orderNumber}`
+              : 'Consumo / Servicio de restaurante',
+            quantity: 1,
+            unitPrice: Number(invoice.total || 0),
+            total: Number(invoice.total || 0),
+          },
+        ];
+
+  const pad = compact ? 'p-4 sm:p-5' : 'p-6 sm:p-8';
+
+  return (
+    <div className="bg-white text-zinc-900 rounded-3xl border border-zinc-200/90 shadow-sm overflow-hidden print:border-0 print:shadow-none print:rounded-none">
+      {/* Franja superior de identidad del sistema */}
+      <div className="h-2 w-full" style={{ backgroundColor: accent }} />
+
+      {/* Cabecera: Emisor + Tarjeta SUNAT estilo ERP */}
+      <div className={`${pad} border-b border-zinc-100 flex flex-col sm:flex-row items-start justify-between gap-4`}>
+        <div className="flex items-start gap-3.5 min-w-0">
+          {company.logoUrl ? (
+            <img
+              src={company.logoUrl}
+              alt={company.commercialName || company.appName}
+              className={`${compact ? 'w-12 h-12' : 'w-14 h-14'} rounded-2xl object-contain border border-zinc-200/80 bg-zinc-50 p-1.5 shrink-0`}
+            />
+          ) : (
+            <div
+              className={`${compact ? 'w-11 h-11 text-base' : 'w-14 h-14 text-lg'} rounded-2xl text-white font-black flex items-center justify-center shrink-0`}
+              style={{ backgroundColor: accent }}
+            >
+              {(company.commercialName || company.appName || 'PK').slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div className="space-y-0.5 min-w-0">
+            <h1 className={`${compact ? 'text-sm' : 'text-lg'} font-black text-zinc-950 tracking-tight leading-snug`}>
+              {company.legalName || company.commercialName || company.appName}
+            </h1>
+            {company.commercialName && company.commercialName !== company.legalName && (
+              <p className="text-[11px] font-bold text-zinc-500">{company.commercialName}</p>
+            )}
+            {company.address && (
+              <p className="text-[11px] text-zinc-500 flex items-start gap-1">
+                <MapPin className="w-3 h-3 shrink-0 mt-0.5 text-zinc-400" />
+                <span>{company.address}</span>
+              </p>
+            )}
+            {(company.phone || company.email) && (
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-500">
+                {company.phone && (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-zinc-400" />
+                    {company.phone}
+                  </span>
+                )}
+                {company.email && <span>{company.email}</span>}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div
+          className={`w-full ${compact ? 'sm:w-52 p-3' : 'sm:w-60 p-3.5'} shrink-0 rounded-2xl bg-zinc-50 border border-zinc-200/90 text-center space-y-1.5`}
+        >
+          {company.ruc && (
+            <div className="text-[11px] font-extrabold text-zinc-600 tracking-wider">R.U.C. {company.ruc}</div>
+          )}
+          <div
+            className="text-[10px] font-black uppercase tracking-wider py-1 px-2.5 rounded-xl text-white inline-block w-full"
+            style={{ backgroundColor: accent }}
+          >
+            {docTitle}
+          </div>
+          <div className={`${compact ? 'text-sm' : 'text-base'} font-black font-mono text-zinc-950`}>
+            {invoice.serieNumero}
+          </div>
+          <div className="flex justify-center pt-0.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusMeta.cls}`}
+            >
+              <StatusIcon className="w-3 h-3" />
+              {statusMeta.label}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tarjetas de metadatos: Cliente + Emisión */}
+      <div className={`${pad} py-4 bg-zinc-50/60 border-b border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3`}>
+        <div className="p-3 rounded-2xl bg-white border border-zinc-200/80 space-y-1">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">Adquiriente / Cliente</div>
+          <p className={`${compact ? 'text-xs' : 'text-sm'} font-extrabold text-zinc-950 leading-snug`}>
+            {invoice.customerName || 'Nombre o Razón Social'}
+          </p>
+          <div className="text-[11px] text-zinc-600 flex flex-wrap gap-x-2">
+            <span>
+              <strong className="text-zinc-500 font-semibold">
+                {invoice.customerDocument?.length === 11 ? 'RUC:' : 'DNI:'}
+              </strong>{' '}
+              <span className="font-mono font-bold text-zinc-800">{invoice.customerDocument || '—'}</span>
+            </span>
+            {invoice.customerPhone && (
+              <span className="font-mono text-zinc-500">· WA {invoice.customerPhone}</span>
+            )}
+          </div>
+          {invoice.customerAddress && (
+            <p className="text-[11px] text-zinc-500 leading-snug pt-0.5">{invoice.customerAddress}</p>
+          )}
+        </div>
+
+        <div className="p-3 rounded-2xl bg-white border border-zinc-200/80 grid grid-cols-2 gap-2 content-start text-[11px]">
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Emisión</div>
+            <div className="font-bold text-zinc-900 mt-0.5">{formattedDate}</div>
+          </div>
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Moneda</div>
+            <div className="font-bold text-zinc-900 mt-0.5">Soles (PEN)</div>
+          </div>
+          {invoice.paymentMethodLabel && (
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Forma de Pago</div>
+              <div className="font-bold text-zinc-900 mt-0.5">{invoice.paymentMethodLabel}</div>
+            </div>
+          )}
+          {invoice.orderNumber && (
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Pedido</div>
+              <div className="font-mono font-bold text-zinc-900 mt-0.5">#{invoice.orderNumber}</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Tabla de ítems */}
+      <div className={pad}>
+        <div className="rounded-2xl border border-zinc-200/80 overflow-hidden">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-zinc-50 border-b border-zinc-200/80 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">
+                <th className="py-2.5 pl-3.5 pr-2 w-12 text-center">Cant.</th>
+                <th className="py-2.5 px-2">Descripción</th>
+                <th className="py-2.5 px-2 text-right">P. Unit.</th>
+                <th className="py-2.5 pl-2 pr-3.5 text-right">Importe</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 text-xs">
+              {displayItems.map((it, idx) => (
+                <tr key={idx} className="hover:bg-zinc-50/50">
+                  <td className="py-2.5 pl-3.5 pr-2 text-center font-mono font-bold text-zinc-700 align-top">
+                    {it.quantity}
+                  </td>
+                  <td className="py-2.5 px-2 text-zinc-900 font-semibold">
+                    <div>{it.name || 'Sin descripción'}</div>
+                    {it.notes && <div className="text-[10px] font-normal text-zinc-500 mt-0.5">{it.notes}</div>}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono text-zinc-600 whitespace-nowrap align-top">
+                    S/ {Number(it.unitPrice || 0).toFixed(2)}
+                  </td>
+                  <td className="py-2.5 pl-2 pr-3.5 text-right font-mono font-bold text-zinc-950 whitespace-nowrap align-top">
+                    S/ {Number(it.total || 0).toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pie: Hash/SUNAT + Tarjeta oscura de Totales (estilo ERP) */}
+        <div className="mt-5 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
+          <div className="text-[10px] text-zinc-500 space-y-1 max-w-xs leading-relaxed">
+            {invoice.hash && (
+              <p className="font-mono break-all text-zinc-600">
+                <span className="font-bold text-zinc-800">Hash SUNAT:</span> {invoice.hash}
+              </p>
+            )}
+            {invoice.relatedSerieNumero && (
+              <p>
+                <span className="font-bold text-zinc-800">Doc. modificado:</span> {invoice.relatedSerieNumero}
+              </p>
+            )}
+            <p>
+              Representación impresa de la {docTitle.toLowerCase()}. Consulte su validez en el portal oficial de SUNAT.
+            </p>
+          </div>
+
+          <div className={`w-full ${compact ? 'sm:w-56 p-3.5' : 'sm:w-64 p-4'} rounded-2xl bg-zinc-950 text-white space-y-1.5 shrink-0`}>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Op. Gravada</span>
+              <span className="font-mono font-semibold text-zinc-200">S/ {Number(invoice.subtotal || 0).toFixed(2)}</span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>I.G.V. (18%)</span>
+              <span className="font-mono font-semibold text-zinc-200">S/ {Number(invoice.igv || 0).toFixed(2)}</span>
+            </div>
+            <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
+              <span className="text-[11px] font-black uppercase tracking-wider text-zinc-300">Total</span>
+              <span className={`${compact ? 'text-base' : 'text-lg'} font-black font-mono text-emerald-400`}>
+                S/ {Number(invoice.total || 0).toFixed(2)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
