@@ -25,7 +25,7 @@ if ($ref === '' || strlen($ref) > 120) {
 }
 
 try {
-    $pdo = getPdo();
+    $pdo = getDbConnection();
     kvInit($pdo);
 
     $rawInvoices = kvGet($pdo, 'kh_sunat_invoices_v1');

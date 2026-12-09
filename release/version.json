@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209205421",
-  "builtAt": "2026-12-09T20:54:21.083Z",
-  "commitSha": "0a6adbb0",
-  "message": "fix(octuvia-media): auto-recuperar archivos faltantes desde Octuvia en GET /api/whatsapp/octuvia-media (release 20261209203321)",
+  "buildId": "20261209211831",
+  "builtAt": "2026-12-09T21:18:31.034Z",
+  "commitSha": "6b94b8b2",
+  "message": "feat(billing): vista publica de comprobantes /comprobante/:ref, boton copiar URL y fix envio factura WhatsApp (release 20261209205421)",
   "totalFiles": 154,
-  "manifestSha256": "7a4e8400dd424f1994d97c329674a0e79371c041a406c949f00f09f217a90449"
+  "manifestSha256": "f35981f3a4b89bd68d663d07ab458282fb3a14e9f6ca3afd6bcd9ccbf67fd238"
 }
