@@ -5,6 +5,9 @@ const {
   isModelNoReply,
   isNonActionableAck,
   sanitizeWhatsAppReply,
+  matchesKeywordWholeWord,
+  isComplexNaturalInquiry,
+  resolveSmartFlowNode,
   InboundDeduplicator,
   ConversationTurnCoordinator,
 } = require('./whatsappBotStability');
@@ -143,4 +146,89 @@ test('isModelNoReply y sanitizeWhatsAppReply limpian formato y detectan [NO_REPL
   const raw = '### Resumen\n**Pizza Familiar** lista usando `buscar_productos`.\n\n\n¡Gracias!';
   const clean = sanitizeWhatsAppReply(raw);
   assert.equal(clean, '*Resumen*\n*Pizza Familiar* lista usando el sistema.\n\n¡Gracias!');
+});
+
+test('matchesKeywordWholeWord evita falsos positivos por subcadena (hi en hijito/chicha)', () => {
+  assert.equal(matchesKeywordWholeWord('cumpleaños de mi hijito', 'hi'), false);
+  assert.equal(matchesKeywordWholeWord('tienen chicha morada?', 'hi'), false);
+  assert.equal(matchesKeywordWholeWord('hi', 'hi'), true);
+  assert.equal(matchesKeywordWholeWord('VER TIENDA', 'tienda'), true);
+  assert.equal(matchesKeywordWholeWord('Hola, buenas tardes', 'hola'), true);
+});
+
+test('resolveSmartFlowNode no secuestra consultas largas que empiezan con Hola (caso cumpleaños colegio)', () => {
+  const nodes = [
+    { id: 'welcome', type: 'welcome', triggerKeywords: ['hola', 'buenas', 'inicio', 'menu', 'hi'] },
+    { id: 'store_link', type: 'cta_url', triggerKeywords: ['tienda', 'pedir', 'carta', 'ver tienda'] },
+    { id: 'order_status', type: 'order_status', triggerKeywords: ['pedido', 'seguimiento', 'estado'] },
+    { id: 'handoff', type: 'handoff', triggerKeywords: ['asesor', 'humano', 'reclamo'] },
+  ];
+  const welcomeNode = nodes[0];
+  const gigiMsg =
+    'Hola, tengo un cumpleaños de mi hijito el día de mañana pero haremos en el colegio tengo un compartir pero quieren temprano para las 11:30 am es posible que nos puedan separar 3 pizzas de 12 piezas';
+
+  assert.equal(isComplexNaturalInquiry(gigiMsg), true);
+
+  // Con IA activa: va directo al Agente IA, nunca a Bienvenida
+  const withAi = resolveSmartFlowNode({
+    rawText: gigiMsg,
+    nodes,
+    welcomeNode,
+    welcomeTriggerMode: 'keywords',
+    hasRecentBotReply: true,
+    hasVeryRecentBotReply: true,
+    aiEnabled: true,
+  });
+  assert.equal(withAi.useAiAgent, true);
+  assert.equal(withAi.targetNode, null);
+
+  // Sin IA activa pero con interacción previa del bot: deriva a asesor humano en vez de repetir Bienvenida
+  const withoutAi = resolveSmartFlowNode({
+    rawText: gigiMsg,
+    nodes,
+    welcomeNode,
+    welcomeTriggerMode: 'keywords',
+    hasRecentBotReply: true,
+    hasVeryRecentBotReply: true,
+    aiEnabled: false,
+  });
+  assert.equal(withoutAi.autoHandoffForComplexInquiry, true);
+  assert.equal(withoutAi.targetNode, null);
+
+  // Comandos cortos siguen funcionando normalmente
+  const verTienda = resolveSmartFlowNode({
+    rawText: 'VER TIENDA',
+    nodes,
+    welcomeNode,
+    welcomeTriggerMode: 'keywords',
+    hasRecentBotReply: false,
+    hasVeryRecentBotReply: false,
+    aiEnabled: true,
+  });
+  assert.equal(verTienda.targetNode?.id, 'store_link');
+  assert.equal(verTienda.useAiAgent, false);
+
+  // Saludo puro inicial activa bienvenida
+  const bareHola = resolveSmartFlowNode({
+    rawText: 'Hola',
+    nodes,
+    welcomeNode,
+    welcomeTriggerMode: 'keywords',
+    hasRecentBotReply: false,
+    hasVeryRecentBotReply: false,
+    aiEnabled: true,
+  });
+  assert.equal(bareHola.targetNode?.id, 'welcome');
+
+  // Saludo puro cuando el bot ya respondió hace pocos minutos en modo IA -> responde natural con IA
+  const repeatHola = resolveSmartFlowNode({
+    rawText: 'Hola',
+    nodes,
+    welcomeNode,
+    welcomeTriggerMode: 'keywords',
+    hasRecentBotReply: true,
+    hasVeryRecentBotReply: true,
+    aiEnabled: true,
+  });
+  assert.equal(repeatHola.useAiAgent, true);
 });

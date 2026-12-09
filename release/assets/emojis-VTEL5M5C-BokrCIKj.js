@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-Cu18Cexv.js";

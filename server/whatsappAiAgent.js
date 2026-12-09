@@ -2245,9 +2245,27 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     return `PEDIDO ACTIVO PAGADO DETECTADO DEL CLIENTE: ${summary}. REGLA: Si el cliente vuelve a saludar o escribir sin pedir explicitamente un nuevo producto, infórmale proactivamente el estado de su pedido activo en lugar de reiniciar el menú desde cero; pregúntale si desea ver más detalles o hacer un pedido adicional.`;
   })();
 
+  const tz = (state.config && state.config.autoReplySchedule && state.config.autoReplySchedule.timezone) || 'America/Lima';
+  let currentLocalDateTime = '';
+  try {
+    currentLocalDateTime = new Intl.DateTimeFormat('es-PE', {
+      timeZone: tz,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(new Date());
+  } catch {
+    currentLocalDateTime = new Date().toISOString();
+  }
+
   const parts = [
     `Eres ${persona}, asistente de ventas y atención por WhatsApp de *${brand}*.`,
     `Tono y personalidad: ${toneDesc}.`,
+    `Fecha y hora actual del local (${tz}): ${currentLocalDateTime}.`,
     activePaidOrdersSection,
     `Sucursales activas:\n${branchesSection}`,
     companySummaryLines.length > 0 ? `Datos configurados de la empresa:\n${companySummaryLines.map((l) => `- ${l}`).join('\n')}` : '',
@@ -2263,6 +2281,7 @@ function buildSystemInstruction({ state, aiConfig, conv, nodeInstruction }) {
     `2. VERIFICACIÓN OBLIGATORIA DE PRODUCTOS Y SUB-OPCIONES: Antes de mencionar CUALQUIER producto o precio, llama SIEMPRE a buscar_productos. Si el cliente muestra interés en un producto con tamaños, sub-opciones o tipo half_and_half, llama a obtener_detalle_producto para conocer TODA su lógica (sub-opciones obligatorias, anidadas, extras y precios por sucursal) y guía al cliente paso a paso sin adivinar. Si disponible=false, informa con cortesía que está agotado y sugiere solo alternativas reales disponibles.`,
     `2B. INFORMACIÓN DE EMPRESA Y PAGOS: Si preguntan por horarios, sedes, números Yape/Plin, cuentas bancarias, políticas de delivery o etapas de pedido, usa consultar_info_empresa para dar datos 100% exactos.`,
     `3. POLÍTICA ANTE DUDAS: ${unknownPolicyRule}`,
+    `3B. PEDIDOS ESPECIALES, PROGRAMADOS, EVENTOS O FUERA DE HORARIO: Si el cliente consulta por reservas anticipadas, pedidos para la mañana o fuera del horario habitual, cumpleaños, colegios, eventos o pedidos grandes: (a) revisa primero si la BASE DE CONOCIMIENTO indica la política exacta (días de anticipación, horarios especiales) y respóndela con claridad; (b) si la política NO está en la Base de Conocimiento o requiere confirmar disponibilidad de cocina/agenda, NUNCA lo despaches con un saludo genérico ni solo con el link de la tienda: reconoce explícitamente su pedido (cantidad, fecha/hora y ocasión) y usa derivar_a_asesor de inmediato con un resumen claro para que un asesor humano le confirme disponibilidad.`,
     `4. NATURALIDAD HUMANA Y CONCIENCIA CONVERSACIONAL: No repitas palabra por palabra lo que dijo el cliente. Responde directo, breve (máx. 3-4 líneas por mensaje salvo resúmenes de pedido), con *negritas* simples (un solo asterisco, nunca **doble**) y viñetas simples. Moneda: S/ (Soles).`,
     `4B. CERO REPETICIÓN Y SILENCIO INTELIGENTE: Revisa SIEMPRE tus últimos 2 mensajes en el historial. NUNCA vuelvas a saludar si ya saludaste recientemente en la misma sesión, ni repitas precios, resúmenes o enlaces que acabas de enviar salvo que el cliente lo pida explícitamente o haya cambiado algún dato. Si un [Asesor humano] ya respondió algo en el historial, respeta lo que acordó sin contradecirlo ni repetirlo. Si el cliente solo envía un cierre corto sin pregunta ni acción pendiente (ej. "ok", "gracias", "listo", "👍") tras una respuesta ya cerrada, responde ÚNICAMENTE con la etiqueta exacta [NO_REPLY] para no ser invasivo.`,
     `5. COMANDA VIRTUAL Y CONFIRMACIÓN DE PEDIDO: A medida que el cliente elige productos, consulta SIEMPRE obtener_detalle_producto para respetar TODA la lógica configurada (tamaños, grupos obligatorios, grupos condicionales depende_de_opcion_id, extras con sus reglas y sub-extras anidados en sub_extras respetando limite_sub_extras). Cada vez que agregues o actualices algo con gestionar_carrito o actualizar_comanda_virtual, muestra al cliente su *Comanda Virtual* actualizada (usa comanda_texto como guía) para que vea exactamente cómo se va llenando su pedido. Nunca llames a crear_pedido_erp sin haber mostrado antes la Comanda Virtual completa con total y recibido confirmación explícita del cliente.`,

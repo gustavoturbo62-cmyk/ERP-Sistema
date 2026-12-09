@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209162422",
-  "builtAt": "2026-12-09T16:24:22.057Z",
-  "commitSha": "5883ca62",
-  "message": "fix(whatsapp-bot): reconocer resumen de pedido confirmado de /carta sin disparar consulta de estado",
+  "buildId": "20261209171829",
+  "builtAt": "2026-12-09T17:18:29.284Z",
+  "commitSha": "4499351a",
+  "message": "feat(inbox): conectar Facebook Messenger e Instagram Direct via Octuvia (release 20261209162422)",
   "totalFiles": 152,
-  "manifestSha256": "dec32b5e07162f64fb529c355fdccedc2693e7230e19e70b35ec865ba66a507e"
+  "manifestSha256": "7079f1d776b498f46e159bd6b5006f339a7af2be80f23b4e94f3df7dd0db9872"
 }

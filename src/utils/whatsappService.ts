@@ -2013,7 +2013,13 @@ export async function sendOctuviaMessageReaction(params: {
   remove?: boolean;
 }): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
   const creds = resolveActiveCredentials(params.config, params.branchId);
-  if (!hasActiveWhatsAppCredentials(creds) || creds.provider !== 'octuvia') {
+  const effectiveKey = String(
+    (creds.provider === 'octuvia' ? creds.octuviaApiKey : '') ||
+      params.config.metaSocialChannels?.octuviaApiKeyOverride ||
+      params.config.centralizedCredentials?.octuviaApiKey ||
+      ''
+  ).trim();
+  if (!effectiveKey) {
     return { ok: false, simulated: true };
   }
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/octuvia/reaction');
@@ -2036,6 +2042,83 @@ export async function sendOctuviaMessageReaction(params: {
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Error de red al enviar reacción en Octuvia',
+    };
+  }
+}
+
+export async function sendOctuviaTypingIndicator(params: {
+  config: WhatsAppModuleConfig;
+  branchId: string;
+  conversationId?: string;
+  octuviaConversationId?: string;
+  toPhone?: string;
+  channel?: OmnichannelType;
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  const creds = resolveActiveCredentials(params.config, params.branchId);
+  const effectiveKey = String(
+    (creds.provider === 'octuvia' ? creds.octuviaApiKey : '') ||
+      params.config.metaSocialChannels?.octuviaApiKeyOverride ||
+      params.config.centralizedCredentials?.octuviaApiKey ||
+      ''
+  ).trim();
+  if (!effectiveKey) {
+    return { ok: false, skipped: true };
+  }
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/octuvia/typing');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({
+        branchId: params.branchId,
+        conversationId: params.conversationId || '',
+        octuviaConversationId: params.octuviaConversationId || '',
+        toPhone: params.toPhone || '',
+        channel: params.channel || 'whatsapp',
+        credentialsOverride: creds,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), skipped: Boolean(data?.skipped), error: data?.error };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al enviar escribiendo a Octuvia',
+    };
+  }
+}
+
+export async function markOctuviaConversationRead(params: {
+  config: WhatsAppModuleConfig;
+  branchId: string;
+  conversationId?: string;
+  octuviaConversationId?: string;
+  toPhone?: string;
+  channel?: OmnichannelType;
+}): Promise<{ ok: boolean; skippedOctuvia?: boolean; error?: string }> {
+  const creds = resolveActiveCredentials(params.config, params.branchId);
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/octuvia/mark-read');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({
+        branchId: params.branchId,
+        conversationId: params.conversationId || '',
+        octuviaConversationId: params.octuviaConversationId || '',
+        toPhone: params.toPhone || '',
+        channel: params.channel || 'whatsapp',
+        credentialsOverride: creds,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), skippedOctuvia: Boolean(data?.skippedOctuvia), error: data?.error };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al marcar leído en Octuvia',
     };
   }
 }
@@ -2712,6 +2795,31 @@ export function runLocalChatbotTurn(params: {
     (m) => m.sender === 'bot' && Date.now() - Date.parse(m.timestamp) < 24 * 60 * 60 * 1000
   );
 
+  const normalizeKwText = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const matchesWholeWord = (text: string, kw: string) => {
+    const nt = normalizeKwText(text);
+    const nk = normalizeKwText(kw);
+    if (!nt || !nk) return false;
+    const escaped = nk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, 'i').test(nt);
+  };
+
+  const rawText = String(userText || '').trim();
+  const normIncoming = normalizeKwText(rawText);
+  const incomingWords = normIncoming ? normIncoming.split(' ').filter(Boolean) : [];
+  const isComplexInquiry =
+    incomingWords.length >= 6 ||
+    (/[?¿]/.test(rawText) && incomingWords.length >= 3) ||
+    (/\d/.test(rawText) && incomingWords.length >= 3);
+
   let targetNode: WhatsAppFlowNode | undefined;
   const forceWelcome = buttonId === 'action:force_welcome';
   if (forceWelcome) {
@@ -2720,15 +2828,31 @@ export function runLocalChatbotTurn(params: {
     const id = buttonId.slice('node:'.length);
     targetNode = activeNodes.find((n) => n.id === id || n.type === id);
   }
-  if (!targetNode && lower) {
-    targetNode = activeNodes.find((n) =>
-      n.triggerKeywords.some((kw) => kw && lower.includes(kw.toLowerCase()))
-    );
+  if (!targetNode && !buttonId && isComplexInquiry && hasRecentBotReply) {
+    const handoffNode = activeNodes.find((n) => n.type === 'handoff');
+    conv.controlMode = 'human';
+    conv.pausedUntil = new Date(Date.now() + (config.humanHandoffMinutes || 30) * 60_000).toISOString();
+    return {
+      replyText:
+        handoffNode?.messageBody ||
+        '¡Gracias por escribirnos! Un asesor revisará tu consulta y te responderá en breve por este mismo chat. 🙌',
+      interactiveType: 'text',
+      buttons: [],
+      updatedConversation: conv,
+    };
+  }
+  if (!targetNode && lower && !isComplexInquiry) {
+    const nonWelcomeNodes = activeNodes.filter((n) => !welcomeNode || n.id !== welcomeNode.id);
+    targetNode =
+      nonWelcomeNodes.find((n) => n.triggerKeywords.some((kw) => kw && matchesWholeWord(rawText, kw))) ||
+      (welcomeNode && welcomeNode.triggerKeywords.some((kw) => kw && matchesWholeWord(rawText, kw))
+        ? welcomeNode
+        : undefined);
   }
   if (!targetNode && !buttonId && welcomeNode) {
     if (welcomeTriggerMode === 'first_message' && !hasRecentBotReply) {
       targetNode = welcomeNode;
-    } else if (welcomeTriggerMode === 'any_message') {
+    } else if (welcomeTriggerMode === 'any_message' && !isComplexInquiry) {
       targetNode = welcomeNode;
     }
   }

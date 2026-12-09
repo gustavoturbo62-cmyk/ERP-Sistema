@@ -478,9 +478,267 @@ class ConversationTurnCoordinator {
   }
 }
 
+function normalizeKeywordText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapeRegex(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Coincidencia por palabra/frase completa (evita falsos positivos por subcadena,
+ * p. ej. que la palabra clave "hi" coincida dentro de "hijito" o "chicha").
+ */
+function matchesKeywordWholeWord(rawText, keyword) {
+  const normText = normalizeKeywordText(rawText);
+  const normKw = normalizeKeywordText(keyword);
+  if (!normText || !normKw) return false;
+  const re = new RegExp(`(?:^|\\s)${escapeRegex(normKw)}(?:$|\\s)`, 'i');
+  return re.test(normText);
+}
+
+const BARE_GREETING_TOKENS = new Set([
+  'hola', 'holi', 'holis', 'buenas', 'buenos', 'buen', 'dia', 'dias', 'tarde', 'tardes',
+  'noche', 'noches', 'hi', 'hello', 'hey', 'saludos', 'que', 'tal', 'menu', 'inicio',
+  'empezar', 'comenzar', 'volver', 'principal', 'aloh', 'alo',
+]);
+
+const EXPLICIT_MENU_RESET_REGEX = /^(menu|inicio|ver menu|menu principal|volver al menu|volver al inicio|empezar)$/i;
+
+const COMPLEX_INQUIRY_SIGNAL_REGEX =
+  /\b(manana|pasado|hoy|lunes|martes|miercoles|jueves|viernes|sabado|domingo|cumpleanos|cumple|colegio|escuela|evento|fiesta|compartir|reunion|empresa|corporativo|separar|reservar|reserva|apartar|programar|temprano|horario|hora|horas|am|pm|cuanto|cuantos|cuantas|precio|precios|cuesta|tienen|tienes|hay|pueden|puede|podrian|podria|posible|disponible|delivery|envio|direccion|distrito|cobertura|factura|boleta|ruc|yape|plin|reclamo|queja|problema|demora|tarda|piezas|porciones|mitad|sabor|sabores|promocion|promo|descuento|sin|extra|extras)\b/i;
+
+/**
+ * Determina si el mensaje es únicamente un saludo corto o comando de menú sin consulta adicional.
+ */
+function isBareGreetingOrMenuCommand(rawText) {
+  const raw = String(rawText || '').trim();
+  if (!raw) return false;
+  if (/[?¿]/.test(raw)) return false;
+  const norm = normalizeKeywordText(raw);
+  if (!norm) return false;
+  if (EXPLICIT_MENU_RESET_REGEX.test(norm)) return true;
+  const words = norm.split(' ').filter(Boolean);
+  if (words.length === 0 || words.length > 3) return false;
+  return words.every((w) => BARE_GREETING_TOKENS.has(w));
+}
+
+/**
+ * Detecta si el cliente escribió una consulta o solicitud específica en lenguaje natural
+ * (p. ej. "Hola, tengo un cumpleaños mañana a las 11:30 am, ¿pueden separar 3 pizzas?")
+ * que NO debe ser secuestrada por un nodo estático de Bienvenida o palabra clave genérica.
+ */
+function isComplexNaturalInquiry(rawText) {
+  const raw = String(rawText || '').trim();
+  if (!raw) return false;
+  const norm = normalizeKeywordText(raw);
+  if (!norm) return false;
+  const words = norm.split(' ').filter(Boolean);
+
+  if (words.length >= 6) return true;
+  if (/[?¿]/.test(raw) && words.length >= 3) return true;
+  if (/\d/.test(raw) && words.length >= 3) return true;
+  if (words.length >= 4 && COMPLEX_INQUIRY_SIGNAL_REGEX.test(norm)) return true;
+  return false;
+}
+
+/**
+ * Enrutador inteligente de nodos de flujo vs Agente IA / Asesor Humano.
+ * Evita que palabras clave como "hola" o "hi" en mensajes largos secuestren la conversación
+ * y evita reenviar la tarjeta de bienvenida repetidamente en chats activos.
+ */
+function resolveSmartFlowNode({
+  rawText,
+  nodes = [],
+  welcomeNode = null,
+  welcomeTriggerMode = 'keywords',
+  hasRecentBotReply = false,
+  hasVeryRecentBotReply = false,
+  aiEnabled = false,
+}) {
+  const safeNodes = Array.isArray(nodes) ? nodes : [];
+  const normText = normalizeKeywordText(rawText);
+  const words = normText ? normText.split(' ').filter(Boolean) : [];
+  const isComplex = isComplexNaturalInquiry(rawText);
+  const isBareGreeting = isBareGreetingOrMenuCommand(rawText);
+  const isExplicitMenuReset = EXPLICIT_MENU_RESET_REGEX.test(normText);
+
+  const nonWelcomeNodes = safeNodes.filter((n) => !welcomeNode || n.id !== welcomeNode.id);
+  const handoffNodes = nonWelcomeNodes.filter((n) => n.type === 'handoff');
+
+  // 1. Solicitud explícita de asesor humano (siempre prioridad en mensajes directos o sin IA)
+  if (normText && handoffNodes.length > 0) {
+    const matchedHandoff = handoffNodes.find(
+      (n) =>
+        Array.isArray(n.triggerKeywords) &&
+        n.triggerKeywords.some((kw) => matchesKeywordWholeWord(rawText, kw))
+    );
+    if (matchedHandoff && (!aiEnabled || words.length <= 7)) {
+      return {
+        targetNode: matchedHandoff,
+        useAiAgent: false,
+        autoHandoffForComplexInquiry: false,
+        reason: 'handoff_keyword',
+      };
+    }
+  }
+
+  // 2. Modo con Agente IA activo (fallbackWhenNoFlowMatch = true)
+  if (aiEnabled) {
+    // Toda consulta natural/específica va directo a la IA (nunca secuestrada por Bienvenida ni keywords genéricas)
+    if (isComplex) {
+      return {
+        targetNode: null,
+        useAiAgent: true,
+        autoHandoffForComplexInquiry: false,
+        reason: 'complex_inquiry_to_ai',
+      };
+    }
+
+    // Comandos cortos de nodos específicos (ej. "ver tienda", "mi pedido", "estado")
+    if (normText) {
+      const matchedSpecific = nonWelcomeNodes.find(
+        (n) =>
+          Array.isArray(n.triggerKeywords) &&
+          n.triggerKeywords.some((kw) => matchesKeywordWholeWord(rawText, kw))
+      );
+      if (matchedSpecific) {
+        return {
+          targetNode: matchedSpecific,
+          useAiAgent: false,
+          autoHandoffForComplexInquiry: false,
+          reason: 'specific_node_keyword',
+        };
+      }
+    }
+
+    // Nodo de bienvenida solo si es un comando explícito de menú o un saludo puro sin respuesta muy reciente
+    if (welcomeNode) {
+      const welcomeKwMatched =
+        normText &&
+        Array.isArray(welcomeNode.triggerKeywords) &&
+        welcomeNode.triggerKeywords.some((kw) => matchesKeywordWholeWord(rawText, kw));
+
+      if (isExplicitMenuReset) {
+        return {
+          targetNode: welcomeNode,
+          useAiAgent: false,
+          autoHandoffForComplexInquiry: false,
+          reason: 'explicit_menu_reset',
+        };
+      }
+      if ((welcomeKwMatched || (welcomeTriggerMode === 'first_message' && !hasRecentBotReply)) && isBareGreeting) {
+        if (!hasVeryRecentBotReply) {
+          return {
+            targetNode: welcomeNode,
+            useAiAgent: false,
+            autoHandoffForComplexInquiry: false,
+            reason: 'bare_greeting_welcome',
+          };
+        }
+        // Si ya hubo respuesta reciente del bot y el cliente vuelve a decir "hola", dejar que la IA responda natural
+        return {
+          targetNode: null,
+          useAiAgent: true,
+          autoHandoffForComplexInquiry: false,
+          reason: 'recent_chat_greeting_to_ai',
+        };
+      }
+    }
+
+    return {
+      targetNode: null,
+      useAiAgent: true,
+      autoHandoffForComplexInquiry: false,
+      reason: 'ai_default_fallback',
+    };
+  }
+
+  // 3. Modo solo flujos (sin Agente IA)
+  if (isComplex && hasRecentBotReply) {
+    // El cliente ya interactuó con el bot y ahora hace una consulta específica:
+    // NO repetir la tarjeta de bienvenida; derivar limpiamente a un asesor humano.
+    return {
+      targetNode: null,
+      useAiAgent: false,
+      autoHandoffForComplexInquiry: true,
+      reason: 'complex_inquiry_no_ai_handoff',
+    };
+  }
+
+  // Evaluar nodos específicos primero (por palabra completa), luego bienvenida
+  if (normText) {
+    const matchedSpecific = nonWelcomeNodes.find(
+      (n) =>
+        Array.isArray(n.triggerKeywords) &&
+        n.triggerKeywords.some((kw) => matchesKeywordWholeWord(rawText, kw))
+    );
+    if (matchedSpecific && !isComplex) {
+      return {
+        targetNode: matchedSpecific,
+        useAiAgent: false,
+        autoHandoffForComplexInquiry: false,
+        reason: 'specific_node_keyword',
+      };
+    }
+
+    if (
+      welcomeNode &&
+      !isComplex &&
+      Array.isArray(welcomeNode.triggerKeywords) &&
+      welcomeNode.triggerKeywords.some((kw) => matchesKeywordWholeWord(rawText, kw))
+    ) {
+      return {
+        targetNode: welcomeNode,
+        useAiAgent: false,
+        autoHandoffForComplexInquiry: false,
+        reason: 'welcome_keyword',
+      };
+    }
+  }
+
+  if (welcomeNode) {
+    if (welcomeTriggerMode === 'first_message' && !hasRecentBotReply) {
+      return {
+        targetNode: welcomeNode,
+        useAiAgent: false,
+        autoHandoffForComplexInquiry: false,
+        reason: 'first_message_welcome',
+      };
+    }
+    if (welcomeTriggerMode === 'any_message' && !isComplex) {
+      return {
+        targetNode: welcomeNode,
+        useAiAgent: false,
+        autoHandoffForComplexInquiry: false,
+        reason: 'any_message_welcome',
+      };
+    }
+  }
+
+  return {
+    targetNode: null,
+    useAiAgent: false,
+    autoHandoffForComplexInquiry: isComplex,
+    reason: isComplex ? 'complex_inquiry_no_ai_handoff' : 'no_flow_match',
+  };
+}
+
 module.exports = {
   NO_REPLY_TOKEN_REGEX,
   normalizeForComparison,
+  normalizeKeywordText,
+  matchesKeywordWholeWord,
+  isBareGreetingOrMenuCommand,
+  isComplexNaturalInquiry,
+  resolveSmartFlowNode,
   computeReplySimilarity,
   isParaphrasedDuplicateReply,
   isModelNoReply,

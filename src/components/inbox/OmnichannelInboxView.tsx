@@ -143,8 +143,10 @@ import {
   saveInboxTags,
   saveWhatsAppConfig,
   saveWhatsAppConversations,
+  markOctuviaConversationRead,
   sendAgentWhatsAppReply,
   sendOctuviaMessageReaction,
+  sendOctuviaTypingIndicator,
   sendMetaTemplateReply,
   syncWhatsAppConfigToServer,
   buildWhatsAppEndpoint,
@@ -396,6 +398,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const lastTypingSentRef = useRef<Record<string, number>>({});
+  const lastReadSentRef = useRef<Record<string, string>>({});
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -1373,7 +1377,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       })
     );
 
-    if (activeConversation.channel === 'whatsapp' && msgId.startsWith('msg_')) {
+    if (msgId.startsWith('msg_')) {
       void sendOctuviaMessageReaction({
         config,
         branchId: activeConversation.branchId || activeTenant.id,
@@ -1923,10 +1927,68 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     setInChatSearchOpen(false);
     setInChatSearchQuery('');
     setMobilePane('chat');
+    const targetConv = conversations.find((c) => c.id === convId);
     updateConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
     );
+    if (targetConv && ((targetConv.unreadCount || 0) > 0 || targetConv.lastCustomerMessageAt)) {
+      const readStamp = targetConv.lastCustomerMessageAt || targetConv.lastMessageAt || 'open';
+      if (lastReadSentRef.current[convId] !== readStamp) {
+        lastReadSentRef.current[convId] = readStamp;
+        void markOctuviaConversationRead({
+          config,
+          branchId: targetConv.branchId || activeTenant.id,
+          conversationId: targetConv.id,
+          octuviaConversationId: targetConv.octuviaConversationId,
+          toPhone: targetConv.customerPhone,
+          channel: targetConv.channel,
+        });
+      }
+    }
   };
+
+  // Enviar "visto" (doble check azul) automáticamente cuando llega un mensaje nuevo en el chat abierto
+  useEffect(() => {
+    if (!activeConversation) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if ((activeConversation.unreadCount || 0) <= 0) return;
+    const stamp = activeConversation.lastCustomerMessageAt || activeConversation.lastMessageAt || '';
+    if (!stamp || lastReadSentRef.current[activeConversation.id] === stamp) return;
+    lastReadSentRef.current[activeConversation.id] = stamp;
+    updateConversations((prev) =>
+      prev.map((c) => (c.id === activeConversation.id ? { ...c, unreadCount: 0 } : c))
+    );
+    void markOctuviaConversationRead({
+      config,
+      branchId: activeConversation.branchId || activeTenant.id,
+      conversationId: activeConversation.id,
+      octuviaConversationId: activeConversation.octuviaConversationId,
+      toPhone: activeConversation.customerPhone,
+      channel: activeConversation.channel,
+    });
+  }, [
+    activeConversation?.id,
+    activeConversation?.unreadCount,
+    activeConversation?.lastCustomerMessageAt,
+  ]);
+
+  // Enviar indicador «escribiendo...» (typing_on) a Octuvia mientras el asesor redacta (máx. 1 vez cada 18s)
+  useEffect(() => {
+    if (!activeConversation) return;
+    if (!chatInput.trim()) return;
+    const now = Date.now();
+    const prevSent = lastTypingSentRef.current[activeConversation.id] || 0;
+    if (now - prevSent < 18000) return;
+    lastTypingSentRef.current[activeConversation.id] = now;
+    void sendOctuviaTypingIndicator({
+      config,
+      branchId: activeConversation.branchId || activeTenant.id,
+      conversationId: activeConversation.id,
+      octuviaConversationId: activeConversation.octuviaConversationId,
+      toPhone: activeConversation.customerPhone,
+      channel: activeConversation.channel,
+    });
+  }, [chatInput, activeConversation?.id]);
 
   const handleAttachFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
