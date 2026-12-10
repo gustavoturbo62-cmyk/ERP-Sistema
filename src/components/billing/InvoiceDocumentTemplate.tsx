@@ -65,6 +65,64 @@ interface InvoiceDocumentTemplateProps {
   compact?: boolean;
 }
 
+function renderInlineFormattedText(line: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+  while ((match = regex.exec(line)) !== null) {
+    if (match.index > lastIdx) {
+      nodes.push(line.slice(lastIdx, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      nodes.push(
+        <strong key={`b-${keyIdx++}`} className="font-black text-zinc-950">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(
+        <em key={`i-${keyIdx++}`} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    }
+    lastIdx = match.index + token.length;
+  }
+  if (lastIdx < line.length) {
+    nodes.push(line.slice(lastIdx));
+  }
+  return nodes;
+}
+
+function renderFormattedDescription(raw: string): React.ReactNode {
+  const text = String(raw || '').trim();
+  if (!text) return 'Sin descripción';
+  const lines = text.split(/\r?\n/);
+  return (
+    <div className="space-y-0.5 break-words [overflow-wrap:anywhere]">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} className="h-1" />;
+        const isBullet = trimmed.startsWith('• ') || trimmed.startsWith('- ');
+        const content = isBullet ? trimmed.slice(2) : line;
+        return isBullet ? (
+          <div key={idx} className="flex items-start gap-1.5 font-normal text-[11px] text-zinc-700 leading-snug">
+            <span className="text-zinc-400 select-none shrink-0">•</span>
+            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{renderInlineFormattedText(content)}</span>
+          </div>
+        ) : (
+          <div key={idx} className="leading-snug break-words [overflow-wrap:anywhere]">
+            {renderInlineFormattedText(content)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = ({
   invoice,
   items,
@@ -319,29 +377,33 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
       {/* Tabla de ítems */}
       <div className={pad}>
         <div className="rounded-2xl border border-zinc-200/80 overflow-hidden">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full table-fixed text-left border-collapse">
             <thead>
               <tr className="bg-zinc-50 border-b border-zinc-200/80 text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">
-                <th className="py-2.5 pl-3.5 pr-2 w-12 text-center">Cant.</th>
+                <th className="py-2.5 pl-3 pr-1.5 w-11 sm:w-12 text-center">Cant.</th>
                 <th className="py-2.5 px-2">Descripción</th>
-                <th className="py-2.5 px-2 text-right">P. Unit.</th>
-                <th className="py-2.5 pl-2 pr-3.5 text-right">Importe</th>
+                <th className="py-2.5 px-2 w-[74px] sm:w-24 text-right">P. Unit.</th>
+                <th className="py-2.5 pl-2 pr-3 w-[78px] sm:w-24 text-right">Importe</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 text-xs">
               {displayItems.map((it, idx) => (
                 <tr key={idx} className="hover:bg-zinc-50/50">
-                  <td className="py-2.5 pl-3.5 pr-2 text-center font-mono font-bold text-zinc-700 align-top">
+                  <td className="py-2.5 pl-3 pr-1.5 text-center font-mono font-bold text-zinc-700 align-top">
                     {it.quantity}
                   </td>
-                  <td className="py-2.5 px-2 text-zinc-900 font-semibold">
-                    <div>{it.name || 'Sin descripción'}</div>
-                    {it.notes && <div className="text-[10px] font-normal text-zinc-500 mt-0.5">{it.notes}</div>}
+                  <td className="py-2.5 px-2 text-zinc-900 font-semibold align-top min-w-0 break-words [overflow-wrap:anywhere]">
+                    {renderFormattedDescription(it.name)}
+                    {it.notes && (
+                      <div className="text-[10px] font-normal text-zinc-500 mt-0.5 break-words [overflow-wrap:anywhere]">
+                        {it.notes}
+                      </div>
+                    )}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono text-zinc-600 whitespace-nowrap align-top">
+                  <td className="py-2.5 px-2 text-right font-mono text-[11px] sm:text-xs text-zinc-600 whitespace-nowrap align-top">
                     S/ {Number(it.unitPrice || 0).toFixed(2)}
                   </td>
-                  <td className="py-2.5 pl-2 pr-3.5 text-right font-mono font-bold text-zinc-950 whitespace-nowrap align-top">
+                  <td className="py-2.5 pl-2 pr-3 text-right font-mono text-[11px] sm:text-xs font-bold text-zinc-950 whitespace-nowrap align-top">
                     S/ {Number(it.total || 0).toFixed(2)}
                   </td>
                 </tr>

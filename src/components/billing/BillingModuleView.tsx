@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileCheck2,
   Search,
@@ -103,6 +103,41 @@ export const BillingModuleView: React.FC = () => {
   const [lastEmittedInvoice, setLastEmittedInvoice] = useState<SunatInvoiceRecord | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isEmitting, setIsEmitting] = useState(false);
+  const itemTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+
+  const applyItemDescriptionFormat = (rowId: string, format: 'bold' | 'italic' | 'bullet' | 'upper') => {
+    const el = itemTextareaRefs.current[rowId];
+    setManualItems((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const val = r.description || '';
+        const start = el ? el.selectionStart ?? val.length : val.length;
+        const end = el ? el.selectionEnd ?? val.length : val.length;
+        const selected = val.slice(start, end);
+
+        let next = val;
+        if (format === 'bold') {
+          const inner = selected || 'texto en negrita';
+          next = `${val.slice(0, start)}**${inner}**${val.slice(end)}`;
+        } else if (format === 'italic') {
+          const inner = selected || 'texto en cursiva';
+          next = `${val.slice(0, start)}*${inner}*${val.slice(end)}`;
+        } else if (format === 'bullet') {
+          const prefix = start > 0 && val[start - 1] !== '\n' ? '\n• ' : '• ';
+          next = `${val.slice(0, start)}${prefix}${selected}${val.slice(end)}`;
+        } else if (format === 'upper') {
+          if (selected) {
+            const toggled = selected === selected.toUpperCase() ? selected.toLowerCase() : selected.toUpperCase();
+            next = `${val.slice(0, start)}${toggled}${val.slice(end)}`;
+          } else {
+            next = val === val.toUpperCase() ? val.toLowerCase() : val.toUpperCase();
+          }
+        }
+        return { ...r, description: next };
+      })
+    );
+    window.setTimeout(() => el?.focus(), 0);
+  };
 
   const manualGrossNum = useMemo(() => {
     return manualItems.reduce((acc, row) => {
@@ -1895,19 +1930,56 @@ export const BillingModuleView: React.FC = () => {
                       return (
                         <div
                           key={row.id}
-                          className="grid grid-cols-12 gap-2 items-center bg-white dark:bg-zinc-950 p-2.5 rounded-xl border border-erp-border"
+                          className="grid grid-cols-12 gap-2 items-start bg-white dark:bg-zinc-950 p-2.5 rounded-xl border border-erp-border"
                         >
-                          <div className="col-span-12 sm:col-span-5">
-                            <input
-                              type="text"
+                          <div className="col-span-12 sm:col-span-5 space-y-1">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Negrita (**texto**)"
+                                onClick={() => applyItemDescriptionFormat(row.id, 'bold')}
+                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-black text-zinc-700 dark:text-zinc-200 hover:border-red-500"
+                              >
+                                B
+                              </button>
+                              <button
+                                type="button"
+                                title="Cursiva (*texto*)"
+                                onClick={() => applyItemDescriptionFormat(row.id, 'italic')}
+                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] italic font-serif font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
+                              >
+                                I
+                              </button>
+                              <button
+                                type="button"
+                                title="Agregar viñeta"
+                                onClick={() => applyItemDescriptionFormat(row.id, 'bullet')}
+                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
+                              >
+                                • Lista
+                              </button>
+                              <button
+                                type="button"
+                                title="Alternar MAYÚSCULAS / minúsculas"
+                                onClick={() => applyItemDescriptionFormat(row.id, 'upper')}
+                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
+                              >
+                                Aa
+                              </button>
+                            </div>
+                            <textarea
+                              ref={(el) => {
+                                itemTextareaRefs.current[row.id] = el;
+                              }}
+                              rows={2}
                               value={row.description}
                               onChange={(e) =>
                                 setManualItems((prev) =>
                                   prev.map((r) => (r.id === row.id ? { ...r, description: e.target.value } : r))
                                 )
                               }
-                              placeholder="Descripción del producto o servicio"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-medium text-zinc-900 dark:text-white"
+                              placeholder="Descripción del producto o servicio (Enter para nueva línea)"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-medium text-zinc-900 dark:text-white resize-y min-h-[54px] leading-snug"
                             />
                           </div>
                           <div className="col-span-5 sm:col-span-3 flex items-center justify-center gap-1">
