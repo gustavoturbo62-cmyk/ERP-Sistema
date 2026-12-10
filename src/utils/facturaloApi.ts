@@ -298,26 +298,35 @@ function extractAddressFromFacturaloPayload(data: any): string {
     }
   }
   if (!rawDir) {
-    const numClean = isUseful(src.numero);
+    const tipoVia = isUseful(src.tipo_via);
+    const nombreVia = isUseful(src.nombre_via || src.via_nombre || src.via);
+    const numRaw = isUseful(src.numero_via || src.numero);
+    // En /consulta/dni/{dni} el campo `numero` es el propio DNI (8 dígitos) o RUC (11 dígitos), NO un número de calle.
+    const isDocNumber = /^\d{8}$|^\d{11}$/.test(numRaw);
+    const numClean = !isDocNumber && (tipoVia || nombreVia) ? numRaw : '';
     const mzClean = isUseful(src.manzana);
     const ltClean = isUseful(src.lote);
     const intClean = isUseful(src.interior);
     const kmClean = isUseful(src.kilometro);
-    const via = [
-      src.tipo_via,
-      src.nombre_via || src.via_nombre || src.via,
-      numClean ? `Nro. ${numClean}` : '',
-      mzClean ? `Mz. ${mzClean}` : '',
-      ltClean ? `Lt. ${ltClean}` : '',
-      intClean ? `Int. ${intClean}` : '',
-      kmClean ? `Km. ${kmClean}` : '',
-      src.zona_tipo,
-      src.zona_codigo || src.zona,
-    ]
-      .map(isUseful)
-      .filter(Boolean)
-      .join(' ');
-    if (via) rawDir = via;
+    const zonaTipo = isUseful(src.zona_tipo);
+    const zonaCodigo = isUseful(src.zona_codigo || src.zona);
+
+    if (tipoVia || nombreVia || mzClean || ltClean || zonaTipo || zonaCodigo) {
+      const via = [
+        tipoVia,
+        nombreVia,
+        numClean ? `Nro. ${numClean}` : '',
+        mzClean ? `Mz. ${mzClean}` : '',
+        ltClean ? `Lt. ${ltClean}` : '',
+        intClean ? `Int. ${intClean}` : '',
+        kmClean ? `Km. ${kmClean}` : '',
+        zonaTipo,
+        zonaCodigo,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (via) rawDir = via;
+    }
   }
   const locParts = [
     src.distrito || src.distrito_nombre,
