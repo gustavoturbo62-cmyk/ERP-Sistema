@@ -1,6 +1,7 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   X,
+  Search,
   ShoppingBag,
   Plus,
   Minus,
@@ -176,6 +177,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isCategoryLoading, setIsCategoryLoading] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   const categoryTimerRef = useRef<number | null>(null);
   const categoryBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -664,6 +666,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const filteredProducts = useMemo(() => {
     const matches = visibleProducts.filter((p) => {
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
+      const q = searchTerm.trim().toLowerCase();
+      if (q && !`${p.name || ''} ${p.description || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
     // Priorizar productos con badge destacado arriba del pliegue cuando se muestra "Todos"
@@ -675,7 +679,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       });
     }
     return matches;
-  }, [visibleProducts, selectedCategory]);
+  }, [visibleProducts, selectedCategory, searchTerm]);
 
   const getProductDisplayPrice = (product: Product): { price: number; isFrom: boolean; compareAt?: number } => {
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
@@ -1343,46 +1347,64 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   return (
     <div className="min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] antialiased">
-      {/* Sticky Modern Category Slider Header (Sin logo ni buscador) */}
+      {/* Cabecera moderna: logo + buscador instantáneo (AJAX) + slider de categorías circulares */}
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
-        <div className="max-w-lg mx-auto pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5">
+        <div className="max-w-lg mx-auto pt-[max(0.65rem,env(safe-area-inset-top))] pb-3">
+          <div className="flex justify-center px-4 pb-2.5">
+            {brandLogoUrl ? (
+              <img
+                src={brandLogoUrl}
+                alt={companyInfo?.commercialName || customization.appName || 'Logo'}
+                className="h-10 max-w-[180px] object-contain"
+              />
+            ) : (
+              <span className="text-base font-black tracking-tight" style={{ color: primaryColor }}>
+                {companyInfo?.commercialName || customization.appName || 'Carta'}
+              </span>
+            )}
+          </div>
+
+          <div className="px-3.5 pb-3">
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+              <input
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar pizzas, bebidas, combos..."
+                aria-label="Buscar en la carta"
+                className="w-full h-11 pl-10 pr-10 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-[0_4px_14px_-8px_rgba(0,0,0,0.18)] text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0"
+                style={{ ['--tw-ring-color' as string]: `${primaryColor}55` }}
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 flex items-center justify-center active:scale-90 transition-transform"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div
             role="tablist"
             aria-label="Categorías de la carta"
             style={{ touchAction: 'pan-x' }}
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth px-3.5 py-0.5"
+            className="flex items-start gap-3.5 overflow-x-auto no-scrollbar snap-x scroll-smooth px-3.5 py-0.5"
           >
-            <button
-              ref={(el) => {
-                categoryBtnRefs.current['all'] = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={selectedCategory === 'all'}
-              onClick={() => handleSelectCategory('all')}
-              style={{
-                touchAction: 'manipulation',
-                ...(selectedCategory === 'all' ? { backgroundColor: primaryColor } : {}),
-              }}
-              className={`snap-start h-10 px-4 rounded-2xl text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-2 active:scale-[0.96] transition-all duration-200 select-none ${
-                selectedCategory === 'all'
-                  ? 'text-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]'
-                  : 'bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
-              }`}
-            >
-              <span>Todos</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
-                  selectedCategory === 'all'
-                    ? 'bg-white/22 text-white'
-                    : 'bg-zinc-200/85 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                }`}
-              >
-                {visibleProducts.length}
-              </span>
-            </button>
-            {activeCategories.map((cat) => {
-              const count = visibleProducts.filter((p) => p.category === cat.id).length;
+            {[
+              { id: 'all', name: 'Todos', image: '' },
+              ...activeCategories.map((c) => ({
+                id: c.id,
+                name: c.name,
+                image: visibleProducts.find((p) => p.category === c.id && p.imageUrl)?.imageUrl || '',
+              })),
+            ].map((cat) => {
               const isActive = selectedCategory === cat.id;
               return (
                 <button
@@ -1394,25 +1416,31 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => handleSelectCategory(cat.id)}
-                  style={{
-                    touchAction: 'manipulation',
-                    ...(isActive ? { backgroundColor: primaryColor } : {}),
-                  }}
-                  className={`snap-start h-10 px-4 rounded-2xl text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-2 active:scale-[0.96] transition-all duration-200 select-none ${
-                    isActive
-                      ? 'text-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]'
-                      : 'bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
-                  }`}
+                  style={{ touchAction: 'manipulation' }}
+                  className="snap-start shrink-0 w-[66px] flex flex-col items-center gap-1.5 active:scale-95 transition-transform select-none"
                 >
-                  <span>{cat.name}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
-                      isActive
-                        ? 'bg-white/22 text-white'
-                        : 'bg-zinc-200/85 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                    }`}
+                    className="w-14 h-14 rounded-full overflow-hidden bg-white dark:bg-zinc-900 flex items-center justify-center shadow-[0_4px_12px_-4px_rgba(0,0,0,0.25)] border-2 transition-all duration-200"
+                    style={{
+                      borderColor: isActive ? primaryColor : 'transparent',
+                      boxShadow: isActive ? `0 0 0 3px ${primaryColor}22` : undefined,
+                    }}
                   >
-                    {count}
+                    {cat.image ? (
+                      <img src={cat.image} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-lg font-black" style={{ color: primaryColor }}>
+                        {cat.id === 'all' ? '🍽️' : cat.name.charAt(0)}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-[11px] leading-tight text-center w-full truncate ${
+                      isActive ? 'font-black' : 'font-semibold text-zinc-600 dark:text-zinc-400'
+                    }`}
+                    style={isActive ? { color: primaryColor } : undefined}
+                  >
+                    {cat.name}
                   </span>
                 </button>
               );
@@ -2733,3 +2761,4 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     </div>
   );
 };
+

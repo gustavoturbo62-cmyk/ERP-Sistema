@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+﻿import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Tenant, CompanyInfo, TenantCustomization } from '../../types/settings';
 import { OrderItem, PaymentMethod } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -1815,7 +1815,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               {/* Cart Items List */}
               <div className="space-y-3 max-h-64 overflow-y-auto custom-scrollbar pr-1 mb-4">
                 {cartItems.map(item => (
-                  <div key={item.itemId} className="flex items-center gap-3 text-xs">
+                  <div key={item.itemId} className="flex items-start gap-3 text-xs">
                     {item.productImage ? (
                       <img
                         src={item.productImage}
@@ -1837,6 +1837,43 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       <span className="text-[11px] text-zinc-500 dark:text-neutral-400 block">
                         Cant: {item.quantity} · {item.size?.name || 'Estándar'}
                       </span>
+                      {item.halfAndHalf && (
+                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 block mt-0.5">
+                          🍕 1/2 {item.halfAndHalf.firstHalfName} + 1/2 {item.halfAndHalf.secondHalfName}
+                        </span>
+                      )}
+                      {item.subOptions && item.subOptions.length > 0 && (
+                        <div className="mt-1 space-y-0.5">
+                          {item.subOptions.map((s, idx) => (
+                            <div key={idx} className="text-[11px] leading-tight text-zinc-600 dark:text-neutral-300 break-words">
+                              <span className="font-semibold text-zinc-500 dark:text-neutral-400">• {s.groupName}:</span>{' '}
+                              <span className="font-medium text-zinc-900 dark:text-neutral-100">{s.choiceName}</span>
+                              {s.priceDelta > 0 && (
+                                <span className="ml-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                  (+S/ {s.priceDelta.toFixed(2)})
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {item.extras && item.extras.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {item.extras.map((e, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold border bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300"
+                            >
+                              ✨ {e.name}
+                              {e.quantity > 1 && <span>x{e.quantity}</span>}
+                              {e.price > 0 && <span className="opacity-75">(+S/ {(e.price * e.quantity).toFixed(2)})</span>}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {item.notes && (
+                        <div className="mt-1 text-[11px] italic text-zinc-500 dark:text-neutral-400 break-words">📝 {item.notes}</div>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210182124",
-  "builtAt": "2026-12-10T18:21:24.604Z",
-  "commitSha": "cde543e6",
-  "message": "fix(carta): respetar opciones Preseleccionado e Incluido en grupos mixtos con contadores multiples (release 20261210181756)",
+  "buildId": "20261210192826",
+  "builtAt": "2026-12-10T19:28:26.470Z",
+  "commitSha": "fc496e16",
+  "message": "fix(whatsapp): deduplicacion en 3 capas (cliente, Node y PHP) para evitar doble envio de estados de pedido (release 20261210182124)",
   "totalFiles": 156,
-  "manifestSha256": "4688836ca4b8a52d5e497a8306058e89097ee577920e5eb95d5780ffd570a6f9"
+  "manifestSha256": "0465f455582c6540dbd1abe7a64afbd0b145588db5ebd371847f3bdab38c2efc"
 }
