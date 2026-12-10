@@ -367,39 +367,51 @@ export const BillingModuleView: React.FC = () => {
       return Boolean(cleanPhone9 && p9 && p9 === cleanPhone9);
     };
 
-    const prevInv = invoices.find(
-      (i) =>
-        (cleanDoc && String(i.customerDocument || '').replace(/\D/g, '') === cleanDoc) ||
-        matchesPhone(i.customerPhone) ||
-        (fullNameHint && namesRoughlyMatch(i.customerName, fullNameHint))
-    );
+    type ClientCandidate = {
+      priority: number; // 1 = exact doc, 2 = exact phone, 3 = fuzzy name
+      name: string;
+      address: string;
+      phone: string;
+    };
 
-    const prevOrder = orders.find(
-      (o) =>
-        Boolean(String(o.invoiceFiscalAddress || o.deliveryAddress || '').trim()) &&
-        ((cleanDoc && String(o.invoiceDocument || '').replace(/\D/g, '') === cleanDoc) ||
-          matchesPhone(o.customerPhone) ||
-          (fullNameHint && namesRoughlyMatch(o.customerName, fullNameHint)))
-    );
+    const candidates: ClientCandidate[] = [];
+    const pushIfMatched = (
+      docRaw: unknown,
+      phoneRaw: unknown,
+      nameRaw: unknown,
+      addrRaw: unknown
+    ) => {
+      const d = String(docRaw || '').replace(/\D/g, '');
+      const p = String(phoneRaw || '').replace(/\D/g, '');
+      const n = String(nameRaw || '').trim();
+      const a = String(addrRaw || '').trim();
+      let priority = 0;
+      if (cleanDoc && d && d === cleanDoc) priority = 1;
+      else if (matchesPhone(p)) priority = 2;
+      else if (fullNameHint && namesRoughlyMatch(n, fullNameHint)) priority = 3;
+      if (priority > 0) {
+        candidates.push({ priority, name: n, address: a, phone: p });
+      }
+    };
 
-    let crmAddr = '';
-    let crmPhone = '';
-    let crmName = '';
+    // 1. Facturas / Boletas previas
+    for (const i of invoices) {
+      pushIfMatched(i.customerDocument, i.customerPhone, i.customerName, i.customerAddress);
+    }
+
+    // 2. CRM Clientes
     try {
       const rawCrm = localStorage.getItem('kh_customers_crm_v1');
       if (rawCrm) {
         const list = JSON.parse(rawCrm);
         if (Array.isArray(list)) {
-          const found = list.find(
-            (c: Record<string, unknown>) =>
-              (cleanDoc && String(c?.dni || c?.document || c?.ruc || '').replace(/\D/g, '') === cleanDoc) ||
-              matchesPhone(String(c?.phone || c?.whatsapp || '')) ||
-              (fullNameHint && namesRoughlyMatch(String(c?.name || c?.fullName || ''), fullNameHint))
-          );
-          if (found) {
-            crmName = String(found.name || found.fullName || '').trim();
-            crmAddr = String(found.address || found.fiscalAddress || '').trim();
-            crmPhone = String(found.phone || found.whatsapp || '').replace(/\D/g, '');
+          for (const c of list as Array<Record<string, unknown>>) {
+            pushIfMatched(
+              c?.dni || c?.document || c?.ruc,
+              c?.phone || c?.whatsapp,
+              c?.name || c?.fullName,
+              c?.address || c?.fiscalAddress
+            );
           }
         }
       }
@@ -407,26 +419,21 @@ export const BillingModuleView: React.FC = () => {
       // noop
     }
 
-    let storeAccAddr = '';
-    let storeAccPhone = '';
-    let storeAccName = '';
+    // 3. Cuentas de Tienda Virtual
     try {
       const rawAccs = localStorage.getItem('kh_store_customer_accounts_v1');
       if (rawAccs) {
         const accList = JSON.parse(rawAccs);
         if (Array.isArray(accList)) {
-          const acc = accList.find(
-            (a: Record<string, unknown>) =>
-              (cleanDoc && String(a?.dni || a?.document || '').replace(/\D/g, '') === cleanDoc) ||
-              matchesPhone(String(a?.phone || a?.whatsapp || '')) ||
-              (fullNameHint && namesRoughlyMatch(String(a?.name || a?.fullName || ''), fullNameHint))
-          );
-          if (acc) {
-            storeAccName = String(acc.name || acc.fullName || '').trim();
-            storeAccPhone = String(acc.phone || acc.whatsapp || '').replace(/\D/g, '');
+          for (const acc of accList as Array<Record<string, unknown>>) {
             const savedAddrs = Array.isArray(acc.addresses) ? acc.addresses : [];
             const firstAddr = savedAddrs.find((x: Record<string, unknown>) => String(x?.address || '').trim());
-            storeAccAddr = String(firstAddr?.address || acc.address || '').trim();
+            pushIfMatched(
+              acc?.dni || acc?.document,
+              acc?.phone || acc?.whatsapp,
+              acc?.name || acc?.fullName,
+              firstAddr?.address || acc?.address
+            );
           }
         }
       }
@@ -434,25 +441,33 @@ export const BillingModuleView: React.FC = () => {
       // noop
     }
 
-    const inboxMatch = inboxContacts.find(
-      (c) =>
-        matchesPhone(c.customerPhone) ||
-        (fullNameHint && namesRoughlyMatch(c.customerName, fullNameHint))
-    );
-    const inboxAddr =
-      (inboxMatch && Array.isArray(inboxMatch.savedAddresses) && inboxMatch.savedAddresses[0]?.address) || '';
-    const inboxPhone = String(inboxMatch?.customerPhone || '').replace(/\D/g, '');
+    // 4. Pedidos recientes (delivery / fiscal)
+    for (const o of orders) {
+      pushIfMatched(
+        o.invoiceDocument || o.customerDni,
+        o.customerPhone,
+        o.invoiceBusinessName || o.customerName,
+        o.invoiceFiscalAddress || o.deliveryAddress
+      );
+    }
+
+    // 5. Bandeja WhatsApp
+    for (const c of inboxContacts) {
+      const addr = (Array.isArray(c.savedAddresses) && c.savedAddresses[0]?.address) || '';
+      pushIfMatched('', c.customerPhone, c.customerName, addr);
+    }
+
+    // Ordenar por prioridad exacta primero (documento exacto > teléfono exacto > nombre)
+    candidates.sort((a, b) => a.priority - b.priority);
+
+    const bestName = candidates.find((c) => c.name)?.name || '';
+    const bestAddress = candidates.find((c) => c.address)?.address || '';
+    const bestPhone = candidates.find((c) => c.phone.length >= 7)?.phone || '';
 
     return {
-      name: prevInv?.customerName || crmName || storeAccName || prevOrder?.customerName || '',
-      address:
-        String(prevInv?.customerAddress || '').trim() ||
-        crmAddr ||
-        storeAccAddr ||
-        String(prevOrder?.invoiceFiscalAddress || prevOrder?.deliveryAddress || '').trim() ||
-        String(inboxAddr || '').trim() ||
-        '',
-      phone: (prevInv?.customerPhone || crmPhone || storeAccPhone || prevOrder?.customerPhone || inboxPhone || '').replace(/\D/g, ''),
+      name: bestName,
+      address: bestAddress,
+      phone: bestPhone,
     };
   };
 
@@ -475,7 +490,7 @@ export const BillingModuleView: React.FC = () => {
           const resolvedDir = res.direccion || saved.address || savedByName.address;
           const resolvedPhone = saved.phone || savedByName.phone;
           setManualName(resolvedName);
-          setManualAddress(resolvedDir || '');
+          if (resolvedDir) setManualAddress(resolvedDir);
           if (!manualPhone && resolvedPhone) setManualPhone(resolvedPhone);
           setManualLookupBadge(`${res.estado || 'ACTIVO'} · ${res.condicion || 'HABIDO'}`);
           dispatchToast(
@@ -485,7 +500,7 @@ export const BillingModuleView: React.FC = () => {
           );
         } else if (saved.name) {
           setManualName(saved.name);
-          setManualAddress(saved.address || '');
+          if (saved.address) setManualAddress(saved.address);
           if (!manualPhone && saved.phone) setManualPhone(saved.phone);
           setManualLookupBadge('Historial local');
           dispatchToast('Cliente recuperado del historial', saved.name, 'info');
@@ -504,7 +519,7 @@ export const BillingModuleView: React.FC = () => {
           const resolvedDir = res.direccion || saved.address || savedByName.address;
           const resolvedPhone = saved.phone || savedByName.phone;
           setManualName(resolvedName);
-          setManualAddress(resolvedDir || '');
+          if (resolvedDir) setManualAddress(resolvedDir);
           if (!manualPhone && resolvedPhone) setManualPhone(resolvedPhone);
           setManualLookupBadge(res.source === 'facturalo' ? 'RENIEC verificado' : 'Padrón verificado');
           dispatchToast(
@@ -514,7 +529,7 @@ export const BillingModuleView: React.FC = () => {
           );
         } else if (saved.name) {
           setManualName(saved.name);
-          setManualAddress(saved.address || '');
+          if (saved.address) setManualAddress(saved.address);
           if (!manualPhone && saved.phone) setManualPhone(saved.phone);
           setManualLookupBadge('Historial local');
           dispatchToast('Cliente recuperado del historial', saved.name, 'info');

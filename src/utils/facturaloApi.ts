@@ -298,14 +298,19 @@ function extractAddressFromFacturaloPayload(data: any): string {
     }
   }
   if (!rawDir) {
+    const numClean = isUseful(src.numero);
+    const mzClean = isUseful(src.manzana);
+    const ltClean = isUseful(src.lote);
+    const intClean = isUseful(src.interior);
+    const kmClean = isUseful(src.kilometro);
     const via = [
       src.tipo_via,
       src.nombre_via || src.via_nombre || src.via,
-      src.numero ? `Nro. ${src.numero}` : '',
-      src.manzana ? `Mz. ${src.manzana}` : '',
-      src.lote ? `Lt. ${src.lote}` : '',
-      src.interior ? `Int. ${src.interior}` : '',
-      src.kilometro ? `Km. ${src.kilometro}` : '',
+      numClean ? `Nro. ${numClean}` : '',
+      mzClean ? `Mz. ${mzClean}` : '',
+      ltClean ? `Lt. ${ltClean}` : '',
+      intClean ? `Int. ${intClean}` : '',
+      kmClean ? `Km. ${kmClean}` : '',
       src.zona_tipo,
       src.zona_codigo || src.zona,
     ]
