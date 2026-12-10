@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210031934",
-  "builtAt": "2026-12-10T03:19:34.163Z",
-  "commitSha": "c424c473",
-  "message": "fix(billing): leer companyInfo y logo oficial en vista publica de comprobante SUNAT (release 20261210031821)",
+  "buildId": "20261210032145",
+  "builtAt": "2026-12-10T03:21:45.844Z",
+  "commitSha": "42f452da",
+  "message": "fix(billing): no confundir campo numero (DNI) con numero de calle para recuperar direccion RUC10 (release 20261210031934)",
   "totalFiles": 155,
-  "manifestSha256": "51916f546016c9c48b36294e38f0454b9482a8d12421f365fc084eb416541167"
+  "manifestSha256": "13d91b2e20aa40729a3b78ddfd5be6c42d8ca4150f1fae26127d8238e5410f7b"
 }

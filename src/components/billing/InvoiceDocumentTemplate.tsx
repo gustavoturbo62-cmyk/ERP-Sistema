@@ -182,18 +182,18 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
       {/* Franja superior de identidad del sistema */}
       <div className="h-2 w-full" style={{ backgroundColor: accent }} />
 
-      {/* Cabecera: Emisor + Tarjeta SUNAT estilo ERP */}
+      {/* Cabecera: Emisor (Logo Principal arriba + info abajo) + Tarjeta SUNAT estilo ERP */}
       <div className={`${pad} border-b border-zinc-100 flex flex-col sm:flex-row items-start justify-between gap-4`}>
-        <div className="flex items-start gap-3.5 min-w-0">
+        <div className="flex flex-col items-start gap-2.5 min-w-0 flex-1">
           {company.logoUrl ? (
             <img
               src={company.logoUrl}
               alt={company.commercialName || company.appName}
-              className={`${compact ? 'w-12 h-12' : 'w-14 h-14'} rounded-2xl object-contain border border-zinc-200/80 bg-zinc-50 p-1.5 shrink-0`}
+              className={`${compact ? 'h-10 max-w-[180px]' : 'h-12 sm:h-14 max-w-[240px]'} w-auto object-contain object-left shrink-0`}
             />
           ) : (
             <div
-              className={`${compact ? 'w-11 h-11 text-base' : 'w-14 h-14 text-lg'} rounded-2xl text-white font-black flex items-center justify-center shrink-0`}
+              className={`${compact ? 'w-11 h-11 text-base' : 'w-12 h-12 text-lg'} rounded-2xl text-white font-black flex items-center justify-center shrink-0`}
               style={{ backgroundColor: accent }}
             >
               {(company.commercialName || company.appName || 'PK').slice(0, 2).toUpperCase()}
