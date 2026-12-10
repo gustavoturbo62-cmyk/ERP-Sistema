@@ -27,6 +27,9 @@ import {
   Trash2,
   Printer,
   ChevronDown,
+  Bold,
+  Italic,
+  List,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -1932,55 +1935,64 @@ export const BillingModuleView: React.FC = () => {
                           key={row.id}
                           className="grid grid-cols-12 gap-2 items-start bg-white dark:bg-zinc-950 p-2.5 rounded-xl border border-erp-border"
                         >
-                          <div className="col-span-12 sm:col-span-5 space-y-1">
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                title="Negrita (**texto**)"
-                                onClick={() => applyItemDescriptionFormat(row.id, 'bold')}
-                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-black text-zinc-700 dark:text-zinc-200 hover:border-red-500"
-                              >
-                                B
-                              </button>
-                              <button
-                                type="button"
-                                title="Cursiva (*texto*)"
-                                onClick={() => applyItemDescriptionFormat(row.id, 'italic')}
-                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] italic font-serif font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
-                              >
-                                I
-                              </button>
-                              <button
-                                type="button"
-                                title="Agregar viñeta"
-                                onClick={() => applyItemDescriptionFormat(row.id, 'bullet')}
-                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
-                              >
-                                • Lista
-                              </button>
-                              <button
-                                type="button"
-                                title="Alternar MAYÚSCULAS / minúsculas"
-                                onClick={() => applyItemDescriptionFormat(row.id, 'upper')}
-                                className="px-1.5 py-0.5 rounded-md border border-erp-border bg-erp-subcard text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-red-500"
-                              >
-                                Aa
-                              </button>
+                          <div className="col-span-12 sm:col-span-5">
+                            <div className="rounded-xl bg-white dark:bg-zinc-950 border border-erp-border focus-within:border-zinc-400 dark:focus-within:border-zinc-600 focus-within:ring-2 focus-within:ring-zinc-900/5 dark:focus-within:ring-white/10 transition-all overflow-hidden">
+                              <div className="flex items-center justify-between px-2 py-1 bg-zinc-50/80 dark:bg-zinc-900/60 border-b border-erp-border/70">
+                                <div className="flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    title="Negrita (**texto**)"
+                                    onClick={() => applyItemDescriptionFormat(row.id, 'bold')}
+                                    className="p-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
+                                  >
+                                    <Bold className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Cursiva (*texto*)"
+                                    onClick={() => applyItemDescriptionFormat(row.id, 'italic')}
+                                    className="p-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
+                                  >
+                                    <Italic className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Agregar viñeta"
+                                    onClick={() => applyItemDescriptionFormat(row.id, 'bullet')}
+                                    className="p-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
+                                  >
+                                    <List className="w-3 h-3" />
+                                  </button>
+                                  <span className="w-px h-3 bg-erp-border mx-0.5" />
+                                  <button
+                                    type="button"
+                                    title="Alternar MAYÚSCULAS / minúsculas"
+                                    onClick={() => applyItemDescriptionFormat(row.id, 'upper')}
+                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
+                                  >
+                                    Aa
+                                  </button>
+                                </div>
+                                <span className="text-[9px] font-medium text-zinc-400 select-none">Enter = nueva línea</span>
+                              </div>
+                              <textarea
+                                ref={(el) => {
+                                  itemTextareaRefs.current[row.id] = el;
+                                }}
+                                rows={2}
+                                value={row.description}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  e.target.style.height = 'auto';
+                                  e.target.style.height = `${Math.min(140, Math.max(46, e.target.scrollHeight))}px`;
+                                  setManualItems((prev) =>
+                                    prev.map((r) => (r.id === row.id ? { ...r, description: nextVal } : r))
+                                  );
+                                }}
+                                placeholder="Descripción del producto o servicio…"
+                                className="w-full px-2.5 py-2 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-xs font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 resize-none leading-relaxed"
+                              />
                             </div>
-                            <textarea
-                              ref={(el) => {
-                                itemTextareaRefs.current[row.id] = el;
-                              }}
-                              rows={2}
-                              value={row.description}
-                              onChange={(e) =>
-                                setManualItems((prev) =>
-                                  prev.map((r) => (r.id === row.id ? { ...r, description: e.target.value } : r))
-                                )
-                              }
-                              placeholder="Descripción del producto o servicio (Enter para nueva línea)"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-erp-subcard border border-erp-border text-xs font-medium text-zinc-900 dark:text-white resize-y min-h-[54px] leading-snug"
-                            />
                           </div>
                           <div className="col-span-5 sm:col-span-3 flex items-center justify-center gap-1">
                             <button

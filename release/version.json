@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210032415",
-  "builtAt": "2026-12-10T03:24:15.856Z",
-  "commitSha": "80e91cb1",
-  "message": "style(billing): ubicar Logo Principal (Modo Claro) encima de la informacion de empresa en comprobante SUNAT (release 20261210032145)",
+  "buildId": "20261210032629",
+  "builtAt": "2026-12-10T03:26:29.555Z",
+  "commitSha": "6bebb350",
+  "message": "feat(billing): ajuste table-fixed para descripciones largas y barra de formato de texto (negrita, cursiva, lista, mayusculas) (release 20261210032415)",
   "totalFiles": 155,
-  "manifestSha256": "87148a10b0be4a09116eeba98f3e3b56cb9a2e3920a5e4cd432be8b70616a7e0"
+  "manifestSha256": "ebb4a645b8ad6947077530306eb64f36dd919afa10a5efe63ef9ac73bf1d4173"
 }
