@@ -981,10 +981,52 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
   };
 
+  const parsedCashTendered = useMemo(() => {
+    const cleaned = String(cashTendered || '').replace(',', '.').replace(/[^0-9.]/g, '');
+    const n = parseFloat(cleaned);
+    return Number.isFinite(n) ? n : 0;
+  }, [cashTendered]);
+
+  const checkoutValidation = useMemo(() => {
+    if (cart.length === 0) return { valid: false, reason: 'Agrega al menos un producto.' };
+    if (customerName.trim().length < 2) {
+      return { valid: false, reason: 'Ingresa tu nombre completo para confirmar.' };
+    }
+    const phoneDigits = customerPhoneInput.replace(/\D/g, '');
+    if (phoneDigits.length < 9) {
+      return { valid: false, reason: 'Ingresa tu número de WhatsApp (9 dígitos) para enviarte el detalle.' };
+    }
+    if (deliveryType === 'delivery' && !address.trim()) {
+      return { valid: false, reason: 'Ingresa tu dirección exacta de entrega.' };
+    }
+    if (selectedPayment === 'efectivo') {
+      if (!cashTendered.trim() || parsedCashTendered <= 0) {
+        return { valid: false, reason: 'Indica con cuánto pagas en efectivo (contra entrega) para confirmar.' };
+      }
+      if (parsedCashTendered < grandTotal) {
+        return {
+          valid: false,
+          reason: `El monto en efectivo debe ser al menos ${formatSoles(grandTotal)}.`,
+        };
+      }
+    }
+    return { valid: true, reason: '' };
+  }, [cart.length, customerName, customerPhoneInput, deliveryType, address, selectedPayment, cashTendered, parsedCashTendered, grandTotal]);
+
   const handlePayAndConfirm = async () => {
     if (cart.length === 0 || isPaying) return;
     setPaymentError(null);
     setInvalidField(null);
+
+    if (!checkoutValidation.valid) {
+      setPaymentError(checkoutValidation.reason);
+      if (deliveryType === 'delivery' && !address.trim()) {
+        setInvalidField('address');
+        addressInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => addressInputRef.current?.focus(), 180);
+      }
+      return;
+    }
 
     trackWebviewEvent({
       eventType: 'checkout_pay_clicked',
@@ -1735,7 +1777,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 {it.subOptions.map((so, idx) => (
                                   <div key={idx}>
                                     • {so.groupName.replace(/:+$/, '')}: {so.choiceName}
-                                    {so.quantity && so.quantity > 1 ? ` x${so.quantity}` : ''}
+                                    {so.quantity && so.quantity > 1 && !so.choiceName.includes(`x${so.quantity}`)
+                                      ? ` x${so.quantity}`
+                                      : ''}
                                   </div>
                                 ))}
                               </div>
@@ -1779,7 +1823,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </div>
                       )}
                       <div className="flex items-center justify-between text-sm font-black text-zinc-950 dark:text-white pt-1.5 border-t border-zinc-100 dark:border-zinc-800">
-                        <span>Total pagado</span>
+                        <span>{confirmedOrder.paymentStatus === 'pagado' ? 'Total pagado' : 'Total a pagar'}</span>
                         <span className="tabular-nums">{formatSoles(confirmedOrder.total)}</span>
                       </div>
                     </div>
@@ -2049,26 +2093,41 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="space-y-1">
                         <label className="text-[11px] font-semibold text-zinc-500 block">
-                          Nombre completo
+                          Nombre completo <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="text"
                           value={customerName}
-                          onChange={(e) => setCustomerName(e.target.value)}
+                          onChange={(e) => {
+                            setCustomerName(e.target.value);
+                            if (paymentError) setPaymentError(null);
+                          }}
                           placeholder="Tu nombre"
-                          className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
+                          className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                            customerName.trim().length < 2
+                              ? 'border-amber-400/80 dark:border-amber-500/60'
+                              : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
+                          }`}
                         />
                       </div>
                       <div className="space-y-1">
                         <label className="text-[11px] font-semibold text-zinc-500 block">
-                          Número de WhatsApp
+                          Número de WhatsApp <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="tel"
+                          inputMode="tel"
                           value={customerPhoneInput}
-                          onChange={(e) => setCustomerPhoneInput(e.target.value)}
+                          onChange={(e) => {
+                            setCustomerPhoneInput(e.target.value);
+                            if (paymentError) setPaymentError(null);
+                          }}
                           placeholder="Celular (9 dígitos)"
-                          className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
+                          className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                            customerPhoneInput.replace(/\D/g, '').length < 9
+                              ? 'border-amber-400/80 dark:border-amber-500/60'
+                              : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
+                          }`}
                         />
                       </div>
                     </div>
@@ -2473,13 +2532,73 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     )}
 
                     {selectedPayment === 'efectivo' && (
-                      <input
-                        type="text"
-                        value={cashTendered}
-                        onChange={(e) => setCashTendered(e.target.value)}
-                        placeholder="¿Con cuánto pagas? (ej. S/ 100 — opcional)"
-                        className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                      />
+                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-extrabold text-zinc-800 dark:text-zinc-200">
+                            ¿Con cuánto pagas? <span className="text-rose-500">*</span>
+                          </label>
+                          {parsedCashTendered >= grandTotal && parsedCashTendered > 0 && (
+                            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                              {parsedCashTendered === grandTotal
+                                ? 'Monto exacto'
+                                : `Vuelto: ${formatSoles(parsedCashTendered - grandTotal)}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCashTendered(grandTotal.toFixed(2));
+                              if (paymentError) setPaymentError(null);
+                            }}
+                            className={`h-8 px-3 rounded-full text-[11px] font-extrabold border transition active:scale-95 ${
+                              parsedCashTendered === grandTotal
+                                ? 'border-transparent text-white'
+                                : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                            }`}
+                            style={parsedCashTendered === grandTotal ? { backgroundColor: primaryColor } : undefined}
+                          >
+                            Exacto ({formatSoles(grandTotal)})
+                          </button>
+                          {[20, 50, 100, 200]
+                            .filter((bill) => bill > grandTotal)
+                            .slice(0, 3)
+                            .map((bill) => (
+                              <button
+                                key={bill}
+                                type="button"
+                                onClick={() => {
+                                  setCashTendered(String(bill));
+                                  if (paymentError) setPaymentError(null);
+                                }}
+                                className={`h-8 px-3 rounded-full text-[11px] font-extrabold border transition active:scale-95 tabular-nums ${
+                                  parsedCashTendered === bill
+                                    ? 'border-transparent text-white'
+                                    : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                                }`}
+                                style={parsedCashTendered === bill ? { backgroundColor: primaryColor } : undefined}
+                              >
+                                S/ {bill}
+                              </button>
+                            ))}
+                        </div>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={cashTendered}
+                          onChange={(e) => {
+                            setCashTendered(e.target.value);
+                            if (paymentError) setPaymentError(null);
+                          }}
+                          placeholder={`Ingresa el monto (mínimo ${formatSoles(grandTotal)}) *`}
+                          className={`w-full h-11 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                            !cashTendered.trim() || parsedCashTendered < grandTotal
+                              ? 'border-amber-400/90 dark:border-amber-500/60'
+                              : 'border-emerald-500/60'
+                          }`}
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2489,10 +2608,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             {/* Footer fijo: Error + Resumen de totales + CTA */}
             {(cart.length > 0 || Boolean(confirmedOrder)) && (
               <div className="px-3.5 sm:px-4 pt-3.5 pb-[calc(1.15rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 space-y-3 shrink-0">
-                {paymentError && !confirmedOrder && (
+                {(paymentError || (checkoutStep === 'entrega_pago' && !checkoutValidation.valid)) && !confirmedOrder && (
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{paymentError}</span>
+                    <span>{paymentError || checkoutValidation.reason}</span>
                   </div>
                 )}
 
@@ -2558,9 +2677,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <button
                       type="button"
                       data-track-label="Confirmar y Enviar Pedido"
-                      disabled={isPaying}
+                      disabled={isPaying || !checkoutValidation.valid}
                       onClick={handlePayAndConfirm}
-                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                       style={{ backgroundColor: primaryColor }}
                     >
                       {isPaying ? (

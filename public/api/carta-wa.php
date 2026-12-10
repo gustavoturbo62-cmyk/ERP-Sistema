@@ -194,7 +194,9 @@ function cwBuildOrderMessage(array $o, string $branchName): string {
                 if (!is_array($so)) continue;
                 $q = (int)($so['quantity'] ?? 1);
                 $g = rtrim((string)($so['groupName'] ?? ''), ':');
-                $L[] = '   • ' . ($g !== '' ? $g . ': ' : '') . (string)($so['choiceName'] ?? '') . ($q > 1 ? " x{$q}" : '');
+                $cn = (string)($so['choiceName'] ?? '');
+                $hasQtyInName = $q > 1 && stripos($cn, "x{$q}") !== false;
+                $L[] = '   • ' . ($g !== '' ? $g . ': ' : '') . $cn . ($q > 1 && !$hasQtyInName ? " x{$q}" : '');
             }
         }
         if (!empty($it['extras']) && is_array($it['extras'])) {
@@ -240,15 +242,54 @@ function cwBuildOrderMessage(array $o, string $branchName): string {
     return implode("\n", $L);
 }
 
-function cwResolveCreds(array $waCfg, string $tenantId): ?array {
+function cwHasRealCreds($c): bool {
+    if (!is_array($c)) return false;
+    $hasOct = trim((string)($c['octuviaApiKey'] ?? '')) !== '' && trim((string)($c['octuviaAccountId'] ?? '')) !== '';
+    $hasMeta = trim((string)($c['phoneNumberId'] ?? '')) !== '' && trim((string)($c['accessToken'] ?? '')) !== '';
+    return $hasOct || $hasMeta;
+}
+
+function cwExtractCredsFromConfig(array $waCfg, string $tenantId): ?array {
     $mode = (string)($waCfg['numberMode'] ?? $waCfg['routingMode'] ?? 'centralized');
     $central = $waCfg['centralizedCredentials'] ?? $waCfg['centralCredentials'] ?? null;
-    if ($mode === 'per_branch' && is_array($waCfg['branchCredentials'][$tenantId] ?? null)) {
-        $b = $waCfg['branchCredentials'][$tenantId];
-        if (!empty($b['enabled']) || !empty($b['octuviaApiKey']) || !empty($b['accessToken'])) return $b;
+    $branches = is_array($waCfg['branchCredentials'] ?? null) ? $waCfg['branchCredentials'] : [];
+
+    if ($mode === 'per_branch' && isset($branches[$tenantId]) && cwHasRealCreds($branches[$tenantId])) {
+        return $branches[$tenantId];
     }
-    if (is_array($central) && (!empty($central['enabled']) || !empty($central['octuviaApiKey']) || !empty($central['accessToken']))) {
+    if (cwHasRealCreds($central)) {
         return $central;
+    }
+    if (isset($branches[$tenantId]) && cwHasRealCreds($branches[$tenantId])) {
+        return $branches[$tenantId];
+    }
+    foreach ($branches as $b) {
+        if (cwHasRealCreds($b)) return $b;
+    }
+    return null;
+}
+
+function cwResolveCreds(PDO $pdo, string $tenantId): ?array {
+    // 1) Buscar en kv_storage (MySQL)
+    $waCfg = cwLoadJson($pdo, 'kh_whatsapp_config_v1');
+    if ($waCfg) {
+        $found = cwExtractCredsFromConfig($waCfg, $tenantId);
+        if ($found !== null) return $found;
+    }
+    // 2) Respaldo: leer configuración viva del servidor Node (server/whatsapp_state.json)
+    $stateCandidates = [
+        dirname(__DIR__) . '/server/whatsapp_state.json',
+        dirname(__DIR__, 2) . '/server/whatsapp_state.json',
+    ];
+    foreach ($stateCandidates as $stateFile) {
+        if (!is_file($stateFile) || !is_readable($stateFile)) continue;
+        $raw = @file_get_contents($stateFile);
+        if (!$raw) continue;
+        $st = json_decode($raw, true);
+        if (is_array($st['config'] ?? null)) {
+            $found = cwExtractCredsFromConfig($st['config'], $tenantId);
+            if ($found !== null) return $found;
+        }
     }
     return null;
 }
@@ -259,12 +300,17 @@ function cwSendText(array $creds, string $to, string $text): bool {
     $octAcc = trim((string)($creds['octuviaAccountId'] ?? ''));
     if ($octKey !== '' && $octAcc !== '') {
         $dest = cwIsBsuid($to) ? ltrim($to, '+') : '+' . cwDigits($to);
+        $idem = bin2hex(random_bytes(16));
         $ch = curl_init('https://api.octuvia.com/v1/messages');
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 10,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $octKey],
+            CURLOPT_TIMEOUT        => 12,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $octKey,
+                'Idempotency-Key: ' . $idem,
+            ],
             CURLOPT_POSTFIELDS     => json_encode([
                 'account_id' => $octAcc,
                 'to'         => $dest,
@@ -276,7 +322,7 @@ function cwSendText(array $creds, string $to, string $text): bool {
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
         if ($resp === false || $code < 200 || $code >= 300) {
-            error_log('[carta-wa] Octuvia envío falló HTTP ' . $code . ' ' . substr((string)$resp, 0, 300));
+            error_log('[carta-wa] Octuvia envío falló HTTP ' . $code . ' to=' . $dest . ' resp=' . substr((string)$resp, 0, 300));
             return false;
         }
         return true;
@@ -290,7 +336,7 @@ function cwSendText(array $creds, string $to, string $text): bool {
     curl_setopt_array($ch, [
         CURLOPT_POST           => true,
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_TIMEOUT        => 12,
         CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $accessToken],
         CURLOPT_POSTFIELDS     => json_encode([
             'messaging_product' => 'whatsapp',
@@ -304,7 +350,7 @@ function cwSendText(array $creds, string $to, string $text): bool {
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     if ($resp === false || $code < 200 || $code >= 300) {
-        error_log('[carta-wa] Meta envío falló HTTP ' . $code . ' ' . substr((string)$resp, 0, 300));
+        error_log('[carta-wa] Meta envío falló HTTP ' . $code . ' to=' . $to . ' resp=' . substr((string)$resp, 0, 300));
         return false;
     }
     return true;
@@ -356,14 +402,16 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (is_array($t) && (string)($t['id'] ?? '') === $tenantId) { $branchName = (string)($t['name'] ?? ''); break; }
     }
 
-    $waCfg = cwLoadJson($pdo, 'kh_whatsapp_config_v1');
-    $creds = $waCfg ? cwResolveCreds($waCfg, $tenantId) : null;
+    $creds = cwResolveCreds($pdo, $tenantId);
     if ($creds === null) {
         sendResponse(['ok' => false, 'error' => 'WhatsApp API del negocio no configurada'], 503);
     }
 
     $text = cwBuildOrderMessage($order, $branchName);
     $sent = cwSendText($creds, $to, $text);
+    if (!$sent && $chatId !== '' && strcasecmp(ltrim($chatId, '+'), ltrim($to, '+')) !== 0) {
+        $sent = cwSendText($creds, $chatId, $text);
+    }
 
     if ($sent) {
         // Marcar como notificado (evita duplicados) y registrar el mensaje en la Bandeja Omnicanal

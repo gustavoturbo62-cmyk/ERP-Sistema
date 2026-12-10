@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210173133",
-  "builtAt": "2026-12-10T17:31:33.716Z",
-  "commitSha": "942e6938",
-  "message": "fix(carta): pedidos llegan a Central (canal online + registro esperado), detalle de pedido por API del negocio con respaldo PHP y autorrelleno desde chat (release 20261210172918)",
+  "buildId": "20261210174755",
+  "builtAt": "2026-12-10T17:47:55.596Z",
+  "commitSha": "ad237e4d",
+  "message": "chore(release): build de produccion carta WhatsApp + Central de Pedidos (release 20261210173133)",
   "totalFiles": 156,
-  "manifestSha256": "2c21cff84bda903bfe8631d7289be3117744070d6530051c28b0137db64fcb23"
+  "manifestSha256": "55c43450c3acdc8daea6adb7933f27b62955210b6c0a8bb49d89dcdae68bd181"
 }
