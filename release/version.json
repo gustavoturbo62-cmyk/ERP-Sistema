@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210192826",
-  "builtAt": "2026-12-10T19:28:26.470Z",
-  "commitSha": "fc496e16",
-  "message": "fix(whatsapp): deduplicacion en 3 capas (cliente, Node y PHP) para evitar doble envio de estados de pedido (release 20261210182124)",
+  "buildId": "20261210195011",
+  "builtAt": "2026-12-10T19:50:11.195Z",
+  "commitSha": "c4664001",
+  "message": "feat(store): mostrar detalles completos de productos en checkout y nueva cabecera moderna con buscador y categorias circulares en /carta (release 20261210192826)",
   "totalFiles": 156,
-  "manifestSha256": "0465f455582c6540dbd1abe7a64afbd0b145588db5ebd371847f3bdab38c2efc"
+  "manifestSha256": "8cad1279c33b745fc5f510d21a8436477f22e54cf14c559781c40be38f43fb00"
 }

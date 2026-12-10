@@ -956,6 +956,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const brandName = customization.appName || companyInfo.commercialName || 'Carta Express';
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
+  const cartaHeaderLogoUrl = customization.storeHeaderLogo?.trim() || brandLogoUrl;
   const primaryColor = customization.primaryColor || '#e11d48';
 
   const buildConfirmedWhatsAppText = (order: Order, refCode: string) =>
@@ -1351,9 +1352,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
         <div className="max-w-lg mx-auto pt-[max(0.65rem,env(safe-area-inset-top))] pb-3">
           <div className="flex justify-center px-4 pb-2.5">
-            {brandLogoUrl ? (
+            {cartaHeaderLogoUrl ? (
               <img
-                src={brandLogoUrl}
+                src={cartaHeaderLogoUrl}
                 alt={companyInfo?.commercialName || customization.appName || 'Logo'}
                 className="h-10 max-w-[180px] object-contain"
               />
