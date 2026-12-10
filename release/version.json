@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210180909",
-  "builtAt": "2026-12-10T18:09:09.326Z",
-  "commitSha": "e53051b8",
-  "message": "fix(carta): priorizar envio de detalle por API WhatsApp al BSUID/ID del chat (PE.xxx) y fallback al celular del cliente (release 20261210175749)",
+  "buildId": "20261210181756",
+  "builtAt": "2026-12-10T18:17:56.336Z",
+  "commitSha": "baab9bd7",
+  "message": "fix(whatsapp): enviar notificaciones de cambio de estado de pedidos de la carta al BSUID/chat del cliente con respaldo PHP (release 20261210180909)",
   "totalFiles": 156,
-  "manifestSha256": "4cd4d680b0d6c8e2fb4b2835f2f8d9842227112091afe8c37865b6b2cae5b591"
+  "manifestSha256": "f7f94b86da6bedecda54ae04697dc0c6479c112d5f9693d03b47ccb29851779b"
 }

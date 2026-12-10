@@ -219,25 +219,26 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             group.choices.find((c) => !c.isMultiple);
           if (fallbackChoice) initialMulti[group.id] = [fallbackChoice.id];
         }
-      } else if (!hasMultipleChoice) {
-        const def =
-          group.choices.find((c) => c.isDefault || c.isIncluded) ||
-          (group.required
-            ? group.choices.find((c) => (c.priceDelta ?? 0) <= 0) || group.choices[0]
-            : undefined);
-        if (def) initialSingle[group.id] = def.id;
-      } else if (group.required) {
-        // Si el grupo obligatorio usa contadores múltiples y ninguno vino preseleccionado, marcar 1 en la primera opción sin recargo
-        const totalMultipleSelected = group.choices.reduce(
-          (acc, c) => acc + (c.isMultiple ? initialQtys[c.id] || 0 : 0),
-          0
-        );
-        if (totalMultipleSelected === 0) {
-          const fallbackMulti =
-            group.choices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
-            group.choices.find((c) => c.isMultiple);
-          if (fallbackMulti) {
-            initialQtys[fallbackMulti.id] = 1;
+      } else {
+        const nonMultiDefault = group.choices.find((c) => !c.isMultiple && (c.isDefault || c.isIncluded));
+        if (nonMultiDefault) {
+          initialSingle[group.id] = nonMultiDefault.id;
+        } else if (!hasMultipleChoice && group.required) {
+          const fallback = group.choices.find((c) => (c.priceDelta ?? 0) <= 0) || group.choices[0];
+          if (fallback) initialSingle[group.id] = fallback.id;
+        } else if (hasMultipleChoice && group.required) {
+          // Si el grupo obligatorio usa contadores múltiples y ninguno vino preseleccionado, marcar 1 en la primera opción sin recargo
+          const totalMultipleSelected = group.choices.reduce(
+            (acc, c) => acc + (c.isMultiple ? initialQtys[c.id] || 0 : 0),
+            0
+          );
+          if (totalMultipleSelected === 0) {
+            const fallbackMulti =
+              group.choices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
+              group.choices.find((c) => c.isMultiple);
+            if (fallbackMulti) {
+              initialQtys[fallbackMulti.id] = 1;
+            }
           }
         }
       }
@@ -1605,6 +1606,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-bold text-[13px] leading-snug line-clamp-2">{choice.name}</span>
+                                    {choice.isIncluded && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold uppercase">
+                                        Incluido
+                                      </span>
+                                    )}
                                     {choice.isRecommended && (
                                       <span className="px-1.5 py-0.5 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-400 text-[9px] font-bold uppercase">
                                         Recomendado
@@ -1617,8 +1623,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                     )}
                                   </div>
                                   {isMultiple && !choice.hidePrice && (
-                                    <span className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                      {effectiveDelta > 0
+                                    <span
+                                      className={`block text-[11px] font-bold tabular-nums mt-0.5 ${
+                                        choice.isIncluded
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : 'text-zinc-500 dark:text-zinc-400'
+                                      }`}
+                                    >
+                                      {choice.isIncluded
+                                        ? 'Incluido'
+                                        : effectiveDelta > 0
                                         ? `+S/ ${effectiveDelta.toFixed(2)}`
                                         : 'Incluido'}
                                     </span>
@@ -1633,8 +1647,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
                               <div className="flex items-center gap-2 shrink-0 ml-2">
                                 {!isMultiple && !choice.hidePrice && (
-                                  <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tabular-nums">
-                                    {effectiveDelta > 0
+                                  <span
+                                    className={`text-xs font-bold tabular-nums ${
+                                      choice.isIncluded
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-zinc-500 dark:text-zinc-400'
+                                    }`}
+                                  >
+                                    {choice.isIncluded
+                                      ? 'Incluido'
+                                      : effectiveDelta > 0
                                       ? `+S/ ${effectiveDelta.toFixed(2)}`
                                       : 'Incluido'}
                                   </span>
