@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210172918",
-  "builtAt": "2026-12-10T17:29:18.030Z",
-  "commitSha": "978c5657",
-  "message": "fix(carta): autorrelleno por cliente desde chat WhatsApp (wa_name, wa_phone, wa_chat_id) y envio garantizado por API del negocio (release 20261210171357)",
+  "buildId": "20261210173133",
+  "builtAt": "2026-12-10T17:31:33.716Z",
+  "commitSha": "942e6938",
+  "message": "fix(carta): pedidos llegan a Central (canal online + registro esperado), detalle de pedido por API del negocio con respaldo PHP y autorrelleno desde chat (release 20261210172918)",
   "totalFiles": 156,
-  "manifestSha256": "c057b9ac076f5862458ea49e45077380872340d0b2545d5ca669a2a212f2a8fd"
+  "manifestSha256": "2c21cff84bda903bfe8631d7289be3117744070d6530051c28b0137db64fcb23"
 }
