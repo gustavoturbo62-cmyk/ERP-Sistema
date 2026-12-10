@@ -42,7 +42,6 @@ import {
   resolveSizePrice,
 } from '../../utils/productPricing';
 import { buildWhatsAppEndpoint, loadWhatsAppConfig } from '../../utils/whatsappService';
-import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   calculateDynamicDeliveryFee,
   CulqiPreferredFlow,
@@ -419,6 +418,40 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
     // 2) Consultar al servidor Node.js por si el cliente se registró por el Bot (incluye soporte BSUID iPhone)
     let cancelled = false;
+    const applyRemoteCustomer = (c: {
+      fullName?: string;
+      phone?: string;
+      dni?: string;
+      email?: string;
+      address?: string;
+      reference?: string;
+    }) => {
+      if (cancelled || !c) return;
+      if (c.fullName) {
+        setMatchedAccountName((prev) => prev || c.fullName || null);
+        setCustomerName((prev) => prev || c.fullName || '');
+      }
+      const formattedPhone = formatDisplayPhone(c.phone);
+      if (formattedPhone) setCustomerPhoneInput((prev) => prev || formattedPhone);
+      if (c.dni) setCustomerDni((prev) => prev || c.dni || '');
+      if (c.email) setCustomerEmail((prev) => prev || c.email || '');
+      if (c.address) setAddress((prev) => prev || c.address || '');
+      if (c.reference) setReference((prev) => prev || c.reference || '');
+    };
+
+    // 2A) Respaldo PHP (siempre disponible en el hosting, no depende del servidor Node)
+    const phpQs = new URLSearchParams({ action: 'customer' });
+    if (rawPhone) phpQs.set('phone', rawPhone);
+    if (initialChatId) phpQs.set('chat', String(initialChatId).trim());
+    fetch(`/api/carta-wa.php?${phpQs.toString()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok && data.customer) applyRemoteCustomer(data.customer);
+      })
+      .catch(() => {
+        // silencioso
+      });
+
     const waCfg = loadWhatsAppConfig();
     const qs = new URLSearchParams();
     if (rawPhone) qs.set('phone', rawPhone);
@@ -1040,37 +1073,92 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         return;
       }
 
-      const resolvedPhone = customerPhoneInput.trim() || String(initialPhone || '').trim();
+      const resolvedPhone = (customerPhoneInput.trim() || formatDisplayPhone(initialPhone) || '').replace(/\s+/g, '');
       const resolvedName = customerName.trim() || matchedAccountName || 'Cliente WhatsApp';
-      const resolvedAddress = deliveryType === 'recojo' ? 'Recojo en Sucursal' : address.trim();
+      const branchLabel = currentBranch?.name || brandName;
+      const resolvedAddress =
+        deliveryType === 'recojo' ? `Para Llevar — Recojo en ${branchLabel}` : address.trim();
       const resolvedRef = [
         reference.trim(),
         isDeliveryBlockedByCoverage ? 'Validar cobertura manual' : '',
         userCoords ? `GPS: https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}` : '',
-        paymentRef ? `Pago: ${paymentRef}` : '',
       ]
         .filter(Boolean)
         .join(' · ');
 
-      // 1) Recién AHORA (con pago 100% aprobado en Culqi/pasarela) emitir el pedido oficial en el ERP como PAGADO
-      const created = createOrder({
-        tenantId: selectedTenantId,
-        channel: deliveryType === 'recojo' ? 'pos-takeaway' : 'online',
-        customerName: resolvedName,
-        customerPhone: resolvedPhone,
-        ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
-        deliveryAddress: resolvedAddress,
-        deliveryReference: resolvedRef || 'Pedido pagado y confirmado desde Carta Express Webview',
-        paymentMethod: finalPaymentMethod,
-        paymentStatus: 'pagado',
-        culqiReference: paymentRef || undefined,
-        subtotal,
-        deliveryFee: effectiveDeliveryFee,
-        discount: couponDiscount,
-        total: grandTotal,
-        estimatedMinutes: 35,
-        items: cart,
-      });
+      // 1) Crear el pedido (canal 'online' siempre: es el único que el servidor acepta desde la carta pública)
+      const created = createOrder(
+        {
+          tenantId: selectedTenantId,
+          channel: 'online',
+          customerName: resolvedName,
+          customerPhone: resolvedPhone,
+          ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
+          ...(customerEmail.trim() ? { customerEmail: customerEmail.trim() } : {}),
+          deliveryAddress: resolvedAddress,
+          deliveryReference: resolvedRef || undefined,
+          paymentMethod: finalPaymentMethod,
+          paymentStatus: finalPaymentMethod === 'culqi' ? 'pagado' : 'pendiente',
+          culqiReference: paymentRef || undefined,
+          couponCode: appliedCouponCode || undefined,
+          subtotal,
+          deliveryFee: effectiveDeliveryFee,
+          discount: couponDiscount,
+          total: grandTotal,
+          estimatedMinutes: deliveryType === 'delivery' ? 35 : 20,
+          items: cart,
+        },
+        { skipServerPost: true, skipWhatsAppNotify: true }
+      );
+
+      // 2) Registrar el pedido en el servidor ESPERANDO la respuesta (así llega sí o sí a Central de Pedidos)
+      let serverOrderNumber = created.orderNumber;
+      let registeredOnServer = false;
+      for (let attempt = 0; attempt < 3 && !registeredOnServer; attempt++) {
+        try {
+          const resp = await fetch('/api/orders.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: created.id,
+              tenant_id: created.tenantId,
+              order_number: created.orderNumber,
+              channel: 'online',
+              status: 'recibido',
+              customer_name: created.customerName,
+              customer_phone: created.customerPhone,
+              delivery_address: created.deliveryAddress,
+              payment_method: created.paymentMethod,
+              payment_status: created.paymentStatus,
+              culqi_reference: paymentRef || '',
+              total: created.total,
+              items: created.items,
+              order: { ...created, waChatId: initialChatId || undefined },
+            }),
+          });
+          const data = await resp.json().catch(() => null);
+          if (resp.ok && data?.success) {
+            registeredOnServer = true;
+            if (data.order_number) serverOrderNumber = String(data.order_number);
+          } else if (resp.status === 401 && /existente/i.test(String(data?.error || ''))) {
+            registeredOnServer = true;
+          }
+        } catch {
+          // reintentar
+        }
+        if (!registeredOnServer) await new Promise((r) => window.setTimeout(r, 700 * (attempt + 1)));
+      }
+
+      if (!registeredOnServer) {
+        setPaymentError(
+          'No pudimos registrar tu pedido en el restaurante por un problema de conexión. Revisa tu internet e inténtalo nuevamente.'
+        );
+        setIsPaying(false);
+        return;
+      }
+
+      const finalOrder: Order = { ...created, orderNumber: serverOrderNumber };
+
       if (appliedCouponCode && couponDiscount > 0) {
         registerCouponUsage(appliedCouponCode);
       }
@@ -1081,25 +1169,21 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         orderTotal: grandTotal,
       });
       behaviorCaptureRef.current?.markCompletedOrder();
-      try {
-        const latestOrdersJson = localStorage.getItem('kh_orders_list');
-        if (latestOrdersJson) {
-          void forcePersistKeyToServer('kh_orders_list', latestOrdersJson);
-        }
-      } catch {
-        // noop
-      }
 
-      // 2) Enviar el pedido confirmado al servidor Node.js para que EL NEGOCIO envíe el mensaje detallado vía API de WhatsApp
-      const summaryTextForBusinessApi = buildConfirmedWhatsAppText(created, paymentRef);
-      const targetPhoneForBot = String(initialPhone || resolvedPhone || initialChatId || '').trim();
-      if (targetPhoneForBot || initialChatId) {
+      // 3) El NEGOCIO envía el detalle del pedido al chat del cliente por su API de WhatsApp.
+      //    Primero vía servidor Node (registra en Bandeja); si no confirma envío, respaldo PHP directo.
+      let whatsappSent = false;
+      const summaryTextForBusinessApi = buildConfirmedWhatsAppText(finalOrder, paymentRef);
+      const targetPhoneForBot = String(initialChatId || initialPhone || resolvedPhone || '').trim();
+      if (targetPhoneForBot) {
         try {
           const waCfg = loadWhatsAppConfig();
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
-          await fetch(endpoint, {
+          const ctrl = new AbortController();
+          const timer = window.setTimeout(() => ctrl.abort(), 7000);
+          const nodeResp = await fetch(endpoint, {
             method: 'POST',
-            keepalive: true,
+            signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               phone: targetPhoneForBot,
@@ -1113,10 +1197,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               address: resolvedAddress,
               reference: resolvedRef,
               paymentMethod: finalPaymentMethod,
-              paymentStatus: 'pagado',
+              paymentStatus: finalOrder.paymentStatus,
               paymentReference: paymentRef,
               summaryText: summaryTextForBusinessApi,
-              confirmedOrder: created,
+              confirmedOrder: finalOrder,
               items: cart.map((it) => ({
                 id: it.itemId,
                 productId: it.productId,
@@ -1153,24 +1237,47 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               })),
             }),
           });
+          window.clearTimeout(timer);
+          const nodeData = await nodeResp.json().catch(() => null);
+          whatsappSent = Boolean(nodeResp.ok && nodeData?.ok && nodeData?.whatsappSent);
         } catch {
-          // continuar aunque el servidor Node no responda
+          // Node no disponible: se usa el respaldo PHP
         }
       }
 
-      setConfirmedOrder(created);
+      if (!whatsappSent) {
+        try {
+          const phpResp = await fetch('/api/carta-wa.php?action=notify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId: finalOrder.id }),
+          });
+          const phpData = await phpResp.json().catch(() => null);
+          whatsappSent = Boolean(phpData?.sent);
+        } catch {
+          // noop
+        }
+      }
+
+      setConfirmedOrder(finalOrder);
       setPaymentRefUsed(paymentRef);
       setCart([]);
       setAppliedCouponCode(null);
       setCouponInput('');
       setCouponError(null);
       clearWebviewDraft();
-      dispatchToast('¡Pedido confirmado!', `Te enviamos el detalle del pedido #${created.orderNumber} a tu WhatsApp.`, 'success');
+      dispatchToast(
+        '¡Pedido confirmado!',
+        whatsappSent
+          ? `Te enviamos el detalle del pedido ${finalOrder.orderNumber} a tu WhatsApp.`
+          : `Tu pedido ${finalOrder.orderNumber} fue registrado. El restaurante te escribirá por WhatsApp.`,
+        'success'
+      );
 
       // 4) Cerrar la carta automáticamente (el negocio ya envió el mensaje de confirmación por API)
       window.setTimeout(() => {
         closeCartaAndReturnToChat(false);
-      }, 1800);
+      }, 2500);
     } catch (err) {
       setPaymentError(err instanceof Error ? err.message : 'No se pudo completar el pago.');
     } finally {

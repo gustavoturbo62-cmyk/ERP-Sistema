@@ -1,0 +1,409 @@
+<?php
+/**
+ * Carta WhatsApp (/carta) — respaldo PHP independiente del servidor Node.
+ *
+ * GET  /api/carta-wa.php?action=customer&phone=...&chat=...
+ *      -> Datos del cliente para autorrellenar la carta (solo si chateó con el negocio en las últimas 72 h).
+ * POST /api/carta-wa.php?action=notify   { orderId }
+ *      -> El NEGOCIO envía por su API de WhatsApp (Octuvia / Meta Cloud) el detalle completo del pedido
+ *         al chat del cliente. El texto se arma en el servidor a partir del pedido guardado (no se acepta
+ *         texto del cliente), se envía una sola vez por pedido y solo para pedidos recientes.
+ */
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/storage-lib.php';
+
+header('Cache-Control: no-store, no-cache, must-revalidate');
+
+$pdo = getDbConnection();
+kvInit($pdo);
+
+$action = isset($_GET['action']) ? (string)$_GET['action'] : '';
+
+function cwIsBsuid(string $raw): bool {
+    return (bool)preg_match('/^\+?[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i', trim($raw));
+}
+
+function cwDigits(string $raw): string {
+    return (string)preg_replace('/\D+/', '', $raw);
+}
+
+function cwLast9(string $raw): string {
+    $d = cwDigits($raw);
+    return strlen($d) >= 9 ? substr($d, -9) : '';
+}
+
+function cwMoney($n): string {
+    return 'S/ ' . number_format((float)$n, 2, '.', '');
+}
+
+function cwCleanName($name): string {
+    $n = trim((string)$name);
+    if ($n === '' || $n[0] === '+' || cwIsBsuid($n)) return '';
+    if (preg_match('/^\d{7,}$/', $n)) return '';
+    return $n;
+}
+
+function cwLoadJson(PDO $pdo, string $key): array {
+    $raw = kvGet($pdo, $key);
+    $data = $raw ? json_decode($raw, true) : null;
+    return is_array($data) ? $data : [];
+}
+
+// =========================================================================
+// AUTORRELLENO
+// =========================================================================
+if ($action === 'customer' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $phone = trim((string)($_GET['phone'] ?? ''));
+    $chat = trim((string)($_GET['chat'] ?? ''));
+    $last9 = cwIsBsuid($phone) ? '' : cwLast9($phone);
+    $chatId = $chat !== '' ? ltrim($chat, '+') : (cwIsBsuid($phone) ? ltrim($phone, '+') : '');
+
+    if ($last9 === '' && $chatId === '') {
+        sendResponse(['ok' => true, 'customer' => null]);
+    }
+
+    // 1) Conversación de WhatsApp activa reciente (el cliente viene desde el chat)
+    $convs = cwLoadJson($pdo, 'kh_whatsapp_conversations_v1');
+    $convList = array_values(array_filter($convs, 'is_array'));
+    $minTs = time() - 72 * 3600;
+    $matchedConv = null;
+    foreach ($convList as $c) {
+        $cp = ltrim((string)($c['customerPhone'] ?? ''), '+');
+        $sp = (string)($c['sharedPhone'] ?? '');
+        $ap = (string)($c['customerAccount']['phone'] ?? '');
+        $hit = false;
+        if ($chatId !== '' && strcasecmp($cp, $chatId) === 0) $hit = true;
+        if (!$hit && $last9 !== '') {
+            foreach ([$cp, $sp, $ap] as $cand) {
+                if ($cand !== '' && !cwIsBsuid($cand) && cwLast9($cand) === $last9) { $hit = true; break; }
+            }
+        }
+        if (!$hit) continue;
+        $lastAt = strtotime((string)($c['lastMessageAt'] ?? '')) ?: 0;
+        if ($lastAt < $minTs) continue;
+        if ($matchedConv === null || $lastAt > (strtotime((string)($matchedConv['lastMessageAt'] ?? '')) ?: 0)) {
+            $matchedConv = $c;
+        }
+    }
+
+    if ($matchedConv === null) {
+        sendResponse(['ok' => true, 'customer' => null]);
+    }
+
+    $acc = is_array($matchedConv['customerAccount'] ?? null) ? $matchedConv['customerAccount'] : [];
+    $convPhoneRaw = (string)($matchedConv['customerPhone'] ?? '');
+    $bestPhone = (string)($acc['phone'] ?? '');
+    if ($bestPhone === '') $bestPhone = (string)($matchedConv['sharedPhone'] ?? '');
+    if ($bestPhone === '' && !cwIsBsuid($convPhoneRaw)) $bestPhone = $convPhoneRaw;
+    if ($bestPhone === '' && $last9 !== '') $bestPhone = $last9;
+
+    $name = cwCleanName($acc['fullName'] ?? '') ?: cwCleanName($matchedConv['customerName'] ?? '');
+    $address = (string)($matchedConv['comandaVirtual']['address'] ?? '');
+    if ($address === '') $address = (string)($matchedConv['deliveryAddress'] ?? '');
+    if ($address === '' && !empty($matchedConv['savedAddresses'][0]['address'])) {
+        $address = (string)$matchedConv['savedAddresses'][0]['address'];
+    }
+    $reference = (string)($matchedConv['comandaVirtual']['reference'] ?? ($matchedConv['savedAddresses'][0]['reference'] ?? ''));
+
+    // 2) Completar con la cuenta registrada de la tienda (DNI, email, dirección por defecto)
+    $phoneForAcc = cwLast9($bestPhone);
+    if ($phoneForAcc !== '') {
+        $accounts = cwLoadJson($pdo, 'kh_store_customer_accounts_v1');
+        foreach ($accounts as $a) {
+            if (!is_array($a) || cwLast9((string)($a['phone'] ?? '')) !== $phoneForAcc) continue;
+            if ($name === '') $name = cwCleanName($a['fullName'] ?? '');
+            if ($address === '' && !empty($a['addresses']) && is_array($a['addresses'])) {
+                $def = null;
+                foreach ($a['addresses'] as $ad) {
+                    if (is_array($ad) && !empty($ad['isDefault'])) { $def = $ad; break; }
+                }
+                if ($def === null && is_array($a['addresses'][0] ?? null)) $def = $a['addresses'][0];
+                if (is_array($def)) {
+                    $address = (string)($def['streetAddress'] ?? '');
+                    if ($reference === '') $reference = (string)($def['reference'] ?? '');
+                }
+            }
+            break;
+        }
+    }
+
+    $displayPhone = cwDigits($bestPhone);
+    if (strlen($displayPhone) === 11 && strpos($displayPhone, '519') === 0) $displayPhone = substr($displayPhone, 2);
+
+    sendResponse([
+        'ok' => true,
+        'customer' => [
+            'fullName'  => $name,
+            'phone'     => $displayPhone,
+            'chatId'    => $convPhoneRaw,
+            'address'   => $address,
+            'reference' => $reference,
+        ],
+    ]);
+}
+
+// =========================================================================
+// ENVÍO DEL DETALLE DEL PEDIDO DESDE LA API DEL NEGOCIO
+// =========================================================================
+function cwPaymentLabel(array $o): string {
+    $m = (string)($o['paymentMethod'] ?? '');
+    $ref = trim((string)($o['culqiReference'] ?? ''));
+    $paid = (string)($o['paymentStatus'] ?? '') === 'pagado';
+    switch ($m) {
+        case 'culqi':
+        case 'tarjeta':
+            return 'Tarjeta / Pago Online' . ($paid ? ' (Pagado)' : '') . ($ref !== '' ? ' · Ref: ' . $ref : '');
+        case 'yape_plin':
+            $isCapture = $ref === '' || stripos($ref, 'constancia') !== false;
+            return $isCapture ? 'Yape / Plin (Envía aquí tu captura de pago)' : 'Yape / Plin · ' . $ref;
+        case 'transferencia':
+            $isCapture = $ref === '' || stripos($ref, 'constancia') !== false;
+            return $isCapture ? 'Transferencia bancaria (Envía aquí tu constancia)' : 'Transferencia bancaria · ' . $ref;
+        default:
+            return $ref !== '' && stripos($ref, 'efectivo') === 0 ? $ref . ' (Contra entrega)' : 'Efectivo (Contra entrega)';
+    }
+}
+
+function cwBuildOrderMessage(array $o, string $branchName): string {
+    $num = ltrim((string)($o['orderNumber'] ?? ''), '#');
+    $name = cwCleanName($o['customerName'] ?? '');
+    $L = [];
+    $L[] = $name !== ''
+        ? "Listo *{$name}*, tu pedido *#{$num}* quedó confirmado ✓"
+        : "*✓ PEDIDO CONFIRMADO #{$num}*";
+    $L[] = '━━━━━━━━━━━━━━━━━━━━';
+    if ($branchName !== '') $L[] = "▪ *Sede:* {$branchName}";
+    $L[] = '';
+    $L[] = '*DETALLE DEL PEDIDO*';
+    $items = is_array($o['items'] ?? null) ? $o['items'] : [];
+    $i = 0;
+    foreach ($items as $it) {
+        if (!is_array($it)) continue;
+        $i++;
+        $qty = max(1, (int)($it['quantity'] ?? 1));
+        $pname = (string)($it['productName'] ?? $it['name'] ?? 'Producto');
+        $size = !empty($it['size']['name']) ? ' (' . $it['size']['name'] . ')' : '';
+        $lineTotal = isset($it['totalPrice']) ? (float)$it['totalPrice'] : (float)($it['unitPrice'] ?? 0) * $qty;
+        $L[] = "{$i}. *{$qty}x {$pname}*{$size} — *" . cwMoney($lineTotal) . '*';
+        if (!empty($it['halfAndHalf']['firstHalfName']) && !empty($it['halfAndHalf']['secondHalfName'])) {
+            $L[] = '   • Mitades: ' . $it['halfAndHalf']['firstHalfName'] . ' / ' . $it['halfAndHalf']['secondHalfName'];
+        }
+        if (!empty($it['subOptions']) && is_array($it['subOptions'])) {
+            foreach ($it['subOptions'] as $so) {
+                if (!is_array($so)) continue;
+                $q = (int)($so['quantity'] ?? 1);
+                $g = rtrim((string)($so['groupName'] ?? ''), ':');
+                $L[] = '   • ' . ($g !== '' ? $g . ': ' : '') . (string)($so['choiceName'] ?? '') . ($q > 1 ? " x{$q}" : '');
+            }
+        }
+        if (!empty($it['extras']) && is_array($it['extras'])) {
+            $ex = [];
+            foreach ($it['extras'] as $e) {
+                if (!is_array($e)) continue;
+                $eq = (int)($e['quantity'] ?? 1);
+                $ex[] = (string)($e['name'] ?? '') . ($eq > 1 ? " x{$eq}" : '');
+            }
+            if ($ex) $L[] = '   • Adicionales: ' . implode(', ', $ex);
+        }
+        if (!empty($it['notes'])) $L[] = '   • Nota: ' . trim((string)$it['notes']);
+    }
+    $L[] = '';
+    $L[] = '━━━━━━━━━━━━━━━━━━━━';
+    $addr = trim((string)($o['deliveryAddress'] ?? ''));
+    $isPickup = $addr === '' || stripos($addr, 'recojo') !== false;
+    if ($isPickup) {
+        $L[] = '▪ *Entrega:* Recojo en local' . ($branchName !== '' ? " ({$branchName})" : '');
+    } else {
+        $L[] = '▪ *Entrega:* Delivery';
+        $L[] = "▪ *Dirección:* {$addr}";
+        $refTxt = trim((string)($o['deliveryReference'] ?? ''));
+        if ($refTxt !== '') {
+            $refTxt = preg_replace('/\s*·\s*Pago:.*$/u', '', $refTxt);
+            if (trim((string)$refTxt) !== '') $L[] = '▪ *Referencia:* ' . trim((string)$refTxt);
+        }
+    }
+    $L[] = '▪ *Pago:* ' . cwPaymentLabel($o);
+    $L[] = '';
+    $L[] = '▪ *Subtotal:* ' . cwMoney($o['subtotal'] ?? $o['total'] ?? 0);
+    if (!$isPickup) {
+        $fee = (float)($o['deliveryFee'] ?? 0);
+        $L[] = '▪ *Delivery:* ' . ($fee > 0 ? cwMoney($fee) : 'Gratis');
+    }
+    if ((float)($o['discount'] ?? 0) > 0) {
+        $coupon = trim((string)($o['couponCode'] ?? ''));
+        $L[] = '▪ *Descuento' . ($coupon !== '' ? ' (' . strtoupper($coupon) . ')' : '') . ':* -' . cwMoney($o['discount']);
+    }
+    $L[] = '*TOTAL: ' . cwMoney($o['total'] ?? 0) . '*';
+    $L[] = '';
+    $L[] = 'Ya enviamos tu pedido a cocina. Te avisaremos cada etapa por aquí.';
+    return implode("\n", $L);
+}
+
+function cwResolveCreds(array $waCfg, string $tenantId): ?array {
+    $mode = (string)($waCfg['numberMode'] ?? $waCfg['routingMode'] ?? 'centralized');
+    $central = $waCfg['centralizedCredentials'] ?? $waCfg['centralCredentials'] ?? null;
+    if ($mode === 'per_branch' && is_array($waCfg['branchCredentials'][$tenantId] ?? null)) {
+        $b = $waCfg['branchCredentials'][$tenantId];
+        if (!empty($b['enabled']) || !empty($b['octuviaApiKey']) || !empty($b['accessToken'])) return $b;
+    }
+    if (is_array($central) && (!empty($central['enabled']) || !empty($central['octuviaApiKey']) || !empty($central['accessToken']))) {
+        return $central;
+    }
+    return null;
+}
+
+function cwSendText(array $creds, string $to, string $text): bool {
+    if (!function_exists('curl_init')) return false;
+    $octKey = trim((string)($creds['octuviaApiKey'] ?? ''));
+    $octAcc = trim((string)($creds['octuviaAccountId'] ?? ''));
+    if ($octKey !== '' && $octAcc !== '') {
+        $dest = cwIsBsuid($to) ? ltrim($to, '+') : '+' . cwDigits($to);
+        $ch = curl_init('https://api.octuvia.com/v1/messages');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $octKey],
+            CURLOPT_POSTFIELDS     => json_encode([
+                'account_id' => $octAcc,
+                'to'         => $dest,
+                'type'       => 'text',
+                'text'       => ['body' => $text],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($resp === false || $code < 200 || $code >= 300) {
+            error_log('[carta-wa] Octuvia envío falló HTTP ' . $code . ' ' . substr((string)$resp, 0, 300));
+            return false;
+        }
+        return true;
+    }
+
+    $phoneNumberId = trim((string)($creds['phoneNumberId'] ?? ''));
+    $accessToken = trim((string)($creds['accessToken'] ?? ''));
+    $apiVersion = trim((string)($creds['apiVersion'] ?? 'v21.0')) ?: 'v21.0';
+    if ($phoneNumberId === '' || $accessToken === '' || cwIsBsuid($to)) return false;
+    $ch = curl_init("https://graph.facebook.com/{$apiVersion}/{$phoneNumberId}/messages");
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $accessToken],
+        CURLOPT_POSTFIELDS     => json_encode([
+            'messaging_product' => 'whatsapp',
+            'recipient_type'    => 'individual',
+            'to'                => cwDigits($to),
+            'type'              => 'text',
+            'text'              => ['preview_url' => false, 'body' => $text],
+        ], JSON_UNESCAPED_UNICODE),
+    ]);
+    $resp = @curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($resp === false || $code < 200 || $code >= 300) {
+        error_log('[carta-wa] Meta envío falló HTTP ' . $code . ' ' . substr((string)$resp, 0, 300));
+        return false;
+    }
+    return true;
+}
+
+if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $payload = json_decode((string)file_get_contents('php://input'), true);
+    $orderId = is_array($payload) ? trim((string)($payload['orderId'] ?? '')) : '';
+    if ($orderId === '') {
+        sendResponse(['ok' => false, 'error' => 'Pedido faltante'], 400);
+    }
+
+    $orders = cwLoadJson($pdo, 'kh_orders_list');
+    $idx = null;
+    foreach ($orders as $k => $o) {
+        if (is_array($o) && (string)($o['id'] ?? '') === $orderId) { $idx = $k; break; }
+    }
+    if ($idx === null) {
+        sendResponse(['ok' => false, 'error' => 'Pedido no encontrado en servidor'], 404);
+    }
+    $order = $orders[$idx];
+
+    if (!empty($order['cartaNotifiedAt'])) {
+        sendResponse(['ok' => true, 'sent' => true, 'already' => true, 'orderNumber' => $order['orderNumber'] ?? '']);
+    }
+    $createdTs = strtotime((string)($order['createdAt'] ?? '')) ?: 0;
+    if ($createdTs > 0 && $createdTs < time() - 30 * 60) {
+        sendResponse(['ok' => false, 'error' => 'Pedido demasiado antiguo para notificar'], 409);
+    }
+
+    $chatId = trim((string)($order['waChatId'] ?? ''));
+    $phone = trim((string)($order['customerPhone'] ?? ''));
+    $to = '';
+    if ($phone !== '' && !cwIsBsuid($phone) && strlen(cwDigits($phone)) >= 9) {
+        $to = cwDigits($phone);
+        if (strlen($to) === 9 && $to[0] === '9') $to = '51' . $to;
+    } elseif ($chatId !== '') {
+        $to = $chatId;
+    }
+    if ($to === '') {
+        sendResponse(['ok' => false, 'error' => 'El pedido no tiene número de WhatsApp'], 400);
+    }
+
+    $tenantId = (string)($order['tenantId'] ?? '');
+    $branchName = '';
+    $settings = cwLoadJson($pdo, 'gastro_erp_settings_v3');
+    $tenants = is_array($settings['tenants'] ?? null) ? $settings['tenants'] : [];
+    foreach ($tenants as $t) {
+        if (is_array($t) && (string)($t['id'] ?? '') === $tenantId) { $branchName = (string)($t['name'] ?? ''); break; }
+    }
+
+    $waCfg = cwLoadJson($pdo, 'kh_whatsapp_config_v1');
+    $creds = $waCfg ? cwResolveCreds($waCfg, $tenantId) : null;
+    if ($creds === null) {
+        sendResponse(['ok' => false, 'error' => 'WhatsApp API del negocio no configurada'], 503);
+    }
+
+    $text = cwBuildOrderMessage($order, $branchName);
+    $sent = cwSendText($creds, $to, $text);
+
+    if ($sent) {
+        // Marcar como notificado (evita duplicados) y registrar el mensaje en la Bandeja Omnicanal
+        $orders[$idx]['cartaNotifiedAt'] = gmdate('c');
+        kvSet($pdo, 'kh_orders_list', json_encode(array_values($orders), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        $convs = cwLoadJson($pdo, 'kh_whatsapp_conversations_v1');
+        if ($convs) {
+            $target9 = cwIsBsuid($to) ? '' : cwLast9($to);
+            $nowIso = gmdate('c');
+            $changed = false;
+            foreach ($convs as $ck => $c) {
+                if (!is_array($c)) continue;
+                $cp = (string)($c['customerPhone'] ?? '');
+                $hit = ($chatId !== '' && strcasecmp(ltrim($cp, '+'), ltrim($chatId, '+')) === 0)
+                    || ($target9 !== '' && !cwIsBsuid($cp) && cwLast9($cp) === $target9);
+                if (!$hit) continue;
+                if (!isset($c['messages']) || !is_array($c['messages'])) $c['messages'] = [];
+                $c['messages'][] = [
+                    'id'         => 'wa_carta_' . uniqid(),
+                    'sender'     => 'bot',
+                    'senderName' => 'Bot Carta Express',
+                    'text'       => $text,
+                    'timestamp'  => $nowIso,
+                    'status'     => 'sent',
+                ];
+                $c['lastMessageAt'] = $nowIso;
+                $c['linkedOrderNumber'] = (string)($order['orderNumber'] ?? '');
+                $c['cart'] = [];
+                $convs[$ck] = $c;
+                $changed = true;
+                break;
+            }
+            if ($changed) {
+                kvSet($pdo, 'kh_whatsapp_conversations_v1', json_encode($convs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            }
+        }
+    }
+
+    sendResponse(['ok' => $sent, 'sent' => $sent, 'orderNumber' => $order['orderNumber'] ?? '']);
+}
+
+sendResponse(['ok' => false, 'error' => 'Acción no válida'], 400);

@@ -103,9 +103,9 @@ function ensureOrderExtendedColumns(PDO $pdo): bool {
  * visibilidad inmediata en Cocina KDS, Pedidos y Delivery incluso si el cliente móvil cerró la pestaña
  * antes de completar el guardado masivo en /api/storage/kh_orders_list.
  */
-function mergeOrderIntoKvStorage(PDO $pdo, array $orderObj): void {
+function mergeOrderIntoKvStorage(PDO $pdo, array $orderObj): ?string {
     try {
-        if (empty($orderObj['id'])) return;
+        if (empty($orderObj['id'])) return null;
         $orderId = (string)$orderObj['id'];
         $existingRaw = kvGet($pdo, 'kh_orders_list');
         $existing = $existingRaw ? json_decode($existingRaw, true) : [];
@@ -141,9 +141,59 @@ function mergeOrderIntoKvStorage(PDO $pdo, array $orderObj): void {
                 $merged = array_slice($merged, 0, 300);
             }
             kvSet($pdo, 'kh_orders_list', json_encode($merged, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            khOrdersBroadcastChange();
+            return (string)($orderObj['orderNumber'] ?? '');
         }
+        return (string)($orderMap[$orderId]['orderNumber'] ?? '');
     } catch (Throwable $e) {
         error_log('[GastroERP orders.php] mergeOrderIntoKvStorage: ' . $e->getMessage());
+    }
+    return null;
+}
+
+/**
+ * Avisa al bus en tiempo real (Node SSE) que kh_orders_list cambió, para que Central de Pedidos,
+ * Cocina KDS y Delivery reciban el pedido público (Carta WhatsApp / Tienda) al instante.
+ */
+function khOrdersBroadcastChange(): void {
+    $secret = defined('ERP_REALTIME_SECRET')
+        ? (string)ERP_REALTIME_SECRET
+        : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
+    $targets = [];
+    if (!empty($_SERVER['HTTP_HOST'])) {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $targets[] = $scheme . '://' . $_SERVER['HTTP_HOST'] . '/realtime/broadcast';
+    }
+    $targets[] = 'http://127.0.0.1:3000/broadcast';
+    $targets[] = 'http://127.0.0.1:3000/realtime/broadcast';
+    $targets[] = 'http://127.0.0.1:3001/broadcast';
+    $body = json_encode([
+        'key'       => 'kh_orders_list',
+        'action'    => 'set',
+        'large'     => true,
+        'eventHint' => 'new_order',
+        'type'      => 'new_order',
+        'ts'        => round(microtime(true) * 1000),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $headers = ['Content-Type: application/json'];
+    if ($secret !== '') $headers[] = 'X-ERP-Token: ' . $secret;
+    if (!function_exists('curl_init')) return;
+    foreach ($targets as $url) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST              => true,
+            CURLOPT_POSTFIELDS        => $body,
+            CURLOPT_HTTPHEADER        => $headers,
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 600,
+            CURLOPT_TIMEOUT_MS        => 900,
+            CURLOPT_SSL_VERIFYPEER    => false,
+            CURLOPT_SSL_VERIFYHOST    => 0,
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($resp !== false && $code >= 200 && $code < 300) break;
     }
 }
 
@@ -378,9 +428,15 @@ switch ($method) {
                     $kvOrder['items'] = $pricing['items'];
                 }
             }
-            mergeOrderIntoKvStorage($pdo, $kvOrder);
+            $finalOrderNumber = mergeOrderIntoKvStorage($pdo, $kvOrder);
 
-            sendResponse(['success' => true, 'order_id' => $orderId, 'message' => 'Orden registrada']);
+            sendResponse([
+                'success'        => true,
+                'order_id'       => $orderId,
+                'order_number'   => $finalOrderNumber ?: $orderNumber,
+                'payment_status' => $paymentStatus,
+                'message'        => 'Orden registrada',
+            ]);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -394,8 +450,13 @@ switch ($method) {
                     $kvOrder['channel'] = 'online';
                     $kvOrder['status'] = 'recibido';
                 }
-                mergeOrderIntoKvStorage($pdo, $kvOrder);
-                sendResponse(['success' => true, 'order_id' => $orderId, 'message' => 'Orden registrada en bus en vivo']);
+                $finalOrderNumber = mergeOrderIntoKvStorage($pdo, $kvOrder);
+                sendResponse([
+                    'success'      => true,
+                    'order_id'     => $orderId,
+                    'order_number' => $finalOrderNumber ?: $orderNumber,
+                    'message'      => 'Orden registrada en bus en vivo',
+                ]);
             }
             sendResponse(['success' => false, 'error' => 'Error al registrar la orden'], 500);
         }

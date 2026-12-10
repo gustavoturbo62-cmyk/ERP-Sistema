@@ -66,6 +66,13 @@ interface OrderStatusPatch {
   invoiceFiscalAddress?: string;
 }
 
+export interface CreateOrderOptions {
+  /** No enviar POST a /api/orders.php (el llamador lo registra de forma esperada). */
+  skipServerPost?: boolean;
+  /** No disparar la notificación automática de estado por WhatsApp desde el navegador. */
+  skipWhatsAppNotify?: boolean;
+}
+
 interface OrderCatalogContextType {
   products: Product[];
   orders: Order[];
@@ -76,7 +83,10 @@ interface OrderCatalogContextType {
   updateProduct: (product: Product) => void;
   deleteProduct: (productId: string) => void;
   toggleProductAvailability: (productId: string) => void;
-  createOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'status'>) => Order;
+  createOrder: (
+    orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'status'>,
+    options?: CreateOrderOptions
+  ) => Order;
   updateOrderStatus: (orderId: string, status: OrderStatus, patch?: OrderStatusPatch) => void;
   appendItemsToOrder: (orderId: string, newItems: OrderItem[], additionalSubtotal: number, additionalTotal: number) => void;
   markOrderPaid: (orderId: string) => void;
@@ -1492,7 +1502,10 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return { paidOrder, remainingOrder };
   };
 
-  const createOrder = (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'status'>): Order => {
+  const createOrder = (
+    orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'status'>,
+    options?: CreateOrderOptions
+  ): Order => {
     const maxNum = ordersRef.current.reduce((max, o) => {
       const num = parseInt(o.orderNumber.replace(/\D/g, ''), 10);
       return Number.isFinite(num) && num > max ? num : max;
@@ -1591,7 +1604,8 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     // Respaldo directo en tabla relacional MySQL (orders / order_items)
     // La difusión SSE ocurre automáticamente en diskPersistence al confirmar guardado en kv_storage
-    void (async () => {
+    // (La Carta WhatsApp registra el pedido ella misma de forma esperada para garantizar que llegue a Central)
+    if (!options?.skipServerPost) void (async () => {
       try {
         await fetch('/api/orders.php', {
           method: 'POST',
@@ -1641,7 +1655,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const isUnpaidOnlinePayment =
       newOrder.paymentStatus === 'pendiente' &&
       (newOrder.paymentMethod === 'culqi' || String(newOrder.id || '').startsWith('ord_wa_'));
-    if (!isUnpaidOnlinePayment) {
+    if (!isUnpaidOnlinePayment && !options?.skipWhatsAppNotify) {
       void notifyOrderStatusViaWhatsApp({
         order: newOrder,
         status: 'recibido',
