@@ -502,4 +502,105 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     sendResponse(['ok' => $sent, 'sent' => $sent, 'target' => $sentTarget, 'orderNumber' => $order['orderNumber'] ?? '']);
 }
 
+// =========================================================================
+// NOTIFICACIÓN DE CAMBIO DE ESTADO DEL PEDIDO (requiere token ERP de admin/cocina/repartidor)
+// =========================================================================
+if ($action === 'status_notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = requestToken();
+    $admin = $token !== '' ? verifyToken($token) : null;
+    if ($admin === null) {
+        sendResponse(['ok' => false, 'error' => 'No autorizado'], 401);
+    }
+    $payload = json_decode((string)file_get_contents('php://input'), true);
+    $bodyText = is_array($payload) ? trim((string)($payload['bodyText'] ?? '')) : '';
+    $tenantId = is_array($payload) ? trim((string)($payload['branchId'] ?? '')) : '';
+    $reqChatId = is_array($payload) ? trim((string)($payload['chatId'] ?? '')) : '';
+    $reqPhone = is_array($payload) ? trim((string)($payload['toPhone'] ?? '')) : '';
+    $orderNum = is_array($payload) ? ltrim(trim((string)($payload['orderNumber'] ?? '')), '#') : '';
+    if ($bodyText === '') {
+        sendResponse(['ok' => false, 'error' => 'Mensaje vacío'], 400);
+    }
+
+    $phoneE164 = '';
+    if ($reqPhone !== '' && !cwIsBsuid($reqPhone) && strlen(cwDigits($reqPhone)) >= 9) {
+        $phoneE164 = cwDigits($reqPhone);
+        if (strlen($phoneE164) === 9 && $phoneE164[0] === '9') $phoneE164 = '51' . $phoneE164;
+    }
+    $chatId = $reqChatId !== '' ? ltrim($reqChatId, '+') : (cwIsBsuid($reqPhone) ? ltrim($reqPhone, '+') : '');
+
+    $convs = cwLoadJson($pdo, 'kh_whatsapp_conversations_v1');
+    $matchedConvKey = null;
+    $matchedConv = null;
+    $phoneLast9 = $phoneE164 !== '' ? cwLast9($phoneE164) : '';
+    if ($convs) {
+        foreach ($convs as $ck => $c) {
+            if (!is_array($c)) continue;
+            $cp = ltrim((string)($c['customerPhone'] ?? ''), '+');
+            $sp = (string)($c['sharedPhone'] ?? '');
+            $ap = (string)($c['customerAccount']['phone'] ?? '');
+            $linked = ltrim((string)($c['linkedOrderNumber'] ?? ''), '#');
+            $hit = ($chatId !== '' && strcasecmp($cp, $chatId) === 0)
+                || ($orderNum !== '' && $linked !== '' && strcasecmp($linked, $orderNum) === 0);
+            if (!$hit && $phoneLast9 !== '') {
+                foreach ([$cp, $sp, $ap] as $cand) {
+                    if ($cand !== '' && !cwIsBsuid($cand) && cwLast9($cand) === $phoneLast9) { $hit = true; break; }
+                }
+            }
+            if ($hit) {
+                $matchedConvKey = $ck;
+                $matchedConv = $c;
+                break;
+            }
+        }
+    }
+
+    $targets = [];
+    if ($chatId !== '') $targets[] = $chatId;
+    if (is_array($matchedConv) && !empty($matchedConv['customerPhone'])) {
+        $mcp = ltrim((string)$matchedConv['customerPhone'], '+');
+        if ($mcp !== '' && !in_array($mcp, $targets, true)) $targets[] = $mcp;
+    }
+    if ($phoneE164 !== '' && !in_array($phoneE164, $targets, true)) $targets[] = $phoneE164;
+    if (empty($targets)) {
+        sendResponse(['ok' => false, 'error' => 'Sin destinatario'], 400);
+    }
+
+    $creds = cwResolveCreds($pdo, $tenantId);
+    if ($creds === null) {
+        sendResponse(['ok' => false, 'error' => 'WhatsApp API no configurada'], 503);
+    }
+    if (is_array($matchedConv)) {
+        if (!empty($matchedConv['octuviaAccountId'])) $creds['octuviaAccountId'] = (string)$matchedConv['octuviaAccountId'];
+        if (!empty($matchedConv['phoneNumberId'])) $creds['phoneNumberId'] = (string)$matchedConv['phoneNumberId'];
+    }
+
+    $sent = false;
+    $sentTarget = '';
+    foreach ($targets as $tDest) {
+        if (cwSendText($creds, $tDest, $bodyText)) {
+            $sent = true;
+            $sentTarget = $tDest;
+            break;
+        }
+    }
+
+    if ($sent && $matchedConvKey !== null && is_array($matchedConv)) {
+        $nowIso = gmdate('c');
+        if (!isset($matchedConv['messages']) || !is_array($matchedConv['messages'])) $matchedConv['messages'] = [];
+        $matchedConv['messages'][] = [
+            'id'         => 'wa_st_' . uniqid(),
+            'sender'     => 'bot',
+            'senderName' => 'Seguimiento Pedido',
+            'text'       => $bodyText,
+            'timestamp'  => $nowIso,
+            'status'     => 'sent',
+        ];
+        $matchedConv['lastMessageAt'] = $nowIso;
+        $convs[$matchedConvKey] = $matchedConv;
+        kvSet($pdo, 'kh_whatsapp_conversations_v1', json_encode($convs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    sendResponse(['ok' => $sent, 'sent' => $sent, 'target' => $sentTarget]);
+}
+
 sendResponse(['ok' => false, 'error' => 'Acción no válida'], 400);

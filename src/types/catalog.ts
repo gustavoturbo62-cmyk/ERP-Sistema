@@ -410,6 +410,7 @@ export interface Order {
   customerDni?: string;
   customerName: string;
   customerPhone: string;
+  waChatId?: string;
   customerEmail?: string;
   deliveryAddress?: string;
   deliveryReference?: string;

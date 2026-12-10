@@ -6979,47 +6979,95 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
-      const { branchId, toPhone, useMetaTemplate, templateName, templateLanguage, bodyText, variables, orderNumber, credentialsOverride } = payload;
+      const { branchId, toPhone, chatId, fallbackPhone, useMetaTemplate, templateName, templateLanguage, bodyText, variables, orderNumber, credentialsOverride } = payload;
 
       const resolved = resolveCredentials(branchId, null);
-      const creds = credentialsOverride || (resolved ? resolved.creds : null);
-      const cleanTo = normalizePhone(toPhone);
+      let creds = credentialsOverride || (resolved ? resolved.creds : null);
+      const rawTo = normalizePhone(toPhone);
+      const rawChat = normalizePhone(chatId || '');
+      const rawFallback = normalizePhone(fallbackPhone || '');
+      const cleanOrderNum = String(orderNumber || '').replace(/^#+/, '');
 
-      let result;
-      if (useMetaTemplate && templateName) {
-        const components =
-          Array.isArray(variables) && variables.length > 0
-            ? [
-                {
-                  type: 'body',
-                  parameters: variables.map((v) => ({ type: 'text', text: String(v) })),
-                },
-              ]
-            : undefined;
-        result = await sendMetaGraphPayload(creds, {
-          to: cleanTo,
-          type: 'template',
-          template: {
-            name: templateName,
-            language: { code: templateLanguage || 'es' },
-            ...(components ? { components } : {}),
-          },
-        });
-        // Si la plantilla aún no está aprobada/creada en Meta/Octuvia, hacer fallback a texto libre (funciona en ventana de 24h)
-        if (!result.ok && bodyText && String(bodyText).trim()) {
-          const fallbackRes = await sendInteractiveOrText(creds, cleanTo, String(bodyText), 'text', []);
-          if (fallbackRes.ok) {
-            result = fallbackRes;
+      // Buscar conversación activa (por chatId/BSUID, teléfono, sharedPhone o pedido vinculado) para responder a la línea y chat exactos
+      const matchedConv =
+        Object.values(state.conversations).find((c) => {
+          if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
+          const cp = normalizePhone(c.customerPhone);
+          const sp = normalizePhone(c.sharedPhone || '');
+          const ap = normalizePhone(c.customerAccount?.phone || '');
+          if (rawChat && (cp === rawChat || sp === rawChat)) return true;
+          if (cleanOrderNum && String(c.linkedOrderNumber || '').replace(/^#+/, '') === cleanOrderNum) return true;
+          for (const cand of [rawTo, rawFallback]) {
+            if (!cand) continue;
+            if (isWhatsAppUserId(cand) && cp === cand) return true;
+            if (!isWhatsAppUserId(cand)) {
+              const l9 = cand.slice(-9);
+              if (
+                (cp && !isWhatsAppUserId(cp) && cp.slice(-9) === l9) ||
+                (sp && sp.slice(-9) === l9) ||
+                (ap && ap.slice(-9) === l9)
+              ) {
+                return true;
+              }
+            }
           }
+          return false;
+        }) || null;
+
+      if (matchedConv && creds) {
+        creds = withIncomingAccountOverride(creds, matchedConv.phoneNumberId || null, matchedConv.octuviaAccountId || null);
+      }
+
+      const sendTargets = [];
+      if (rawChat) sendTargets.push(rawChat);
+      if (matchedConv?.customerPhone) {
+        const mcp = normalizePhone(matchedConv.customerPhone);
+        if (mcp && !sendTargets.includes(mcp)) sendTargets.push(mcp);
+      }
+      if (rawTo && !sendTargets.includes(rawTo)) sendTargets.push(rawTo);
+      if (rawFallback && !sendTargets.includes(rawFallback)) sendTargets.push(rawFallback);
+
+      let cleanTo = sendTargets[0] || rawTo;
+      let result = { ok: false, error: 'Destinatario inválido' };
+
+      for (const dest of sendTargets) {
+        cleanTo = dest;
+        if (useMetaTemplate && templateName) {
+          const components =
+            Array.isArray(variables) && variables.length > 0
+              ? [
+                  {
+                    type: 'body',
+                    parameters: variables.map((v) => ({ type: 'text', text: String(v) })),
+                  },
+                ]
+              : undefined;
+          result = await sendMetaGraphPayload(creds, {
+            to: dest,
+            type: 'template',
+            template: {
+              name: templateName,
+              language: { code: templateLanguage || 'es' },
+              ...(components ? { components } : {}),
+            },
+          });
+          if (!result.ok && bodyText && String(bodyText).trim()) {
+            const fallbackRes = await sendInteractiveOrText(creds, dest, String(bodyText), 'text', []);
+            if (fallbackRes.ok) {
+              result = fallbackRes;
+            }
+          }
+        } else {
+          result = await sendInteractiveOrText(creds, dest, bodyText || '', 'text', []);
         }
-      } else {
-        result = await sendInteractiveOrText(creds, cleanTo, bodyText || '', 'text', []);
+        if (result.ok) break;
       }
 
       // Registrar también el mensaje de seguimiento dentro del hilo de conversación y emitir SSE al chat
       if (result.ok && cleanTo) {
         const defaultB = branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
         let targetConv =
+          matchedConv ||
           Object.values(state.conversations).find(
             (c) => c && normalizePhone(c.customerPhone) === cleanTo
           ) || null;

@@ -2354,8 +2354,11 @@ export async function notifyOrderStatusViaWhatsApp(params: {
     return { ok: true, skipped: true };
   }
 
+  const rawChatId = String(params.order.waChatId || '').trim().replace(/^\+/, '');
   const cleanPhone = normalizeWhatsAppPhone(params.order.customerPhone);
-  if (!cleanPhone || cleanPhone.length < 9) {
+  const primaryTo = rawChatId && isWhatsAppUserId(rawChatId) ? rawChatId : cleanPhone;
+  const fallbackTo = primaryTo !== cleanPhone ? cleanPhone : '';
+  if (!primaryTo || (!isWhatsAppUserId(primaryTo) && primaryTo.length < 9)) {
     return { ok: true, skipped: true };
   }
 
@@ -2376,7 +2379,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       direction: 'outbound',
       channelType: 'order_status',
       branchId: params.order.tenantId,
-      toPhone: cleanPhone,
+      toPhone: primaryTo,
       summary: renderedBody.slice(0, 120),
       templateName: rule.useMetaTemplate ? rule.templateName : undefined,
       orderNumber: params.order.orderNumber,
@@ -2388,13 +2391,36 @@ export async function notifyOrderStatusViaWhatsApp(params: {
 
   const endpoint = buildWhatsAppEndpoint(config.realtimeServerUrl, '/api/whatsapp/send-template');
 
+  const tryPhpFallback = async (): Promise<boolean> => {
+    try {
+      const phpResp = await fetch('/api/carta-wa.php?action=status_notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          orderId: params.order.id,
+          branchId: params.order.tenantId,
+          toPhone: cleanPhone || undefined,
+          chatId: rawChatId || undefined,
+          bodyText: renderedBody,
+          orderNumber: params.order.orderNumber,
+        }),
+      });
+      const phpData = await phpResp.json().catch(() => ({}));
+      return Boolean(phpResp.ok && phpData?.sent);
+    } catch {
+      return false;
+    }
+  };
+
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({
         branchId: params.order.tenantId,
-        toPhone: cleanPhone,
+        toPhone: primaryTo,
+        chatId: rawChatId || undefined,
+        fallbackPhone: fallbackTo || undefined,
         useMetaTemplate: rule.useMetaTemplate,
         templateName: rule.templateName,
         templateLanguage: rule.templateLanguage || 'es',
@@ -2405,30 +2431,48 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       }),
     });
     const data = await resp.json().catch(() => ({}));
+    let okSent = Boolean(data?.ok);
+    if (!okSent && !data?.simulated) {
+      okSent = await tryPhpFallback();
+    }
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'order_status',
       branchId: params.order.tenantId,
-      toPhone: cleanPhone,
+      toPhone: primaryTo,
       summary: renderedBody.slice(0, 120),
       templateName: rule.useMetaTemplate ? rule.templateName : undefined,
       orderNumber: params.order.orderNumber,
-      status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
-      errorMessage: data?.ok ? undefined : data?.error,
+      status: okSent ? 'sent' : data?.simulated ? 'simulated' : 'failed',
+      errorMessage: okSent ? undefined : data?.error,
     });
     return {
-      ok: Boolean(data?.ok),
-      simulated: Boolean(data?.simulated),
+      ok: okSent,
+      simulated: Boolean(!okSent && data?.simulated),
       messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
-      error: data?.error,
+      error: okSent ? undefined : data?.error,
     };
   } catch (err) {
+    const phpOk = await tryPhpFallback();
+    if (phpOk) {
+      appendWhatsAppLog({
+        direction: 'outbound',
+        channelType: 'order_status',
+        branchId: params.order.tenantId,
+        toPhone: primaryTo,
+        summary: renderedBody.slice(0, 120),
+        templateName: rule.useMetaTemplate ? rule.templateName : undefined,
+        orderNumber: params.order.orderNumber,
+        status: 'sent',
+      });
+      return { ok: true };
+    }
     const msg = err instanceof Error ? err.message : 'Error de red enviando WhatsApp';
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'order_status',
       branchId: params.order.tenantId,
-      toPhone: cleanPhone,
+      toPhone: primaryTo,
       summary: renderedBody.slice(0, 120),
       templateName: rule.useMetaTemplate ? rule.templateName : undefined,
       orderNumber: params.order.orderNumber,
