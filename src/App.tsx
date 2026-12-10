@@ -389,6 +389,13 @@ export function App() {
   const webviewBranchId = webviewMenuSearch?.get('branch') || null;
   const webviewPhone =
     webviewMenuSearch?.get('phone') || webviewMenuSearch?.get('wa_phone') || null;
+  const webviewName =
+    webviewMenuSearch?.get('wa_name') || webviewMenuSearch?.get('name') || null;
+  const webviewChatId =
+    webviewMenuSearch?.get('wa_chat_id') || webviewMenuSearch?.get('chat_id') || null;
+  const webviewAddress =
+    webviewMenuSearch?.get('address') || webviewMenuSearch?.get('wa_address') || null;
+  const webviewMode = webviewMenuSearch?.get('mode') || null;
 
   const customPageSlugMatch = currentPath.match(/^\/p\/([^/]+)\/?$/);
   const customPageSlug = customPageSlugMatch ? decodeURIComponent(customPageSlugMatch[1]) : null;
@@ -485,6 +492,10 @@ export function App() {
                           <WhatsAppWebviewMenu
                             initialBranchId={webviewBranchId}
                             initialPhone={webviewPhone}
+                            initialName={webviewName}
+                            initialChatId={webviewChatId}
+                            initialAddress={webviewAddress}
+                            initialMode={webviewMode}
                           />
                         ) : customPageSlug ? (
                           <CustomPagePublicView

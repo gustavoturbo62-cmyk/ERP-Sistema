@@ -68,17 +68,31 @@ import {
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
   initialPhone?: string | null;
+  initialName?: string | null;
+  initialChatId?: string | null;
+  initialAddress?: string | null;
+  initialMode?: string | null;
 }
 
 type ActivePaymentOptionId = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
 
+const formatDisplayPhone = (raw?: string | null): string => {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  if (/^[A-Z]{2}\./i.test(clean) || /^\d{16,}$/.test(clean.replace(/\D/g, ''))) return '';
+  const digits = clean.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('519')) return digits.slice(2);
+  return digits || clean;
+};
+
 const WV_DRAFT_STORAGE_KEY = 'kh_wv_draft_v1';
 const WV_DRAFT_TTL_MS = 2 * 60 * 60 * 1000;
 
 interface WebviewCheckoutDraft {
   ts: number;
+  draftIdentity?: string;
   cart: OrderItem[];
   deliveryType: 'delivery' | 'recojo';
   address: string;
@@ -90,7 +104,7 @@ interface WebviewCheckoutDraft {
   cashTendered: string;
 }
 
-function loadWebviewDraft(): Partial<WebviewCheckoutDraft> {
+function loadWebviewDraft(expectedIdentity?: string): Partial<WebviewCheckoutDraft> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = sessionStorage.getItem(WV_DRAFT_STORAGE_KEY);
@@ -100,6 +114,10 @@ function loadWebviewDraft(): Partial<WebviewCheckoutDraft> {
     if (parsed.ts && Date.now() - parsed.ts > WV_DRAFT_TTL_MS) {
       sessionStorage.removeItem(WV_DRAFT_STORAGE_KEY);
       return {};
+    }
+    if (expectedIdentity && parsed.draftIdentity && parsed.draftIdentity !== expectedIdentity) {
+      // Otro cliente abrió la carta desde otro chat: no mezclar datos de contacto anteriores
+      return { cart: Array.isArray(parsed.cart) ? parsed.cart : [] };
     }
     return parsed;
   } catch {
@@ -118,6 +136,10 @@ function clearWebviewDraft(): void {
 export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
   initialPhone,
+  initialName,
+  initialChatId,
+  initialAddress,
+  initialMode,
 }) => {
   const { products, createOrder, customers } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
@@ -187,7 +209,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, []);
 
-  const initialDraft = useMemo(() => loadWebviewDraft(), []);
+  const currentCustomerIdentity = String(initialChatId || initialPhone || '').trim();
+  const initialDraft = useMemo(
+    () => loadWebviewDraft(currentCustomerIdentity || undefined),
+    [currentCustomerIdentity]
+  );
 
   // Producto actualmente abierto en el personalizador (con todas sus lógicas, extras y sub-extras)
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -247,20 +273,32 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       });
     }
   }, [drawerOpen, cart.length, selectedTenantId, initialPhone]);
-  const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>(
-    () => (initialDraft.deliveryType === 'recojo' ? 'recojo' : 'delivery')
+  const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>(() => {
+    const normMode = String(initialMode || '').toLowerCase();
+    if (normMode === 'pickup' || normMode === 'recojo') return 'recojo';
+    if (normMode === 'delivery') return 'delivery';
+    return initialDraft.deliveryType === 'recojo' ? 'recojo' : 'delivery';
+  });
+  const [address, setAddress] = useState(() =>
+    String(initialAddress || initialDraft.address || '').trim()
   );
-  const [address, setAddress] = useState(() => String(initialDraft.address || ''));
   const [reference, setReference] = useState(() => String(initialDraft.reference || ''));
-  const [customerName, setCustomerName] = useState(() => String(initialDraft.customerName || ''));
+  const [customerName, setCustomerName] = useState(() => {
+    const fromWa = String(initialName || '').trim();
+    if (fromWa && !fromWa.startsWith('+')) return fromWa;
+    return String(initialDraft.customerName || '');
+  });
   const [customerPhoneInput, setCustomerPhoneInput] = useState(() => {
-    if (initialDraft.customerPhoneInput) return String(initialDraft.customerPhoneInput);
-    const clean = String(initialPhone || '').trim();
-    return /^[A-Z]{2}\./i.test(clean) || /^\d{16,}$/.test(clean) ? '' : clean;
+    const fromWa = formatDisplayPhone(initialPhone);
+    if (fromWa) return fromWa;
+    return formatDisplayPhone(initialDraft.customerPhoneInput);
   });
   const [customerDni, setCustomerDni] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
-  const [matchedAccountName, setMatchedAccountName] = useState<string | null>(null);
+  const [matchedAccountName, setMatchedAccountName] = useState<string | null>(() => {
+    const fromWa = String(initialName || '').trim();
+    return fromWa && !fromWa.startsWith('+') ? fromWa : null;
+  });
 
   // Estado de pago y confirmación
   const [operationCode, setOperationCode] = useState(() => String(initialDraft.operationCode || ''));
@@ -345,7 +383,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   // Auto-detectar datos registrados del cliente (desde cuentas locales, CRM o servidor Node.js)
   useEffect(() => {
     const rawPhone = String(initialPhone || '').trim();
-    if (!rawPhone) return;
+    if (!rawPhone && !initialChatId) return;
     const last9 = rawPhone.replace(/\D/g, '').slice(-9);
     const hasRegularPhone = last9.length === 9 && !/^\d{16,}$/.test(rawPhone.replace(/\D/g, ''));
 
@@ -382,9 +420,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     // 2) Consultar al servidor Node.js por si el cliente se registró por el Bot (incluye soporte BSUID iPhone)
     let cancelled = false;
     const waCfg = loadWhatsAppConfig();
+    const qs = new URLSearchParams();
+    if (rawPhone) qs.set('phone', rawPhone);
+    if (initialChatId) qs.set('chatId', String(initialChatId).trim());
     const endpoint = buildWhatsAppEndpoint(
       waCfg.realtimeServerUrl,
-      `/api/whatsapp/webview-customer?phone=${encodeURIComponent(rawPhone)}`
+      `/api/whatsapp/webview-customer?${qs.toString()}`
     );
     fetch(endpoint)
       .then((r) => (r.ok ? r.json() : null))
@@ -395,7 +436,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           setMatchedAccountName(c.fullName);
           setCustomerName((prev) => prev || c.fullName);
         }
-        if (c.phone) setCustomerPhoneInput((prev) => prev || c.phone);
+        const formattedPhone = formatDisplayPhone(c.phone);
+        if (formattedPhone) setCustomerPhoneInput((prev) => prev || formattedPhone);
         if (c.dni) setCustomerDni((prev) => prev || c.dni);
         if (c.email) setCustomerEmail((prev) => prev || c.email);
         if (c.address) setAddress((prev) => prev || c.address);
@@ -408,7 +450,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [initialPhone, allCustomerAccounts, customers]);
+  }, [initialPhone, initialChatId, allCustomerAccounts, customers]);
 
   // Métodos de pago REALMENTE configurados y activados en Configuración → Datos Fiscales y QR
   const culqiConfig = companyInfo.culqiConfig;
@@ -482,6 +524,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     try {
       const draft: WebviewCheckoutDraft = {
         ts: Date.now(),
+        draftIdentity: currentCustomerIdentity || undefined,
         cart,
         deliveryType,
         address,
@@ -1049,8 +1092,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       // 2) Enviar el pedido confirmado al servidor Node.js para que EL NEGOCIO envíe el mensaje detallado vía API de WhatsApp
       const summaryTextForBusinessApi = buildConfirmedWhatsAppText(created, paymentRef);
-      const targetPhoneForBot = String(initialPhone || resolvedPhone || '').trim();
-      if (targetPhoneForBot) {
+      const targetPhoneForBot = String(initialPhone || resolvedPhone || initialChatId || '').trim();
+      if (targetPhoneForBot || initialChatId) {
         try {
           const waCfg = loadWhatsAppConfig();
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
@@ -1060,6 +1103,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               phone: targetPhoneForBot,
+              chatId: initialChatId || undefined,
               branchId: selectedTenantId,
               customerName: resolvedName,
               customerPhone: resolvedPhone,

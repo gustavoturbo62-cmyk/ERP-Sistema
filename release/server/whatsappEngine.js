@@ -2344,8 +2344,10 @@ function buildPersonalizedStoreUrl(conv, baseStoreUrl) {
     u.searchParams.set('wa', '1');
     const effectivePhone = conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
     if (effectivePhone) u.searchParams.set('wa_phone', String(effectivePhone));
-    if (conv?.customerName && !String(conv.customerName).startsWith('+')) {
-      u.searchParams.set('wa_name', String(conv.customerName).slice(0, 60));
+    if (conv?.customerPhone) u.searchParams.set('wa_chat_id', String(conv.customerPhone));
+    const effectiveName = conv?.customerAccount?.fullName || conv?.customerName || '';
+    if (effectiveName && !String(effectiveName).startsWith('+') && !isWhatsAppUserId(String(effectiveName))) {
+      u.searchParams.set('wa_name', String(effectiveName).slice(0, 60));
     }
     if (conv?.branchId) u.searchParams.set('branch', String(conv.branchId));
     if (conv?.deliveryMode) u.searchParams.set('mode', conv.deliveryMode === 'pickup' ? 'pickup' : 'delivery');
@@ -6399,20 +6401,33 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
   // 3A-bis2. Consultar datos registrados del cliente para auto-rellenar el Webview (/carta)
   if (pathname === '/api/whatsapp/webview-customer' && req.method === 'GET') {
     const rawPhone = String(parsedUrl.searchParams.get('phone') || '').trim();
+    const rawChatId = String(parsedUrl.searchParams.get('chatId') || '').trim();
     const cleanPhone = normalizePhone(rawPhone);
+    const cleanChatId = normalizePhone(rawChatId);
     let customer = null;
-    if (cleanPhone) {
+    if (cleanPhone || cleanChatId) {
       const matchedConv = Object.values(state.conversations).find((c) => {
         if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
         const cp = normalizePhone(c.customerPhone);
-        return isWhatsAppUserId(cleanPhone) ? cp === cleanPhone : cp && cp.slice(-9) === cleanPhone.slice(-9);
+        const sp = normalizePhone(c.sharedPhone || '');
+        const ap = normalizePhone(c.customerAccount?.phone || '');
+        if (cleanChatId && (cp === cleanChatId || sp === cleanChatId)) return true;
+        if (!cleanPhone) return false;
+        if (isWhatsAppUserId(cleanPhone)) return cp === cleanPhone;
+        const last9 = cleanPhone.slice(-9);
+        return (
+          (cp && !isWhatsAppUserId(cp) && cp.slice(-9) === last9) ||
+          (sp && sp.slice(-9) === last9) ||
+          (ap && ap.slice(-9) === last9)
+        );
       });
       const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
       const matchedAcc = accounts.find((a) => {
         if (!a) return false;
         if (matchedConv?.customerAccountId && a.id === matchedConv.customerAccountId) return true;
         const ad = String(a.phone || '').replace(/\D/g, '');
-        return !isWhatsAppUserId(cleanPhone) && ad.length >= 9 && ad.slice(-9) === cleanPhone.slice(-9);
+        const targetDigits = cleanPhone && !isWhatsAppUserId(cleanPhone) ? cleanPhone.replace(/\D/g, '') : '';
+        return targetDigits.length >= 9 && ad.length >= 9 && ad.slice(-9) === targetDigits.slice(-9);
       });
       if (matchedAcc) {
         const defAddr = Array.isArray(matchedAcc.addresses)
@@ -6421,19 +6436,29 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         customer = {
           id: matchedAcc.id,
           fullName: matchedAcc.fullName || matchedConv?.customerName || '',
-          phone: matchedAcc.phone || '',
+          phone: matchedAcc.phone || matchedConv?.sharedPhone || '',
           dni: matchedAcc.dni || '',
           email: matchedAcc.email || '',
           address: defAddr?.streetAddress || matchedConv?.savedAddresses?.[0]?.address || '',
           reference: defAddr?.reference || matchedConv?.savedAddresses?.[0]?.reference || '',
         };
       } else if (matchedConv) {
+        const bestConvPhone =
+          matchedConv.customerAccount?.phone ||
+          matchedConv.sharedPhone ||
+          (isWhatsAppUserId(matchedConv.customerPhone) ? '' : matchedConv.customerPhone) ||
+          (cleanPhone && !isWhatsAppUserId(cleanPhone) ? cleanPhone : '');
+        const rawConvName = matchedConv.customerAccount?.fullName || matchedConv.customerName || '';
+        const cleanConvName =
+          rawConvName && !String(rawConvName).startsWith('+') && !isWhatsAppUserId(String(rawConvName))
+            ? rawConvName
+            : '';
         customer = {
-          fullName: matchedConv.customerAccount?.fullName || matchedConv.customerName || '',
-          phone: matchedConv.customerAccount?.phone || (isWhatsAppUserId(cleanPhone) ? '' : cleanPhone),
+          fullName: cleanConvName,
+          phone: bestConvPhone,
           dni: matchedConv.customerAccount?.dni || '',
           email: matchedConv.customerAccount?.email || '',
-          address: matchedConv.comandaVirtual?.address || matchedConv.savedAddresses?.[0]?.address || '',
+          address: matchedConv.comandaVirtual?.address || matchedConv.deliveryAddress || matchedConv.savedAddresses?.[0]?.address || '',
           reference: matchedConv.comandaVirtual?.reference || matchedConv.savedAddresses?.[0]?.reference || '',
         };
       }
@@ -6448,22 +6473,34 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const body = JSON.parse(rawBuf.toString('utf8') || '{}');
-      const cleanPhone = normalizePhone(body.phone || '');
+      const cleanChatId = normalizePhone(body.chatId || '');
+      const cleanPhone = normalizePhone(body.phone || body.customerPhone || '') || cleanChatId;
       const targetBranch = String(body.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1');
       const incomingItems = Array.isArray(body.items) ? body.items : [];
-      if (!cleanPhone || incomingItems.length === 0) {
+      if ((!cleanPhone && !cleanChatId) || incomingItems.length === 0) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'Falta teléfono o productos en la comanda.' }));
         return true;
       }
 
-      const convKey = `${targetBranch}:${cleanPhone}`;
+      const primaryTarget = cleanChatId || cleanPhone;
+      const convKey = `${targetBranch}:${primaryTarget}`;
       let conv = state.conversations[convKey];
       if (!conv) {
         conv = Object.values(state.conversations).find((c) => {
           if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
           const cp = normalizePhone(c.customerPhone);
-          return isWhatsAppUserId(cleanPhone) ? cp === cleanPhone : cp && cp.slice(-9) === cleanPhone.slice(-9);
+          const sp = normalizePhone(c.sharedPhone || '');
+          const ap = normalizePhone(c.customerAccount?.phone || '');
+          if (cleanChatId && (cp === cleanChatId || sp === cleanChatId)) return true;
+          if (!cleanPhone) return false;
+          if (isWhatsAppUserId(cleanPhone)) return cp === cleanPhone;
+          const last9 = cleanPhone.slice(-9);
+          return (
+            (cp && !isWhatsAppUserId(cp) && cp.slice(-9) === last9) ||
+            (sp && sp.slice(-9) === last9) ||
+            (ap && ap.slice(-9) === last9)
+          );
         });
       }
       const nowIso = new Date().toISOString();

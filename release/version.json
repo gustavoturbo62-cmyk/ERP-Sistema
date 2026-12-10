@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210170220",
-  "builtAt": "2026-12-10T17:02:20.841Z",
-  "commitSha": "622aa217",
-  "message": "feat(carta): vista full-screen de producto, comanda con cupones, slider de categorias AJAX y validacion movil (release 20261210165609)",
+  "buildId": "20261210171357",
+  "builtAt": "2026-12-10T17:13:57.721Z",
+  "commitSha": "74de9544",
+  "message": "feat(carta): enviar confirmacion detallada desde API del negocio y cerrar webview automaticamente (release 20261210170220)",
   "totalFiles": 155,
-  "manifestSha256": "5bbe71b2f1d2de686eb4e7f2f84a4670ea2231e6f6b04b92ba6b8a6ee7c1ba49"
+  "manifestSha256": "4e4d44ff350a2983b6b12e925ddea16fb90816f99d301af9263625e2f0ff6e5e"
 }
