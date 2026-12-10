@@ -82,18 +82,29 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ invoiceRef
             const rawSettings = localStorage.getItem('gastro_erp_settings_v3');
             if (rawSettings) {
               const s = JSON.parse(rawSettings);
-              const cp = s?.companyProfile || {};
+              const cp = s?.companyInfo || s?.companyProfile || {};
               const cust = s?.customization || {};
+              const tenants = Array.isArray(s?.tenants) ? s.tenants : [];
+              const matchedTenant =
+                tenants.find((t: Record<string, unknown>) => t?.id === localMatch.tenantId) || tenants[0] || {};
+              const tenantOps = (matchedTenant?.operations || {}) as Record<string, unknown>;
               setCompany((prev) => ({
                 ...prev,
-                appName: cust.appName || cp.commercialName || prev.appName,
-                legalName: cp.legalName || cp.businessName || cust.appName || prev.legalName,
+                appName: cust.appName || cp.commercialName || cp.legalName || prev.appName,
+                legalName: cp.legalName || cp.businessName || cp.commercialName || cust.appName || prev.legalName,
                 commercialName: cp.commercialName || cust.appName || prev.commercialName,
-                ruc: cp.ruc || cp.taxId || '',
-                address: cp.fiscalAddress || cp.address || '',
-                phone: cp.phone || '',
+                ruc: cp.taxId || cp.ruc || '',
+                address: cp.address || cp.fiscalAddress || String(tenantOps.address || ''),
+                phone: cp.phone || String(tenantOps.phone || ''),
                 email: cp.email || '',
-                logoUrl: cust.logoUrl || cp.logoUrl || '',
+                logoUrl:
+                  cust.logoLight ||
+                  cust.logoDark ||
+                  cust.storeHeaderLogo ||
+                  cust.favicon ||
+                  cust.logoUrl ||
+                  cp.logoUrl ||
+                  '',
                 primaryColor: cust.primaryColor || '#DC2626',
               }));
             }

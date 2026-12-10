@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210031633",
-  "builtAt": "2026-12-10T03:16:33.646Z",
-  "commitSha": "0585cb9c",
-  "message": "feat(billing): modal mas ancho, autocompletado direccion, QR oficial SUNAT, monto en letras, IGV/descuento, credito y post-emision (release 20261210031341)",
+  "buildId": "20261210031821",
+  "builtAt": "2026-12-10T03:18:21.622Z",
+  "commitSha": "da88b15f",
+  "message": "fix(billing): priorizar coincidencia exacta con direccion no vacia al consultar DNI/RUC (release 20261210031633)",
   "totalFiles": 155,
-  "manifestSha256": "fe5f060fd91ac4ec60abf849f49588ffd77aabd1055dbc1b02ca07080325ba82"
+  "manifestSha256": "8576bdf3bebe420d2e5259911e50989ad83b3462d5ed94dc0efc8cfd646bca29"
 }

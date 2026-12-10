@@ -103,17 +103,48 @@ try {
     if (is_string($rawSettings) && $rawSettings !== '') {
         $settings = json_decode($rawSettings, true);
         if (is_array($settings)) {
-            $cp = is_array($settings['companyProfile'] ?? null) ? $settings['companyProfile'] : [];
+            $cp = is_array($settings['companyInfo'] ?? null)
+                ? $settings['companyInfo']
+                : (is_array($settings['companyProfile'] ?? null) ? $settings['companyProfile'] : []);
             $cust = is_array($settings['customization'] ?? null) ? $settings['customization'] : [];
-            $company['appName'] = (string)($cust['appName'] ?? $cp['commercialName'] ?? $cp['legalName'] ?? 'Pizza Khalessi');
-            $company['legalName'] = (string)($cp['legalName'] ?? $cp['businessName'] ?? $company['appName']);
-            $company['commercialName'] = (string)($cp['commercialName'] ?? $company['appName']);
-            $company['ruc'] = (string)($cp['ruc'] ?? $cp['taxId'] ?? '');
-            $company['address'] = (string)($cp['fiscalAddress'] ?? $cp['address'] ?? '');
-            $company['phone'] = (string)($cp['phone'] ?? '');
-            $company['email'] = (string)($cp['email'] ?? '');
-            $company['logoUrl'] = (string)($cust['logoLight'] ?? $cust['storeHeaderLogo'] ?? $cust['logoUrl'] ?? $cp['logoUrl'] ?? '');
-            $company['primaryColor'] = (string)($cust['primaryColor'] ?? '#DC2626');
+
+            // Fallback de dirección/teléfono desde la sucursal del comprobante si faltan en companyInfo
+            $tenantOps = [];
+            $invTenantId = trim((string)($found['tenantId'] ?? ''));
+            if (is_array($settings['tenants'] ?? null)) {
+                foreach ($settings['tenants'] as $t) {
+                    if (!is_array($t)) continue;
+                    if ($invTenantId === '' || trim((string)($t['id'] ?? '')) === $invTenantId) {
+                        $tenantOps = is_array($t['operations'] ?? null) ? $t['operations'] : [];
+                        break;
+                    }
+                }
+            }
+
+            $pickNonEmpty = static function (...$vals): string {
+                foreach ($vals as $v) {
+                    $s = trim((string)($v ?? ''));
+                    if ($s !== '') return $s;
+                }
+                return '';
+            };
+
+            $company['appName'] = $pickNonEmpty($cust['appName'] ?? '', $cp['commercialName'] ?? '', $cp['legalName'] ?? '', 'Pizza Khalessi');
+            $company['legalName'] = $pickNonEmpty($cp['legalName'] ?? '', $cp['businessName'] ?? '', $cp['commercialName'] ?? '', $company['appName']);
+            $company['commercialName'] = $pickNonEmpty($cp['commercialName'] ?? '', $cust['appName'] ?? '', $company['appName']);
+            $company['ruc'] = $pickNonEmpty($cp['taxId'] ?? '', $cp['ruc'] ?? '');
+            $company['address'] = $pickNonEmpty($cp['address'] ?? '', $cp['fiscalAddress'] ?? '', $tenantOps['address'] ?? '');
+            $company['phone'] = $pickNonEmpty($cp['phone'] ?? '', $tenantOps['phone'] ?? '');
+            $company['email'] = $pickNonEmpty($cp['email'] ?? '');
+            $company['logoUrl'] = $pickNonEmpty(
+                $cust['logoLight'] ?? '',
+                $cust['logoDark'] ?? '',
+                $cust['storeHeaderLogo'] ?? '',
+                $cust['favicon'] ?? '',
+                $cust['logoUrl'] ?? '',
+                $cp['logoUrl'] ?? ''
+            );
+            $company['primaryColor'] = $pickNonEmpty($cust['primaryColor'] ?? '', '#DC2626');
         }
     }
 
