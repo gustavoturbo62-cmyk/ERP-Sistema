@@ -10,6 +10,16 @@
 @ini_set('memory_limit', '256M');
 @set_time_limit(30);
 
+if (
+    !headers_sent() &&
+    extension_loaded('zlib') &&
+    !ini_get('zlib.output_compression') &&
+    isset($_SERVER['HTTP_ACCEPT_ENCODING']) &&
+    stripos((string)$_SERVER['HTTP_ACCEPT_ENCODING'], 'gzip') !== false
+) {
+    @ob_start('ob_gzhandler');
+}
+
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/storage-lib.php';
 
@@ -197,15 +207,30 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
 
 if ($method === 'GET') {
     $scope = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
+    $isCartaScope = ($scope === 'carta' && $admin === null);
     $isCatalogScope = ($scope === 'catalog' && $admin === null);
+    $isLightweightPublic = $isCartaScope || $isCatalogScope;
 
-    if (!$isCatalogScope) {
+    if (!$isLightweightPublic) {
         ensureOrdersHydrated($pdo);
     }
 
     if ($key === null) {
-        if ($isCatalogScope) {
-            // Alcance liviano para /carta y tienda pública sin tracking activo:
+        if ($isCartaScope) {
+            // Alcance ultra-liviano exclusivo para /carta y /wa-menu:
+            // excluye kh_orders_list y kh_store_builder_v2 (reduce 60-80% el payload inicial).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'kh_catalog_products',
+                'kh_product_categories_v1',
+                'kh_product_option_templates_v1',
+                'kh_erp_benefits_v1',
+            ];
+            if (!isset($_GET['h'])) {
+                header('Cache-Control: public, max-age=15, stale-while-revalidate=30');
+            }
+        } elseif ($isCatalogScope) {
+            // Alcance liviano para tienda pública sin tracking activo:
             // excluye kh_orders_list para que los pedidos en hora pico jamás invaliden la caché del catálogo.
             $readable = [
                 'gastro_erp_settings_v3',
@@ -216,6 +241,9 @@ if ($method === 'GET') {
                 'kh_erp_benefits_v1',
                 'kh_reservation_settings_v1',
             ];
+            if (!isset($_GET['h'])) {
+                header('Cache-Control: public, max-age=15, stale-while-revalidate=30');
+            }
         } else {
             $readable = [];
             foreach (KH_SYNC_KEYS as $k) {

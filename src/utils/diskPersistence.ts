@@ -240,10 +240,10 @@ function hasActiveDeviceOrders(): boolean {
   }
 }
 
-function shouldUseCatalogScope(): boolean {
-  if (isOperationalRealtimeSurface()) return false;
-  if (isWebviewCartaSurface()) return true;
-  return !hasActiveDeviceOrders();
+function resolvePublicStorageScope(): 'carta' | 'catalog' | null {
+  if (isOperationalRealtimeSurface()) return null;
+  if (isWebviewCartaSurface()) return 'carta';
+  return hasActiveDeviceOrders() ? null : 'catalog';
 }
 
 export interface ServerSessionCheckResult {
@@ -1378,7 +1378,7 @@ export async function initDiskPersistence(): Promise<void> {
   }
 
   let lastHash = '';
-  let lastUsedCatalogScope: boolean | null = null;
+  let lastUsedScope: 'carta' | 'catalog' | null | undefined = undefined;
   let lastReconcileAt = 0;
   let reconcileInFlight: Promise<boolean> | null = null;
 
@@ -1392,11 +1392,11 @@ export async function initDiskPersistence(): Promise<void> {
     }
 
     const run = async (): Promise<boolean> => {
-      const useCatalogScope = !forceKeys && shouldUseCatalogScope();
-      if (resetHash || (lastUsedCatalogScope !== null && lastUsedCatalogScope !== useCatalogScope)) {
+      const publicScope = forceKeys ? null : resolvePublicStorageScope();
+      if (resetHash || (lastUsedScope !== undefined && lastUsedScope !== publicScope)) {
         lastHash = '';
       }
-      lastUsedCatalogScope = useCatalogScope;
+      lastUsedScope = publicScope;
 
       if (initialReconcileCompleted && failedSyncValues.size > 0) {
         for (const [key, pendingOp] of Array.from(failedSyncValues.entries())) {
@@ -1411,7 +1411,7 @@ export async function initDiskPersistence(): Promise<void> {
       lastReconcileAt = fetchStartedAt;
       try {
         const params = new URLSearchParams();
-        if (useCatalogScope) params.set('scope', 'catalog');
+        if (publicScope) params.set('scope', publicScope);
         if (lastHash) params.set('h', lastHash);
         const qs = params.toString();
         const url = qs ? `/api/storage?${qs}` : '/api/storage';
@@ -1497,11 +1497,24 @@ export async function initDiskPersistence(): Promise<void> {
 
   reconcileNowHandler = (forceFull = false) => reconcileFromServer(true, undefined, forceFull);
 
-  const fetchSingleKeyFromServer = async (key: string) => {
+  const singleKeyInFlight = new Set<string>();
+  const singleKeyPendingRerun = new Set<string>();
+  const singleKeyTimers = new Map<string, number>();
+  const singleKeyLastFetchedAt = new Map<string, number>();
+
+  const getSingleKeyCooldownMs = (key: string): number => {
+    if (key === 'kh_orders_list') return 800;
+    if (key === 'kh_whatsapp_conversations_v1') return 2500;
+    return 1500;
+  };
+
+  const executeSingleKeyFetch = async (key: string) => {
     if (!getServerToken() && !PUBLIC_READ_KEYS.has(key)) return;
     if ((inFlightWrites.get(key) || 0) > 0 || pendingDebounceTimers.has(key) || failedSyncValues.has(key)) return;
     if (key !== 'kh_orders_list' && (lastLocalWriteAt.get(key) || 0) >= Date.now() - 2500) return;
-    lastHash = '';
+
+    singleKeyInFlight.add(key);
+    singleKeyLastFetchedAt.set(key, Date.now());
     try {
       const res = await fetch(`/api/storage/${encodeURIComponent(key)}?t=${Date.now()}`, {
         cache: 'no-store',
@@ -1522,6 +1535,45 @@ export async function initDiskPersistence(): Promise<void> {
       }
     } catch {
       await reconcileFromServer(true);
+    } finally {
+      singleKeyInFlight.delete(key);
+      if (singleKeyPendingRerun.has(key)) {
+        singleKeyPendingRerun.delete(key);
+        fetchSingleKeyFromServer(key);
+      }
+    }
+  };
+
+  const fetchSingleKeyFromServer = (key: string) => {
+    if (!getServerToken() && !PUBLIC_READ_KEYS.has(key)) return;
+    if (document.visibilityState !== 'visible') return;
+    if ((inFlightWrites.get(key) || 0) > 0 || pendingDebounceTimers.has(key) || failedSyncValues.has(key)) return;
+
+    // Deduplicación: si ya hay una descarga en curso para esta clave, encolar 1 sola re-lectura al terminar
+    if (singleKeyInFlight.has(key)) {
+      singleKeyPendingRerun.add(key);
+      return;
+    }
+
+    const cooldownMs = getSingleKeyCooldownMs(key);
+    const elapsed = Date.now() - (singleKeyLastFetchedAt.get(key) || 0);
+    if (elapsed >= cooldownMs) {
+      const existingTimer = singleKeyTimers.get(key);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        singleKeyTimers.delete(key);
+      }
+      void executeSingleKeyFetch(key);
+      return;
+    }
+
+    if (!singleKeyTimers.has(key)) {
+      const waitMs = Math.max(150, cooldownMs - elapsed);
+      const timer = window.setTimeout(() => {
+        singleKeyTimers.delete(key);
+        void executeSingleKeyFetch(key);
+      }, waitMs);
+      singleKeyTimers.set(key, timer);
     }
   };
 
