@@ -207,7 +207,8 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
 
 if ($method === 'GET') {
     $scope = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
-    $isCartaScope = ($scope === 'carta' && $admin === null);
+    // scope=carta aplica SIEMPRE (incluso si el navegador tiene cookie admin), para que /carta nunca descargue las 48 claves del ERP
+    $isCartaScope = ($scope === 'carta');
     $isCatalogScope = ($scope === 'catalog' && $admin === null);
     $isLightweightPublic = $isCartaScope || $isCatalogScope;
 
@@ -252,7 +253,8 @@ if ($method === 'GET') {
         }
 
         // Huella barata (solo metadatos): evita leer ni transmitir MB de datos si nada cambió
-        $hash = kvFingerprint($pdo, $readable, $admin !== null);
+        $effectiveAuth = $isCartaScope ? false : ($admin !== null);
+        $hash = kvFingerprint($pdo, $readable, $effectiveAuth);
         header('X-Content-Hash: ' . $hash);
         if (isset($_GET['h']) && hash_equals($hash, (string)$_GET['h'])) {
             echo json_encode(['unchanged' => true]);
@@ -282,7 +284,7 @@ if ($method === 'GET') {
                         $rv = $clean;
                     }
                 }
-                $out[$rk] = valueFor($rk, $rv, $admin !== null);
+                $out[$rk] = valueFor($rk, $rv, $effectiveAuth);
                 $revs[$rk] = (int)($row['rev'] ?? 1);
             }
         }
@@ -532,6 +534,9 @@ if ($method === 'POST' || $method === 'DELETE') {
                 usort($mergedMsgs, function ($a, $b) {
                     return strcmp((string)($a['timestamp'] ?? ''), (string)($b['timestamp'] ?? ''));
                 });
+                if (count($mergedMsgs) > 80) {
+                    $mergedMsgs = array_slice($mergedMsgs, -80);
+                }
 
                 $prevLastTs = strtotime((string)($prev['lastMessageAt'] ?? '')) ?: 0;
                 $nextLastTs = strtotime((string)($conv['lastMessageAt'] ?? '')) ?: 0;
@@ -549,8 +554,8 @@ if ($method === 'POST' || $method === 'DELETE') {
             usort($mergedConvs, function ($a, $b) {
                 return strcmp((string)($b['lastMessageAt'] ?? ''), (string)($a['lastMessageAt'] ?? ''));
             });
-            if (count($mergedConvs) > 120) {
-                $mergedConvs = array_slice($mergedConvs, 0, 120);
+            if (count($mergedConvs) > 100) {
+                $mergedConvs = array_slice($mergedConvs, 0, 100);
             }
             $data = json_encode($mergedConvs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }

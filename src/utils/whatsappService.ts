@@ -533,7 +533,15 @@ function sanitizeConversationsForStorage(conversations: WhatsAppConversation[]):
 
 export function saveWhatsAppConversations(conversations: WhatsAppConversation[]): void {
   try {
-    const sanitized = sanitizeConversationsForStorage(conversations);
+    // Limitar a 100 chats recientes y 80 mensajes por chat para evitar inflar /api/storage o superar post_max_size en cPanel
+    const bounded = (Array.isArray(conversations) ? conversations : [])
+      .slice(0, 100)
+      .map((conv) =>
+        Array.isArray(conv.messages) && conv.messages.length > 80
+          ? { ...conv, messages: conv.messages.slice(-80) }
+          : conv
+      );
+    const sanitized = sanitizeConversationsForStorage(bounded);
     localStorage.setItem(WHATSAPP_CONVERSATIONS_KEY, JSON.stringify(sanitized));
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('kh-whatsapp-conversations-updated'));
@@ -1298,6 +1306,18 @@ export function applyCoachProposalsToAiConfig(
   return next;
 }
 
+const inFlightWhatsAppStateRequests = new Map<
+  string,
+  Promise<{
+    ok: boolean;
+    unchanged?: boolean;
+    version?: string;
+    conversations: WhatsAppConversation[];
+    logs: WhatsAppDeliveryLog[];
+    error?: string;
+  }>
+>();
+
 export async function fetchWhatsAppServerState(
   serverBaseUrl?: string,
   lastVersion?: string
@@ -1313,39 +1333,53 @@ export async function fetchWhatsAppServerState(
   const endpoint = lastVersion
     ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}v=${encodeURIComponent(lastVersion)}`
     : baseEndpoint;
-  try {
-    const resp = await fetch(endpoint, {
-      method: 'GET',
-      headers: { ...getAuthHeaders() },
-      signal: AbortSignal.timeout(10000),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || !data?.ok) {
-      return { ok: false, conversations: [], logs: [], error: data?.error || `HTTP ${resp.status}` };
-    }
-    const version = data.version !== undefined ? String(data.version) : lastVersion;
-    if (data.unchanged === true) {
-      return { ok: true, unchanged: true, version, conversations: [], logs: [] };
-    }
-    const conversations: WhatsAppConversation[] = Array.isArray(data.conversations)
-      ? data.conversations.map((c: Partial<WhatsAppConversation>) => ({
-          ...(c as WhatsAppConversation),
-          channel: c.channel || 'whatsapp',
-          tags: Array.isArray(c.tags) ? c.tags : [],
-          cart: Array.isArray(c.cart) ? c.cart : [],
-          messages: Array.isArray(c.messages) ? c.messages : [],
-        }))
-      : [];
-    const logs: WhatsAppDeliveryLog[] = Array.isArray(data.logs) ? data.logs : [];
-    return { ok: true, unchanged: false, version, conversations, logs };
-  } catch (err) {
-    return {
-      ok: false,
-      conversations: [],
-      logs: [],
-      error: err instanceof Error ? err.message : 'No se pudo consultar el estado del servidor',
-    };
+
+  // Deduplicar peticiones simultáneas al mismo endpoint para evitar ráfagas y ERR_ABORTED en hora pico
+  const existing = inFlightWhatsAppStateRequests.get(endpoint);
+  if (existing) {
+    return existing;
   }
+
+  const reqPromise = (async () => {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'GET',
+        headers: { ...getAuthHeaders() },
+        signal: AbortSignal.timeout(10000),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        return { ok: false, conversations: [], logs: [], error: data?.error || `HTTP ${resp.status}` };
+      }
+      const version = data.version !== undefined ? String(data.version) : lastVersion;
+      if (data.unchanged === true) {
+        return { ok: true, unchanged: true, version, conversations: [], logs: [] };
+      }
+      const conversations: WhatsAppConversation[] = Array.isArray(data.conversations)
+        ? data.conversations.map((c: Partial<WhatsAppConversation>) => ({
+            ...(c as WhatsAppConversation),
+            channel: c.channel || 'whatsapp',
+            tags: Array.isArray(c.tags) ? c.tags : [],
+            cart: Array.isArray(c.cart) ? c.cart : [],
+            messages: Array.isArray(c.messages) ? c.messages : [],
+          }))
+        : [];
+      const logs: WhatsAppDeliveryLog[] = Array.isArray(data.logs) ? data.logs : [];
+      return { ok: true, unchanged: false, version, conversations, logs };
+    } catch (err) {
+      return {
+        ok: false,
+        conversations: [],
+        logs: [],
+        error: err instanceof Error ? err.message : 'No se pudo consultar el estado del servidor',
+      };
+    } finally {
+      inFlightWhatsAppStateRequests.delete(endpoint);
+    }
+  })();
+
+  inFlightWhatsAppStateRequests.set(endpoint, reqPromise);
+  return reqPromise;
 }
 
 export async function deleteServerWhatsAppConversation(params: {

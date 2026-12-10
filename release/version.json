@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210015235",
-  "builtAt": "2026-12-10T01:52:35.542Z",
-  "commitSha": "0658eb4c",
-  "message": "perf(sync): optimizar rendimiento en hora pico en /carta, storage, rrweb y MySQL (release 20261210012247)",
+  "buildId": "20261210021146",
+  "builtAt": "2026-12-10T02:11:46.355Z",
+  "commitSha": "d57cc2b8",
+  "message": "perf(sync): deduplicar rafagas SSE, scope=carta con gzip y cache de favicon (release 20261210015235)",
   "totalFiles": 155,
-  "manifestSha256": "7ff276ceff2d4a40374b59d727e38bf181494858ae897ccf909b870fef60c245"
+  "manifestSha256": "ee811f99725131822839d79b9226bb04bbdf23c778abf3bdeef5aa48f23d0162"
 }

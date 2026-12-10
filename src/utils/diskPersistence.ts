@@ -218,6 +218,8 @@ function isWebviewCartaSurface(): boolean {
 
 function isOperationalRealtimeSurface(): boolean {
   if (typeof window === 'undefined') return false;
+  // /carta y /wa-menu son siempre livianos, incluso si el administrador tiene sesión abierta en el mismo navegador
+  if (isWebviewCartaSurface()) return false;
   if (isErpAdminSurface() || Boolean(getServerToken())) return true;
   const p = window.location.pathname || '/';
   const h = window.location.hash || '';
