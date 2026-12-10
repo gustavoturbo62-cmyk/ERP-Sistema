@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210165609",
-  "builtAt": "2026-12-10T16:56:09.113Z",
-  "commitSha": "8cde011a",
-  "message": "style(billing): unificar diseno SaaS del editor de descripcion con barra limpia e iconos Lucide (release 20261210032629)",
+  "buildId": "20261210170220",
+  "builtAt": "2026-12-10T17:02:20.841Z",
+  "commitSha": "622aa217",
+  "message": "feat(carta): vista full-screen de producto, comanda con cupones, slider de categorias AJAX y validacion movil (release 20261210165609)",
   "totalFiles": 155,
-  "manifestSha256": "85cb3578a50a9a24388fc59c57be6c15a289891be60132500d34e420ea84ab59"
+  "manifestSha256": "5bbe71b2f1d2de686eb4e7f2f84a4670ea2231e6f6b04b92ba6b8a6ee7c1ba49"
 }

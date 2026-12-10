@@ -62,7 +62,6 @@ import {
 } from '../../utils/webviewBehavior';
 import {
   buildWhatsAppOrderSummary,
-  buildWhatsAppSendUrl,
   resolveBranchWhatsAppDigits,
 } from '../../utils/whatsappOrderSummary';
 
@@ -883,14 +882,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       couponCode: appliedCouponCode || undefined,
     });
 
-  const redirectToWhatsAppChat = (order: Order, refCode: string) => {
-    const waDigits = resolveBranchWhatsAppDigits(currentBranch, companyInfo);
-    const summaryText = buildConfirmedWhatsAppText(order, refCode);
-    const waUrl = buildWhatsAppSendUrl(waDigits, summaryText);
-    if (waUrl) {
-      window.location.href = waUrl;
-    } else {
-      dispatchToast('Pedido confirmado', `Tu pedido #${String(order.orderNumber || '').replace(/^#+/, '')} fue registrado.`, 'success');
+  const closeCartaAndReturnToChat = (manualClick = false) => {
+    // El negocio ya envió el mensaje detallado vía API de WhatsApp — el cliente NO debe enviar nada.
+    // Solo cerramos el Webview de la carta (o regresamos al chat sin texto prellenado si el navegador bloquea window.close).
+    try {
+      window.close();
+    } catch {
+      // noop
+    }
+
+    if (manualClick) {
+      const waDigits = resolveBranchWhatsAppDigits(currentBranch, companyInfo);
+      if (waDigits) {
+        window.location.href = `https://wa.me/${waDigits}`;
+        return;
+      }
+      if (window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      setDrawerOpen(false);
     }
   };
 
@@ -1036,7 +1047,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         // noop
       }
 
-      // 2) Sincronizar pedido confirmado + datos registrados al servidor Node.js (keepalive: true para que termine incluso si cierran el Webview)
+      // 2) Enviar el pedido confirmado al servidor Node.js para que EL NEGOCIO envíe el mensaje detallado vía API de WhatsApp
+      const summaryTextForBusinessApi = buildConfirmedWhatsAppText(created, paymentRef);
       const targetPhoneForBot = String(initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
@@ -1059,6 +1071,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               paymentMethod: finalPaymentMethod,
               paymentStatus: 'pagado',
               paymentReference: paymentRef,
+              summaryText: summaryTextForBusinessApi,
               confirmedOrder: created,
               items: cart.map((it) => ({
                 id: it.itemId,
@@ -1103,13 +1116,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       setConfirmedOrder(created);
       setPaymentRefUsed(paymentRef);
+      setCart([]);
+      setAppliedCouponCode(null);
+      setCouponInput('');
+      setCouponError(null);
       clearWebviewDraft();
-      dispatchToast('¡Pedido confirmado!', `Pedido #${created.orderNumber} listo. Redirigiendo a WhatsApp...`, 'success');
+      dispatchToast('¡Pedido confirmado!', `Te enviamos el detalle del pedido #${created.orderNumber} a tu WhatsApp.`, 'success');
 
-      // 4) Redirigir automáticamente al chat de WhatsApp ya con el pedido confirmado
+      // 4) Cerrar la carta automáticamente (el negocio ya envió el mensaje de confirmación por API)
       window.setTimeout(() => {
-        redirectToWhatsAppChat(created, paymentRef);
-      }, 1100);
+        closeCartaAndReturnToChat(false);
+      }, 1800);
     } catch (err) {
       setPaymentError(err instanceof Error ? err.message : 'No se pudo completar el pago.');
     } finally {
@@ -1540,7 +1557,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         Orden #{String(confirmedOrder.orderNumber || '').replace(/^#+/, '')} confirmada
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mx-auto leading-relaxed pt-1">
-                        Estamos regresando a tu chat de WhatsApp con el detalle completo de tu pedido y método de pago.
+                        Ya te enviamos el detalle completo de tu pedido y método de pago directo a tu chat de WhatsApp. Puedes cerrar esta ventana.
                       </p>
                     </div>
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
@@ -2415,13 +2432,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 ) : (
                   <button
                     type="button"
-                    data-track-label="Volver a WhatsApp Confirmado"
-                    onClick={() => redirectToWhatsAppChat(confirmedOrder, paymentRefUsed)}
+                    data-track-label="Cerrar Carta y Volver al Chat"
+                    onClick={() => closeCartaAndReturnToChat(true)}
                     className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>Volver al chat de WhatsApp</span>
+                    <span>Cerrar carta y volver al chat</span>
                   </button>
                 )}
               </div>

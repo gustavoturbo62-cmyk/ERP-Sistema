@@ -6583,19 +6583,29 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         }
         void persistWhatsAppOrderToPhp(finalOrder);
 
-        // Enviar confirmación automática al chat de WhatsApp del cliente con sus datos registrados
-        const confirmText = [
-          `✅ *¡Pedido Confirmado #${finalOrder.orderNumber}!*`,
-          `👤 Cliente: *${resolvedName}*${resolvedDni ? ` (DNI ${resolvedDni})` : ''}`,
-          `💳 Pago: *${String(body.paymentStatus || 'pagado').toUpperCase()}*${body.paymentReference ? ` · Ref: ${body.paymentReference}` : ''}`,
-          `💰 Total: *S/ ${Number(finalOrder.total || subtotal).toFixed(2)}*`,
-          deliveryType === 'recojo'
-            ? `🏪 Modalidad: *Recojo en sucursal*`
-            : `📍 Entrega: *${body.address || 'Por confirmar'}*`,
-          '',
-          `Ya enviamos tu pedido a cocina. Te avisaremos cada etapa por aquí 🍕`,
-        ].join('\n');
+        // Enviar confirmación automática DESDE EL NEGOCIO (API WhatsApp) al chat del cliente con el detalle completo
+        const incomingSummaryText = typeof body.summaryText === 'string' ? body.summaryText.trim() : '';
+        const fallbackItemLines = normalizedItems.map((it, idx) => {
+          const lineTotal = Number(it.unitPrice || 0) * Number(it.quantity || 1);
+          return `${idx + 1}. *${it.quantity}x ${it.productName}* — *S/ ${lineTotal.toFixed(2)}*`;
+        });
+        const confirmText =
+          incomingSummaryText ||
+          [
+            `Listo *${resolvedName}*, tu pedido *#${String(finalOrder.orderNumber || '').replace(/^#+/, '')}* quedó confirmado ✓`,
+            '━━━━━━━━━━━━━━━━━━━━',
+            ...fallbackItemLines,
+            '━━━━━━━━━━━━━━━━━━━━',
+            deliveryType === 'recojo'
+              ? `▪ *Entrega:* Recojo en sucursal`
+              : `▪ *Entrega:* Delivery — ${body.address || 'Por confirmar'}`,
+            `▪ *Pago:* ${String(finalOrder.paymentMethod || body.paymentMethod || 'Confirmado')}${body.paymentReference ? ` · ${body.paymentReference}` : ''}`,
+            `*TOTAL A PAGAR: S/ ${Number(finalOrder.total || subtotal).toFixed(2)}*`,
+            '',
+            'Ya enviamos tu pedido a cocina. Te avisaremos cada etapa por aquí.',
+          ].join('\n');
 
+        let whatsappSent = false;
         const resolvedCreds = resolveCredentials(
           conv.branchId || targetBranch,
           conv.phoneNumberId || null,
@@ -6610,6 +6620,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           : null;
         if (creds && hasValidCredentials(creds)) {
           const sendRes = await sendInteractiveOrText(creds, conv.customerPhone, confirmText, 'text', []);
+          whatsappSent = Boolean(sendRes?.ok);
           conv.messages.push({
             id: sendRes?.messageId || `wv_conf_${Date.now()}`,
             sender: 'bot',
@@ -6627,6 +6638,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             order: finalOrder,
           });
         }
+        conv.comandaVirtual.whatsappSent = whatsappSent;
       }
 
       persistState();
@@ -6640,7 +6652,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, comandaVirtual: conv.comandaVirtual }));
+      res.end(
+        JSON.stringify({
+          ok: true,
+          whatsappSent: Boolean(conv.comandaVirtual?.whatsappSent),
+          comandaVirtual: conv.comandaVirtual,
+        })
+      );
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
