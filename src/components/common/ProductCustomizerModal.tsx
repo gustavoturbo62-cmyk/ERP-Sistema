@@ -35,6 +35,10 @@ import {
   Palette,
   Ruler,
   Gift,
+  ChevronLeft,
+  ChevronDown,
+  Heart,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface ProductCustomizerModalProps {
@@ -44,6 +48,7 @@ interface ProductCustomizerModalProps {
   onAddToCart: (item: OrderItem) => void;
   mode?: 'storefront' | 'pos';
   previewTenantId?: string;
+  layoutVariant?: 'modal' | 'carta_sheet';
 }
 
 const getNestedKey = (choiceId: string, nestId: string) => `${choiceId}::${nestId}`;
@@ -63,8 +68,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
   onAddToCart,
   mode = 'storefront',
   previewTenantId,
+  layoutVariant = 'modal',
 }) => {
+  const isCartaSheet = layoutVariant === 'carta_sheet';
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const cartaScrollRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const collapseTimersRef = useRef<Record<string, number>>({});
   const titleId = useId();
   const notesId = useId();
   const { products: catalogProducts } = useOrderCatalog();
@@ -101,7 +111,38 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
   const [apparelCustomPrintText, setApparelCustomPrintText] = useState('');
   const [showSizeGuide, setShowSizeGuide] = useState(false);
 
+  // Carta sheet UX states (all options start open; auto-close when chosen)
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [isScrolledPastHero, setIsScrolledPastHero] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('kh_carta_favorites_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isFavorite = Boolean(product && favoriteIds.includes(product.id));
+  const toggleFavorite = () => {
+    if (!product) return;
+    setFavoriteIds((prev) => {
+      const next = prev.includes(product.id)
+        ? prev.filter((id) => id !== product.id)
+        : [...prev, product.id];
+      try {
+        localStorage.setItem('kh_carta_favorites_v1', JSON.stringify(next));
+      } catch {
+        // noop
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
+    if (isCartaSheet) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (isOpen && product) {
@@ -109,7 +150,28 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [isOpen, product]);
+  }, [isOpen, product, isCartaSheet]);
+
+  useEffect(() => {
+    if (!isCartaSheet || !isOpen || !product) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isCartaSheet, isOpen, product, onClose]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(collapseTimersRef.current).forEach((t) => window.clearTimeout(t));
+      collapseTimersRef.current = {};
+    };
+  }, []);
 
   useEffect(() => {
     if (!product) return;
@@ -205,6 +267,15 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       setApparelGiftWrap(false);
       setApparelCustomPrintText('');
       setShowSizeGuide(false);
+    }
+
+    // Reset carta_sheet UI state: all option sections start OPEN
+    Object.values(collapseTimersRef.current).forEach((t) => window.clearTimeout(t));
+    collapseTimersRef.current = {};
+    setCollapsedSections({});
+    setIsScrolledPastHero(false);
+    if (cartaScrollRef.current) {
+      cartaScrollRef.current.scrollTop = 0;
     }
   }, [product, isOpen, availableFlavorPizzas]);
 
@@ -401,6 +472,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
   const selectionValidation = useMemo(() => {
     if (!product) return { valid: false, reason: '' };
+    if (!isApparel && product.hasSizes && (product.sizes || []).some((s) => s.enabled) && !selectedSize) {
+      return { valid: false, reason: 'Elige un tamaño para continuar' };
+    }
     if (isHalfAndHalf && (!firstHalfPizza || !secondHalfPizza)) {
       return { valid: false, reason: 'Elige las 2 mitades de la pizza' };
     }
@@ -409,8 +483,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       if (!group.choices || group.choices.length === 0) continue;
 
       const groupTotal = getGroupTotalSelected(group);
-      if (group.required) {
-        if (group.maxSelection && group.maxSelection > 1) {
+      const hasQuota = Boolean(group.maxSelection && group.maxSelection > 1);
+      const mustFulfill = Boolean(group.required) || (isCartaSheet && hasQuota);
+
+      if (mustFulfill) {
+        if (hasQuota && group.maxSelection) {
           const hasMultiChoice = group.choices.some((c) => c.isMultiple);
           const requiredCount = hasMultiChoice
             ? group.maxSelection
@@ -457,6 +534,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     return { valid: true, reason: '' };
   }, [
     product,
+    isApparel,
+    isCartaSheet,
+    selectedSize,
     isHalfAndHalf,
     firstHalfPizza,
     secondHalfPizza,
@@ -468,11 +548,70 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     nestedChoiceQuantities,
   ]);
 
+  const enabledExtras = (product?.allowedExtras || []).filter((e) => e.enabled !== false);
+
+  const orderedCartaSectionIds = useMemo(() => {
+    if (!product) return [] as string[];
+    const ids: string[] = [];
+    if (isHalfAndHalf && availableFlavorPizzas.length > 0) ids.push('half_and_half');
+    if (isApparel && product.apparelConfig) {
+      if (product.apparelConfig.colors.some((c) => c.enabled)) ids.push('apparel_color');
+      if (product.apparelConfig.sizes.some((s) => s.enabled)) ids.push('apparel_size');
+      if (product.apparelConfig.models.some((m) => m.enabled)) ids.push('apparel_model');
+    }
+    if (!isApparel && product.hasSizes && product.sizes.some((s) => s.enabled)) {
+      ids.push('size');
+    }
+    visibleSubOptionGroups.forEach((g) => {
+      if (g.choices && g.choices.length > 0) ids.push(`sub:${g.id}`);
+    });
+    if (enabledExtras.length > 0) ids.push('extras');
+    return ids;
+  }, [product, isHalfAndHalf, availableFlavorPizzas.length, isApparel, visibleSubOptionGroups, enabledExtras.length]);
+
+  const scheduleCollapseAndAdvance = (sectionId: string) => {
+    if (!isCartaSheet) return;
+    if (collapseTimersRef.current[sectionId]) {
+      window.clearTimeout(collapseTimersRef.current[sectionId]);
+    }
+    collapseTimersRef.current[sectionId] = window.setTimeout(() => {
+      setCollapsedSections((prev) => {
+        const next = { ...prev, [sectionId]: true };
+        const currentIdx = orderedCartaSectionIds.indexOf(sectionId);
+        if (currentIdx >= 0) {
+          const nextOpenId = orderedCartaSectionIds
+            .slice(currentIdx + 1)
+            .find((id) => !next[id]);
+          if (nextOpenId) {
+            window.setTimeout(() => {
+              sectionRefs.current[nextOpenId]?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'nearest',
+              });
+            }, 130);
+          }
+        }
+        return next;
+      });
+      delete collapseTimersRef.current[sectionId];
+    }, 200);
+  };
+
+  const toggleSectionCollapsed = (sectionId: string) => {
+    if (collapseTimersRef.current[sectionId]) {
+      window.clearTimeout(collapseTimersRef.current[sectionId]);
+      delete collapseTimersRef.current[sectionId];
+    }
+    setCollapsedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  };
+
   const handleSelectSingleChoice = (group: SubOptionGroup, choiceId: string) => {
+    const targetChoice = (group.choices || []).find((c) => c.id === choiceId);
+    const hasNested = Boolean(targetChoice?.nestedChoices && targetChoice.nestedChoices.length > 0);
+
     if (group.maxSelection && group.maxSelection > 1) {
       const curList = selectedSubOptionsMulti[group.id] || [];
       if (curList.includes(choiceId)) {
-        const targetChoice = (group.choices || []).find((c) => c.id === choiceId);
         if (targetChoice?.isIncluded) return;
         setSelectedSubOptionsMulti((prev) => ({
           ...prev,
@@ -480,17 +619,21 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
         }));
         return;
       }
-      if (getGroupTotalSelected(group) >= group.maxSelection) return;
+      const currentTotal = getGroupTotalSelected(group);
+      if (currentTotal >= group.maxSelection) return;
       setSelectedSubOptionsMulti((prev) => ({
         ...prev,
         [group.id]: [...curList, choiceId],
       }));
+      if (currentTotal + 1 >= group.maxSelection && !hasNested) {
+        scheduleCollapseAndAdvance(`sub:${group.id}`);
+      }
       return;
     }
 
+    const wasAlreadySelected = selectedSubOptions[group.id] === choiceId;
     setSelectedSubOptions((prev) => {
       if (!group.required && prev[group.id] === choiceId) {
-        const targetChoice = (group.choices || []).find((c) => c.id === choiceId);
         if (!targetChoice?.isIncluded) {
           const next = { ...prev };
           delete next[group.id];
@@ -502,17 +645,23 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
         [group.id]: choiceId,
       };
     });
+
+    const isUnselectingOptional = !group.required && wasAlreadySelected && !targetChoice?.isIncluded;
+    if (!isUnselectingOptional && !hasNested) {
+      scheduleCollapseAndAdvance(`sub:${group.id}`);
+    }
   };
 
   const handleUpdateChoiceQty = (group: SubOptionGroup, choice: SubOptionChoice, delta: number) => {
     const curQty = subOptionQuantities[choice.id] || 0;
     const minQty = choice.isIncluded ? Math.max(1, choice.freeQuantity || 1) : 0;
     const nextQty = Math.max(minQty, curQty + delta);
+    const currentTotal = getGroupTotalSelected(group);
 
     if (delta > 0) {
       const maxPerChoice = choice.maxQuantity && choice.maxQuantity > 0 ? choice.maxQuantity : 99;
       if (nextQty > maxPerChoice) return;
-      if (group.maxSelection && group.maxSelection > 0 && getGroupTotalSelected(group) >= group.maxSelection) {
+      if (group.maxSelection && group.maxSelection > 0 && currentTotal >= group.maxSelection) {
         return;
       }
     }
@@ -521,27 +670,39 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       ...prev,
       [choice.id]: nextQty,
     }));
+
+    const hasNested = Boolean(choice.nestedChoices && choice.nestedChoices.length > 0);
+    if (
+      delta > 0 &&
+      group.maxSelection &&
+      group.maxSelection > 0 &&
+      currentTotal + (nextQty - curQty) >= group.maxSelection &&
+      !hasNested
+    ) {
+      scheduleCollapseAndAdvance(`sub:${group.id}`);
+    }
   };
 
   const handleUpdateNestedQty = (
     choice: SubOptionChoice,
     nest: SubOptionNestedChoice,
-    delta: number
+    delta: number,
+    parentGroup?: SubOptionGroup
   ) => {
     const key = getNestedKey(choice.id, nest.id);
     const curQty = nestedChoiceQuantities[key] || 0;
     const nextQty = Math.max(0, curQty + delta);
+    const curNestedIds = selectedNestedChoices[choice.id] || [];
+    const totalNested = (choice.nestedChoices || []).reduce((sum, n) => {
+      if (n.isMultiple) return sum + (nestedChoiceQuantities[getNestedKey(choice.id, n.id)] || 0);
+      return sum + (curNestedIds.includes(n.id) ? 1 : 0);
+    }, 0);
 
     if (delta > 0) {
       const maxPerNest = nest.maxQty && nest.maxQty > 0 ? nest.maxQty : 99;
       if (nextQty > maxPerNest) return;
 
       if (choice.subExtrasLimit && choice.subExtrasLimit > 0) {
-        const curNestedIds = selectedNestedChoices[choice.id] || [];
-        const totalNested = (choice.nestedChoices || []).reduce((sum, n) => {
-          if (n.isMultiple) return sum + (nestedChoiceQuantities[getNestedKey(choice.id, n.id)] || 0);
-          return sum + (curNestedIds.includes(n.id) ? 1 : 0);
-        }, 0);
         if (totalNested >= choice.subExtrasLimit) return;
       }
     }
@@ -550,27 +711,64 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       ...prev,
       [key]: nextQty,
     }));
+
+    if (
+      delta > 0 &&
+      parentGroup &&
+      choice.subExtrasLimit &&
+      choice.subExtrasLimit > 0 &&
+      totalNested + (nextQty - curQty) >= choice.subExtrasLimit
+    ) {
+      const isParentSatisfied =
+        !parentGroup.maxSelection ||
+        parentGroup.maxSelection <= 1 ||
+        getGroupTotalSelected(parentGroup) >= parentGroup.maxSelection;
+      if (isParentSatisfied) {
+        scheduleCollapseAndAdvance(`sub:${parentGroup.id}`);
+      }
+    }
   };
 
   const handleToggleNestedChoice = (
     choice: SubOptionChoice,
     nestId: string,
     maxSubLimit: number | null,
-    totalNestedSelected: number
+    totalNestedSelected: number,
+    parentGroup?: SubOptionGroup
   ) => {
+    const cur = selectedNestedChoices[choice.id] || [];
+    const isRemoving = cur.includes(nestId);
+    if (!isRemoving && maxSubLimit !== null && totalNestedSelected >= maxSubLimit) {
+      return;
+    }
+
     setSelectedNestedChoices((prev) => {
-      const cur = prev[choice.id] || [];
-      if (cur.includes(nestId)) {
-        return { ...prev, [choice.id]: cur.filter((id) => id !== nestId) };
-      }
-      if (maxSubLimit !== null && totalNestedSelected >= maxSubLimit) {
-        return prev;
+      const prevCur = prev[choice.id] || [];
+      if (prevCur.includes(nestId)) {
+        return { ...prev, [choice.id]: prevCur.filter((id) => id !== nestId) };
       }
       if (maxSubLimit === 1) {
         return { ...prev, [choice.id]: [nestId] };
       }
-      return { ...prev, [choice.id]: [...cur, nestId] };
+      return { ...prev, [choice.id]: [...prevCur, nestId] };
     });
+
+    if (!isRemoving && parentGroup) {
+      const requiredSubCount =
+        maxSubLimit !== null && choice.nestedChoices
+          ? Math.min(maxSubLimit, choice.nestedChoices.length)
+          : 1;
+      const nextNestedCount = maxSubLimit === 1 ? 1 : totalNestedSelected + 1;
+      if (nextNestedCount >= requiredSubCount) {
+        const isParentSatisfied =
+          !parentGroup.maxSelection ||
+          parentGroup.maxSelection <= 1 ||
+          getGroupTotalSelected(parentGroup) >= parentGroup.maxSelection;
+        if (isParentSatisfied) {
+          scheduleCollapseAndAdvance(`sub:${parentGroup.id}`);
+        }
+      }
+    }
   };
 
   const handleToggleExtra = (extraId: string) => {
@@ -773,8 +971,6 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     onClose();
   };
 
-  const enabledExtras = (product?.allowedExtras || []).filter((e) => e.enabled !== false);
-
   const summaryChips = useMemo(() => {
     if (!product) return [] as string[];
     const chips: string[] = [];
@@ -837,7 +1033,948 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     extraQuantities,
   ]);
 
-  const productImageSrc = (isApparel && selectedApparelColor?.imageUrl) || product?.imageUrl || '';
+  const productImageSrc =
+    (isApparel && selectedApparelColor?.imageUrl) ||
+    (!isApparel && selectedSize?.imageUrl) ||
+    product?.imageUrl ||
+    '';
+
+  const getGroupSelectedSummary = (group: SubOptionGroup): string => {
+    const labels: string[] = [];
+    (group.choices || []).forEach((choice) => {
+      if (!isChoiceActive(group, choice)) return;
+      const q = choice.isMultiple ? subOptionQuantities[choice.id] || 0 : 1;
+      const nestedSelected = selectedNestedChoices[choice.id] || [];
+      const nestedNames: string[] = [];
+      (choice.nestedChoices || []).forEach((nest) => {
+        if (nest.isMultiple) {
+          const nq = nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0;
+          if (nq > 0) nestedNames.push(nq > 1 ? `${nest.name} x${nq}` : nest.name);
+        } else if (nestedSelected.includes(nest.id)) {
+          nestedNames.push(nest.name);
+        }
+      });
+      let lbl = q > 1 ? `${choice.name} x${q}` : choice.name;
+      if (nestedNames.length > 0) lbl += ` (${nestedNames.join(', ')})`;
+      labels.push(lbl);
+    });
+    return labels.join(', ');
+  };
+
+  const enabledSizes = useMemo(
+    () => (product?.sizes || []).filter((s) => s.enabled),
+    [product?.sizes]
+  );
+
+  if (isCartaSheet) {
+    if (!isOpen || !product) return null;
+
+    const extrasSelectedCount = enabledExtras.reduce(
+      (sum, ext) => sum + ((extraQuantities[ext.id] || 0) > 0 ? 1 : 0),
+      0
+    );
+
+    const renderCollapsibleSection = (
+      sectionId: string,
+      title: string,
+      opts: {
+        summary?: string;
+        badgeText?: string;
+        badgeRequired?: boolean;
+        children: React.ReactNode;
+      }
+    ) => {
+      const isCollapsed = Boolean(collapsedSections[sectionId]);
+      const hasSummary = Boolean(opts.summary && opts.summary.trim().length > 0);
+
+      return (
+        <div
+          key={sectionId}
+          ref={(el) => {
+            sectionRefs.current[sectionId] = el;
+          }}
+          className={`transition-all duration-200 ${
+            isCollapsed
+              ? 'rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/70 px-3.5 py-2.5'
+              : 'space-y-3'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => toggleSectionCollapsed(sectionId)}
+            aria-expanded={!isCollapsed}
+            className="w-full flex items-center justify-between gap-2 text-left active:opacity-80 transition-opacity"
+          >
+            <div className="min-w-0 flex items-center gap-2 flex-1">
+              {isCollapsed && hasSummary && (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`font-extrabold tracking-tight ${
+                      isCollapsed
+                        ? 'text-xs text-zinc-500 dark:text-zinc-400'
+                        : 'text-[15px] text-zinc-950 dark:text-white'
+                    }`}
+                  >
+                    {title}
+                  </span>
+                  {!isCollapsed && opts.badgeText && (
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                        opts.badgeRequired
+                          ? 'bg-brand-500/12 text-brand-600 dark:text-brand-400'
+                          : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {opts.badgeText}
+                    </span>
+                  )}
+                </div>
+                {isCollapsed && hasSummary && (
+                  <p className="text-[13px] font-bold text-zinc-900 dark:text-white truncate mt-0.5">
+                    {opts.summary}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0 text-zinc-400 dark:text-zinc-500">
+              {isCollapsed && (
+                <span className="text-[11px] font-bold text-brand-600 dark:text-brand-400">
+                  Cambiar
+                </span>
+              )}
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  isCollapsed ? 'rotate-0' : 'rotate-180'
+                }`}
+                aria-hidden="true"
+              />
+            </div>
+          </button>
+
+          <div
+            className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+              isCollapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
+            }`}
+          >
+            <div className="overflow-hidden">
+              <div className={isCollapsed ? '' : 'pt-0.5'}>{opts.children}</div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={onClose}
+        className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs flex items-stretch md:items-center md:justify-center"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="carta-product-view-enter touch-surface relative w-full md:max-w-[520px] h-screen h-[100dvh] md:h-[92dvh] md:rounded-[30px] md:shadow-2xl bg-white dark:bg-zinc-950 flex flex-col overflow-hidden text-zinc-950 dark:text-white"
+        >
+          {/* Floating Top Controls (stay pinned while white sheet slides over hero image) */}
+          <div
+            className={`absolute top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 transition-all duration-200 ${
+              isScrolledPastHero
+                ? 'bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
+                : 'bg-transparent'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Volver a la carta"
+              className="pointer-events-auto w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+            </button>
+
+            <div
+              className={`min-w-0 flex-1 text-center transition-all duration-200 ${
+                isScrolledPastHero ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
+              }`}
+            >
+              <p className="text-sm font-extrabold text-zinc-950 dark:text-white truncate leading-tight">
+                {product.name}
+              </p>
+              <p className="text-[11px] font-black text-brand-600 dark:text-brand-400 tabular-nums">
+                S/ {unitPrice.toFixed(2)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleFavorite}
+              aria-label={isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              aria-pressed={isFavorite}
+              className="pointer-events-auto w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0"
+            >
+              <Heart
+                className={`w-5 h-5 transition-colors ${
+                  isFavorite
+                    ? 'fill-brand-500 text-brand-500'
+                    : 'text-zinc-800 dark:text-zinc-200'
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+
+          {/* Scrollable Body: Sticky Hero Image Behind + White Rounded Sheet Sliding Over It */}
+          <div
+            ref={cartaScrollRef}
+            onScroll={(e) => {
+              const past = e.currentTarget.scrollTop > 190;
+              if (past !== isScrolledPastHero) setIsScrolledPastHero(past);
+            }}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain relative bg-zinc-950"
+          >
+            {/* Sticky Full-Bleed Hero Image (z-0, covered by white sheet on scroll) */}
+            <div className="sticky top-0 z-0 w-full h-[38vh] h-[38dvh] sm:h-[42dvh] min-h-[210px] max-h-[380px] overflow-hidden bg-zinc-900 select-none">
+              {productImageSrc ? (
+                <>
+                  <img
+                    src={productImageSrc}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
+                  />
+                  <img
+                    src={productImageSrc}
+                    alt={product.name}
+                    className="relative z-10 w-full h-full object-cover object-center"
+                  />
+                </>
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-zinc-500 text-5xl">
+                  🍽️
+                </div>
+              )}
+              <div className="absolute inset-0 z-20 bg-gradient-to-b from-black/35 via-transparent to-black/45 pointer-events-none" />
+
+              {product.badge?.trim() && (
+                <span className="absolute bottom-10 left-5 z-20 px-2.5 py-1 rounded-full bg-brand-500 text-brand-foreground text-[10px] font-black uppercase tracking-wide shadow-md">
+                  {product.badge.trim()}
+                </span>
+              )}
+            </div>
+
+            {/* White Rounded Sheet (z-10, slides UP & OVER the hero image when scrolling) */}
+            <div className="relative z-10 -mt-7 rounded-t-[28px] bg-white dark:bg-zinc-950 shadow-[0_-10px_32px_rgba(0,0,0,0.16)] min-h-[68vh] min-h-[68dvh] px-4 sm:px-5 pt-5 sm:pt-6 pb-8 space-y-4 sm:space-y-5 overflow-x-hidden">
+              {/* Product Title + Price + Description */}
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <h2
+                    id={titleId}
+                    className="text-[22px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white leading-tight"
+                  >
+                    {product.name}
+                  </h2>
+                  <div className="text-right shrink-0">
+                    <span className="text-[21px] font-black tracking-tight text-zinc-950 dark:text-white tabular-nums block leading-tight">
+                      S/ {unitPrice.toFixed(2)}
+                    </span>
+                    {product.compareAtPrice && product.compareAtPrice > unitPrice && (
+                      <span className="text-xs font-semibold text-zinc-400 line-through tabular-nums">
+                        S/ {product.compareAtPrice.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {product.description?.trim() && (
+                  <p className="text-[13.5px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {product.description.trim()}
+                  </p>
+                )}
+              </div>
+
+              {/* 0. Half & Half Flavor Selector */}
+              {isHalfAndHalf &&
+                availableFlavorPizzas.length > 0 &&
+                renderCollapsibleSection('half_and_half', 'Combina tus 2 Mitades', {
+                  summary:
+                    firstHalfPizza && secondHalfPizza
+                      ? `${firstHalfPizza.name} / ${secondHalfPizza.name}`
+                      : undefined,
+                  badgeText: 'Obligatorio',
+                  badgeRequired: true,
+                  children: (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 block mb-1">
+                          1ra Mitad
+                        </label>
+                        <select
+                          value={firstHalfId}
+                          onChange={(e) => setFirstHalfId(e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                        >
+                          {availableFlavorPizzas.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 block mb-1">
+                          2da Mitad
+                        </label>
+                        <select
+                          value={secondHalfId}
+                          onChange={(e) => {
+                            setSecondHalfId(e.target.value);
+                            scheduleCollapseAndAdvance('half_and_half');
+                          }}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                        >
+                          {availableFlavorPizzas.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (S/ {resolveFlavorSizePrice(p, selectedSize).toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ),
+                })}
+
+              {/* 0.5 Apparel Selectors */}
+              {isApparel && product.apparelConfig && (
+                <div className="space-y-4">
+                  {product.apparelConfig.colors.filter((c) => c.enabled).length > 0 &&
+                    renderCollapsibleSection('apparel_color', 'Color', {
+                      summary: selectedApparelColor?.name,
+                      badgeText: 'Obligatorio',
+                      badgeRequired: true,
+                      children: (
+                        <div className="flex flex-wrap gap-2">
+                          {product.apparelConfig.colors
+                            .filter((c) => c.enabled)
+                            .map((col) => {
+                              const isSel = apparelColorId === col.id;
+                              return (
+                                <button
+                                  key={col.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setApparelColorId(col.id);
+                                    scheduleCollapseAndAdvance('apparel_color');
+                                  }}
+                                  className={`min-h-[42px] px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all active:scale-95 ${
+                                    isSel
+                                      ? 'bg-brand-500 text-brand-foreground shadow-sm'
+                                      : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-800'
+                                  }`}
+                                >
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-black/15 dark:border-white/20 shrink-0"
+                                    style={{ backgroundColor: col.hex }}
+                                  />
+                                  <span>{col.name}</span>
+                                  {col.priceDelta ? (
+                                    <span className="text-[11px] font-bold opacity-90 tabular-nums">
+                                      +S/ {col.priceDelta.toFixed(2)}
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      ),
+                    })}
+
+                  {product.apparelConfig.sizes.filter((s) => s.enabled).length > 0 &&
+                    renderCollapsibleSection('apparel_size', 'Talla', {
+                      summary: product.apparelConfig.sizes.find((s) => s.id === apparelSizeId)?.name,
+                      badgeText: 'Obligatorio',
+                      badgeRequired: true,
+                      children: (
+                        <div className="flex flex-wrap gap-2">
+                          {product.apparelConfig.sizes
+                            .filter((s) => s.enabled)
+                            .map((sz) => {
+                              const isSel = apparelSizeId === sz.id;
+                              return (
+                                <button
+                                  key={sz.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setApparelSizeId(sz.id);
+                                    scheduleCollapseAndAdvance('apparel_size');
+                                  }}
+                                  className={`min-h-[42px] min-w-[54px] px-4 py-2 rounded-full text-xs font-extrabold transition-all active:scale-95 ${
+                                    isSel
+                                      ? 'bg-brand-500 text-brand-foreground shadow-sm'
+                                      : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-800'
+                                  }`}
+                                >
+                                  {sz.name}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      ),
+                    })}
+
+                  {product.apparelConfig.models.filter((m) => m.enabled).length > 0 &&
+                    renderCollapsibleSection('apparel_model', 'Modelo / Corte', {
+                      summary: product.apparelConfig.models.find((m) => m.id === apparelModelId)?.name,
+                      badgeText: 'Obligatorio',
+                      badgeRequired: true,
+                      children: (
+                        <div className="flex flex-wrap gap-2">
+                          {product.apparelConfig.models
+                            .filter((m) => m.enabled)
+                            .map((mod) => {
+                              const isSel = apparelModelId === mod.id;
+                              return (
+                                <button
+                                  key={mod.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setApparelModelId(mod.id);
+                                    scheduleCollapseAndAdvance('apparel_model');
+                                  }}
+                                  className={`min-h-[42px] px-4 py-2 rounded-full text-xs font-extrabold transition-all active:scale-95 ${
+                                    isSel
+                                      ? 'bg-brand-500 text-brand-foreground shadow-sm'
+                                      : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-800'
+                                  }`}
+                                >
+                                  {mod.name}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      ),
+                    })}
+                </div>
+              )}
+
+              {/* 1. Size Selection (Reference-style pills; auto-collapses when chosen) */}
+              {!isApparel &&
+                product.hasSizes &&
+                enabledSizes.length > 0 &&
+                renderCollapsibleSection('size', 'Tamaño', {
+                  summary: selectedSize
+                    ? `${selectedSize.name} · S/ ${resolveSizePrice(product, selectedSize, activeTenantId).toFixed(2)}`
+                    : undefined,
+                  badgeText: 'Obligatorio',
+                  badgeRequired: true,
+                  children: (
+                    <div className="flex flex-wrap gap-2">
+                      {enabledSizes.map((size) => {
+                        const isSelected = selectedSize?.id === size.id;
+                        const sizePrice = resolveSizePrice(product, size, activeTenantId);
+                        return (
+                          <button
+                            key={size.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSize(size);
+                              scheduleCollapseAndAdvance('size');
+                            }}
+                            className={`flex-1 min-w-[96px] min-h-[44px] px-4 py-2.5 rounded-full text-center transition-all active:scale-95 flex flex-col items-center justify-center ${
+                              isSelected
+                                ? 'bg-brand-500 text-brand-foreground shadow-sm'
+                                : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/75 dark:hover:bg-zinc-800'
+                            }`}
+                          >
+                            <span className="font-extrabold text-xs leading-tight">{size.name}</span>
+                            <span
+                              className={`text-[10px] font-bold tabular-nums mt-0.5 ${
+                                isSelected ? 'text-brand-foreground/90' : 'text-zinc-500 dark:text-zinc-400'
+                              }`}
+                            >
+                              {size.slices > 0 ? `${size.slices}c · ` : ''}S/ {sizePrice.toFixed(2)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ),
+                })}
+
+              {/* 2. Sub-options (all start OPEN; auto-close when chosen to advance to the next option) */}
+              {visibleSubOptionGroups.map((group) => {
+                if (!group.choices || group.choices.length === 0) return null;
+                const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
+                const groupTotalSelected = getGroupTotalSelected(group);
+                const isGroupAtMax = Boolean(
+                  group.maxSelection && group.maxSelection > 0 && groupTotalSelected >= group.maxSelection
+                );
+                const groupSummary = getGroupSelectedSummary(group);
+
+                return renderCollapsibleSection(`sub:${group.id}`, group.name, {
+                  summary: groupSummary || undefined,
+                  badgeText: isGroupMulti
+                    ? `Obligatorio · ${groupTotalSelected}/${group.maxSelection}`
+                    : group.required
+                    ? 'Obligatorio'
+                    : 'Opcional',
+                  badgeRequired: group.required || isGroupMulti,
+                  children: (
+                    <div className="space-y-2">
+                      {(group.choices || []).map((choice) => {
+                        const isMultiple = !!choice.isMultiple;
+                        const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
+                        const isSelected = isMultiple ? qty > 0 : isSingleChoiceSelected(group, choice.id);
+                        const maxPerChoice =
+                          choice.maxQuantity && choice.maxQuantity > 0 ? choice.maxQuantity : 99;
+                        const isChoiceAtMax = isMultiple ? qty >= maxPerChoice || isGroupAtMax : isGroupAtMax;
+                        const freeQty = choice.freeQuantity || 0;
+
+                        const hasNested = Boolean(choice.nestedChoices && choice.nestedChoices.length > 0);
+                        const curNestedIds = selectedNestedChoices[choice.id] || [];
+                        const maxSubLimit =
+                          choice.subExtrasLimit && choice.subExtrasLimit > 0 ? choice.subExtrasLimit : null;
+                        const hasMultiNested = (choice.nestedChoices || []).some((n) => n.isMultiple);
+                        const requiredSubCount =
+                          maxSubLimit !== null && hasNested
+                            ? hasMultiNested
+                              ? maxSubLimit
+                              : Math.min(maxSubLimit, choice.nestedChoices!.length)
+                            : null;
+                        const totalNestedSelected = (choice.nestedChoices || []).reduce((sum, n) => {
+                          if (n.isMultiple)
+                            return sum + (nestedChoiceQuantities[getNestedKey(choice.id, n.id)] || 0);
+                          return sum + (curNestedIds.includes(n.id) ? 1 : 0);
+                        }, 0);
+                        const isSubLimitReached = maxSubLimit !== null && totalNestedSelected >= maxSubLimit;
+                        const effectiveDelta = resolveSubOptionPriceDelta(choice, activeTenantId);
+
+                        return (
+                          <div key={choice.id} className="space-y-2">
+                            <div
+                              onClick={() => {
+                                if (isMultiple) {
+                                  if (qty === 0 && !isChoiceAtMax) {
+                                    handleUpdateChoiceQty(group, choice, 1);
+                                  }
+                                } else {
+                                  if (!isSelected && isGroupMulti && isGroupAtMax) return;
+                                  handleSelectSingleChoice(group, choice.id);
+                                }
+                              }}
+                              className={`min-h-[48px] w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm transition-all cursor-pointer active:scale-[0.99] ${
+                                isSelected
+                                  ? 'border-brand-500 bg-brand-500/8 text-zinc-950 dark:text-white font-semibold shadow-2xs'
+                                  : !isSelected && isGroupMulti && isGroupAtMax
+                                  ? 'border-zinc-200/70 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-400 opacity-50 cursor-not-allowed'
+                                  : 'border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/70 text-zinc-900 dark:text-zinc-100 hover:border-brand-500/40'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                {!isMultiple && (
+                                  <div
+                                    className={`w-5 h-5 ${
+                                      isGroupMulti ? 'rounded-md' : 'rounded-full'
+                                    } border flex items-center justify-center shrink-0 transition-colors ${
+                                      isSelected
+                                        ? 'border-brand-500 bg-brand-500 text-brand-foreground'
+                                        : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950'
+                                    }`}
+                                  >
+                                    {isSelected &&
+                                      (isGroupMulti ? (
+                                        <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                                      ) : (
+                                        <div className="w-2 h-2 rounded-full bg-brand-foreground" />
+                                      ))}
+                                  </div>
+                                )}
+
+                                {choice.imageUrl && (
+                                  <img
+                                    src={choice.imageUrl}
+                                    alt={choice.name}
+                                    className="w-10 h-10 rounded-xl object-cover bg-white dark:bg-zinc-950 shrink-0 border border-zinc-200/70 dark:border-zinc-800"
+                                  />
+                                )}
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-[13px] leading-snug line-clamp-2">{choice.name}</span>
+                                    {choice.isRecommended && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-400 text-[9px] font-bold uppercase">
+                                        Recomendado
+                                      </span>
+                                    )}
+                                    {freeQty > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold">
+                                        {freeQty} Gratis
+                                      </span>
+                                    )}
+                                  </div>
+                                  {isMultiple && !choice.hidePrice && (
+                                    <span className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                      {effectiveDelta > 0
+                                        ? `+S/ ${effectiveDelta.toFixed(2)}`
+                                        : 'Incluido'}
+                                    </span>
+                                  )}
+                                  {choice.description && (
+                                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                                      {choice.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0 ml-2">
+                                {!isMultiple && !choice.hidePrice && (
+                                  <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                                    {effectiveDelta > 0
+                                      ? `+S/ ${effectiveDelta.toFixed(2)}`
+                                      : 'Incluido'}
+                                  </span>
+                                )}
+
+                                {isMultiple && (
+                                  <div
+                                    className="inline-flex items-center h-8 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={qty <= 0}
+                                      onClick={() => handleUpdateChoiceQty(group, choice, -1)}
+                                      aria-label={`Disminuir ${choice.name}`}
+                                      className="!min-h-0 !min-w-0 w-8 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                    >
+                                      <Minus className="w-3.5 h-3.5 stroke-[2]" aria-hidden="true" />
+                                    </button>
+                                    <span className="min-w-[26px] text-center font-semibold text-[13px] text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
+                                      {String(qty).padStart(2, '0')}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={isChoiceAtMax}
+                                      onClick={() => handleUpdateChoiceQty(group, choice, 1)}
+                                      aria-label={`Aumentar ${choice.name}`}
+                                      className="!min-h-0 !min-w-0 w-8 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                    >
+                                      <Plus className="w-3.5 h-3.5 stroke-[2]" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Nested Sub-extras Drawer */}
+                            {isSelected && hasNested && (
+                              <div className="ml-3 p-3 rounded-2xl border border-dashed border-brand-500/40 bg-brand-500/[0.04] space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">
+                                    Sub-opciones de {choice.name}
+                                  </span>
+                                  {requiredSubCount !== null && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                        totalNestedSelected === requiredSubCount
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-brand-500/15 text-brand-600 dark:text-brand-400'
+                                      }`}
+                                    >
+                                      Elige {requiredSubCount} ({totalNestedSelected}/{requiredSubCount})
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  {choice.nestedChoices!.map((nest) => {
+                                    const isNestMultiple = !!nest.isMultiple;
+                                    const nestQty = isNestMultiple
+                                      ? nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0
+                                      : 0;
+                                    const isNestSelected = isNestMultiple
+                                      ? nestQty > 0
+                                      : curNestedIds.includes(nest.id);
+                                    const isNestAtMax = Boolean(
+                                      (nest.maxQty && nest.maxQty > 0 && nestQty >= nest.maxQty) ||
+                                        isSubLimitReached
+                                    );
+                                    const isNestDisabled = isNestMultiple
+                                      ? nestQty === 0 && isSubLimitReached
+                                      : !isNestSelected && isSubLimitReached;
+
+                                    if (isNestMultiple) {
+                                      return (
+                                        <div
+                                          key={nest.id}
+                                          onClick={() => {
+                                            if (nestQty === 0 && !isNestAtMax) {
+                                              handleUpdateNestedQty(choice, nest, 1, group);
+                                            }
+                                          }}
+                                          className={`min-h-[42px] p-2 rounded-xl border text-left flex items-center justify-between gap-1.5 text-xs transition-colors cursor-pointer ${
+                                            isNestSelected
+                                              ? 'border-brand-500 bg-white dark:bg-zinc-900 font-bold shadow-2xs'
+                                              : isNestDisabled
+                                              ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-400 opacity-45 cursor-not-allowed'
+                                              : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-brand-500/40'
+                                          }`}
+                                        >
+                                          <div className="min-w-0 flex-1">
+                                            <span className="block truncate">{nest.name}</span>
+                                            {nest.priceDelta > 0 && !nest.hidePrice && (
+                                              <span className="font-bold text-brand-600 dark:text-brand-400 text-[10px] tabular-nums">
+                                                +S/ {nest.priceDelta.toFixed(2)}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div
+                                            className="inline-flex items-center h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                            onClick={(e) => e.stopPropagation()}
+                                          >
+                                            <button
+                                              type="button"
+                                              disabled={nestQty <= 0}
+                                              onClick={() => handleUpdateNestedQty(choice, nest, -1, group)}
+                                              aria-label={`Disminuir ${nest.name}`}
+                                              className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                            >
+                                              <Minus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                            </button>
+                                            <span className="min-w-[22px] text-center font-semibold text-xs text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
+                                              {String(nestQty).padStart(2, '0')}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              disabled={isNestAtMax}
+                                              onClick={() => handleUpdateNestedQty(choice, nest, 1, group)}
+                                              aria-label={`Aumentar ${nest.name}`}
+                                              className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                            >
+                                              <Plus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+
+                                    return (
+                                      <button
+                                        key={nest.id}
+                                        type="button"
+                                        disabled={isNestDisabled}
+                                        onClick={() =>
+                                          handleToggleNestedChoice(
+                                            choice,
+                                            nest.id,
+                                            maxSubLimit,
+                                            totalNestedSelected,
+                                            group
+                                          )
+                                        }
+                                        className={`min-h-[42px] p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-xs transition-colors active:scale-[0.98] ${
+                                          isNestSelected
+                                            ? 'border-brand-500 bg-brand-500/10 font-bold'
+                                            : isNestDisabled
+                                            ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-400 opacity-45 cursor-not-allowed'
+                                            : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-brand-500/40'
+                                        }`}
+                                      >
+                                        <span className="truncate">{nest.name}</span>
+                                        {nest.priceDelta > 0 && !nest.hidePrice && (
+                                          <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0 tabular-nums text-[11px]">
+                                            +S/ {nest.priceDelta.toFixed(2)}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ),
+                });
+              })}
+
+              {/* 3. Extras & Adicionales (Reference-style Add-Ons cards, open by default) */}
+              {enabledExtras.length > 0 &&
+                renderCollapsibleSection('extras', 'Adicionales', {
+                  summary:
+                    extrasSelectedCount > 0
+                      ? `${extrasSelectedCount} seleccionado${extrasSelectedCount > 1 ? 's' : ''}`
+                      : 'Ninguno',
+                  badgeText: 'Opcional',
+                  badgeRequired: false,
+                  children: (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {enabledExtras.map((extra) => {
+                        const qty = extraQuantities[extra.id] || 0;
+                        const isChecked = qty > 0;
+                        const effectivePrice = getEffectiveExtraUnitPrice(extra, Math.max(1, qty));
+
+                        return (
+                          <div
+                            key={extra.id}
+                            onClick={() => {
+                              if (!extra.conditionalRule || qty === 0) {
+                                handleToggleExtra(extra.id);
+                              }
+                            }}
+                            className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border transition-all cursor-pointer active:scale-[0.98] ${
+                              isChecked
+                                ? 'border-brand-500 bg-brand-500/[0.06] shadow-xs'
+                                : 'border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:border-brand-500/40'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              {extra.imageUrl && (
+                                <img
+                                  src={extra.imageUrl}
+                                  alt={extra.name}
+                                  className="w-10 h-10 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-800 shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <span className="block text-xs font-extrabold text-zinc-950 dark:text-white truncate leading-tight">
+                                  {extra.name}
+                                </span>
+                                <span className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                  {extra.isIncluded ? 'Incluido' : `+ S/ ${effectivePrice.toFixed(2)}`}
+                                </span>
+                              </div>
+                            </div>
+
+                            {extra.conditionalRule && isChecked ? (
+                              <div
+                                className="inline-flex items-center h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateExtraQty(extra.id, -1)}
+                                  aria-label={`Disminuir ${extra.name}`}
+                                  className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center active:scale-90 transition-colors"
+                                >
+                                  <Minus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                </button>
+                                <span className="min-w-[22px] text-center font-semibold text-xs text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
+                                  {String(qty).padStart(2, '0')}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateExtraQty(extra.id, 1)}
+                                  aria-label={`Aumentar ${extra.name}`}
+                                  className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center active:scale-90 transition-colors"
+                                >
+                                  <Plus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                                  isChecked
+                                    ? 'bg-emerald-500 text-white'
+                                    : 'bg-brand-500 text-brand-foreground'
+                                }`}
+                              >
+                                {isChecked ? (
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                                ) : (
+                                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ),
+                })}
+
+              {/* Notes */}
+              <div className="space-y-1.5 pt-1">
+                <label
+                  htmlFor={notesId}
+                  className="text-xs font-extrabold text-zinc-700 dark:text-zinc-300 block"
+                >
+                  {isApparel ? 'Nota adicional / Observación' : 'Instrucciones para cocina (opcional)'}
+                </label>
+                <textarea
+                  id={notesId}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder={
+                    isApparel
+                      ? 'Ej: Entregar en bolsa separada, nota de regalo...'
+                      : 'Ej: Sin orégano, bien crocante, salsa aparte...'
+                  }
+                  rows={2}
+                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-brand-500 resize-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Validation hint if incomplete */}
+          {!selectionValidation.valid && selectionValidation.reason && (
+            <div className="px-4 py-2 bg-rose-500/10 border-t border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2 shrink-0">
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{selectionValidation.reason}</span>
+            </div>
+          )}
+
+          {/* Footer Actions — Manteniendo exactamente el botón de agregar al carrito actual */}
+          <div className="px-3.5 sm:px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] border-t border-erp-border bg-white dark:bg-zinc-950 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center bg-erp-card border border-erp-border rounded-xl p-1 shrink-0">
+              <button
+                type="button"
+                aria-label="Disminuir cantidad"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                disabled={quantity <= 1}
+                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
+              >
+                <Minus className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <span className="w-7 sm:w-9 text-center font-black text-sm text-erp-text tabular-nums">
+                {quantity}
+              </span>
+              <button
+                type="button"
+                aria-label="Aumentar cantidad"
+                onClick={() => setQuantity((q) => q + 1)}
+                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAdd}
+              disabled={!selectionValidation.valid}
+              className="saas-btn-primary flex-1 min-w-0 min-h-[48px] sm:min-h-[50px] whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-xl font-bold text-xs sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-2 sm:gap-3"
+            >
+              <span className="truncate">
+                {mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}
+              </span>
+              <span className="font-black tracking-tight tabular-nums shrink-0">
+                S/ {totalPrice.toFixed(2)}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <dialog

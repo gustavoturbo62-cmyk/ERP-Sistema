@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-D4gGes-X.js";

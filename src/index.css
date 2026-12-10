@@ -238,6 +238,41 @@ dialog:modal {
   }
 }
 
+/* Full-screen Product Detail transition for /carta (page push, NOT bottom-sheet modal) */
+@keyframes cartaProductPageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .carta-product-view-enter {
+    animation: cartaProductPageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes cartaCategorySwap {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .carta-category-swap {
+    animation: cartaCategorySwap 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 /* Mobile App Safe-Area & Pill Tabs Utilities */
 .erp-mobile-safe-top {
   padding-top: env(safe-area-inset-top, 0px);

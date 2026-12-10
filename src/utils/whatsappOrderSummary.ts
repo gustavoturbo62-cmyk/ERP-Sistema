@@ -58,6 +58,7 @@ export interface WhatsAppOrderSummaryParams {
   needsManualCoverageCheck?: boolean;
   paymentRef?: string;
   cashTendered?: string;
+  couponCode?: string;
 }
 
 /**
@@ -76,18 +77,24 @@ export function buildWhatsAppOrderSummary(params: WhatsAppOrderSummaryParams): s
     needsManualCoverageCheck,
     paymentRef,
     cashTendered,
+    couponCode,
   } = params;
 
   const cleanOrderNum = String(order.orderNumber || '').replace(/^#+/, '');
   const cleanRef = String(paymentRef || order.culqiReference || '').trim();
+  const cleanCustomer = String(order.customerName || '').trim();
   const lines: string[] = [];
 
-  lines.push(`*✓ PEDIDO CONFIRMADO #${cleanOrderNum}*`);
+  if (cleanCustomer) {
+    lines.push(`Listo *${cleanCustomer}*, tu pedido *#${cleanOrderNum}* quedó confirmado ✓`);
+  } else {
+    lines.push(`*✓ PEDIDO CONFIRMADO #${cleanOrderNum}*`);
+  }
   lines.push('━━━━━━━━━━━━━━━━━━━━');
   if (branchName) lines.push(`▪ *Sede:* ${branchName}`);
-  if (order.customerName) {
+  if (cleanCustomer) {
     lines.push(
-      `▪ *Cliente:* ${order.customerName}${order.customerDni ? ` (DNI ${order.customerDni})` : ''}`
+      `▪ *Cliente:* ${cleanCustomer}${order.customerDni ? ` (DNI ${order.customerDni})` : ''}`
     );
   }
   if (order.customerPhone?.trim()) {
@@ -210,7 +217,8 @@ export function buildWhatsAppOrderSummary(params: WhatsAppOrderSummaryParams): s
     );
   }
   if (order.discount > 0) {
-    lines.push(`▪ *Descuento:* -${formatSoles(order.discount)}`);
+    const couponLabel = couponCode?.trim() ? ` (${couponCode.trim().toUpperCase()})` : '';
+    lines.push(`▪ *Descuento${couponLabel}:* -${formatSoles(order.discount)}`);
   }
   lines.push(`*TOTAL A PAGAR: ${formatSoles(order.total)}*`);
 

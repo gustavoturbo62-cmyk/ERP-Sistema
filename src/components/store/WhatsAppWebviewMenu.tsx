@@ -1,6 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
-  Search,
   X,
   ShoppingBag,
   Plus,
@@ -10,11 +9,9 @@ import {
   SlidersHorizontal,
   Check,
   Send,
-  Share2,
   Sparkles,
   Store,
   Truck,
-  ChevronDown,
   CreditCard,
   Wallet,
   Building2,
@@ -28,10 +25,14 @@ import {
   Copy,
   ArrowLeft,
   ArrowRight,
+  Tag,
+  Clock,
+  MessageCircle,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
+import { useBenefits } from '../../context/BenefitsContext';
 import { Order, OrderItem, PaymentMethod, Product } from '../../types/catalog';
 import { ProductCustomizerModal } from '../common/ProductCustomizerModal';
 import {
@@ -71,13 +72,6 @@ interface WhatsAppWebviewMenuProps {
 }
 
 type ActivePaymentOptionId = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
-
-const normalizeSearch = (value: string) =>
-  String(value || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
 
@@ -127,8 +121,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialPhone,
 }) => {
   const { products, createOrder, customers } = useOrderCatalog();
-  const { activeTenant, tenants, customization, companyInfo, dispatchToast } = useSettings();
+  const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
   const { allCustomerAccounts } = useStoreCustomer();
+  const { validateCoupon, registerCouponUsage } = useBenefits();
 
   const availableTenants = useMemo(() => tenants || [], [tenants]);
 
@@ -159,23 +154,39 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     [availableTenants, selectedTenantId, activeTenant]
   );
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchModalOpen, setSearchModalOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [isCategoryLoading, setIsCategoryLoading] = useState(false);
+  const categoryTimerRef = useRef<number | null>(null);
+  const categoryBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Cupón de descuento en comanda
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
+  const handleSelectCategory = (catId: string) => {
+    if (catId === selectedCategory) return;
+    setSelectedCategory(catId);
+    setIsCategoryLoading(true);
+    categoryBtnRefs.current[catId]?.scrollIntoView({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+    if (window.scrollY > 40) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    if (categoryTimerRef.current) window.clearTimeout(categoryTimerRef.current);
+    categoryTimerRef.current = window.setTimeout(() => {
+      setIsCategoryLoading(false);
+    }, 140);
+  };
 
   useEffect(() => {
-    if (!searchModalOpen) return;
-    const t = window.setTimeout(() => searchInputRef.current?.focus(), 60);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSearchModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('keydown', onKeyDown);
+      if (categoryTimerRef.current) window.clearTimeout(categoryTimerRef.current);
     };
-  }, [searchModalOpen]);
+  }, []);
 
   const initialDraft = useMemo(() => loadWebviewDraft(), []);
 
@@ -566,19 +577,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   }, [visibleProducts]);
 
   const filteredProducts = useMemo(() => {
-    const q = normalizeSearch(searchQuery);
     const matches = visibleProducts.filter((p) => {
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-      if (!q) return true;
-      const subOptNames = (p.subOptions || [])
-        .filter((g) => g && g.enabled !== false)
-        .flatMap((g) => [g.name, ...(g.choices || []).map((c) => c.name)])
-        .join(' ');
-      const hay = normalizeSearch(`${p.name} ${p.description || ''} ${p.category} ${subOptNames}`);
-      return q.split(/\s+/).every((word) => hay.includes(word));
+      return true;
     });
-    // Priorizar productos con badge destacado arriba del pliegue cuando se muestra "Todos" sin búsqueda
-    if (selectedCategory === 'all' && !q) {
+    // Priorizar productos con badge destacado arriba del pliegue cuando se muestra "Todos"
+    if (selectedCategory === 'all') {
       return [...matches].sort((a, b) => {
         const aBadge = a.badge?.trim() ? 1 : 0;
         const bBadge = b.badge?.trim() ? 1 : 0;
@@ -586,7 +590,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       });
     }
     return matches;
-  }, [visibleProducts, selectedCategory, searchQuery]);
+  }, [visibleProducts, selectedCategory]);
 
   const getProductDisplayPrice = (product: Product): { price: number; isFrom: boolean; compareAt?: number } => {
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
@@ -786,7 +790,66 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     deliveryType === 'recojo' || deliveryComputation.isOutOfRange
       ? 0
       : Number(deliveryComputation.feeSoles || 0);
-  const grandTotal = Number((subtotal + effectiveDeliveryFee).toFixed(2));
+
+  const couponEvaluation = useMemo(() => {
+    if (!appliedCouponCode || subtotal <= 0) return null;
+    return validateCoupon(appliedCouponCode, subtotal);
+  }, [appliedCouponCode, subtotal, validateCoupon]);
+
+  const couponDiscount = couponEvaluation?.valid ? Number(couponEvaluation.discountAmount || 0) : 0;
+  const discountedSubtotal = Number(Math.max(0, subtotal - couponDiscount).toFixed(2));
+  const grandTotal = Number(Math.max(0, discountedSubtotal + effectiveDeliveryFee).toFixed(2));
+
+  const handleApplyCoupon = () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Ingresa un código de cupón.');
+      return;
+    }
+    const res = validateCoupon(code, subtotal);
+    if (!res.valid) {
+      setCouponError(res.error || 'Cupón no válido o vencido.');
+      setAppliedCouponCode(null);
+      return;
+    }
+    setCouponError(null);
+    setAppliedCouponCode(res.coupon?.code || code);
+    setCouponInput(res.coupon?.code || code);
+    dispatchToast('Cupón aplicado', `Descuento de ${formatSoles(res.discountAmount)} aplicado.`, 'success');
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCouponCode(null);
+    setCouponInput('');
+    setCouponError(null);
+  };
+
+  const handleClearCart = () => {
+    if (cart.length === 0) return;
+    openNoticeModal({
+      title: '¿Vaciar tu pedido?',
+      message: 'Se eliminarán todos los productos agregados en tu comanda actual.',
+      tone: 'warning',
+      confirmLabel: 'Vaciar pedido',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        setCart([]);
+        setAppliedCouponCode(null);
+        setCouponInput('');
+        setCouponError(null);
+        clearWebviewDraft();
+      },
+    });
+  };
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerOpen]);
   const isDeliveryBlockedByCoverage =
     deliveryType === 'delivery' && Boolean(userCoords) && deliveryComputation.isOutOfRange;
 
@@ -817,6 +880,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       needsManualCoverageCheck: deliveryType === 'delivery' && isDeliveryBlockedByCoverage,
       paymentRef: refCode,
       cashTendered,
+      couponCode: appliedCouponCode || undefined,
     });
 
   const redirectToWhatsAppChat = (order: Order, refCode: string) => {
@@ -948,11 +1012,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         culqiReference: paymentRef || undefined,
         subtotal,
         deliveryFee: effectiveDeliveryFee,
-        discount: 0,
+        discount: couponDiscount,
         total: grandTotal,
         estimatedMinutes: 35,
         items: cart,
       });
+      if (appliedCouponCode && couponDiscount > 0) {
+        registerCouponUsage(appliedCouponCode);
+      }
       trackWebviewEvent({
         eventType: 'order_completed',
         branchId: selectedTenantId,
@@ -1051,73 +1118,40 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   };
 
   return (
-    <div className="min-h-dvh bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-32 antialiased">
-      {/* Sticky Mobile-First Native Header */}
-      <header className="sticky top-0 z-30 bg-white/92 dark:bg-zinc-950/92 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_12px_rgba(0,0,0,0.03)]">
-        <div className="max-w-lg mx-auto px-3.5 pt-2.5 pb-2.5 space-y-2.5">
-          {/* Top Row: Brand Logo/Name + Modern Circular Search Button */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              {brandLogoUrl ? (
-                <img
-                  src={brandLogoUrl}
-                  alt={brandName}
-                  className="w-9 h-9 rounded-xl object-cover border border-zinc-200/80 dark:border-zinc-700 shadow-2xs shrink-0"
-                />
-              ) : (
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-xs shrink-0"
-                  style={{ backgroundColor: primaryColor }}
-                >
-                  {brandName.slice(0, 1).toUpperCase()}
-                </div>
-              )}
-              <h1 className="text-[15px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate leading-tight">
-                {brandName}
-              </h1>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSearchModalOpen(true)}
-              aria-label="Buscar productos"
-              style={{ touchAction: 'manipulation' }}
-              className="relative w-10 h-10 rounded-full bg-zinc-100/95 dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 flex items-center justify-center shadow-2xs active:scale-[0.92] transition-transform duration-150 shrink-0 select-none"
-            >
-              <Search className="w-[18px] h-[18px]" />
-              {searchQuery.trim().length > 0 && (
-                <span
-                  style={{ backgroundColor: primaryColor }}
-                  className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-zinc-950"
-                />
-              )}
-            </button>
-          </div>
-
-          {/* Horizontal Category Pills */}
+    <div className="min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] antialiased">
+      {/* Sticky Modern Category Slider Header (Sin logo ni buscador) */}
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
+        <div className="max-w-lg mx-auto pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5">
           <div
+            role="tablist"
+            aria-label="Categorías de la carta"
             style={{ touchAction: 'pan-x' }}
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 -mx-1 px-1"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth px-3.5 py-0.5"
           >
             <button
+              ref={(el) => {
+                categoryBtnRefs.current['all'] = el;
+              }}
               type="button"
-              onClick={() => setSelectedCategory('all')}
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              onClick={() => handleSelectCategory('all')}
               style={{
                 touchAction: 'manipulation',
                 ...(selectedCategory === 'all' ? { backgroundColor: primaryColor } : {}),
               }}
-              className={`h-9 px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-[0.96] transition-transform duration-150 select-none ${
+              className={`snap-start h-10 px-4 rounded-2xl text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-2 active:scale-[0.96] transition-all duration-200 select-none ${
                 selectedCategory === 'all'
-                  ? 'text-white shadow-sm'
-                  : 'bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
+                  ? 'text-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]'
+                  : 'bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
               }`}
             >
               <span>Todos</span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
                   selectedCategory === 'all'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                    ? 'bg-white/22 text-white'
+                    : 'bg-zinc-200/85 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
                 }`}
               >
                 {visibleProducts.length}
@@ -1129,24 +1163,29 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               return (
                 <button
                   key={cat.id}
+                  ref={(el) => {
+                    categoryBtnRefs.current[cat.id] = el;
+                  }}
                   type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleSelectCategory(cat.id)}
                   style={{
                     touchAction: 'manipulation',
                     ...(isActive ? { backgroundColor: primaryColor } : {}),
                   }}
-                  className={`h-9 px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 active:scale-[0.96] transition-transform duration-150 select-none ${
+                  className={`snap-start h-10 px-4 rounded-2xl text-xs font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-2 active:scale-[0.96] transition-all duration-200 select-none ${
                     isActive
-                      ? 'text-white shadow-sm'
-                      : 'bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
+                      ? 'text-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]'
+                      : 'bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
                   }`}
                 >
                   <span>{cat.name}</span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
                       isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                        ? 'bg-white/22 text-white'
+                        : 'bg-zinc-200/85 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
                     {count}
@@ -1158,8 +1197,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         </div>
       </header>
 
-      {/* Main Product Feed */}
-      <main className="max-w-lg mx-auto px-4 pt-3.5 space-y-3">
+      {/* Main Product Feed (AJAX-style smooth category swap) */}
+      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3.5 space-y-3">
         {matchedAccountName && (
           <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -1169,24 +1208,37 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
         )}
 
-        {filteredProducts.length === 0 ? (
+        {isCategoryLoading ? (
+          <div className="grid grid-cols-2 gap-3" aria-busy="true">
+            {[0, 1, 2, 3].map((sk) => (
+              <div
+                key={sk}
+                className="rounded-[20px] bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 overflow-hidden animate-pulse"
+              >
+                <div className="w-full aspect-square bg-zinc-100 dark:bg-zinc-800/80" />
+                <div className="p-2.5 space-y-2">
+                  <div className="h-3.5 w-4/5 rounded-md bg-zinc-200/80 dark:bg-zinc-800" />
+                  <div className="h-3 w-3/5 rounded-md bg-zinc-100 dark:bg-zinc-800/70" />
+                  <div className="h-9 w-full rounded-xl bg-zinc-200/70 dark:bg-zinc-800 mt-1" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="py-16 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
-              <Search className="w-5 h-5" />
+              <ShoppingBag className="w-5 h-5" />
             </div>
             <p className="text-sm font-extrabold text-zinc-800 dark:text-zinc-200">
-              No encontramos productos
+              No hay productos en esta categoría
             </p>
             <p className="text-xs text-zinc-500">
-              Prueba con otra palabra o selecciona otra categoría.
+              Selecciona otra categoría en el slider superior.
             </p>
-            {(searchQuery || selectedCategory !== 'all') && (
+            {selectedCategory !== 'all' && (
               <button
                 type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                }}
+                onClick={() => handleSelectCategory('all')}
                 style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
                 className="mt-2 px-4 py-2.5 rounded-full text-xs font-extrabold text-white active:scale-[0.96] transition-transform select-none"
               >
@@ -1195,7 +1247,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
+          <div key={selectedCategory} className="carta-category-swap grid grid-cols-2 gap-2.5 sm:gap-3">
             {filteredProducts.map((product) => {
               const isAvailable = resolveProductAvailability(product, selectedTenantId);
               const { price, isFrom, compareAt } = getProductDisplayPrice(product);
@@ -1344,179 +1396,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         )}
       </main>
 
-      {/* Animated Modern Search Modal */}
-      {searchModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Buscar productos"
-          onClick={() => setSearchModalOpen(false)}
-          className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-md flex items-start justify-center p-3 sm:p-5 pt-[max(1rem,env(safe-area-inset-top))]"
-          style={{ animation: 'khWebviewFadeIn 180ms cubic-bezier(0.23, 1, 0.32, 1) forwards' }}
-        >
-          <style>{`
-            @keyframes khWebviewFadeIn {
-              from { opacity: 0; }
-              to { opacity: 1; }
-            }
-            @keyframes khWebviewSearchPop {
-              from { opacity: 0; transform: translateY(-10px) scale(0.96); }
-              to { opacity: 1; transform: translateY(0) scale(1); }
-            }
-          `}</style>
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ animation: 'khWebviewSearchPop 220ms cubic-bezier(0.23, 1, 0.32, 1) forwards' }}
-            className="w-full max-w-lg rounded-[26px] bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.35)] overflow-hidden flex flex-col max-h-[82dvh]"
-          >
-            {/* Modal Search Input Header */}
-            <div className="p-3.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center gap-2.5">
-              <div className="relative flex-1 min-w-0">
-                <Search
-                  className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  style={{ color: primaryColor }}
-                />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  enterKeyHint="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="¿Qué te provoca hoy?"
-                  className="w-full h-11 pl-10 pr-9 rounded-2xl bg-zinc-100/90 dark:bg-zinc-800 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-600 focus:bg-white dark:focus:bg-zinc-950 text-[16px] sm:text-sm font-medium text-zinc-950 dark:text-white placeholder:text-zinc-400 outline-none transition-[background-color,border-color] duration-150"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    aria-label="Limpiar búsqueda"
-                    onClick={() => {
-                      setSearchQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    style={{ touchAction: 'manipulation' }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-200/90 dark:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-200 active:scale-90 transition-transform"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSearchModalOpen(false)}
-                style={{ touchAction: 'manipulation' }}
-                className="h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-xs font-extrabold text-zinc-700 dark:text-zinc-200 active:scale-[0.95] transition-transform duration-150 whitespace-nowrap shrink-0 select-none"
-              >
-                Cerrar
-              </button>
-            </div>
-
-            {/* Modal Live Body */}
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-              {!searchQuery.trim() ? (
-                <div className="space-y-3">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 px-1">
-                    Explorar categorías
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory('all');
-                        setSearchModalOpen(false);
-                      }}
-                      style={{ touchAction: 'manipulation' }}
-                      className="px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-800 dark:text-zinc-100 active:scale-95 transition-transform whitespace-nowrap shrink-0 select-none"
-                    >
-                      Toda la carta ({visibleProducts.length})
-                    </button>
-                    {activeCategories.map((cat) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(cat.id);
-                          setSearchModalOpen(false);
-                        }}
-                        style={{ touchAction: 'manipulation' }}
-                        className="px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-800 dark:text-zinc-100 active:scale-95 transition-transform whitespace-nowrap shrink-0 select-none"
-                      >
-                        {cat.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : filteredProducts.length === 0 ? (
-                <div className="py-10 text-center space-y-1.5">
-                  <p className="text-sm font-extrabold text-zinc-800 dark:text-zinc-100">
-                    Sin resultados para "{searchQuery}"
-                  </p>
-                  <p className="text-xs text-zinc-500">
-                    Intenta con otro nombre o ingrediente.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 px-1">
-                    {filteredProducts.length}{' '}
-                    {filteredProducts.length === 1 ? 'resultado' : 'resultados'}
-                  </p>
-                  {filteredProducts.map((product) => {
-                    const isAvailable = resolveProductAvailability(product, selectedTenantId);
-                    const { price, isFrom } = getProductDisplayPrice(product);
-                    const customizable = productNeedsCustomizer(product);
-                    return (
-                      <button
-                        key={product.id}
-                        type="button"
-                        disabled={!isAvailable}
-                        onClick={() => {
-                          setSearchModalOpen(false);
-                          handleQuickAddOrCustomize(product, true);
-                        }}
-                        style={{ touchAction: 'manipulation' }}
-                        className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700/60 text-left active:scale-[0.98] transition-transform duration-150 disabled:opacity-50"
-                      >
-                        <div className="w-14 h-14 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700 overflow-hidden shrink-0 p-1 flex items-center justify-center">
-                          {product.imageUrl ? (
-                            <img
-                              src={product.imageUrl}
-                              alt={product.name}
-                              className="w-full h-full object-contain"
-                            />
-                          ) : (
-                            <span className="text-sm">🍽️</span>
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <span className="block text-[13px] font-extrabold text-zinc-950 dark:text-white truncate">
-                            {product.name}
-                          </span>
-                          <span className="block text-xs font-black tabular-nums mt-0.5" style={{ color: primaryColor }}>
-                            {isFrom ? 'Desde ' : ''}
-                            {formatSoles(price)}
-                          </span>
-                        </div>
-                        <span
-                          style={{ backgroundColor: primaryColor }}
-                          className="h-8 px-3 rounded-full text-[11px] font-extrabold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                        >
-                          <Plus className="w-3 h-3 stroke-[2.5]" />
-                          <span>{customizable ? 'Elegir' : 'Agregar'}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Sticky Bottom Thumb-Zone Cart Bar */}
+      {/* Sticky Bottom Thumb-Zone Cart Bar (Protegida contra safe-area y barras de navegación móvil) */}
       {totalItemsCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#F6F6F8] via-[#F6F6F8]/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95 pointer-events-none">
+        <div className="fixed inset-x-0 bottom-0 z-40 px-3 sm:px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F6F6F8] via-[#F6F6F8]/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95 pointer-events-none">
           <div className="max-w-lg mx-auto pointer-events-auto">
             <button
               type="button"
@@ -1526,31 +1408,31 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 setDrawerOpen(true);
               }}
               style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-              className="w-full h-14 px-4 rounded-2xl text-white shadow-[0_12px_30px_-8px_rgba(0,0,0,0.35)] flex items-center justify-between gap-3 active:scale-[0.98] transition-transform duration-150 select-none"
+              className="w-full min-h-[54px] px-3.5 sm:px-4 py-2.5 rounded-2xl text-white shadow-[0_12px_30px_-8px_rgba(0,0,0,0.38)] flex items-center justify-between gap-2.5 sm:gap-3 active:scale-[0.98] transition-transform duration-150 select-none"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="min-w-[28px] h-7 px-2 rounded-xl bg-white/20 flex items-center justify-center text-xs font-black tabular-nums">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span className="min-w-[28px] h-7 px-2 rounded-xl bg-white/20 flex items-center justify-center text-xs font-black tabular-nums shrink-0">
                   {totalItemsCount}
                 </span>
-                <div className="text-left leading-tight">
-                  <div className="text-sm font-black">
+                <div className="text-left leading-tight min-w-0 flex-1">
+                  <div className="text-[13px] sm:text-sm font-black truncate">
                     {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} confirmado` : 'Ver mi pedido'}
                   </div>
-                  <div className="text-[10px] text-white/85">
+                  <div className="text-[10px] text-white/85 truncate">
                     {confirmedOrder ? 'Toca para volver al chat de WhatsApp' : 'Confirmar entrega y forma de pago'}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 font-black text-base shrink-0">
-                <span>{formatSoles(subtotal)}</span>
-                <ShoppingBag className="w-4 h-4" />
+              <div className="flex items-center gap-1.5 font-black text-sm sm:text-base shrink-0 tabular-nums">
+                <span>{formatSoles(discountedSubtotal)}</span>
+                <ShoppingBag className="w-4 h-4 shrink-0" />
               </div>
             </button>
           </div>
         </div>
       )}
 
-      {/* Product Customizer Modal (100% de lógicas, tamaños, múltiples, incluidos, extras y sub-extras del ERP) */}
+      {/* Product Detail Full-Screen View (100% de lógicas, tamaños, múltiples, incluidos, extras y sub-extras del ERP) */}
       <ProductCustomizerModal
         product={customizingProduct}
         isOpen={Boolean(customizingProduct)}
@@ -1558,636 +1440,934 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         onAddToCart={handleAddToCart}
         mode="storefront"
         previewTenantId={selectedTenantId}
+        layoutVariant="carta_sheet"
       />
 
-      {/* Ergonomic Mobile Comanda & Payment Bottom Sheet */}
+      {/* Full-Screen App Comanda, Entrega y Pago, y Confirmación (NO modal de abajo hacia arriba) */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end justify-center"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs flex items-stretch md:items-center md:justify-center"
           onClick={() => setDrawerOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[90vh] rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
+            className="carta-product-view-enter w-full md:max-w-[520px] h-screen h-[100dvh] md:h-[92dvh] md:rounded-[30px] bg-[#F7F8FA] dark:bg-zinc-950 flex flex-col overflow-hidden md:shadow-2xl text-zinc-950 dark:text-white"
           >
-            {/* Sheet Handle & Header */}
-            <div className="pt-2.5 pb-3 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                {!confirmedOrder && checkoutStep === 'entrega_pago' && cart.length > 0 ? (
-                  <button
-                    type="button"
-                    data-track-label="Checkout Volver a Comanda"
-                    onClick={() => {
+            {/* Clean App Header (Sin emoticones) */}
+            <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 bg-white dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  data-track-label={
+                    !confirmedOrder && checkoutStep === 'entrega_pago'
+                      ? 'Checkout Volver a Comanda'
+                      : 'Cerrar Checkout'
+                  }
+                  onClick={() => {
+                    if (!confirmedOrder && checkoutStep === 'entrega_pago' && cart.length > 0) {
                       setCheckoutStep('comanda');
                       setPaymentError(null);
-                    }}
-                    className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-200 shrink-0 active:scale-95 transition"
-                    aria-label="Volver a tu comanda"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <span className="text-lg shrink-0">{confirmedOrder ? '✅' : '🧾'}</span>
-                )}
+                    } else {
+                      setDrawerOpen(false);
+                    }
+                  }}
+                  aria-label={
+                    !confirmedOrder && checkoutStep === 'entrega_pago'
+                      ? 'Volver a tu pedido'
+                      : 'Volver a la carta'
+                  }
+                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-100 shrink-0 active:scale-90 transition-transform"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black text-zinc-900 dark:text-white truncate">
-                      {confirmedOrder
-                        ? `Pedido #${confirmedOrder.orderNumber} Confirmado`
-                        : checkoutStep === 'comanda'
-                          ? `Tu Comanda (${totalItemsCount})`
-                          : 'Entrega y Pago'}
-                    </h3>
-                    {!confirmedOrder && cart.length > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-extrabold text-zinc-500 dark:text-zinc-400 whitespace-nowrap shrink-0">
-                        {checkoutStep === 'comanda' ? 'Paso 1 de 2' : 'Paso 2 de 2'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-zinc-500 truncate">
-                    {currentBranch?.name || brandName}
+                  <h3 className="text-base font-black tracking-tight text-zinc-950 dark:text-white truncate leading-tight">
+                    {confirmedOrder
+                      ? 'Pedido Confirmado'
+                      : checkoutStep === 'comanda'
+                        ? 'Tu Pedido'
+                        : 'Entrega y Pago'}
+                  </h3>
+                  <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                    {confirmedOrder
+                      ? `Orden #${String(confirmedOrder.orderNumber || '').replace(/^#+/, '')}`
+                      : checkoutStep === 'comanda'
+                        ? `${totalItemsCount} ${totalItemsCount === 1 ? 'producto' : 'productos'} · ${currentBranch?.name || brandName}`
+                        : currentBranch?.name || brandName}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                data-track-label="Cerrar Checkout"
-                onClick={() => setDrawerOpen(false)}
-                className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              {!confirmedOrder && checkoutStep === 'comanda' && cart.length > 0 ? (
+                <button
+                  type="button"
+                  data-track-label="Vaciar Comanda"
+                  onClick={handleClearCart}
+                  aria-label="Vaciar pedido"
+                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-rose-600 dark:hover:text-rose-400 shrink-0 active:scale-90 transition-all"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-track-label="Cerrar Checkout"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Cerrar"
+                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-500 shrink-0 active:scale-90 transition-transform"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-              {confirmedOrder && (
-                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-black text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>¡Pedido #{confirmedOrder.orderNumber} confirmado!</span>
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3.5">
+              {/* VISTA FINAL: GRACIAS POR TU PEDIDO */}
+              {confirmedOrder ? (
+                <div className="space-y-4 py-2">
+                  <div className="bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 p-6 text-center space-y-3 shadow-[0_4px_20px_rgba(0,0,0,0.04)]">
+                    <div className="w-16 h-16 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
+                      <CheckCircle2 className="w-9 h-9 stroke-[2.2]" />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-xl font-black tracking-tight text-zinc-950 dark:text-white">
+                        ¡Gracias por tu pedido!
+                      </h4>
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                        Orden #{String(confirmedOrder.orderNumber || '').replace(/^#+/, '')} confirmada
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mx-auto leading-relaxed pt-1">
+                        Estamos regresando a tu chat de WhatsApp con el detalle completo de tu pedido y método de pago.
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+                      <Clock className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Tiempo estimado: ~{confirmedOrder.estimatedMinutes || 35} min</span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90">
-                    Tus datos y pedido ya están registrados. Toca el botón de abajo para regresar a tu chat de WhatsApp.
-                  </p>
-                </div>
-              )}
 
-              {cart.length === 0 ? (
-                <p className="text-center text-xs text-zinc-500 py-8">
-                  Tu comanda está vacía. Agrega productos desde la carta.
-                </p>
-              ) : (
-                <>
-                  {/* PASO 1 (o Resumen tras confirmar): Items */}
-                  {(checkoutStep === 'comanda' || Boolean(confirmedOrder)) && (
-                    <div className="space-y-2">
-                    {cart.map((it) => (
-                      <div
-                        key={it.itemId}
-                        className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/60 space-y-1.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-black text-zinc-900 dark:text-white leading-snug">
-                              {it.productName}
+                  {/* Resumen detallado en pantalla de gracias */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-4 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-zinc-400">
+                      Resumen del pedido
+                    </div>
+                    <div className="space-y-2.5 divide-y divide-zinc-100 dark:divide-zinc-800">
+                      {confirmedOrder.items.map((it) => (
+                        <div key={it.itemId} className="pt-2.5 first:pt-0 flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-xs font-extrabold text-zinc-950 dark:text-white leading-snug">
+                              {it.quantity}x {it.productName}
                               {it.size?.name ? ` (${it.size.name})` : ''}
                             </div>
-                            {it.halfAndHalf && (
-                              <div className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                                • Mitades: {it.halfAndHalf.firstHalfName} / {it.halfAndHalf.secondHalfName}
-                              </div>
-                            )}
                             {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                              <div className="mt-0.5 space-y-0.5">
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 space-y-0.5">
                                 {it.subOptions.map((so, idx) => (
-                                  <div key={idx} className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                                    • <span className="font-semibold">{so.groupName.replace(/:+$/, '')}:</span> {so.choiceName}
+                                  <div key={idx}>
+                                    • {so.groupName.replace(/:+$/, '')}: {so.choiceName}
                                     {so.quantity && so.quantity > 1 ? ` x${so.quantity}` : ''}
-                                    {so.priceDelta > 0 ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})` : ''}
                                   </div>
                                 ))}
                               </div>
                             )}
                             {Array.isArray(it.extras) && it.extras.length > 0 && (
-                              <div className="text-[11px] text-orange-700 dark:text-orange-300 mt-0.5">
-                                + Extras: {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
-                              </div>
-                            )}
-                            {it.notes && (
-                              <div className="text-[11px] italic text-zinc-500 mt-0.5">
-                                Nota: {it.notes}
+                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                + {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
                               </div>
                             )}
                           </div>
-                          <span className="text-xs font-black text-zinc-900 dark:text-white shrink-0">
+                          <span className="text-xs font-black text-zinc-900 dark:text-white tabular-nums shrink-0">
                             {formatSoles(it.totalPrice)}
                           </span>
                         </div>
+                      ))}
+                    </div>
 
-                        {!confirmedOrder && (
-                          <div className="flex items-center justify-between pt-1">
-                            <div className="inline-flex items-center gap-1 bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-0.5">
-                              <button
-                                type="button"
-                                onClick={() => updateCartItemQty(it.itemId, -1)}
-                                className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                              >
-                                {it.quantity === 1 ? <Trash2 className="w-3.5 h-3.5 text-rose-500" /> : <Minus className="w-3.5 h-3.5" />}
-                              </button>
-                              <span className="w-6 text-center text-xs font-black">{it.quantity}</span>
-                              <button
-                                type="button"
-                                onClick={() => updateCartItemQty(it.itemId, 1)}
-                                className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <span className="text-[11px] text-zinc-400">
-                              {formatSoles(it.unitPrice)} c/u
-                            </span>
+                    <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between text-zinc-500">
+                        <span>Entrega</span>
+                        <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                          {deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-zinc-500">
+                        <span>Método de pago</span>
+                        <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                          {confirmedOrder.paymentMethod === 'culqi' || confirmedOrder.paymentMethod === 'tarjeta'
+                            ? 'Tarjeta / Pago Online'
+                            : confirmedOrder.paymentMethod === 'yape_plin'
+                              ? 'Yape / Plin'
+                              : confirmedOrder.paymentMethod === 'transferencia'
+                                ? 'Transferencia'
+                                : 'Efectivo'}
+                        </span>
+                      </div>
+                      {confirmedOrder.discount > 0 && (
+                        <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <span>Descuento {appliedCouponCode ? `(${appliedCouponCode})` : ''}</span>
+                          <span>-{formatSoles(confirmedOrder.discount)}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-sm font-black text-zinc-950 dark:text-white pt-1.5 border-t border-zinc-100 dark:border-zinc-800">
+                        <span>Total pagado</span>
+                        <span className="tabular-nums">{formatSoles(confirmedOrder.total)}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : cart.length === 0 ? (
+                <div className="py-16 text-center space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
+                    <ShoppingBag className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-extrabold text-zinc-800 dark:text-zinc-200">
+                    Tu pedido está vacío
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    Agrega productos desde la carta para comenzar.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    style={{ backgroundColor: primaryColor }}
+                    className="px-5 py-2.5 rounded-full text-xs font-extrabold text-white active:scale-95 transition-transform"
+                  >
+                    Explorar la carta
+                  </button>
+                </div>
+              ) : checkoutStep === 'comanda' ? (
+                /* PASO 1: COMANDA COMPLETA TIPO APP (Productos ancho completo + detalles claros + abajo cantidad/precio + cupón) */
+                <div className="space-y-3">
+                  {cart.map((it) => (
+                    <div
+                      key={it.itemId}
+                      className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3"
+                    >
+                      {/* Info del producto a ancho completo */}
+                      <div className="flex items-start gap-3">
+                        {it.productImage ? (
+                          <img
+                            src={it.productImage}
+                            alt={it.productName}
+                            className="w-16 h-16 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
+                            <ShoppingBag className="w-5 h-5" />
                           </div>
                         )}
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="text-[14px] font-black text-zinc-950 dark:text-white leading-snug">
+                              {it.productName}
+                            </h4>
+                            {it.size?.name && (
+                              <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-extrabold text-zinc-600 dark:text-zinc-300 shrink-0">
+                                {it.size.name}
+                              </span>
+                            )}
+                          </div>
+
+                          {it.halfAndHalf && (
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              <span className="font-bold text-zinc-700 dark:text-zinc-300">Mitades:</span>{' '}
+                              {it.halfAndHalf.firstHalfName} / {it.halfAndHalf.secondHalfName}
+                            </div>
+                          )}
+
+                          {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
+                            <div className="space-y-0.5 pt-0.5">
+                              {it.subOptions.map((so, idx) => (
+                                <div
+                                  key={idx}
+                                  className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug"
+                                >
+                                  <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                                    {so.groupName.replace(/:+$/, '')}:
+                                  </span>{' '}
+                                  {so.choiceName}
+                                  {so.quantity && so.quantity > 1 ? ` x${so.quantity}` : ''}
+                                  {so.priceDelta > 0 ? (
+                                    <span className="font-bold text-zinc-700 dark:text-zinc-300 tabular-nums">
+                                      {' '}(+{formatSoles(so.priceDelta * (so.quantity || 1))})
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {Array.isArray(it.extras) && it.extras.length > 0 && (
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug">
+                              <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                                Adicionales:
+                              </span>{' '}
+                              {it.extras
+                                .map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
+                                .join(', ')}
+                            </div>
+                          )}
+
+                          {it.notes?.trim() && (
+                            <div className="text-[11px] italic text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 px-2.5 py-1 rounded-lg mt-1">
+                              Nota: {it.notes.trim()}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    ))}
+
+                      {/* Fila inferior: Precio + Selector de cantidad estilo cápsula mediano */}
+                      <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[15px] font-black text-zinc-950 dark:text-white tabular-nums">
+                            {formatSoles(it.totalPrice)}
+                          </span>
+                          {it.quantity > 1 && (
+                            <span className="ml-1.5 text-[11px] font-medium text-zinc-400 tabular-nums">
+                              ({formatSoles(it.unitPrice)} c/u)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="inline-flex items-center h-8 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateCartItemQty(it.itemId, -1)}
+                            aria-label={it.quantity === 1 ? `Quitar ${it.productName}` : `Disminuir ${it.productName}`}
+                            className="w-8 h-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-90 transition-colors"
+                          >
+                            {it.quantity === 1 ? (
+                              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                            ) : (
+                              <Minus className="w-3.5 h-3.5 stroke-[2]" />
+                            )}
+                          </button>
+                          <span className="min-w-[26px] text-center font-semibold text-[13px] text-zinc-800 dark:text-zinc-200 tabular-nums select-none">
+                            {String(it.quantity).padStart(2, '0')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartItemQty(it.itemId, 1)}
+                            aria-label={`Aumentar ${it.productName}`}
+                            className="w-8 h-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-90 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5 stroke-[2]" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  )}
+                  ))}
 
-                  {/* PASO 2: Delivery, Datos y Método de Pago */}
-                  {!confirmedOrder && checkoutStep === 'entrega_pago' && (
-                    <div className="space-y-2.5">
-                      <div className="grid grid-cols-2 gap-2">
+                  {/* Campo de Cupón (estilo Imagen 1) */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-2">
+                    {appliedCouponCode && couponDiscount > 0 ? (
+                      <div className="flex items-center justify-between gap-2 px-2 py-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <Tag className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 truncate">
+                              Cupón {appliedCouponCode} aplicado
+                            </div>
+                            <div className="text-[11px] font-semibold text-zinc-500">
+                              Ahorras {formatSoles(couponDiscount)}
+                            </div>
+                          </div>
+                        </div>
                         <button
                           type="button"
-                          data-track-label="Entrega: Delivery"
-                          onClick={() => {
-                            setDeliveryType('delivery');
-                            setPaymentError(null);
-                          }}
-                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                            deliveryType === 'delivery'
-                              ? 'border-transparent text-white'
-                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                          }`}
-                          style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
+                          onClick={handleRemoveCoupon}
+                          aria-label="Quitar cupón"
+                          className="h-8 px-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-rose-600 shrink-0"
                         >
-                          <Truck className="w-3.5 h-3.5" />
-                          Delivery
-                        </button>
-                        <button
-                          type="button"
-                          data-track-label="Entrega: Recojo"
-                          onClick={() => {
-                            setDeliveryType('recojo');
-                            setPaymentError(null);
-                            setInvalidField(null);
-                          }}
-                          className={`h-10 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                            deliveryType === 'recojo'
-                              ? 'border-transparent text-white'
-                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                          }`}
-                          style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
-                        >
-                          <Store className="w-3.5 h-3.5" />
-                          Recojo en local
+                          Quitar
                         </button>
                       </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Tag className="w-4 h-4 text-zinc-400 ml-2 shrink-0" />
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase());
+                            if (couponError) setCouponError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyCoupon();
+                            }
+                          }}
+                          placeholder="Código de cupón"
+                          className="flex-1 min-w-0 h-10 bg-transparent text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 placeholder:font-medium outline-none uppercase"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCoupon}
+                          style={{ backgroundColor: primaryColor }}
+                          className="h-9 px-4 rounded-xl text-white text-xs font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
+                    )}
+                    {couponError && (
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-2 pb-0.5">
+                        {couponError}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* PASO 2: ENTREGA Y PAGO (Mismo tamaño completo tipo app) */
+                <div className="space-y-3.5">
+                  {/* Botones Delivery o Recojo en local */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-1.5 grid grid-cols-2 gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                    <button
+                      type="button"
+                      data-track-label="Entrega: Delivery"
+                      onClick={() => {
+                        setDeliveryType('delivery');
+                        setPaymentError(null);
+                      }}
+                      className={`h-11 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                        deliveryType === 'delivery'
+                          ? 'text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                      style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
+                    >
+                      <Truck className="w-4 h-4" />
+                      <span>Delivery</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-track-label="Entrega: Recojo"
+                      onClick={() => {
+                        setDeliveryType('recojo');
+                        setPaymentError(null);
+                        setInvalidField(null);
+                      }}
+                      className={`h-11 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                        deliveryType === 'recojo'
+                          ? 'text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                      style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
+                    >
+                      <Store className="w-4 h-4" />
+                      <span>Recojo en local</span>
+                    </button>
+                  </div>
 
-                      <div className="grid grid-cols-2 gap-2">
+                  {/* Datos del cliente (Autorrelleno con WhatsApp) */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white">
+                        Tus datos de contacto
+                      </span>
+                      {(initialPhone || matchedAccountName) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          <MessageCircle className="w-3 h-3" />
+                          WhatsApp
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-zinc-500 block">
+                          Nombre completo
+                        </label>
                         <input
                           type="text"
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
                           placeholder="Tu nombre"
-                          className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
                         />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-semibold text-zinc-500 block">
+                          Número de WhatsApp
+                        </label>
                         <input
                           type="tel"
                           value={customerPhoneInput}
                           onChange={(e) => setCustomerPhoneInput(e.target.value)}
                           placeholder="Celular (9 dígitos)"
-                          className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
                         />
                       </div>
+                    </div>
+                  </div>
 
-                      {deliveryType === 'delivery' && (
-                        <div className="space-y-2">
-                          {/* Tarjeta de Geolocalización (Ayuda opcional — nunca bloquea el envío manual) */}
-                          <div
-                            className={`p-3 rounded-2xl border space-y-2 ${
-                              isDeliveryBlockedByCoverage
-                                ? 'bg-amber-500/10 border-amber-500/35'
-                                : userCoords
-                                  ? 'bg-emerald-500/10 border-emerald-500/25'
-                                  : 'bg-zinc-100/80 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold">
-                                <Navigation
-                                  className={`w-3.5 h-3.5 shrink-0 ${
-                                    isDeliveryBlockedByCoverage
-                                      ? 'text-amber-600 dark:text-amber-400'
-                                      : userCoords
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-zinc-500'
-                                  }`}
-                                />
-                                <span className="truncate">
-                                  {isLocating
-                                    ? 'Detectando tu ubicación...'
-                                    : isDeliveryBlockedByCoverage
-                                      ? 'GPS fuera de zona habitual'
-                                      : userCoords
-                                        ? `Cobertura confirmada (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
-                                        : 'Autocompletar con GPS (opcional)'}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                data-track-label="Actualizar GPS"
-                                disabled={isLocating}
-                                onClick={() => requestUserLocation(false)}
-                                className="px-2.5 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
-                              >
-                                {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar GPS' : 'Usar mi GPS'}
-                              </button>
-                            </div>
+                  {/* Dirección (Delivery) o Local (Recojo) */}
+                  {deliveryType === 'delivery' ? (
+                    <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white block">
+                        Dirección de entrega
+                      </span>
 
-                            {geoError && (
-                              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                                {geoError} Puedes escribir tu dirección manualmente abajo.
-                              </p>
-                            )}
-
-                            {userCoords && !isDeliveryBlockedByCoverage && (
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
-                                <span className="truncate">
-                                  Sede asignada: <strong>{currentBranch?.name}</strong> · {deliveryComputation.matchedBracketLabel}
-                                </span>
-                                <span className="font-black shrink-0">
-                                  {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
-                                </span>
-                              </div>
-                            )}
-
-                            {isDeliveryBlockedByCoverage && (
-                              <div className="space-y-1.5">
-                                <p className="text-[11px] text-amber-800 dark:text-amber-200">
-                                  Tu GPS marca lejos de la sede ({deliveryComputation.matchedBracketLabel}). Si pides para otra dirección, escríbela abajo y validamos tu cobertura por WhatsApp, o elige Recojo.
-                                </p>
-                                <button
-                                  type="button"
-                                  data-track-label="Cambiar a Recojo desde GPS"
-                                  onClick={() => {
-                                    setDeliveryType('recojo');
-                                    setPaymentError(null);
-                                    setInvalidField(null);
-                                  }}
-                                  className="h-8 px-3 rounded-xl bg-amber-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                                >
-                                  <Store className="w-3.5 h-3.5" />
-                                  Cambiar a Recojo en local cercano
-                                </button>
-                              </div>
-                            )}
+                      <div
+                        className={`p-2.5 rounded-xl border space-y-2 ${
+                          isDeliveryBlockedByCoverage
+                            ? 'bg-amber-500/10 border-amber-500/35'
+                            : userCoords
+                              ? 'bg-emerald-500/10 border-emerald-500/25'
+                              : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold">
+                            <Navigation
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isDeliveryBlockedByCoverage
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : userCoords
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-zinc-500'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {isLocating
+                                ? 'Detectando tu ubicación...'
+                                : isDeliveryBlockedByCoverage
+                                  ? 'GPS fuera de zona habitual'
+                                  : userCoords
+                                    ? `Cobertura confirmada (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
+                                    : 'Autocompletar con GPS (opcional)'}
+                            </span>
                           </div>
-
-                          <input
-                            ref={addressInputRef}
-                            type="text"
-                            value={address}
-                            onChange={(e) => {
-                              setAddress(e.target.value);
-                              if (invalidField === 'address') setInvalidField(null);
-                              if (paymentError) setPaymentError(null);
-                            }}
-                            placeholder="Dirección exacta de entrega *"
-                            className={`w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
-                              invalidField === 'address'
-                                ? 'ring-2 ring-rose-500 bg-rose-50/70 dark:bg-rose-950/30'
-                                : 'focus:ring-2 focus:ring-zinc-300 dark:focus:ring-zinc-600'
-                            }`}
-                          />
-                          <input
-                            type="text"
-                            value={reference}
-                            onChange={(e) => setReference(e.target.value)}
-                            placeholder="Referencia / Piso / Dpto (opcional)"
-                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                          />
+                          <button
+                            type="button"
+                            data-track-label="Actualizar GPS"
+                            disabled={isLocating}
+                            onClick={() => requestUserLocation(false)}
+                            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                          >
+                            {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar' : 'Usar GPS'}
+                          </button>
                         </div>
-                      )}
 
-                      {deliveryType === 'recojo' && (
-                        <div className="p-3 rounded-2xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-zinc-900 dark:text-white">
-                              <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: primaryColor }} />
-                              <span className="truncate">
-                                {userCoords && nearestBranchInfo
-                                  ? `Más cercano: ${nearestBranchInfo.tenant.name} (${nearestBranchInfo.distanceKm?.toFixed(1)} km)`
-                                  : 'Elige el local para recoger'}
-                              </span>
-                            </div>
+                        {geoError && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                            {geoError} Puedes escribir tu dirección abajo.
+                          </p>
+                        )}
+
+                        {userCoords && !isDeliveryBlockedByCoverage && (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                            <span className="truncate">
+                              Sede: <strong>{currentBranch?.name}</strong> · {deliveryComputation.matchedBracketLabel}
+                            </span>
+                            <span className="font-black shrink-0">
+                              {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
+                            </span>
+                          </div>
+                        )}
+
+                        {isDeliveryBlockedByCoverage && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                              Tu GPS marca lejos de la sede ({deliveryComputation.matchedBracketLabel}). Escribe tu dirección y validamos cobertura por WhatsApp, o elige Recojo.
+                            </p>
                             <button
                               type="button"
-                              disabled={isLocating}
-                              onClick={() => requestUserLocation(false)}
-                              className="px-2.5 py-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                              data-track-label="Cambiar a Recojo desde GPS"
+                              onClick={() => {
+                                setDeliveryType('recojo');
+                                setPaymentError(null);
+                                setInvalidField(null);
+                              }}
+                              className="h-8 px-3 rounded-xl bg-amber-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
-                              {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar GPS' : 'Ver más cercano'}
+                              <Store className="w-3.5 h-3.5" />
+                              Cambiar a Recojo en local
                             </button>
                           </div>
+                        )}
+                      </div>
 
-                          {geoError && (
-                            <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                              {geoError}
-                            </p>
-                          )}
-
-                          <div className="space-y-1.5">
-                            {branchesByDistance.map(({ tenant, distanceKm }, bIdx) => {
-                              const isSelected = tenant.id === selectedTenantId;
-                              const isRecommended = Boolean(userCoords) && bIdx === 0;
-                              return (
-                                <button
-                                  key={tenant.id}
-                                  type="button"
-                                  onClick={() => setSelectedTenantId(tenant.id)}
-                                  className={`w-full p-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
-                                    isSelected
-                                      ? 'border-emerald-500 bg-emerald-500/10'
-                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900'
-                                  }`}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
-                                        {tenant.name}
-                                      </span>
-                                      {isRecommended && (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black uppercase">
-                                          Recomendado
-                                        </span>
-                                      )}
-                                    </div>
-                                    {tenant.operations?.address && (
-                                      <div className="text-[10px] text-zinc-500 truncate mt-0.5">
-                                        {tenant.operations.address}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    {distanceKm !== null && (
-                                      <div className="text-[11px] font-black text-zinc-700 dark:text-zinc-200">
-                                        {distanceKm.toFixed(1)} km
-                                      </div>
-                                    )}
-                                    <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                      {isSelected ? 'Elegido ✓' : 'Elegir'}
-                                    </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
+                      <input
+                        ref={addressInputRef}
+                        type="text"
+                        value={address}
+                        onChange={(e) => {
+                          setAddress(e.target.value);
+                          if (invalidField === 'address') setInvalidField(null);
+                          if (paymentError) setPaymentError(null);
+                        }}
+                        placeholder="Dirección exacta de entrega *"
+                        className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                          invalidField === 'address'
+                            ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/70 dark:bg-rose-950/30'
+                            : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
+                        }`}
+                      />
+                      <input
+                        type="text"
+                        value={reference}
+                        onChange={(e) => setReference(e.target.value)}
+                        placeholder="Referencia / Piso / Dpto (opcional)"
+                        className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-zinc-900 dark:text-white">
+                          <MapPin className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
+                          <span className="truncate">
+                            {userCoords && nearestBranchInfo
+                              ? `Más cercano: ${nearestBranchInfo.tenant.name} (${nearestBranchInfo.distanceKm?.toFixed(1)} km)`
+                              : 'Elige el local para recoger'}
+                          </span>
                         </div>
+                        <button
+                          type="button"
+                          disabled={isLocating}
+                          onClick={() => requestUserLocation(false)}
+                          className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                        >
+                          {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar' : 'Ver más cercano'}
+                        </button>
+                      </div>
+
+                      {geoError && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                          {geoError}
+                        </p>
                       )}
 
-                      {/* Métodos de Pago Configurados y Activos */}
-                      <div className="space-y-2 pt-1">
-                        <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                          <span>Método de pago activo</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {enabledPaymentMethods.map((pm) => {
-                            const Icon =
-                              pm.id === 'culqi'
-                                ? CreditCard
-                                : pm.id === 'yape_plin'
-                                  ? Wallet
-                                  : pm.id === 'transferencia'
-                                    ? Building2
-                                    : Banknote;
-                            const isSelected = selectedPayment === pm.id;
-                            return (
-                              <button
-                                key={pm.id}
-                                type="button"
-                                data-track-label={`Método: ${pm.label}`}
-                                onClick={() => {
-                                  setSelectedPayment(pm.id);
-                                  setPaymentError(null);
-                                  setInvalidField(null);
-                                }}
-                                className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2 ${
-                                  isSelected
-                                    ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
-                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 bg-white dark:bg-zinc-900'
-                                }`}
-                              >
-                                <Icon className="w-4 h-4 shrink-0 mt-0.5" />
-                                <div className="min-w-0 leading-tight">
-                                  <div className="text-[11px] font-bold truncate">{pm.label}</div>
-                                  <div className={`text-[9px] truncate ${isSelected ? 'opacity-80' : 'text-zinc-400'}`}>
-                                    {pm.subtitle}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Detalles del método de pago seleccionado */}
-                        {selectedPayment === 'culqi' && (
-                          <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-extrabold text-zinc-700 dark:text-zinc-200">
-                                ¿Cómo deseas pagar con Culqi?
-                              </span>
-                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                                Confirmación automática
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {culqiConfig?.yapeEnabled !== false && (
-                                <button
-                                  type="button"
-                                  onClick={() => setCulqiFlow('yape_express')}
-                                  className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
-                                    culqiFlow === 'yape_express'
-                                      ? 'border-[#742384] bg-[#742384] text-white'
-                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
-                                  }`}
-                                >
-                                  Yape Rápido
-                                </button>
-                              )}
-                              {Boolean(culqiConfig?.billeteraEnabled) && (
-                                <button
-                                  type="button"
-                                  disabled={grandTotal < 6}
-                                  onClick={() => setCulqiFlow('billetera_qr')}
-                                  className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap disabled:opacity-45 ${
-                                    culqiFlow === 'billetera_qr'
-                                      ? 'border-cyan-600 bg-cyan-600 text-white'
-                                      : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
-                                  }`}
-                                >
-                                  Plin / QR
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setCulqiFlow('tarjeta')}
-                                className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
-                                  culqiFlow === 'tarjeta'
-                                    ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
-                                    : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
-                                }`}
-                              >
-                                Tarjeta
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {selectedPayment === 'yape_plin' && activeWallets.length > 0 && (
-                          <div className="p-3 rounded-2xl bg-purple-500/5 border border-purple-500/20 space-y-2">
-                            {activeWallets.map((w) => (
-                              <div key={w.id} className="flex items-center justify-between gap-2.5">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {w.qrImageUrl && (
-                                    <img
-                                      src={w.qrImageUrl}
-                                      alt={`QR ${w.provider}`}
-                                      className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
-                                    />
-                                  )}
-                                  <div className="min-w-0 text-xs space-y-0.5">
-                                    <div className="font-black text-zinc-900 dark:text-white truncate">
-                                      {w.provider}: {w.phone}
-                                    </div>
-                                    <div className="text-[11px] text-zinc-500 truncate">
-                                      Titular: {w.holderName}
-                                    </div>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  data-track-label={`Copiar ${w.provider}`}
-                                  onClick={() => void handleCopyText(w.phone, w.provider)}
-                                  className="h-8 px-2.5 rounded-xl bg-purple-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  Copiar
-                                </button>
-                              </div>
-                            ))}
-                            <p className="text-[11px] text-purple-800 dark:text-purple-200 leading-snug">
-                              1. Copia el número y yapea <strong>{formatSoles(grandTotal)}</strong> · 2. Confirma abajo y envía tu captura en WhatsApp.
-                            </p>
-                            <input
-                              ref={operationCodeInputRef}
-                              type="text"
-                              value={operationCode}
-                              onChange={(e) => setOperationCode(e.target.value)}
-                              placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
-                              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-purple-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                            />
-                          </div>
-                        )}
-
-                        {selectedPayment === 'transferencia' && activeBankAccounts.length > 0 && (
-                          <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/20 space-y-2">
-                            {activeBankAccounts.map((b) => (
-                              <div key={b.id} className="flex items-start justify-between gap-2 text-xs">
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="font-black text-zinc-900 dark:text-white">
-                                    {b.bankName} ({b.accountType})
-                                  </div>
-                                  <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate">
-                                    N°: {b.accountNumber}
-                                  </div>
-                                  {b.cci && (
-                                    <div className="font-mono text-[10px] text-zinc-500 truncate">
-                                      CCI: {b.cci}
-                                    </div>
+                      <div className="space-y-1.5">
+                        {branchesByDistance.map(({ tenant, distanceKm }, bIdx) => {
+                          const isSelected = tenant.id === selectedTenantId;
+                          const isRecommended = Boolean(userCoords) && bIdx === 0;
+                          return (
+                            <button
+                              key={tenant.id}
+                              type="button"
+                              onClick={() => setSelectedTenantId(tenant.id)}
+                              className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+                                isSelected
+                                  ? 'border-emerald-500 bg-emerald-500/8'
+                                  : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-extrabold text-zinc-900 dark:text-white truncate">
+                                    {tenant.name}
+                                  </span>
+                                  {isRecommended && (
+                                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black uppercase">
+                                      Más cercano
+                                    </span>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  data-track-label={`Copiar ${b.bankName}`}
-                                  onClick={() => void handleCopyText(b.accountNumber, b.bankName)}
-                                  className="h-8 px-2.5 rounded-xl bg-blue-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  Copiar
-                                </button>
+                                {tenant.operations?.address && (
+                                  <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                                    {tenant.operations.address}
+                                  </div>
+                                )}
                               </div>
-                            ))}
-                            <input
-                              type="text"
-                              value={operationCode}
-                              onChange={(e) => setOperationCode(e.target.value)}
-                              placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
-                              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-blue-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                            />
-                          </div>
-                        )}
-
-                        {selectedPayment === 'efectivo' && (
-                          <input
-                            type="text"
-                            value={cashTendered}
-                            onChange={(e) => setCashTendered(e.target.value)}
-                            placeholder="¿Con cuánto pagas? (ej. S/ 100 — opcional)"
-                            className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
-                          />
-                        )}
+                              <div className="text-right shrink-0">
+                                {distanceKm !== null && (
+                                  <div className="text-[11px] font-black text-zinc-700 dark:text-zinc-200">
+                                    {distanceKm.toFixed(1)} km
+                                  </div>
+                                )}
+                                <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                  {isSelected ? 'Seleccionado' : 'Elegir'}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
-                </>
+
+                  {/* Método de Pago Fácil y Entendible */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white">
+                        ¿Cómo deseas pagar?
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Pago seguro
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {enabledPaymentMethods.map((pm) => {
+                        const Icon =
+                          pm.id === 'culqi'
+                            ? CreditCard
+                            : pm.id === 'yape_plin'
+                              ? Wallet
+                              : pm.id === 'transferencia'
+                                ? Building2
+                                : Banknote;
+                        const isSelected = selectedPayment === pm.id;
+                        return (
+                          <button
+                            key={pm.id}
+                            type="button"
+                            data-track-label={`Método: ${pm.label}`}
+                            onClick={() => {
+                              setSelectedPayment(pm.id);
+                              setPaymentError(null);
+                              setInvalidField(null);
+                            }}
+                            style={isSelected ? { borderColor: primaryColor } : undefined}
+                            className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                              isSelected
+                                ? 'bg-zinc-50 dark:bg-zinc-800/80 shadow-2xs ring-1 ring-black/5'
+                                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                style={
+                                  isSelected
+                                    ? { backgroundColor: primaryColor, color: '#ffffff' }
+                                    : undefined
+                                }
+                              >
+                                <Icon className={`w-4 h-4 ${isSelected ? '' : 'text-zinc-500'}`} />
+                              </div>
+                              <div className="min-w-0 leading-tight">
+                                <div className="text-xs font-extrabold text-zinc-950 dark:text-white truncate">
+                                  {pm.label}
+                                </div>
+                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                  {pm.subtitle}
+                                </div>
+                              </div>
+                            </div>
+                            <div
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                isSelected ? 'border-transparent' : 'border-zinc-300 dark:border-zinc-600'
+                              }`}
+                              style={isSelected ? { backgroundColor: primaryColor } : undefined}
+                            >
+                              {isSelected && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Detalles claros del método seleccionado */}
+                    {selectedPayment === 'culqi' && (
+                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-zinc-700 dark:text-zinc-200">
+                            Elige tu opción en pasarela
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            Confirmación al instante
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {culqiConfig?.yapeEnabled !== false && (
+                            <button
+                              type="button"
+                              onClick={() => setCulqiFlow('yape_express')}
+                              className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
+                                culqiFlow === 'yape_express'
+                                  ? 'border-[#742384] bg-[#742384] text-white'
+                                  : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              Yape Rápido
+                            </button>
+                          )}
+                          {Boolean(culqiConfig?.billeteraEnabled) && (
+                            <button
+                              type="button"
+                              disabled={grandTotal < 6}
+                              onClick={() => setCulqiFlow('billetera_qr')}
+                              className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap disabled:opacity-45 ${
+                                culqiFlow === 'billetera_qr'
+                                  ? 'border-cyan-600 bg-cyan-600 text-white'
+                                  : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              Plin / QR
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setCulqiFlow('tarjeta')}
+                            className={`py-2 px-2 rounded-xl border text-[11px] font-extrabold transition whitespace-nowrap ${
+                              culqiFlow === 'tarjeta'
+                                ? 'border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900'
+                                : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                            }`}
+                          >
+                            Tarjeta
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedPayment === 'yape_plin' && activeWallets.length > 0 && (
+                      <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/20 space-y-2.5">
+                        {activeWallets.map((w) => (
+                          <div key={w.id} className="flex items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {w.qrImageUrl && (
+                                <img
+                                  src={w.qrImageUrl}
+                                  alt={`QR ${w.provider}`}
+                                  className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0 text-xs space-y-0.5">
+                                <div className="font-black text-zinc-900 dark:text-white truncate">
+                                  {w.provider}: {w.phone}
+                                </div>
+                                <div className="text-[11px] text-zinc-500 truncate">
+                                  Titular: {w.holderName}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              data-track-label={`Copiar ${w.provider}`}
+                              onClick={() => void handleCopyText(w.phone, w.provider)}
+                              className="h-8 px-2.5 rounded-xl bg-purple-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                            >
+                              <Copy className="w-3 h-3" />
+                              Copiar
+                            </button>
+                          </div>
+                        ))}
+                        <p className="text-[11px] text-purple-800 dark:text-purple-200 leading-snug">
+                          1. Copia el número y yapea <strong>{formatSoles(grandTotal)}</strong> · 2. Confirma abajo y envía tu captura en WhatsApp.
+                        </p>
+                        <input
+                          ref={operationCodeInputRef}
+                          type="text"
+                          value={operationCode}
+                          onChange={(e) => setOperationCode(e.target.value)}
+                          placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
+                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-purple-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                        />
+                      </div>
+                    )}
+
+                    {selectedPayment === 'transferencia' && activeBankAccounts.length > 0 && (
+                      <div className="p-3 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-2.5">
+                        {activeBankAccounts.map((b) => (
+                          <div key={b.id} className="flex items-start justify-between gap-2 text-xs">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-black text-zinc-900 dark:text-white">
+                                {b.bankName} ({b.accountType})
+                              </div>
+                              <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 truncate">
+                                N°: {b.accountNumber}
+                              </div>
+                              {b.cci && (
+                                <div className="font-mono text-[10px] text-zinc-500 truncate">
+                                  CCI: {b.cci}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              data-track-label={`Copiar ${b.bankName}`}
+                              onClick={() => void handleCopyText(b.accountNumber, b.bankName)}
+                              className="h-8 px-2.5 rounded-xl bg-blue-600 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 active:scale-95 transition"
+                            >
+                              <Copy className="w-3 h-3" />
+                              Copiar
+                            </button>
+                          </div>
+                        ))}
+                        <input
+                          type="text"
+                          value={operationCode}
+                          onChange={(e) => setOperationCode(e.target.value)}
+                          placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
+                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-blue-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                        />
+                      </div>
+                    )}
+
+                    {selectedPayment === 'efectivo' && (
+                      <input
+                        type="text"
+                        value={cashTendered}
+                        onChange={(e) => setCashTendered(e.target.value)}
+                        placeholder="¿Con cuánto pagas? (ej. S/ 100 — opcional)"
+                        className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
               )}
             </div>
 
-            {/* Footer fijo: Error siempre visible + Resumen + CTA único */}
-            {cart.length > 0 && (
-              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5">
-                {paymentError && (
+            {/* Footer fijo: Error + Resumen de totales + CTA */}
+            {(cart.length > 0 || Boolean(confirmedOrder)) && (
+              <div className="px-3.5 sm:px-4 pt-3.5 pb-[calc(1.15rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 space-y-3 shrink-0">
+                {paymentError && !confirmedOrder && (
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{paymentError}</span>
                   </div>
                 )}
 
-                <div className="space-y-0.5 text-xs">
-                  <div className="flex items-center justify-between text-zinc-500">
-                    <span>Subtotal</span>
-                    <span>{formatSoles(subtotal)}</span>
-                  </div>
-                  {checkoutStep === 'entrega_pago' && (
+                {!confirmedOrder && (
+                  <div className="space-y-1 text-xs">
                     <div className="flex items-center justify-between text-zinc-500">
-                      <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
-                      <span className={effectiveDeliveryFee === 0 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
-                        {isDeliveryBlockedByCoverage
-                          ? 'A confirmar por WhatsApp'
-                          : effectiveDeliveryFee > 0
-                            ? formatSoles(effectiveDeliveryFee)
-                            : 'Gratis'}
+                      <span>Subtotal</span>
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-300 tabular-nums">
+                        {formatSoles(subtotal)}
                       </span>
                     </div>
-                  )}
-                  <div className="flex items-center justify-between text-sm font-black text-zinc-900 dark:text-white pt-1">
-                    <span>{checkoutStep === 'comanda' ? 'Subtotal' : 'Total a pagar'}</span>
-                    <span>{formatSoles(checkoutStep === 'comanda' ? subtotal : grandTotal)}</span>
+                    {couponDiscount > 0 && (
+                      <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
+                        <span>Descuento {appliedCouponCode ? `(${appliedCouponCode})` : ''}</span>
+                        <span className="tabular-nums">-{formatSoles(couponDiscount)}</span>
+                      </div>
+                    )}
+                    {checkoutStep === 'entrega_pago' && (
+                      <div className="flex items-center justify-between text-zinc-500">
+                        <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
+                        <span
+                          className={
+                            effectiveDeliveryFee === 0
+                              ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                              : 'font-semibold text-zinc-700 dark:text-zinc-300 tabular-nums'
+                          }
+                        >
+                          {isDeliveryBlockedByCoverage
+                            ? 'A confirmar por WhatsApp'
+                            : effectiveDeliveryFee > 0
+                              ? formatSoles(effectiveDeliveryFee)
+                              : 'Gratis'}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-[15px] font-black text-zinc-950 dark:text-white pt-1.5 border-t border-zinc-100 dark:border-zinc-800">
+                      <span>Total</span>
+                      <span className="tabular-nums" style={{ color: primaryColor }}>
+                        {formatSoles(checkoutStep === 'comanda' ? discountedSubtotal : grandTotal)}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {!confirmedOrder ? (
                   checkoutStep === 'comanda' ? (
@@ -2202,6 +2382,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       style={{ backgroundColor: primaryColor }}
                     >
                       <span>Continuar a entrega y pago</span>
+                      <span className="opacity-85">·</span>
+                      <span className="tabular-nums">{formatSoles(discountedSubtotal)}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   ) : (
@@ -2224,7 +2406,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           <span>
                             {selectedPayment === 'culqi'
                               ? `Pagar ${formatSoles(grandTotal)} ahora`
-                              : `Confirmar y enviar por WhatsApp (${formatSoles(grandTotal)})`}
+                              : `Confirmar pedido · ${formatSoles(grandTotal)}`}
                           </span>
                         </>
                       )}
@@ -2238,8 +2420,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}
                   >
-                    <Send className="w-4 h-4" />
-                    <span>Volver a WhatsApp — Pedido #{confirmedOrder.orderNumber}</span>
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Volver al chat de WhatsApp</span>
                   </button>
                 )}
               </div>
