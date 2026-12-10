@@ -75,11 +75,26 @@ export function appendSunatInvoiceRecord(
   order: Order,
   docType: '01' | '03' | '07',
   emission: FacturaloEmissionResult,
-  options?: { relatedSerieNumero?: string; voidReason?: string }
+  options?: {
+    relatedSerieNumero?: string;
+    voidReason?: string;
+    igvRate?: number;
+    discount?: number;
+    paymentMethodLabel?: string;
+    paymentCondition?: 'contado' | 'credito';
+    issueDate?: string;
+    dueDate?: string;
+    installments?: Array<{ number: number; amount: number; dueDate: string }>;
+    customerEmail?: string;
+    purchaseOrder?: string;
+    observations?: string;
+  }
 ): SunatInvoiceRecord {
   const existing = loadSunatInvoices();
+  const igvRate = typeof options?.igvRate === 'number' ? options.igvRate : 18;
   const total = Number(order.total || 0);
-  const subtotal = Number((total / 1.18).toFixed(2));
+  const divisor = igvRate > 0 ? 1 + igvRate / 100 : 1;
+  const subtotal = Number((total / divisor).toFixed(2));
   const igv = Number((total - subtotal).toFixed(2));
 
   const record: SunatInvoiceRecord = {
@@ -100,9 +115,27 @@ export function appendSunatInvoiceRecord(
     customerName: order.invoiceBusinessName || order.customerName || 'CLIENTES VARIOS',
     customerAddress: order.invoiceFiscalAddress || order.deliveryAddress || '',
     customerPhone: order.customerPhone && order.customerPhone !== '-' ? order.customerPhone : undefined,
+    customerEmail: options?.customerEmail?.trim() || undefined,
     subtotal,
     igv,
+    igvRate,
+    discount: options?.discount && options.discount > 0 ? Number(options.discount.toFixed(2)) : undefined,
     total,
+    paymentMethodLabel: options?.paymentMethodLabel,
+    paymentCondition: options?.paymentCondition || 'contado',
+    issueDate: options?.issueDate || undefined,
+    dueDate: options?.dueDate || undefined,
+    installments: options?.installments && options.installments.length > 0 ? options.installments : undefined,
+    purchaseOrder: options?.purchaseOrder?.trim() || undefined,
+    observations: options?.observations?.trim() || undefined,
+    items: Array.isArray(order.items)
+      ? order.items.map((it) => ({
+          name: it.productName,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          total: it.totalPrice,
+        }))
+      : undefined,
     status: emission.success ? 'aceptado' : 'pendiente',
     pdfUrl: emission.pdfUrl,
     ticketPdfUrl: emission.ticketPdfUrl,

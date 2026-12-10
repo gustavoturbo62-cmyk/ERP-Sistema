@@ -25,6 +25,8 @@ import {
   Minus,
   Send,
   Trash2,
+  Printer,
+  ChevronDown,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -61,7 +63,7 @@ type BillingTab = 'comprobantes' | 'herramientas';
 
 export const BillingModuleView: React.FC = () => {
   const { activeTenant, branchScope, companyInfo, customization, dispatchToast, openNoticeModal } = useSettings();
-  const { products } = useOrderCatalog();
+  const { products, orders } = useOrderCatalog();
 
   const [activeTab, setActiveTab] = useState<BillingTab>('comprobantes');
   const [invoices, setInvoices] = useState<SunatInvoiceRecord[]>(() => loadSunatInvoices());
@@ -87,10 +89,22 @@ export const BillingModuleView: React.FC = () => {
   >([{ id: 'row-1', description: 'Consumo de alimentos y bebidas', quantity: 1, unitPrice: '' }]);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [manualSendWhatsApp, setManualSendWhatsApp] = useState(true);
+  const [manualIgvRate, setManualIgvRate] = useState<18 | 10 | 0>(18);
+  const [manualDiscount, setManualDiscount] = useState('');
+  const [manualPaymentCondition, setManualPaymentCondition] = useState<'contado' | 'credito'>('contado');
+  const [manualCreditDays, setManualCreditDays] = useState<number>(15);
+  const [manualCreditInstallments, setManualCreditInstallments] = useState<number>(1);
+  const [manualCustomerEmail, setManualCustomerEmail] = useState('');
+  const [manualPurchaseOrder, setManualPurchaseOrder] = useState('');
+  const [manualObservations, setManualObservations] = useState('');
+  const [manualIssueDate, setManualIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [manualDueDate, setManualDueDate] = useState('');
+  const [showCommercialOptions, setShowCommercialOptions] = useState(false);
+  const [lastEmittedInvoice, setLastEmittedInvoice] = useState<SunatInvoiceRecord | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isEmitting, setIsEmitting] = useState(false);
 
-  const manualTotalNum = useMemo(() => {
+  const manualGrossNum = useMemo(() => {
     return manualItems.reduce((acc, row) => {
       const price = Number(row.unitPrice);
       const qty = Math.max(1, Number(row.quantity) || 1);
@@ -98,8 +112,71 @@ export const BillingModuleView: React.FC = () => {
     }, 0);
   }, [manualItems]);
 
-  const manualSubtotalNum = useMemo(() => Number((manualTotalNum / 1.18).toFixed(2)), [manualTotalNum]);
-  const manualIgvNum = useMemo(() => Number((manualTotalNum - manualSubtotalNum).toFixed(2)), [manualTotalNum, manualSubtotalNum]);
+  const manualDiscountNum = useMemo(() => {
+    const d = Number(manualDiscount);
+    if (!Number.isFinite(d) || d <= 0) return 0;
+    return Math.min(manualGrossNum, Number(d.toFixed(2)));
+  }, [manualDiscount, manualGrossNum]);
+
+  const manualTotalNum = useMemo(
+    () => Number(Math.max(0, manualGrossNum - manualDiscountNum).toFixed(2)),
+    [manualGrossNum, manualDiscountNum]
+  );
+
+  const manualSubtotalNum = useMemo(() => {
+    const divisor = manualIgvRate > 0 ? 1 + manualIgvRate / 100 : 1;
+    return Number((manualTotalNum / divisor).toFixed(2));
+  }, [manualTotalNum, manualIgvRate]);
+
+  const manualIgvNum = useMemo(
+    () => Number((manualTotalNum - manualSubtotalNum).toFixed(2)),
+    [manualTotalNum, manualSubtotalNum]
+  );
+
+  const computedInstallments = useMemo(() => {
+    if (manualPaymentCondition !== 'credito' || manualTotalNum <= 0) return [];
+    const count = Math.max(1, Math.min(6, manualCreditInstallments));
+    const baseDate = new Date(`${manualIssueDate || new Date().toISOString().slice(0, 10)}T12:00:00`);
+    const perCuota = Number((manualTotalNum / count).toFixed(2));
+    return Array.from({ length: count }, (_, idx) => {
+      const d = new Date(baseDate.getTime());
+      d.setDate(d.getDate() + Math.round((manualCreditDays / count) * (idx + 1)));
+      const amount =
+        idx === count - 1
+          ? Number((manualTotalNum - perCuota * (count - 1)).toFixed(2))
+          : perCuota;
+      return {
+        number: idx + 1,
+        amount,
+        dueDate: d.toISOString().slice(0, 10),
+      };
+    });
+  }, [manualPaymentCondition, manualTotalNum, manualCreditInstallments, manualCreditDays, manualIssueDate]);
+
+  const effectiveDueDate = useMemo(() => {
+    if (manualDueDate) return manualDueDate;
+    if (manualPaymentCondition === 'credito' && computedInstallments.length > 0) {
+      return computedInstallments[computedInstallments.length - 1].dueDate;
+    }
+    return '';
+  }, [manualDueDate, manualPaymentCondition, computedInstallments]);
+
+  const resetManualModalForm = () => {
+    setLastEmittedInvoice(null);
+    setManualDoc('');
+    setManualName('');
+    setManualAddress('');
+    setManualPhone('');
+    setManualCustomerEmail('');
+    setManualPurchaseOrder('');
+    setManualObservations('');
+    setManualDiscount('');
+    setManualPaymentCondition('contado');
+    setManualDueDate('');
+    setManualLookupBadge('');
+    setCatalogSearch('');
+    setManualItems([{ id: `row-${Date.now()}`, description: 'Consumo de alimentos y bebidas', quantity: 1, unitPrice: '' }]);
+  };
 
   const filteredQuickProducts = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -263,8 +340,48 @@ export const BillingModuleView: React.FC = () => {
     return `${window.location.origin}/api/facturalo/webhook`;
   }, []);
 
-  const findSavedClientByDoc = (cleanDoc: string) => {
-    const prevInv = invoices.find((i) => String(i.customerDocument || '').replace(/\D/g, '') === cleanDoc);
+  const normalizePersonName = (raw?: string) =>
+    String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const namesRoughlyMatch = (a?: string, b?: string) => {
+    const na = normalizePersonName(a);
+    const nb = normalizePersonName(b);
+    if (!na || !nb || na.length < 4 || nb.length < 4) return false;
+    if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+    const tokensA = na.split(' ').filter((t) => t.length >= 3);
+    const tokensB = nb.split(' ').filter((t) => t.length >= 3);
+    if (tokensA.length < 2 || tokensB.length < 2) return false;
+    const common = tokensA.filter((t) => tokensB.includes(t));
+    return common.length >= 2;
+  };
+
+  const findSavedClientByDoc = (cleanDoc: string, fullNameHint?: string, phoneHint?: string) => {
+    const cleanPhone9 = String(phoneHint || '').replace(/\D/g, '').slice(-9);
+    const matchesPhone = (p?: string) => {
+      const p9 = String(p || '').replace(/\D/g, '').slice(-9);
+      return Boolean(cleanPhone9 && p9 && p9 === cleanPhone9);
+    };
+
+    const prevInv = invoices.find(
+      (i) =>
+        (cleanDoc && String(i.customerDocument || '').replace(/\D/g, '') === cleanDoc) ||
+        matchesPhone(i.customerPhone) ||
+        (fullNameHint && namesRoughlyMatch(i.customerName, fullNameHint))
+    );
+
+    const prevOrder = orders.find(
+      (o) =>
+        Boolean(String(o.invoiceFiscalAddress || o.deliveryAddress || '').trim()) &&
+        ((cleanDoc && String(o.invoiceDocument || '').replace(/\D/g, '') === cleanDoc) ||
+          matchesPhone(o.customerPhone) ||
+          (fullNameHint && namesRoughlyMatch(o.customerName, fullNameHint)))
+    );
+
     let crmAddr = '';
     let crmPhone = '';
     let crmName = '';
@@ -275,7 +392,9 @@ export const BillingModuleView: React.FC = () => {
         if (Array.isArray(list)) {
           const found = list.find(
             (c: Record<string, unknown>) =>
-              String(c?.dni || c?.document || c?.ruc || '').replace(/\D/g, '') === cleanDoc
+              (cleanDoc && String(c?.dni || c?.document || c?.ruc || '').replace(/\D/g, '') === cleanDoc) ||
+              matchesPhone(String(c?.phone || c?.whatsapp || '')) ||
+              (fullNameHint && namesRoughlyMatch(String(c?.name || c?.fullName || ''), fullNameHint))
           );
           if (found) {
             crmName = String(found.name || found.fullName || '').trim();
@@ -287,10 +406,53 @@ export const BillingModuleView: React.FC = () => {
     } catch {
       // noop
     }
+
+    let storeAccAddr = '';
+    let storeAccPhone = '';
+    let storeAccName = '';
+    try {
+      const rawAccs = localStorage.getItem('kh_store_customer_accounts_v1');
+      if (rawAccs) {
+        const accList = JSON.parse(rawAccs);
+        if (Array.isArray(accList)) {
+          const acc = accList.find(
+            (a: Record<string, unknown>) =>
+              (cleanDoc && String(a?.dni || a?.document || '').replace(/\D/g, '') === cleanDoc) ||
+              matchesPhone(String(a?.phone || a?.whatsapp || '')) ||
+              (fullNameHint && namesRoughlyMatch(String(a?.name || a?.fullName || ''), fullNameHint))
+          );
+          if (acc) {
+            storeAccName = String(acc.name || acc.fullName || '').trim();
+            storeAccPhone = String(acc.phone || acc.whatsapp || '').replace(/\D/g, '');
+            const savedAddrs = Array.isArray(acc.addresses) ? acc.addresses : [];
+            const firstAddr = savedAddrs.find((x: Record<string, unknown>) => String(x?.address || '').trim());
+            storeAccAddr = String(firstAddr?.address || acc.address || '').trim();
+          }
+        }
+      }
+    } catch {
+      // noop
+    }
+
+    const inboxMatch = inboxContacts.find(
+      (c) =>
+        matchesPhone(c.customerPhone) ||
+        (fullNameHint && namesRoughlyMatch(c.customerName, fullNameHint))
+    );
+    const inboxAddr =
+      (inboxMatch && Array.isArray(inboxMatch.savedAddresses) && inboxMatch.savedAddresses[0]?.address) || '';
+    const inboxPhone = String(inboxMatch?.customerPhone || '').replace(/\D/g, '');
+
     return {
-      name: prevInv?.customerName || crmName || '',
-      address: prevInv?.customerAddress || crmAddr || '',
-      phone: (prevInv?.customerPhone || crmPhone || '').replace(/\D/g, ''),
+      name: prevInv?.customerName || crmName || storeAccName || prevOrder?.customerName || '',
+      address:
+        String(prevInv?.customerAddress || '').trim() ||
+        crmAddr ||
+        storeAccAddr ||
+        String(prevOrder?.invoiceFiscalAddress || prevOrder?.deliveryAddress || '').trim() ||
+        String(inboxAddr || '').trim() ||
+        '',
+      phone: (prevInv?.customerPhone || crmPhone || storeAccPhone || prevOrder?.customerPhone || inboxPhone || '').replace(/\D/g, ''),
     };
   };
 
@@ -300,7 +462,7 @@ export const BillingModuleView: React.FC = () => {
     setIsLookingUp(true);
     setManualLookupBadge('');
     try {
-      const saved = findSavedClientByDoc(clean);
+      const saved = findSavedClientByDoc(clean, undefined, manualPhone);
       if (targetType === 'factura') {
         if (clean.length !== 11) {
           dispatchToast('RUC Inválido', 'Ingresa 11 dígitos para consultar RUC.', 'warning');
@@ -309,10 +471,12 @@ export const BillingModuleView: React.FC = () => {
         const res = await lookupRucFacturalo(clean);
         if (res.success) {
           const resolvedName = res.razonSocial || saved.name;
-          const resolvedDir = res.direccion || saved.address;
+          const savedByName = findSavedClientByDoc(clean, resolvedName, manualPhone);
+          const resolvedDir = res.direccion || saved.address || savedByName.address;
+          const resolvedPhone = saved.phone || savedByName.phone;
           setManualName(resolvedName);
-          if (resolvedDir) setManualAddress(resolvedDir);
-          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualAddress(resolvedDir || '');
+          if (!manualPhone && resolvedPhone) setManualPhone(resolvedPhone);
           setManualLookupBadge(`${res.estado || 'ACTIVO'} · ${res.condicion || 'HABIDO'}`);
           dispatchToast(
             'RUC Validado',
@@ -321,7 +485,7 @@ export const BillingModuleView: React.FC = () => {
           );
         } else if (saved.name) {
           setManualName(saved.name);
-          if (saved.address) setManualAddress(saved.address);
+          setManualAddress(saved.address || '');
           if (!manualPhone && saved.phone) setManualPhone(saved.phone);
           setManualLookupBadge('Historial local');
           dispatchToast('Cliente recuperado del historial', saved.name, 'info');
@@ -336,10 +500,12 @@ export const BillingModuleView: React.FC = () => {
         const res = await lookupDniFacturalo(clean);
         if (res.success) {
           const resolvedName = res.fullName || saved.name;
-          const resolvedDir = res.direccion || saved.address;
+          const savedByName = findSavedClientByDoc(clean, resolvedName, manualPhone);
+          const resolvedDir = res.direccion || saved.address || savedByName.address;
+          const resolvedPhone = saved.phone || savedByName.phone;
           setManualName(resolvedName);
-          if (resolvedDir) setManualAddress(resolvedDir);
-          if (!manualPhone && saved.phone) setManualPhone(saved.phone);
+          setManualAddress(resolvedDir || '');
+          if (!manualPhone && resolvedPhone) setManualPhone(resolvedPhone);
           setManualLookupBadge(res.source === 'facturalo' ? 'RENIEC verificado' : 'Padrón verificado');
           dispatchToast(
             'DNI Validado',
@@ -348,7 +514,7 @@ export const BillingModuleView: React.FC = () => {
           );
         } else if (saved.name) {
           setManualName(saved.name);
-          if (saved.address) setManualAddress(saved.address);
+          setManualAddress(saved.address || '');
           if (!manualPhone && saved.phone) setManualPhone(saved.phone);
           setManualLookupBadge('Historial local');
           dispatchToast('Cliente recuperado del historial', saved.name, 'info');
@@ -370,7 +536,9 @@ export const BillingModuleView: React.FC = () => {
       }))
       .filter((row) => row.description.trim() && Number.isFinite(row.price) && row.price > 0);
 
-    const totalNum = validItems.reduce((sum, r) => sum + r.price * r.qty, 0);
+    const grossNum = validItems.reduce((sum, r) => sum + r.price * r.qty, 0);
+    const discNum = Math.min(grossNum, Math.max(0, Number(manualDiscount) || 0));
+    const totalNum = Number(Math.max(0, grossNum - discNum).toFixed(2));
     if (!manualDoc.trim() || !manualName.trim() || validItems.length === 0 || totalNum <= 0) {
       dispatchToast(
         'Datos Incompletos',
@@ -383,6 +551,20 @@ export const BillingModuleView: React.FC = () => {
     setIsEmitting(true);
     try {
       const cleanPhone = manualPhone.replace(/\D/g, '');
+      const divisor = manualIgvRate > 0 ? 1 + manualIgvRate / 100 : 1;
+      const calcSubtotal = Number((totalNum / divisor).toFixed(2));
+      const paymentLabel =
+        manualPaymentMethod === 'yape_plin'
+          ? 'Yape / Plin'
+          : manualPaymentMethod === 'efectivo'
+            ? 'Efectivo'
+            : manualPaymentMethod === 'tarjeta'
+              ? 'Tarjeta'
+              : 'Transferencia';
+      const issueIso = manualIssueDate
+        ? `${manualIssueDate}T${new Date().toISOString().slice(11)}`
+        : new Date().toISOString();
+
       const syntheticOrder: Order = {
         id: `ord-manual-${Date.now()}`,
         orderNumber: `FAC-${Date.now().toString().slice(-5)}`,
@@ -396,7 +578,7 @@ export const BillingModuleView: React.FC = () => {
         invoiceBusinessName: manualName.trim(),
         invoiceFiscalAddress: manualAddress.trim(),
         paymentMethod: manualPaymentMethod,
-        paymentStatus: 'pagado',
+        paymentStatus: manualPaymentCondition === 'credito' ? 'pendiente' : 'pagado',
         items: validItems.map((row, idx) => ({
           itemId: `item-${Date.now()}-${idx}`,
           productId: row.productId || `manual-concept-${idx}`,
@@ -408,12 +590,12 @@ export const BillingModuleView: React.FC = () => {
           quantity: row.qty,
           totalPrice: Number((row.price * row.qty).toFixed(2)),
         })),
-        subtotal: Number((totalNum / 1.18).toFixed(2)),
+        subtotal: calcSubtotal,
         deliveryFee: 0,
-        discount: 0,
-        total: Number(totalNum.toFixed(2)),
+        discount: Number(discNum.toFixed(2)),
+        total: totalNum,
         status: 'entregado',
-        createdAt: new Date().toISOString(),
+        createdAt: issueIso,
         estimatedMinutes: 0,
       };
 
@@ -427,9 +609,22 @@ export const BillingModuleView: React.FC = () => {
       const created = appendSunatInvoiceRecord(
         syntheticOrder,
         manualType === 'factura' ? '01' : '03',
-        emission
+        emission,
+        {
+          igvRate: manualIgvRate,
+          discount: discNum,
+          paymentMethodLabel: paymentLabel,
+          paymentCondition: manualPaymentCondition,
+          issueDate: issueIso,
+          dueDate: effectiveDueDate || undefined,
+          installments: computedInstallments,
+          customerEmail: manualCustomerEmail.trim() || undefined,
+          purchaseOrder: manualPurchaseOrder.trim() || undefined,
+          observations: manualObservations.trim() || undefined,
+        }
       );
 
+      let finalRecord = created;
       // Envío automático por WhatsApp si se ingresó celular y está activado
       if (manualSendWhatsApp && cleanPhone.length >= 9 && emission.success) {
         const waRes = await sendInvoiceViaWhatsApp({
@@ -439,8 +634,10 @@ export const BillingModuleView: React.FC = () => {
           brandName: customization?.appName || companyInfo.commercialName,
         });
         if (waRes.ok) {
+          const sentAt = new Date().toISOString();
+          finalRecord = { ...created, whatsappSentAt: sentAt };
           const all = loadSunatInvoices().map((i) =>
-            i.id === created.id ? { ...i, whatsappSentAt: new Date().toISOString() } : i
+            i.id === created.id ? { ...i, whatsappSentAt: sentAt } : i
           );
           saveSunatInvoices(all);
           dispatchToast(
@@ -466,14 +663,13 @@ export const BillingModuleView: React.FC = () => {
       }
 
       setInvoices(loadSunatInvoices());
-      setIsManualModalOpen(false);
-      setManualDoc('');
-      setManualName('');
-      setManualAddress('');
-      setManualPhone('');
-      setManualLookupBadge('');
-      setCatalogSearch('');
-      setManualItems([{ id: `row-${Date.now()}`, description: 'Consumo de alimentos y bebidas', quantity: 1, unitPrice: '' }]);
+      if (emission.success) {
+        setLastEmittedInvoice(finalRecord);
+        setMobileModalTab('preview');
+      } else {
+        setIsManualModalOpen(false);
+        resetManualModalForm();
+      }
     } finally {
       setIsEmitting(false);
     }
@@ -1356,11 +1552,11 @@ export const BillingModuleView: React.FC = () => {
       {/* Modal: Emisión Manual */}
       {isManualModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 lg:p-5"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-6xl max-h-[95dvh] sm:max-h-[92vh] overflow-hidden rounded-2xl sm:rounded-3xl bg-erp-card border border-erp-border shadow-2xl flex flex-col">
+          <div className="w-full max-w-[96vw] xl:max-w-[1440px] max-h-[95dvh] sm:max-h-[93vh] overflow-hidden rounded-2xl sm:rounded-3xl bg-erp-card border border-erp-border shadow-2xl flex flex-col">
             {/* Header del modal (apilado limpio en móvil) */}
             <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-erp-border space-y-2.5 shrink-0">
               <div className="flex items-start justify-between gap-3">
@@ -1559,8 +1755,12 @@ export const BillingModuleView: React.FC = () => {
                           ) : (
                             inboxContacts.map((conv) => {
                               const convPhone = String(conv.customerPhone || '').replace(/\D/g, '');
-                              const convAddr =
+                              const directConvAddr =
                                 (Array.isArray(conv.savedAddresses) && conv.savedAddresses[0]?.address) || '';
+                              const resolvedSaved = !directConvAddr
+                                ? findSavedClientByDoc('', conv.customerName, convPhone)
+                                : null;
+                              const convAddr = directConvAddr || resolvedSaved?.address || '';
                               const isSelected = manualPhone && convPhone.endsWith(manualPhone.slice(-9));
                               return (
                                 <button
@@ -1571,13 +1771,13 @@ export const BillingModuleView: React.FC = () => {
                                     if (!manualName.trim() && conv.customerName && !/^\+?\d+$/.test(conv.customerName)) {
                                       setManualName(conv.customerName);
                                     }
-                                    if (!manualAddress.trim() && convAddr) {
+                                    if (convAddr) {
                                       setManualAddress(convAddr);
                                     }
                                     setPhoneInputMode('manual');
                                     dispatchToast(
                                       'Contacto seleccionado',
-                                      `${conv.customerName} (${convPhone})`,
+                                      `${conv.customerName} (${convPhone})${convAddr ? ` — ${convAddr}` : ''}`,
                                       'success'
                                     );
                                   }}
@@ -1772,11 +1972,82 @@ export const BillingModuleView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Método de pago + envío WhatsApp */}
+                {/* IGV (18% / 10% MYPE / Exonerado) + Descuento global */}
+                <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                  <div className="sm:col-span-7 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
+                      Régimen IGV
+                    </span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { rate: 18 as const, label: 'IGV 18%' },
+                          { rate: 10 as const, label: 'MYPE 10%' },
+                          { rate: 0 as const, label: 'Exon. 0%' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.rate}
+                          type="button"
+                          onClick={() => setManualIgvRate(opt.rate)}
+                          className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
+                            manualIgvRate === opt.rate
+                              ? 'saas-option-active'
+                              : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-5 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
+                      Descuento Global (S/)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={manualDiscount}
+                      onChange={(e) => setManualDiscount(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono font-bold text-zinc-900 dark:text-white text-right"
+                    />
+                  </div>
+                </div>
+
+                {/* Método de pago, Condición (Contado/Crédito) y envío WhatsApp */}
                 <div className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-erp-border space-y-2.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    3. Método de Pago y Entrega
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      3. Método de Pago y Condición SUNAT
+                    </span>
+                    <div className="inline-flex p-0.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => setManualPaymentCondition('contado')}
+                        className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap ${
+                          manualPaymentCondition === 'contado'
+                            ? 'bg-white dark:bg-zinc-950 text-zinc-900 dark:text-white shadow-sm'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        Contado
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setManualPaymentCondition('credito')}
+                        className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap ${
+                          manualPaymentCondition === 'credito'
+                            ? 'bg-white dark:bg-zinc-950 text-amber-600 dark:text-amber-400 shadow-sm'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        Crédito (Cuotas)
+                      </button>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {(
                       [
@@ -1800,6 +2071,115 @@ export const BillingModuleView: React.FC = () => {
                       </button>
                     ))}
                   </div>
+
+                  {manualPaymentCondition === 'credito' && (
+                    <div className="p-2.5 rounded-xl bg-amber-500/8 border border-amber-500/25 grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 block mb-1">
+                          Plazo (días)
+                        </label>
+                        <div className="flex gap-1">
+                          {[7, 15, 30].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => setManualCreditDays(d)}
+                              className={`flex-1 py-1 rounded-md border text-[11px] font-bold whitespace-nowrap ${
+                                manualCreditDays === d
+                                  ? 'bg-amber-500 text-white border-amber-500'
+                                  : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              {d}d
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300 block mb-1">
+                          N° de Cuotas
+                        </label>
+                        <div className="flex gap-1">
+                          {[1, 2, 3].map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => setManualCreditInstallments(c)}
+                              className={`flex-1 py-1 rounded-md border text-[11px] font-bold whitespace-nowrap ${
+                                manualCreditInstallments === c
+                                  ? 'bg-amber-500 text-white border-amber-500'
+                                  : 'bg-white dark:bg-zinc-950 border-erp-border text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Opciones comerciales colapsables (Correo, O/C, Fechas, Observaciones) */}
+                  <div className="pt-1 border-t border-erp-border/60">
+                    <button
+                      type="button"
+                      onClick={() => setShowCommercialOptions((v) => !v)}
+                      className="w-full flex items-center justify-between text-[11px] font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white py-1"
+                    >
+                      <span>Opciones comerciales (Correo, O/C, Fechas, Observaciones)</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${showCommercialOptions ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {showCommercialOptions && (
+                      <div className="pt-2 space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="email"
+                            value={manualCustomerEmail}
+                            onChange={(e) => setManualCustomerEmail(e.target.value)}
+                            placeholder="Correo electrónico del cliente"
+                            className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                          />
+                          <input
+                            type="text"
+                            value={manualPurchaseOrder}
+                            onChange={(e) => setManualPurchaseOrder(e.target.value)}
+                            placeholder="N° Orden de Compra (O/C)"
+                            className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs font-mono text-zinc-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-bold text-zinc-500 block mb-0.5">Fecha emisión</label>
+                            <input
+                              type="date"
+                              value={manualIssueDate}
+                              onChange={(e) => setManualIssueDate(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-zinc-500 block mb-0.5">Fecha vencimiento</label>
+                            <input
+                              type="date"
+                              value={effectiveDueDate}
+                              onChange={(e) => setManualDueDate(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={manualObservations}
+                          onChange={(e) => setManualObservations(e.target.value)}
+                          placeholder="Observaciones o referencia (ej. Evento corporativo, entrega en oficina)"
+                          className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+
                   <label className="flex items-center gap-2 pt-0.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1813,52 +2193,134 @@ export const BillingModuleView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Columna Derecha: Vista Previa en Tiempo Real */}
+              {/* Columna Derecha: Vista Previa en Tiempo Real o Comprobante Emitido con QR SUNAT */}
               <div
                 className={`lg:col-span-5 p-3.5 sm:p-5 bg-zinc-100/80 dark:bg-zinc-950/60 space-y-3 ${
                   mobileModalTab === 'form' ? 'hidden lg:block' : ''
                 }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5 text-red-500" />
-                    Vista previa en tiempo real
+                    {lastEmittedInvoice ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                        Comprobante emitido ({lastEmittedInvoice.serieNumero})
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-red-500" />
+                        Vista previa en tiempo real
+                      </>
+                    )}
                   </span>
-                  <span className="text-[10px] font-semibold text-zinc-400">Diseño oficial del sistema</span>
+                  <span className="text-[10px] font-semibold text-zinc-400">QR SUNAT integrado</span>
                 </div>
+
+                {lastEmittedInvoice && (
+                  <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      ¡{lastEmittedInvoice.serieNumero} emitido con éxito!
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={getPublicInvoiceUrl(lastEmittedInvoice)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-900 text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:opacity-90"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span>Imprimir / PDF</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(getPublicInvoiceUrl(lastEmittedInvoice));
+                          dispatchToast('Enlace copiado', getPublicInvoiceUrl(lastEmittedInvoice), 'success');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-erp-border text-[11px] font-bold text-zinc-800 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copiar enlace</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <InvoiceDocumentTemplate
                   compact
-                  invoice={{
-                    documentType: manualType === 'factura' ? '01' : '03',
-                    serieNumero: manualType === 'factura' ? 'F001-PREVIA' : 'B001-PREVIA',
-                    customerName: manualName.trim() || 'Nombre o Razón Social',
-                    customerDocument: manualDoc.trim() || (manualType === 'factura' ? '20000000000' : '00000000'),
-                    customerAddress: manualAddress.trim(),
-                    customerPhone: manualPhone.trim(),
-                    paymentMethodLabel:
-                      manualPaymentMethod === 'yape_plin'
-                        ? 'Yape / Plin'
-                        : manualPaymentMethod === 'efectivo'
-                          ? 'Efectivo'
-                          : manualPaymentMethod === 'tarjeta'
-                            ? 'Tarjeta'
-                            : 'Transferencia',
-                    subtotal: manualSubtotalNum,
-                    igv: manualIgvNum,
-                    total: manualTotalNum,
-                    status: 'borrador',
-                    createdAt: new Date().toISOString(),
-                  }}
-                  items={manualItems.map((row) => {
-                    const price = Number(row.unitPrice) || 0;
-                    const qty = Math.max(1, Number(row.quantity) || 1);
-                    return {
-                      name: row.description.trim() || 'Producto / Servicio',
-                      quantity: qty,
-                      unitPrice: price,
-                      total: Number((price * qty).toFixed(2)),
-                    };
-                  })}
+                  invoice={
+                    lastEmittedInvoice
+                      ? {
+                          documentType: lastEmittedInvoice.documentType,
+                          serieNumero: lastEmittedInvoice.serieNumero,
+                          customerName: lastEmittedInvoice.customerName,
+                          customerDocument: lastEmittedInvoice.customerDocument,
+                          customerAddress: lastEmittedInvoice.customerAddress,
+                          customerPhone: lastEmittedInvoice.customerPhone,
+                          customerEmail: lastEmittedInvoice.customerEmail,
+                          orderNumber: lastEmittedInvoice.orderNumber,
+                          paymentMethodLabel: lastEmittedInvoice.paymentMethodLabel,
+                          paymentCondition: lastEmittedInvoice.paymentCondition,
+                          dueDate: lastEmittedInvoice.dueDate,
+                          installments: lastEmittedInvoice.installments,
+                          purchaseOrder: lastEmittedInvoice.purchaseOrder,
+                          observations: lastEmittedInvoice.observations,
+                          subtotal: lastEmittedInvoice.subtotal,
+                          igv: lastEmittedInvoice.igv,
+                          igvRate: lastEmittedInvoice.igvRate,
+                          discount: lastEmittedInvoice.discount,
+                          total: lastEmittedInvoice.total,
+                          status: lastEmittedInvoice.status,
+                          hash: lastEmittedInvoice.hash,
+                          qrCode: lastEmittedInvoice.qrCode,
+                          createdAt: lastEmittedInvoice.issueDate || lastEmittedInvoice.createdAt,
+                        }
+                      : {
+                          documentType: manualType === 'factura' ? '01' : '03',
+                          serieNumero: manualType === 'factura' ? 'F001-PREVIA' : 'B001-PREVIA',
+                          customerName: manualName.trim() || 'Nombre o Razón Social',
+                          customerDocument: manualDoc.trim() || (manualType === 'factura' ? '20000000000' : '00000000'),
+                          customerAddress: manualAddress.trim(),
+                          customerPhone: manualPhone.trim(),
+                          customerEmail: manualCustomerEmail.trim(),
+                          paymentMethodLabel:
+                            manualPaymentMethod === 'yape_plin'
+                              ? 'Yape / Plin'
+                              : manualPaymentMethod === 'efectivo'
+                                ? 'Efectivo'
+                                : manualPaymentMethod === 'tarjeta'
+                                  ? 'Tarjeta'
+                                  : 'Transferencia',
+                          paymentCondition: manualPaymentCondition,
+                          dueDate: effectiveDueDate || undefined,
+                          installments: computedInstallments,
+                          purchaseOrder: manualPurchaseOrder.trim() || undefined,
+                          observations: manualObservations.trim() || undefined,
+                          subtotal: manualSubtotalNum,
+                          igv: manualIgvNum,
+                          igvRate: manualIgvRate,
+                          discount: manualDiscountNum,
+                          total: manualTotalNum,
+                          status: 'borrador',
+                          createdAt: manualIssueDate
+                            ? `${manualIssueDate}T${new Date().toISOString().slice(11)}`
+                            : new Date().toISOString(),
+                        }
+                  }
+                  items={
+                    lastEmittedInvoice?.items && lastEmittedInvoice.items.length > 0
+                      ? lastEmittedInvoice.items
+                      : manualItems.map((row) => {
+                          const price = Number(row.unitPrice) || 0;
+                          const qty = Math.max(1, Number(row.quantity) || 1);
+                          return {
+                            name: row.description.trim() || 'Producto / Servicio',
+                            quantity: qty,
+                            unitPrice: price,
+                            total: Number((price * qty).toFixed(2)),
+                          };
+                        })
+                  }
                   company={previewCompanyInfo}
                 />
               </div>
@@ -1871,29 +2333,53 @@ export const BillingModuleView: React.FC = () => {
                   Sub: <strong className="font-mono text-zinc-900 dark:text-white">S/ {manualSubtotalNum.toFixed(2)}</strong>
                 </span>
                 <span className="text-zinc-500 whitespace-nowrap">
-                  IGV: <strong className="font-mono text-zinc-900 dark:text-white">S/ {manualIgvNum.toFixed(2)}</strong>
+                  IGV ({manualIgvRate}%): <strong className="font-mono text-zinc-900 dark:text-white">S/ {manualIgvNum.toFixed(2)}</strong>
                 </span>
                 <span className="text-zinc-900 dark:text-white font-black text-xs sm:text-sm whitespace-nowrap">
                   Total: <span className="font-mono text-emerald-600 dark:text-emerald-400">S/ {manualTotalNum.toFixed(2)}</span>
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setIsManualModalOpen(false)}
-                  className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-center justify-center"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={isEmitting || manualTotalNum <= 0}
-                  onClick={() => void handleEmitManual()}
-                  className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Emitir a SUNAT</span>
-                </button>
+                {lastEmittedInvoice ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => resetManualModalForm()}
+                      className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-center justify-center"
+                    >
+                      Emitir otro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsManualModalOpen(false);
+                        resetManualModalForm();
+                      }}
+                      className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-center justify-center"
+                    >
+                      Finalizar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsManualModalOpen(false)}
+                      className="saas-btn-secondary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 text-center justify-center"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isEmitting || manualTotalNum <= 0}
+                      onClick={() => void handleEmitManual()}
+                      className="saas-btn-primary px-5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      {isEmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Emitir a SUNAT</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

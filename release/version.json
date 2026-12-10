@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210021146",
-  "builtAt": "2026-12-10T02:11:46.355Z",
-  "commitSha": "d57cc2b8",
-  "message": "perf(sync): deduplicar rafagas SSE, scope=carta con gzip y cache de favicon (release 20261210015235)",
+  "buildId": "20261210031341",
+  "builtAt": "2026-12-10T03:13:41.335Z",
+  "commitSha": "50cf03b9",
+  "message": "perf(carta,whatsapp): forzar scope=carta liviano, deduplicar whatsapp/state y acotar chats en storage (release 20261210021146)",
   "totalFiles": 155,
-  "manifestSha256": "ee811f99725131822839d79b9226bb04bbdf23c778abf3bdeef5aa48f23d0162"
+  "manifestSha256": "e0e3050a697ac738b5c8991cbd48556907cd3c4191fc124ff297b68feaa964fe"
 }

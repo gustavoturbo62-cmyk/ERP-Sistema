@@ -263,33 +263,64 @@ function computeRuc10FromDni(dni: string): string {
 
 function extractAddressFromFacturaloPayload(data: any): string {
   if (!data || typeof data !== 'object') return '';
+  const nestedDom = data.domicilio && typeof data.domicilio === 'object' ? data.domicilio : null;
+  const src = nestedDom ? { ...nestedDom, ...data } : data;
+
+  const isUseful = (val: unknown): string => {
+    const s = String(val ?? '').trim();
+    if (!s || s === '-' || s === '--' || s === '---' || s.toLowerCase() === 'null' || s.toLowerCase() === 'undefined') {
+      return '';
+    }
+    return s;
+  };
+
   const directCandidates = [
-    data.direccion_completa,
-    data.direccion,
-    data.domicilio_fiscal,
-    data.domicilioFiscal,
-    data.direccion_fiscal,
-    data.domicilio,
-    data.address,
+    src.direccion_completa,
+    src.direccionCompleta,
+    src.domicilio_completo,
+    src.domicilio_fiscal,
+    src.domicilioFiscal,
+    src.direccion_fiscal,
+    src.direccionFiscal,
+    src.direccion_domicilio,
+    src.direccion_sunat,
+    src.direccion,
+    typeof src.domicilio === 'string' ? src.domicilio : '',
+    src.ubicacion,
+    src.address,
   ];
   let rawDir = '';
   for (const c of directCandidates) {
-    const s = String(c || '').trim();
-    if (s && s !== '-' && s !== '---' && s.toLowerCase() !== 'null') {
-      rawDir = s;
+    const clean = isUseful(c);
+    if (clean) {
+      rawDir = clean;
       break;
     }
   }
   if (!rawDir) {
-    const via = [data.tipo_via, data.nombre_via || data.via_nombre, data.numero, data.interior, data.zona_tipo, data.zona_codigo]
-      .map((v) => String(v || '').trim())
-      .filter((v) => v && v !== '-' && v !== '---')
+    const via = [
+      src.tipo_via,
+      src.nombre_via || src.via_nombre || src.via,
+      src.numero ? `Nro. ${src.numero}` : '',
+      src.manzana ? `Mz. ${src.manzana}` : '',
+      src.lote ? `Lt. ${src.lote}` : '',
+      src.interior ? `Int. ${src.interior}` : '',
+      src.kilometro ? `Km. ${src.kilometro}` : '',
+      src.zona_tipo,
+      src.zona_codigo || src.zona,
+    ]
+      .map(isUseful)
+      .filter(Boolean)
       .join(' ');
     if (via) rawDir = via;
   }
-  const locParts = [data.distrito, data.provincia, data.departamento]
-    .map((p) => String(p || '').trim())
-    .filter((p) => p && p !== '-' && p !== '---');
+  const locParts = [
+    src.distrito || src.distrito_nombre,
+    src.provincia || src.provincia_nombre,
+    src.departamento || src.departamento_nombre,
+  ]
+    .map(isUseful)
+    .filter(Boolean);
   const locSuffix = locParts.join(', ');
   if (rawDir && locSuffix && !rawDir.toLowerCase().includes(locParts[0].toLowerCase())) {
     return `${rawDir} - ${locSuffix}`;

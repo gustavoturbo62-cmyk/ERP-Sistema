@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { amountToSpanishWords, buildSunatQrPayload } from '../../utils/sunatFormat';
 
 export interface InvoiceTemplateItem {
   name: string;
@@ -36,13 +38,22 @@ export interface InvoiceTemplateData {
   customerDocument: string;
   customerAddress?: string;
   customerPhone?: string;
+  customerEmail?: string;
   orderNumber?: string;
   paymentMethodLabel?: string;
+  paymentCondition?: 'contado' | 'credito';
+  dueDate?: string;
+  installments?: Array<{ number: number; amount: number; dueDate: string }>;
+  purchaseOrder?: string;
+  observations?: string;
   subtotal: number;
   igv: number;
+  igvRate?: number;
+  discount?: number;
   total: number;
   status: 'aceptado' | 'pendiente' | 'observado' | 'anulado' | 'borrador';
   hash?: string;
+  qrCode?: string;
   relatedSerieNumero?: string;
   createdAt: string;
 }
@@ -111,6 +122,60 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
         ];
 
   const pad = compact ? 'p-4 sm:p-5' : 'p-6 sm:p-8';
+
+  const igvRate = typeof invoice.igvRate === 'number' ? invoice.igvRate : 18;
+  const discountAmount = Math.max(0, Number(invoice.discount || 0));
+  const amountInWords = useMemo(() => amountToSpanishWords(Number(invoice.total || 0), 'SOLES'), [invoice.total]);
+
+  const sunatQrPayload = useMemo(
+    () =>
+      buildSunatQrPayload({
+        rucEmisor: company.ruc,
+        documentType: invoice.documentType,
+        serieNumero: invoice.serieNumero,
+        igv: invoice.igv,
+        total: invoice.total,
+        createdAt: invoice.createdAt,
+        customerDocument: invoice.customerDocument,
+        hash: invoice.hash,
+      }),
+    [
+      company.ruc,
+      invoice.documentType,
+      invoice.serieNumero,
+      invoice.igv,
+      invoice.total,
+      invoice.createdAt,
+      invoice.customerDocument,
+      invoice.hash,
+    ]
+  );
+
+  const [generatedQrUrl, setGeneratedQrUrl] = useState<string>('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const rawQr = String(invoice.qrCode || '').trim();
+    if (rawQr.startsWith('data:image/')) {
+      setGeneratedQrUrl(rawQr);
+      return;
+    }
+    QRCode.toDataURL(sunatQrPayload, {
+      width: 180,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#09090b', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setGeneratedQrUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setGeneratedQrUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [invoice.qrCode, sunatQrPayload]);
 
   return (
     <div className="bg-white text-zinc-900 rounded-3xl border border-zinc-200/90 shadow-sm overflow-hidden print:border-0 print:shadow-none print:rounded-none">
@@ -208,6 +273,9 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
           {invoice.customerAddress && (
             <p className="text-[11px] text-zinc-500 leading-snug pt-0.5">{invoice.customerAddress}</p>
           )}
+          {invoice.customerEmail && (
+            <p className="text-[11px] text-zinc-500 leading-snug">{invoice.customerEmail}</p>
+          )}
         </div>
 
         <div className="p-3 rounded-2xl bg-white border border-zinc-200/80 grid grid-cols-2 gap-2 content-start text-[11px]">
@@ -222,7 +290,21 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
           {invoice.paymentMethodLabel && (
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Forma de Pago</div>
-              <div className="font-bold text-zinc-900 mt-0.5">{invoice.paymentMethodLabel}</div>
+              <div className="font-bold text-zinc-900 mt-0.5">
+                {invoice.paymentCondition === 'credito' ? 'Crédito' : 'Contado'} · {invoice.paymentMethodLabel}
+              </div>
+            </div>
+          )}
+          {invoice.dueDate && (
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Vencimiento</div>
+              <div className="font-bold text-zinc-900 mt-0.5">{invoice.dueDate}</div>
+            </div>
+          )}
+          {invoice.purchaseOrder && (
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Orden de Compra</div>
+              <div className="font-mono font-bold text-zinc-900 mt-0.5">{invoice.purchaseOrder}</div>
             </div>
           )}
           {invoice.orderNumber && (
@@ -268,31 +350,90 @@ export const InvoiceDocumentTemplate: React.FC<InvoiceDocumentTemplateProps> = (
           </table>
         </div>
 
-        {/* Pie: Hash/SUNAT + Tarjeta oscura de Totales (estilo ERP) */}
+        {/* Monto en letras oficial SUNAT */}
+        <div className="mt-3 px-3.5 py-2 rounded-xl bg-zinc-50 border border-zinc-200/80 text-[10px] sm:text-[11px] font-extrabold tracking-wide text-zinc-700 uppercase">
+          {amountInWords}
+        </div>
+
+        {/* Cuotas de Crédito y Observaciones si aplican */}
+        {((invoice.paymentCondition === 'credito' && Array.isArray(invoice.installments) && invoice.installments.length > 0) ||
+          invoice.observations) && (
+          <div className="mt-3 p-3 rounded-xl bg-zinc-50/80 border border-zinc-200/70 space-y-2 text-[11px] text-zinc-600">
+            {invoice.paymentCondition === 'credito' &&
+              Array.isArray(invoice.installments) &&
+              invoice.installments.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 mb-1">
+                    Cronograma de Cuotas (Crédito SUNAT)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {invoice.installments.map((c) => (
+                      <span
+                        key={c.number}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-zinc-200 text-[10px] font-semibold text-zinc-800"
+                      >
+                        <strong className="font-black">Cuota {String(c.number).padStart(3, '0')}:</strong>
+                        <span className="font-mono">S/ {Number(c.amount || 0).toFixed(2)}</span>
+                        <span className="text-zinc-400">·</span>
+                        <span>Vence {c.dueDate}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            {invoice.observations && (
+              <p className="leading-snug">
+                <strong className="text-zinc-800">Observaciones:</strong> {invoice.observations}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Pie: Código QR SUNAT + Hash + Tarjeta oscura de Totales (estilo ERP) */}
         <div className="mt-5 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4">
-          <div className="text-[10px] text-zinc-500 space-y-1 max-w-xs leading-relaxed">
-            {invoice.hash && (
-              <p className="font-mono break-all text-zinc-600">
-                <span className="font-bold text-zinc-800">Hash SUNAT:</span> {invoice.hash}
-              </p>
+          <div className="flex items-start gap-3 min-w-0">
+            {generatedQrUrl && (
+              <div className="p-1.5 rounded-2xl bg-white border border-zinc-200/90 shadow-xs shrink-0 text-center">
+                <img
+                  src={generatedQrUrl}
+                  alt="Código QR SUNAT"
+                  className={`${compact ? 'w-20 h-20' : 'w-24 h-24'} object-contain block`}
+                />
+                <span className="block text-[8px] font-extrabold uppercase tracking-wider text-zinc-400 mt-0.5">
+                  QR SUNAT
+                </span>
+              </div>
             )}
-            {invoice.relatedSerieNumero && (
+            <div className="text-[10px] text-zinc-500 space-y-1 max-w-xs leading-relaxed">
+              {invoice.hash && (
+                <p className="font-mono break-all text-zinc-600">
+                  <span className="font-bold text-zinc-800">Hash SUNAT:</span> {invoice.hash}
+                </p>
+              )}
+              {invoice.relatedSerieNumero && (
+                <p>
+                  <span className="font-bold text-zinc-800">Doc. modificado:</span> {invoice.relatedSerieNumero}
+                </p>
+              )}
               <p>
-                <span className="font-bold text-zinc-800">Doc. modificado:</span> {invoice.relatedSerieNumero}
+                Representación impresa de la {docTitle.toLowerCase()}. Consulte su validez en el portal oficial de SUNAT.
               </p>
-            )}
-            <p>
-              Representación impresa de la {docTitle.toLowerCase()}. Consulte su validez en el portal oficial de SUNAT.
-            </p>
+            </div>
           </div>
 
           <div className={`w-full ${compact ? 'sm:w-56 p-3.5' : 'sm:w-64 p-4'} rounded-2xl bg-zinc-950 text-white space-y-1.5 shrink-0`}>
+            {discountAmount > 0 && (
+              <div className="flex items-center justify-between text-[11px] text-amber-300">
+                <span>Descuento</span>
+                <span className="font-mono font-semibold">- S/ {discountAmount.toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>Op. Gravada</span>
+              <span>{igvRate === 0 ? 'Op. Exonerada' : 'Op. Gravada'}</span>
               <span className="font-mono font-semibold text-zinc-200">S/ {Number(invoice.subtotal || 0).toFixed(2)}</span>
             </div>
             <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>I.G.V. (18%)</span>
+              <span>{igvRate === 0 ? 'I.G.V. (0%)' : `I.G.V. (${igvRate}%)`}</span>
               <span className="font-mono font-semibold text-zinc-200">S/ {Number(invoice.igv || 0).toFixed(2)}</span>
             </div>
             <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">

@@ -228,16 +228,26 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ invoiceRef
             customerDocument: invoice.customerDocument,
             customerAddress: invoice.customerAddress,
             customerPhone: invoice.customerPhone,
+            customerEmail: invoice.customerEmail,
             orderNumber: invoice.orderNumber,
+            paymentMethodLabel: invoice.paymentMethodLabel,
+            paymentCondition: invoice.paymentCondition,
+            dueDate: invoice.dueDate,
+            installments: invoice.installments,
+            purchaseOrder: invoice.purchaseOrder,
+            observations: invoice.observations,
             subtotal: invoice.subtotal,
             igv: invoice.igv,
+            igvRate: invoice.igvRate,
+            discount: invoice.discount,
             total: invoice.total,
             status: invoice.status,
             hash: invoice.hash,
+            qrCode: invoice.qrCode,
             relatedSerieNumero: invoice.relatedSerieNumero,
-            createdAt: invoice.createdAt,
+            createdAt: invoice.issueDate || invoice.createdAt,
           }}
-          items={items}
+          items={items.length > 0 ? items : invoice.items || []}
           company={company}
         />
       </div>
