@@ -85,9 +85,9 @@ import {
   formatDateSeparator,
   FormattedWhatsAppText,
   getDateKey,
-  getMeta24hWindowStatus,
   MESSAGE_REACTIONS,
   playSubtleInboxChime,
+  resolveWhatsApp24hWindow,
 } from './inboxHelpers';
 import {
   detectSentimentAndIntent,
@@ -346,6 +346,10 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConvId, setSelectedConvId] = useState<string>('');
+  const selectedConvIdRef = useRef<string>('');
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConvId;
+  }, [selectedConvId]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [opsConfig, setOpsConfig] = useState<InboxOperationsConfig>(() => loadInboxOpsConfig());
   const [logs] = useState(() => loadWhatsAppLogs());
@@ -529,7 +533,11 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   useEffect(() => {
     const onStorageSync = (e: StorageEvent) => {
       if (!e.key || e.key === WHATSAPP_CONVERSATIONS_KEY) {
-        setConversations(loadWhatsAppConversations());
+        const stored = loadWhatsAppConversations();
+        const openId = selectedConvIdRef.current;
+        setConversations(
+          openId ? stored.map((c) => (c.id === openId ? { ...c, unreadCount: 0 } : c)) : stored
+        );
       }
       if (!e.key || e.key === INBOX_TAGS_KEY) {
         setTags(loadInboxTags());
@@ -623,7 +631,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             const needsMedia = !localMsg.mediaUrl && Boolean(srvMsg.mediaUrl);
             const needsLoc = !localMsg.location && Boolean(srvMsg.location);
             const needsMediaType = !localMsg.mediaType && Boolean(srvMsg.mediaType);
-            if (needsMedia || needsLoc || needsMediaType) {
+            const needsUnavailable = Boolean(srvMsg.mediaUnavailable) !== Boolean(localMsg.mediaUnavailable);
+            if (needsMedia || needsLoc || needsMediaType || needsUnavailable) {
               enrichedExisting = true;
               return {
                 ...localMsg,
@@ -631,6 +640,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                 ...(needsMediaType ? { mediaType: srvMsg.mediaType } : {}),
                 ...(srvMsg.mediaFilename && !localMsg.mediaFilename ? { mediaFilename: srvMsg.mediaFilename } : {}),
                 ...(needsLoc ? { location: srvMsg.location } : {}),
+                ...(needsUnavailable ? { mediaUnavailable: srvMsg.mediaUnavailable } : {}),
               };
             }
             return localMsg;
@@ -641,33 +651,43 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             !isSocialSrv &&
             srvIsBsuid &&
             normalizeWhatsAppPhone(existing.customerPhone) !== srvPhone;
+          const windowChanged =
+            (srv.windowExpiresAt && srv.windowExpiresAt !== existing.windowExpiresAt) ||
+            (srv.lastCustomerMessageAt && srv.lastCustomerMessageAt !== existing.lastCustomerMessageAt);
           const comandaChanged =
             JSON.stringify(srv.cart || []) !== JSON.stringify(existing.cart || []) ||
             JSON.stringify(srv.comandaVirtual || null) !== JSON.stringify(existing.comandaVirtual || null) ||
             JSON.stringify(srv.customerAccount || null) !== JSON.stringify(existing.customerAccount || null);
 
-          if (incomingMsgs.length > 0 || enrichedExisting || needsPhoneUpgrade || comandaChanged) {
+          if (incomingMsgs.length > 0 || enrichedExisting || needsPhoneUpgrade || comandaChanged || windowChanged) {
             const mergedMsgs = [...updatedExistingMsgs, ...incomingMsgs].sort(
               (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
             );
             const newCustomerCount = incomingMsgs.filter((m) => m.sender === 'customer').length;
+            const isCurrentlyOpen = existing.id === selectedConvIdRef.current;
             next[idx] = {
               ...existing,
               ...(needsPhoneUpgrade ? { id: srv.id, customerPhone: srvPhone } : {}),
               customerName: srv.customerName || existing.customerName,
               lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+              lastCustomerMessageAt: srv.lastCustomerMessageAt || existing.lastCustomerMessageAt,
+              windowExpiresAt: srv.windowExpiresAt || existing.windowExpiresAt,
               cart: Array.isArray(srv.cart) ? srv.cart : existing.cart,
               comandaVirtual: srv.comandaVirtual !== undefined ? srv.comandaVirtual : existing.comandaVirtual,
               customerAccountId: srv.customerAccountId || existing.customerAccountId,
               customerAccount: srv.customerAccount !== undefined ? srv.customerAccount : existing.customerAccount,
-              unreadCount: (existing.unreadCount || 0) + newCustomerCount,
+              unreadCount: isCurrentlyOpen ? 0 : (existing.unreadCount || 0) + newCustomerCount,
               messages: mergedMsgs,
             };
             changed = true;
           }
         }
 
-        return changed ? next : prev;
+        if (!changed) return prev;
+        // Mantener orden determinista y tope consistente (100) con localStorage para evitar rebotes 100 -> 190 -> 100
+        return [...next]
+          .sort((a, b) => (Date.parse(b.lastMessageAt || '') || 0) - (Date.parse(a.lastMessageAt || '') || 0))
+          .slice(0, 100);
       });
     };
 
@@ -786,6 +806,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           ...(needsPhoneUpgrade ? { id: srv.id, customerPhone: srvPhone } : {}),
           customerName: srv.customerName || existing.customerName,
           lastMessageAt: srv.lastMessageAt || existing.lastMessageAt,
+          lastCustomerMessageAt: srv.lastCustomerMessageAt || existing.lastCustomerMessageAt,
           windowExpiresAt: srv.windowExpiresAt || existing.windowExpiresAt,
           attribution: srv.attribution || existing.attribution,
           savedAddresses: mergedAddrs,
@@ -793,7 +814,10 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           comandaVirtual: srv.comandaVirtual !== undefined ? srv.comandaVirtual : existing.comandaVirtual,
           customerAccountId: srv.customerAccountId || existing.customerAccountId,
           customerAccount: srv.customerAccount !== undefined ? srv.customerAccount : existing.customerAccount,
-          unreadCount: (existing.unreadCount || 0) + newCustomerCount,
+          unreadCount:
+            existing.id === selectedConvIdRef.current
+              ? 0
+              : (existing.unreadCount || 0) + newCustomerCount,
           tags: mergedTags,
           isArchived: incomingMsgs.length > 0 ? false : existing.isArchived,
           messages: mergedMsgs,
@@ -2603,7 +2627,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     key={sc.id}
                     type="button"
                     onClick={() => setListScope(sc.id)}
-                    className={`flex-1 min-w-fit px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-all duration-100 ease-out active:scale-[0.97] inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    className={`flex-1 min-w-fit px-2 py-1.5 rounded-xl text-[11px] font-semibold transition-all duration-100 ease-out active:scale-[0.97] inline-flex items-center justify-center gap-1 whitespace-nowrap ${
                       isSelectedScope
                         ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-sm ring-1 ring-zinc-900/5 dark:ring-white/10'
                         : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -2968,31 +2992,17 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                         </span>
                       )}
                       {activeConversation.channel === 'whatsapp' && (() => {
-                        const expiresMs = activeConversation.windowExpiresAt
-                          ? Date.parse(activeConversation.windowExpiresAt)
-                          : NaN;
-                        const lastCustIso =
-                          activeConversation.lastCustomerMessageAt ||
-                          [...activeConversation.messages].reverse().find((m) => m.sender === 'customer')?.timestamp;
-                        const win = Number.isFinite(expiresMs)
-                          ? (() => {
-                              const diffMs = expiresMs - Date.now();
-                              if (diffMs <= 0) return { isOpen: false, label: 'Ventana 24h cerrada · Usar plantilla' };
-                              const hrs = Math.floor(diffMs / 3600000);
-                              const mins = Math.floor((diffMs % 3600000) / 60000);
-                              return { isOpen: true, label: `Ventana ${hrs}h ${mins}m` };
-                            })()
-                          : getMeta24hWindowStatus(lastCustIso);
+                        const win = resolveWhatsApp24hWindow(activeConversation);
                         return (
                           <span
-                            className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
+                            className={`hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 whitespace-nowrap ${
                               win.isOpen
                                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                                 : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                             }`}
                             title="Ventana oficial de 24 horas de WhatsApp (Octuvia / Meta)"
                           >
-                            <Clock className="w-2.5 h-2.5" />
+                            <Clock className="w-2.5 h-2.5 shrink-0" />
                             {win.label}
                           </span>
                         );
@@ -3039,7 +3049,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                       setTransferTargetUserId(users[0]?.id || '');
                       setTransferModalOpen(true);
                     }}
-                    className="hidden md:inline-flex p-2 rounded-full bg-zinc-100/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 active:scale-[0.95] transition-all"
+                    className={`${rightDrawerOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} p-2 rounded-full bg-zinc-100/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 active:scale-[0.95] transition-all`}
                     title="Transferir chat a otro asesor con nota"
                   >
                     <ArrowRightLeft className="w-4 h-4" />
@@ -3064,7 +3074,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleTogglePin(activeConversation.id)}
-                    className={`hidden md:inline-flex p-2 rounded-full transition-all active:scale-[0.95] ${
+                    className={`${rightDrawerOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} p-2 rounded-full transition-all active:scale-[0.95] ${
                       activeConversation.isPinned
                         ? 'bg-amber-500/15 text-amber-600'
                         : 'bg-zinc-100/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700'
@@ -3077,7 +3087,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleArchive(activeConversation.id)}
-                    className="hidden md:inline-flex p-2 rounded-full bg-zinc-100/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 active:scale-[0.95] transition-all"
+                    className={`${rightDrawerOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} p-2 rounded-full bg-zinc-100/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 active:scale-[0.95] transition-all`}
                     title={activeConversation.isArchived ? 'Desarchivar chat' : 'Archivar chat'}
                   >
                     <Archive className="w-4 h-4" />
@@ -3093,7 +3103,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                         )
                       )
                     }
-                    className="hidden sm:block px-2.5 py-1.5 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-zinc-100/70 dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none"
+                    className="hidden sm:block max-w-[125px] truncate whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-zinc-100/70 dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none"
                     title="Asignar asesor responsable"
                   >
                     <option value="">Sin asesor</option>
@@ -3466,7 +3476,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                             )}
 
                             {/* Media adjunta estilo Telegram (Imagen, Video, Nota de voz, Documento) */}
-                            {msg.mediaUrl && msg.mediaType === 'image' && (
+                            {msg.mediaUrl && !msg.mediaUnavailable && msg.mediaType === 'image' && (
                               <div className={hasRealCaption ? 'mb-2' : ''}>
                                 <TelegramImageCard
                                   src={msg.mediaUrl}
@@ -3478,7 +3488,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
-                            {msg.mediaUrl && msg.mediaType === 'video' && (
+                            {msg.mediaUrl && !msg.mediaUnavailable && msg.mediaType === 'video' && (
                               <div className={hasRealCaption ? 'mb-2' : ''}>
                                 <TelegramVideoPlayer
                                   src={msg.mediaUrl}
@@ -3487,7 +3497,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
-                            {msg.mediaUrl && msg.mediaType === 'audio' && (
+                            {msg.mediaUrl && !msg.mediaUnavailable && msg.mediaType === 'audio' && (
                               <div className={hasRealCaption ? 'mb-1.5' : ''}>
                                 <VoiceMessagePlayer
                                   src={msg.mediaUrl}
@@ -3497,7 +3507,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
-                            {msg.mediaUrl && msg.mediaType === 'document' && (
+                            {msg.mediaUrl && !msg.mediaUnavailable && msg.mediaType === 'document' && (
                               <div className={hasRealCaption ? 'mb-2' : ''}>
                                 <TelegramDocumentCard
                                   src={msg.mediaUrl}
@@ -3506,7 +3516,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
-                            {!msg.mediaUrl && msg.mediaType && !msg.isDeleted && (
+                            {((!msg.mediaUrl && msg.mediaType) || msg.mediaUnavailable) && !msg.isDeleted && (
                               <div
                                 className={`mb-1.5 px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 text-xs ${
                                   !isCustomer
@@ -3740,6 +3750,20 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 />
                               </div>
                             )}
+
+                            {/* Respaldo para evitar burbujas vacías cuando llega un mensaje sin texto ni media renderizable */}
+                            {!msg.isDeleted &&
+                              !hasRealCaption &&
+                              !msg.mediaUrl &&
+                              !msg.mediaType &&
+                              !msg.location &&
+                              !msg.contactCard &&
+                              !msg.headerText &&
+                              !msg.footerText && (
+                                <div className="text-xs italic opacity-75">
+                                  {msg.isSticker ? 'Sticker recibido' : 'Mensaje multimedia sin vista previa'}
+                                </div>
+                              )}
 
                             {msg.footerText && !msg.isDeleted && (
                               <div className="mt-1 text-[11px] opacity-75">
@@ -4447,10 +4471,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                     {activeConversation.channel === 'whatsapp' &&
                       !metaTemplatePickerOpen &&
                       (() => {
-                        const lastCustIso =
-                          activeConversation.lastCustomerMessageAt ||
-                          [...activeConversation.messages].reverse().find((m) => m.sender === 'customer')?.timestamp;
-                        const win = getMeta24hWindowStatus(lastCustIso);
+                        const win = resolveWhatsApp24hWindow(activeConversation);
                         if (win.isOpen) return null;
                         return (
                           <div className="mb-2 px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 flex items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-200">

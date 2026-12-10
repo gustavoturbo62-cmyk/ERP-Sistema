@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, Pause, Play } from 'lucide-react';
+import { Mic, MicOff, Pause, Play } from 'lucide-react';
+import { failedMediaUrlCache } from './inboxHelpers';
 
 interface VoiceMessagePlayerProps {
   src: string;
@@ -52,11 +53,18 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const waveRef = useRef<HTMLDivElement | null>(null);
 
+  const cleanSrc = String(src || '').trim();
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number>(() => parseHintSeconds(filename));
   const [speedIdx, setSpeedIdx] = useState(0);
-  const [audioLoadError, setAudioLoadError] = useState(false);
+  const [audioLoadError, setAudioLoadError] = useState(
+    () => !cleanSrc || failedMediaUrlCache.has(cleanSrc)
+  );
+
+  useEffect(() => {
+    setAudioLoadError(!cleanSrc || failedMediaUrlCache.has(cleanSrc));
+  }, [cleanSrc]);
 
   const bars = useMemo(() => generateWaveformBars(seed || src, 30), [seed, src]);
   const playbackRate = SPEEDS[speedIdx];
@@ -124,49 +132,61 @@ export const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
 
   return (
     <div className="flex items-center gap-2.5 py-0.5 min-w-[225px] max-w-[270px] select-none">
-      <audio
-        ref={audioRef}
-        src={src}
-        preload="metadata"
-        onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) {
-            setDuration(d);
-          }
-        }}
-        onDurationChange={(e) => {
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0) {
-            setDuration(d);
-          }
-        }}
-        onTimeUpdate={(e) => {
-          setCurrentTime(e.currentTarget.currentTime);
-          const d = e.currentTarget.duration;
-          if (Number.isFinite(d) && d > 0 && d !== duration) {
-            setDuration(d);
-          }
-        }}
-        onEnded={() => {
-          setIsPlaying(false);
-          setCurrentTime(0);
-        }}
-        onPause={() => setIsPlaying(false)}
-        onPlay={() => setIsPlaying(true)}
-        onError={() => setAudioLoadError(true)}
-      />
+      {!audioLoadError && cleanSrc && (
+        <audio
+          ref={audioRef}
+          src={cleanSrc}
+          preload="metadata"
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) {
+              setDuration(d);
+            }
+          }}
+          onDurationChange={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) {
+              setDuration(d);
+            }
+          }}
+          onTimeUpdate={(e) => {
+            setCurrentTime(e.currentTarget.currentTime);
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0 && d !== duration) {
+              setDuration(d);
+            }
+          }}
+          onEnded={() => {
+            setIsPlaying(false);
+            setCurrentTime(0);
+          }}
+          onPause={() => setIsPlaying(false)}
+          onPlay={() => setIsPlaying(true)}
+          onError={() => {
+            if (cleanSrc) failedMediaUrlCache.add(cleanSrc);
+            setAudioLoadError(true);
+          }}
+        />
+      )}
 
       {audioLoadError ? (
-        <a
-          href={src}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-2 text-xs font-semibold underline opacity-90 hover:opacity-100"
-        >
-          <Mic className="w-4 h-4 shrink-0" />
-          <span>Abrir nota de voz ({filename || 'audio'})</span>
-        </a>
+        !cleanSrc || cleanSrc.includes('/octuvia-media/') ? (
+          <div className="inline-flex items-center gap-2 text-xs opacity-75">
+            <MicOff className="w-4 h-4 shrink-0" />
+            <span className="truncate">Nota de voz expirada ({filename || 'audio'})</span>
+          </div>
+        ) : (
+          <a
+            href={cleanSrc}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-2 text-xs font-semibold underline opacity-90 hover:opacity-100"
+          >
+            <Mic className="w-4 h-4 shrink-0" />
+            <span>Abrir nota de voz ({filename || 'audio'})</span>
+          </a>
+        )
       ) : (
         <>
 

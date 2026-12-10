@@ -129,7 +129,8 @@ function markMetaMessageAsRead(creds, messageId) {
 
 const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const OCTUVIA_MEDIA_DIR = path.join(__dirname, 'whatsapp_media');
-const MAX_CACHED_OCTUVIA_MEDIA = 500;
+const MAX_CACHED_OCTUVIA_MEDIA = 2500;
+const octuviaMediaMissingCache = new Map();
 const MAX_LOGS = 200;
 const MAX_MESSAGES_PER_CHAT = 100;
 const D360_CLOUD_BASE = 'https://waba-v2.360dialog.io';
@@ -6102,7 +6103,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       // 2) Auto-recuperación en vivo desde Octuvia API si el archivo no está en disco
-      if (!fs.existsSync(resolvedFilePath) && baseId && baseId.startsWith('msg_')) {
+      const cachedMissUntil = octuviaMediaMissingCache.get(safeName) || 0;
+      const isNegativeCached = cachedMissUntil > Date.now();
+      if (!fs.existsSync(resolvedFilePath) && !isNegativeCached && baseId && baseId.startsWith('msg_')) {
         try {
           let foundConv = null;
           let foundMsg = null;
@@ -6115,50 +6118,71 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               break;
             }
           }
-          const resolvedCreds = resolveCredentials(foundConv?.branchId || null, null);
-          const apiKey = String(
-            resolvedCreds?.creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || ''
-          ).trim();
-          if (apiKey) {
-            let mediaIdToFetch = String(foundMsg?.mediaId || '').trim();
-            let directUrlToFetch = '';
-            if (!mediaIdToFetch && foundConv?.octuviaConversationId) {
-              const cmResp = await fetchOctuvia(
-                `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(foundConv.octuviaConversationId))}/messages?limit=50`,
-                { headers: { Authorization: `Bearer ${apiKey}` } },
-                10000
-              ).catch(() => null);
-              if (cmResp && cmResp.ok) {
-                const cmJson = await cmResp.json().catch(() => ({}));
-                const list = Array.isArray(cmJson?.data) ? cmJson.data : [];
-                const matchedRm = list.find((rm) => String(rm?.id || '') === baseId);
-                if (matchedRm) {
-                  const ext = extractOctuviaMessageMedia(matchedRm);
-                  if (ext?.mediaId) mediaIdToFetch = ext.mediaId;
-                  if (ext?.mediaUrl) directUrlToFetch = ext.mediaUrl;
+          if (foundMsg?.mediaUnavailable) {
+            octuviaMediaMissingCache.set(safeName, Date.now() + 24 * 60 * 60 * 1000);
+          } else {
+            const resolvedCreds = resolveCredentials(foundConv?.branchId || null, null);
+            const apiKey = String(
+              resolvedCreds?.creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || ''
+            ).trim();
+            if (apiKey) {
+              let mediaIdToFetch = String(foundMsg?.mediaId || '').trim();
+              let directUrlToFetch = '';
+              if (!mediaIdToFetch && foundConv?.octuviaConversationId) {
+                const cmResp = await fetchOctuvia(
+                  `${OCTUVIA_API_BASE}/conversations/${encodeURIComponent(String(foundConv.octuviaConversationId))}/messages?limit=50`,
+                  { headers: { Authorization: `Bearer ${apiKey}` } },
+                  10000
+                ).catch(() => null);
+                if (cmResp && cmResp.ok) {
+                  const cmJson = await cmResp.json().catch(() => ({}));
+                  const list = Array.isArray(cmJson?.data) ? cmJson.data : [];
+                  const matchedRm = list.find((rm) => String(rm?.id || '') === baseId);
+                  if (matchedRm) {
+                    const ext = extractOctuviaMessageMedia(matchedRm);
+                    if (ext?.mediaId) mediaIdToFetch = ext.mediaId;
+                    if (ext?.mediaUrl) directUrlToFetch = ext.mediaUrl;
+                  }
                 }
               }
-            }
-            if (mediaIdToFetch || directUrlToFetch) {
-              const recoveredUrl = await cacheOctuviaMediaToDisk(
-                { octuviaApiKey: apiKey },
-                directUrlToFetch,
-                foundMsg?.mediaType || 'document',
-                foundMsg?.mediaFilename || safeName,
-                baseId,
-                mediaIdToFetch || null,
-                foundConv?.octuviaAccountId || null
-              );
-              if (recoveredUrl) {
-                const recBase = path.basename(decodeURIComponent(recoveredUrl.split('?')[0]));
-                const recPath = path.join(OCTUVIA_MEDIA_DIR, recBase);
-                if (fs.existsSync(recPath)) {
-                  resolvedFileName = recBase;
-                  resolvedFilePath = recPath;
-                  if (foundMsg && foundMsg.mediaUrl !== recoveredUrl) {
-                    foundMsg.mediaUrl = recoveredUrl;
-                    persistState();
+              const probeOut = [];
+              if (mediaIdToFetch || directUrlToFetch) {
+                const recoveredUrl = await cacheOctuviaMediaToDisk(
+                  { octuviaApiKey: apiKey },
+                  directUrlToFetch,
+                  foundMsg?.mediaType || 'document',
+                  foundMsg?.mediaFilename || safeName,
+                  baseId,
+                  mediaIdToFetch || null,
+                  foundConv?.octuviaAccountId || null,
+                  probeOut
+                );
+                if (recoveredUrl) {
+                  const recBase = path.basename(decodeURIComponent(recoveredUrl.split('?')[0]));
+                  const recPath = path.join(OCTUVIA_MEDIA_DIR, recBase);
+                  if (fs.existsSync(recPath)) {
+                    resolvedFileName = recBase;
+                    resolvedFilePath = recPath;
+                    octuviaMediaMissingCache.delete(safeName);
+                    if (foundMsg && (foundMsg.mediaUrl !== recoveredUrl || foundMsg.mediaUnavailable)) {
+                      foundMsg.mediaUrl = recoveredUrl;
+                      foundMsg.mediaUnavailable = false;
+                      persistState();
+                    }
                   }
+                }
+              }
+              if (!fs.existsSync(resolvedFilePath)) {
+                const permanentlyUnavailable = probeOut.some(
+                  (p) => p === 'media:failed' || p === 'media:expired' || p.endsWith(':410')
+                );
+                octuviaMediaMissingCache.set(
+                  safeName,
+                  Date.now() + (permanentlyUnavailable ? 24 * 60 * 60 * 1000 : 15 * 60 * 1000)
+                );
+                if (permanentlyUnavailable && foundMsg && !foundMsg.mediaUnavailable) {
+                  foundMsg.mediaUnavailable = true;
+                  persistState();
                 }
               }
             }

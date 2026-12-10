@@ -4,12 +4,14 @@ import {
   FileArchive,
   FileSpreadsheet,
   FileText,
+  ImageOff,
   Maximize2,
   Pause,
   Play,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { failedMediaUrlCache } from './inboxHelpers';
 
 interface TelegramImageCardProps {
   src: string;
@@ -24,12 +26,34 @@ export const TelegramImageCard: React.FC<TelegramImageCardProps> = ({
   onOpenLightbox,
   overlayMeta,
 }) => {
-  const [loadFailed, setLoadFailed] = useState(false);
+  const cleanSrc = String(src || '').trim();
+  const [loadFailed, setLoadFailed] = useState(() => !cleanSrc || failedMediaUrlCache.has(cleanSrc));
+
+  useEffect(() => {
+    setLoadFailed(!cleanSrc || failedMediaUrlCache.has(cleanSrc));
+  }, [cleanSrc]);
 
   if (loadFailed) {
+    const isDeadProxy = !cleanSrc || cleanSrc.includes('/octuvia-media/');
+    if (isDeadProxy) {
+      return (
+        <div className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl bg-black/10 dark:bg-white/5 border border-black/10 dark:border-white/15 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <ImageOff className="w-4 h-4 shrink-0 opacity-70" />
+            <div className="min-w-0">
+              <div className="font-semibold truncate">{filename || 'Imagen adjunta'}</div>
+              <div className="text-[10px] opacity-70">Archivo expirado o no disponible en caché</div>
+            </div>
+          </div>
+          {overlayMeta && (
+            <div className="text-[10px] opacity-70 flex items-center gap-1 shrink-0">{overlayMeta}</div>
+          )}
+        </div>
+      );
+    }
     return (
       <a
-        href={src}
+        href={cleanSrc}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
@@ -55,10 +79,13 @@ export const TelegramImageCard: React.FC<TelegramImageCardProps> = ({
       title="Clic para ampliar imagen"
     >
       <img
-        src={src}
+        src={cleanSrc}
         alt={filename || 'Imagen adjunta'}
         loading="lazy"
-        onError={() => setLoadFailed(true)}
+        onError={() => {
+          if (cleanSrc) failedMediaUrlCache.add(cleanSrc);
+          setLoadFailed(true);
+        }}
         className="w-full max-w-[290px] max-h-72 object-cover transition-transform duration-300 group-hover/img:scale-[1.02]"
       />
       <span className="pointer-events-none absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 backdrop-blur-md text-white opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center shadow">

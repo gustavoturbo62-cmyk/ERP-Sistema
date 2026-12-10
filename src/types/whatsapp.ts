@@ -540,6 +540,7 @@ export interface WhatsAppChatMessage {
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   mediaFilename?: string;
+  mediaUnavailable?: boolean;
   isSticker?: boolean;
   location?: WhatsAppMessageLocation;
   contactCard?: WhatsAppContactCard;

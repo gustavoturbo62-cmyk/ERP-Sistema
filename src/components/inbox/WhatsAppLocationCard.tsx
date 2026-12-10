@@ -70,19 +70,36 @@ export const WhatsAppLocationCard: React.FC<WhatsAppLocationCardProps> = ({
           : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/90 text-zinc-900 dark:text-zinc-100'
       }`}
     >
-      {/* Mini Mapa Interactivo */}
-      <div className="relative h-32 w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+      {/* Mini Mapa Interactivo con fondo cartográfico de respaldo si OSM tarda o está bloqueado */}
+      <div className="relative h-32 w-full bg-gradient-to-br from-emerald-100 via-sky-50 to-amber-50 dark:from-slate-800 dark:via-slate-900 dark:to-zinc-900 overflow-hidden">
+        <div
+          className="absolute inset-0 opacity-35 dark:opacity-20 pointer-events-none"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(100,116,139,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(100,116,139,0.28) 1px, transparent 1px)',
+            backgroundSize: '20px 20px',
+          }}
+        />
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="flex flex-col items-center gap-1 text-rose-600 dark:text-rose-400 drop-shadow-sm">
+            <MapPin className="w-6 h-6 fill-rose-500/20" />
+            <span className="px-2 py-0.5 rounded-full bg-white/85 dark:bg-zinc-900/85 text-[10px] font-mono text-zinc-700 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700">
+              {lat.toFixed(4)}, {lng.toFixed(4)}
+            </span>
+          </div>
+        </div>
         <iframe
           title={`Mapa ${location.name || 'Ubicación'}`}
           src={osmEmbedUrl}
-          className="w-full h-full border-0 pointer-events-none"
+          className="relative z-10 w-full h-full border-0 pointer-events-none bg-transparent"
           loading="lazy"
+          referrerPolicy="no-referrer"
         />
         <a
           href={googleMapsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-950/80 text-white text-[10px] font-semibold backdrop-blur-sm hover:bg-zinc-900 transition-colors"
+          className="absolute z-20 bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-950/80 text-white text-[10px] font-semibold backdrop-blur-sm hover:bg-zinc-900 transition-colors"
         >
           <ExternalLink className="w-3 h-3" />
           Google Maps

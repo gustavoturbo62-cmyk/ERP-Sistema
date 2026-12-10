@@ -137,11 +137,23 @@ export function generateCopilotSuggestions(params: {
     );
   }
 
-  const topProd = products.find((p) => p.isAvailable);
+  const resolveProductMinPrice = (p: Product): number => {
+    if (p.hasSizes && Array.isArray(p.sizes) && p.sizes.length > 0) {
+      const positiveSizes = p.sizes.map((s) => Number(s.price)).filter((n) => Number.isFinite(n) && n > 0);
+      if (positiveSizes.length > 0) return Math.min(...positiveSizes);
+    }
+    const base = Number(p.basePrice);
+    return Number.isFinite(base) && base > 0 ? base : 0;
+  };
+  const topProd =
+    products.find((p) => p.isAvailable && resolveProductMinPrice(p) > 0) ||
+    products.find((p) => p.isAvailable);
   if (topProd) {
-    const price = topProd.hasSizes && topProd.sizes.length > 0 ? topProd.sizes[0].price : topProd.basePrice;
+    const price = resolveProductMinPrice(topProd);
     suggestions.push(
-      `Hoy te recomendamos nuestra *${topProd.name}* desde *S/ ${price.toFixed(2)}*. ¿Te gustaría pedirla ahora o ver la carta en ${storeUrl}?`
+      price > 0
+        ? `Hoy te recomendamos nuestra *${topProd.name}* desde *S/ ${price.toFixed(2)}*. ¿Te gustaría pedirla ahora o ver la carta en ${storeUrl}?`
+        : `Hoy te recomendamos nuestra *${topProd.name}*. ¿Te gustaría pedirla ahora o ver la carta en ${storeUrl}?`
     );
   }
 

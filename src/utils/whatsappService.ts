@@ -504,7 +504,7 @@ export function saveInboxNotes(notes: InboxNoteItem[]): void {
   }
 }
 
-const MAX_STORED_CONVERSATIONS = 60;
+const MAX_STORED_CONVERSATIONS = 100;
 const MAX_STORED_MESSAGES_PER_CONV = 80;
 const MAX_INLINE_DATA_URI_CHARS = 4096;
 
@@ -2102,6 +2102,7 @@ export async function sendOctuviaTypingIndicator(params: {
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
@@ -2136,6 +2137,7 @@ export async function markOctuviaConversationRead(params: {
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(8000),
       body: JSON.stringify({

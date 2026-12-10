@@ -91,6 +91,9 @@ export function formatDateSeparator(iso: string): string {
   return d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+/** Caché en memoria de URLs multimedia que ya devolvieron 404/error en esta sesión para evitar bucles de 404 al cambiar de chat */
+export const failedMediaUrlCache = new Set<string>();
+
 export function getMeta24hWindowStatus(lastCustomerIso?: string): {
   isOpen: boolean;
   label: string;
@@ -98,7 +101,11 @@ export function getMeta24hWindowStatus(lastCustomerIso?: string): {
   if (!lastCustomerIso) {
     return { isOpen: false, label: 'Sin mensaje del cliente (usar plantilla)' };
   }
-  const diffMs = 24 * 60 * 60 * 1000 - (Date.now() - Date.parse(lastCustomerIso));
+  const parsed = Date.parse(lastCustomerIso);
+  if (!Number.isFinite(parsed)) {
+    return { isOpen: false, label: 'Sin mensaje del cliente (usar plantilla)' };
+  }
+  const diffMs = 24 * 60 * 60 * 1000 - (Date.now() - parsed);
   if (diffMs <= 0) {
     return { isOpen: false, label: 'Ventana 24h expirada (usar plantilla)' };
   }
@@ -106,8 +113,38 @@ export function getMeta24hWindowStatus(lastCustomerIso?: string): {
   const mins = Math.floor((diffMs % 3_600_000) / 60_000);
   return {
     isOpen: true,
-    label: hrs > 0 ? `${hrs}h ${mins}m ventana 24h` : `${mins}m ventana 24h`,
+    label: hrs > 0 ? `Ventana ${hrs}h ${mins}m` : `Ventana ${mins}m`,
   };
+}
+
+/**
+ * Fuente única de verdad para la ventana de 24h de WhatsApp (usada tanto en cabecera como en el banner del composer).
+ * Prioriza `windowExpiresAt` (oficial de Octuvia/Meta) y hace fallback al último mensaje del cliente.
+ */
+export function resolveWhatsApp24hWindow(conv: {
+  windowExpiresAt?: string;
+  lastCustomerMessageAt?: string;
+  messages?: Array<{ sender: string; timestamp: string }>;
+}): { isOpen: boolean; label: string } {
+  const expiresMs = conv.windowExpiresAt ? Date.parse(conv.windowExpiresAt) : NaN;
+  if (Number.isFinite(expiresMs)) {
+    const diffMs = expiresMs - Date.now();
+    if (diffMs <= 0) {
+      return { isOpen: false, label: 'Ventana 24h cerrada · Usar plantilla' };
+    }
+    const hrs = Math.floor(diffMs / 3_600_000);
+    const mins = Math.floor((diffMs % 3_600_000) / 60_000);
+    return {
+      isOpen: true,
+      label: hrs > 0 ? `Ventana ${hrs}h ${mins}m` : `Ventana ${mins}m`,
+    };
+  }
+  const lastCustIso =
+    conv.lastCustomerMessageAt ||
+    (Array.isArray(conv.messages)
+      ? [...conv.messages].reverse().find((m) => m.sender === 'customer')?.timestamp
+      : undefined);
+  return getMeta24hWindowStatus(lastCustIso);
 }
 
 export function playSubtleInboxChime(): void {

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210195011",
-  "builtAt": "2026-12-10T19:50:11.195Z",
-  "commitSha": "c4664001",
-  "message": "feat(store): mostrar detalles completos de productos en checkout y nueva cabecera moderna con buscador y categorias circulares en /carta (release 20261210192826)",
+  "buildId": "20261210232045",
+  "builtAt": "2026-12-10T23:20:45.911Z",
+  "commitSha": "69f7aa62",
+  "message": "feat(carta): usar Logo Cabecera Tienda Virtual en cabecera superior de /carta (release 20261210195011)",
   "totalFiles": 156,
-  "manifestSha256": "8cad1279c33b745fc5f510d21a8436477f22e54cf14c559781c40be38f43fb00"
+  "manifestSha256": "74764e8fc7c5daadfb992fe883c3d6d4683e74bea8f7f12eb9adaed6a6422116"
 }

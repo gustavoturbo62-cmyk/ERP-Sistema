@@ -144,7 +144,7 @@ export const SystemNoticeModal: React.FC = () => {
             <h2 id={titleId} className="text-lg font-bold text-zinc-950 dark:text-white">
               {noticeModal.title}
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed max-w-md mx-auto">
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed max-w-md mx-auto break-words [overflow-wrap:anywhere] max-h-60 overflow-y-auto">
               {noticeModal.message}
             </p>
           </div>
@@ -186,15 +186,15 @@ export const SystemNoticeModal: React.FC = () => {
           />
           <div className="p-6 space-y-5">
             <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3.5">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
                 <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${visuals.ring} !ring-0`}>
                   {visuals.icon}
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <h2 id={titleId} className="text-base font-bold text-zinc-950 dark:text-white">
                     {noticeModal.title}
                   </h2>
-                  <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 mt-1.5 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 mt-1.5 leading-relaxed break-words [overflow-wrap:anywhere] max-h-60 overflow-y-auto">
                     {noticeModal.message}
                   </p>
                 </div>
@@ -260,7 +260,7 @@ export const SystemNoticeModal: React.FC = () => {
             <h2 id={titleId} className="text-base font-bold text-zinc-950 dark:text-white">
               {noticeModal.title}
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed break-words [overflow-wrap:anywhere] max-h-60 overflow-y-auto">
               {noticeModal.message}
             </p>
           </div>
@@ -300,7 +300,7 @@ export const SystemNoticeModal: React.FC = () => {
             <h2 id={titleId} className="text-base font-bold text-zinc-950 dark:text-white">
               {noticeModal.title}
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
+            <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed break-words [overflow-wrap:anywhere] max-h-60 overflow-y-auto">
               {noticeModal.message}
             </p>
           </div>
