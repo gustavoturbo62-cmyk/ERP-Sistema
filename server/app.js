@@ -30,9 +30,9 @@ try {
 
 const PORT = process.env.PORT || 3000;
 const MAX_CLIENTS = Number.parseInt(process.env.ERP_MAX_SSE_CLIENTS || '2000', 10);
-const MAX_CLIENTS_PER_IP = Number.parseInt(process.env.ERP_MAX_SSE_PER_IP || '30', 10);
+const MAX_CLIENTS_PER_IP = Number.parseInt(process.env.ERP_MAX_SSE_PER_IP || '80', 10);
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQ = Number.parseInt(process.env.ERP_RATE_LIMIT_PER_MIN || '120', 10);
+const RATE_LIMIT_MAX_REQ = Number.parseInt(process.env.ERP_RATE_LIMIT_PER_MIN || '400', 10);
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const RAW_ALLOWED_ORIGIN = String(process.env.CORS_ALLOWED_ORIGIN || '').trim();
 const ALLOWED_ORIGINS = RAW_ALLOWED_ORIGIN

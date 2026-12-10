@@ -37,6 +37,11 @@ function ensureOrderDeliveryColumns(PDO $pdo): void {
     static $checked = false;
     if ($checked) return;
     $checked = true;
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_orders_deliv_v1_' . md5($dbKey) . '.ok';
+    if (@is_file($flagFile)) {
+        return;
+    }
     try {
         $colCheck = $pdo->query("SHOW COLUMNS FROM orders LIKE 'assigned_driver_id'");
         if ($colCheck && $colCheck->fetch() === false) {
@@ -48,6 +53,7 @@ function ensureOrderDeliveryColumns(PDO $pdo): void {
                 ADD COLUMN delivered_at DATETIME NULL AFTER dispatched_at
             ");
         }
+        @file_put_contents($flagFile, (string)time());
     } catch (Throwable $e) {
         error_log('[GastroERP orders.php] ensureOrderDeliveryColumns: ' . $e->getMessage());
     }
@@ -59,6 +65,12 @@ function ensureOrderDeliveryColumns(PDO $pdo): void {
 function ensureOrderExtendedColumns(PDO $pdo): bool {
     static $hasExtended = null;
     if ($hasExtended !== null) return $hasExtended;
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_orders_ext_v1_' . md5($dbKey) . '.ok';
+    if (@is_file($flagFile)) {
+        $hasExtended = true;
+        return true;
+    }
     try {
         $colsStmt = $pdo->query("SHOW COLUMNS FROM orders");
         $existingCols = $colsStmt ? array_column($colsStmt->fetchAll(), 'Field') : [];
@@ -78,6 +90,7 @@ function ensureOrderExtendedColumns(PDO $pdo): bool {
             $pdo->exec("ALTER TABLE orders " . implode(', ', $alters));
         }
         $hasExtended = true;
+        @file_put_contents($flagFile, (string)time());
     } catch (Throwable $e) {
         error_log('[GastroERP orders.php] ensureOrderExtendedColumns: ' . $e->getMessage());
         $hasExtended = false;

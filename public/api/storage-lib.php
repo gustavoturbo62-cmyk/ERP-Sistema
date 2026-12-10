@@ -99,6 +99,13 @@ function kvInit(PDO $pdo): void {
     if ($initialized) return;
     $initialized = true;
 
+    // Evitar ejecutar CREATE TABLE + SHOW COLUMNS en cada petición PHP (genera metadata locks en hora pico)
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_kv_v1_' . md5($dbKey) . '.ok';
+    if (@is_file($flagFile)) {
+        return;
+    }
+
     $pdo->exec("CREATE TABLE IF NOT EXISTS kv_storage (
         k VARCHAR(190) NOT NULL,
         v LONGTEXT NOT NULL,
@@ -116,6 +123,8 @@ function kvInit(PDO $pdo): void {
     } catch (Throwable $e) {
         // Ignorar si ya existe o sin permisos de ALTER
     }
+
+    @file_put_contents($flagFile, (string)time());
 }
 
 function kvInitBackups(PDO $pdo): void {

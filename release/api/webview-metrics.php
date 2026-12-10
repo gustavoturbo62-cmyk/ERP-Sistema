@@ -17,6 +17,13 @@ function ensureWebviewMetricsTable(PDO $pdo): void {
     static $ready = false;
     if ($ready) return;
     $ready = true;
+
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_wv_metrics_v1_' . md5($dbKey) . '.ok';
+    if (@is_file($flagFile)) {
+        return;
+    }
+
     $pdo->exec("CREATE TABLE IF NOT EXISTS webview_menu_events (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         event_type VARCHAR(32) NOT NULL,
@@ -36,6 +43,8 @@ function ensureWebviewMetricsTable(PDO $pdo): void {
         KEY idx_wv_event_created (event_type, created_at),
         KEY idx_wv_session_event (session_id, event_type)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    @file_put_contents($flagFile, (string)time());
 }
 
 ensureWebviewMetricsTable($pdo);

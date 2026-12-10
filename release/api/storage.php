@@ -164,8 +164,8 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
                 CURLOPT_POSTFIELDS     => $payload,
                 CURLOPT_HTTPHEADER     => $curlHeaders,
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT_MS => 600,
-                CURLOPT_TIMEOUT_MS        => 900,
+                CURLOPT_CONNECTTIMEOUT_MS => 300,
+                CURLOPT_TIMEOUT_MS        => 500,
                 CURLOPT_SSL_VERIFYPEER => false,
                 CURLOPT_SSL_VERIFYHOST => 0,
             ]);
@@ -196,15 +196,34 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
 }
 
 if ($method === 'GET') {
-    ensureOrdersHydrated($pdo);
+    $scope = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
+    $isCatalogScope = ($scope === 'catalog' && $admin === null);
+
+    if (!$isCatalogScope) {
+        ensureOrdersHydrated($pdo);
+    }
 
     if ($key === null) {
-        $readable = [];
-        foreach (KH_SYNC_KEYS as $k) {
-            if (readableFor($k, $admin !== null)) $readable[] = $k;
+        if ($isCatalogScope) {
+            // Alcance liviano para /carta y tienda pública sin tracking activo:
+            // excluye kh_orders_list para que los pedidos en hora pico jamás invaliden la caché del catálogo.
+            $readable = [
+                'gastro_erp_settings_v3',
+                'kh_store_builder_v2',
+                'kh_catalog_products',
+                'kh_product_categories_v1',
+                'kh_product_option_templates_v1',
+                'kh_erp_benefits_v1',
+                'kh_reservation_settings_v1',
+            ];
+        } else {
+            $readable = [];
+            foreach (KH_SYNC_KEYS as $k) {
+                if (readableFor($k, $admin !== null)) $readable[] = $k;
+            }
         }
 
-        // Huella barata (solo metadatos): el latido de 4s no lee ni transmite MB de datos si nada cambió
+        // Huella barata (solo metadatos): evita leer ni transmitir MB de datos si nada cambió
         $hash = kvFingerprint($pdo, $readable, $admin !== null);
         header('X-Content-Hash: ' . $hash);
         if (isset($_GET['h']) && hash_equals($hash, (string)$_GET['h'])) {
@@ -212,13 +231,33 @@ if ($method === 'GET') {
             exit();
         }
 
+        // Lectura en lote (1 sola consulta SQL en lugar de 15-48 consultas N+1)
         $out = [];
-        foreach ($readable as $k) {
-            $v = kvGetClean($pdo, $k);
-            if ($v === null) continue;
-            $out[$k] = valueFor($k, $v, $admin !== null);
+        $revs = [];
+        if (!empty($readable)) {
+            $in = implode(',', array_fill(0, count($readable), '?'));
+            $stBatch = $pdo->prepare("SELECT k, v, rev FROM kv_storage WHERE k IN ($in)");
+            $stBatch->execute(array_values($readable));
+            while ($row = $stBatch->fetch()) {
+                $rk = (string)$row['k'];
+                $rv = (string)$row['v'];
+                if ($rk === 'kh_orders_list') {
+                    $clean = sanitizeOrdersJson($rv);
+                    if (strlen($clean) < strlen($rv)) {
+                        kvSet($pdo, $rk, $clean);
+                        $rv = $clean;
+                    }
+                } elseif (strpos($rv, 'data:image/') !== false) {
+                    $clean = externalizeJson($rv);
+                    if (strlen($clean) < strlen($rv)) {
+                        kvSet($pdo, $rk, $clean);
+                        $rv = $clean;
+                    }
+                }
+                $out[$rk] = valueFor($rk, $rv, $admin !== null);
+                $revs[$rk] = (int)($row['rev'] ?? 1);
+            }
         }
-        $revs = kvGetAllRevs($pdo, array_keys($out));
         if (!empty($revs)) {
             $out['__revs'] = $revs;
         }
@@ -228,10 +267,6 @@ if ($method === 'GET') {
         );
         if ($body === false) {
             $body = '{}';
-        }
-        if (isset($_GET['h']) && hash_equals($hash, (string)$_GET['h'])) {
-            echo json_encode(['unchanged' => true]);
-            exit();
         }
         echo $body;
         exit();

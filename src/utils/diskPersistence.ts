@@ -204,6 +204,48 @@ function isErpAdminSurface(): boolean {
   }
 }
 
+function isWebviewCartaSurface(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname || '/';
+  return (
+    p === '/carta' ||
+    p.startsWith('/carta/') ||
+    p === '/wa-menu' ||
+    p.startsWith('/wa-menu/') ||
+    p.startsWith('/comprobante/')
+  );
+}
+
+function isOperationalRealtimeSurface(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isErpAdminSurface() || Boolean(getServerToken())) return true;
+  const p = window.location.pathname || '/';
+  const h = window.location.hash || '';
+  return (
+    p.startsWith('/kiosco') ||
+    h.startsWith('#kiosco') ||
+    p.startsWith('/driver') ||
+    p.startsWith('/pagar/')
+  );
+}
+
+function hasActiveDeviceOrders(): boolean {
+  try {
+    const raw = originalGetItemFn?.('kh_store_device_order_ids_v1');
+    if (!raw || raw === '[]') return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function shouldUseCatalogScope(): boolean {
+  if (isOperationalRealtimeSurface()) return false;
+  if (isWebviewCartaSurface()) return true;
+  return !hasActiveDeviceOrders();
+}
+
 export interface ServerSessionCheckResult {
   reachable: boolean;
   authenticated: boolean;
@@ -1336,96 +1378,121 @@ export async function initDiskPersistence(): Promise<void> {
   }
 
   let lastHash = '';
+  let lastUsedCatalogScope: boolean | null = null;
+  let lastReconcileAt = 0;
+  let reconcileInFlight: Promise<boolean> | null = null;
 
   const reconcileFromServer = async (
     emitEvents: boolean,
     forceKeys?: Set<string>,
     resetHash = false
   ): Promise<boolean> => {
-    if (resetHash) {
-      lastHash = '';
-    }
-    if (initialReconcileCompleted && failedSyncValues.size > 0) {
-      for (const [key, pendingOp] of Array.from(failedSyncValues.entries())) {
-        if (key === SETTINGS_KEY && settingsHasUnhydratedSensitiveFields) continue;
-        if ((inFlightWrites.get(key) || 0) === 0) {
-          enqueueServerSync(key, pendingOp);
-        }
-      }
+    if (reconcileInFlight && !forceKeys && !resetHash) {
+      return reconcileInFlight;
     }
 
-    const fetchStartedAt = Date.now();
-    try {
-      const url = lastHash ? `/api/storage?h=${encodeURIComponent(lastHash)}` : '/api/storage';
-      const res = await fetch(url, {
-        cache: 'no-store',
-        credentials: 'include',
-        headers: getAuthHeaders(),
-      });
-      if (!res.ok) {
-        publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
-        return false;
+    const run = async (): Promise<boolean> => {
+      const useCatalogScope = !forceKeys && shouldUseCatalogScope();
+      if (resetHash || (lastUsedCatalogScope !== null && lastUsedCatalogScope !== useCatalogScope)) {
+        lastHash = '';
       }
-      if (!(res.headers.get('content-type') || '').includes('json')) {
-        publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
-        return false;
-      }
-      const records: Record<string, unknown> = await res.json();
-      publishRealtimeStatus({
-        lastOk: true,
-        lastSyncAt: Date.now(),
-        mode: realtimeStatus.mode === 'sse' ? 'sse' : 'polling',
-      });
-      if (records.unchanged === true) return true;
-      lastHash = res.headers.get('x-content-hash') || '';
-      recordServerRevs(records.__revs);
+      lastUsedCatalogScope = useCatalogScope;
 
-      for (const [key, rawValue] of Object.entries(records)) {
-        if (typeof rawValue !== 'string' || !isSharedKey(key)) continue;
-        const value = normalizeIncomingRemoteValue(key, rawValue);
-
-        if ((inFlightWrites.get(key) || 0) > 0 || pendingDebounceTimers.has(key)) continue;
-        if (failedSyncValues.has(key)) continue;
-        const isForced = forceKeys?.has(key) ?? false;
-        const lastWriteTs = lastLocalWriteAt.get(key) || 0;
-        if (
-          initialReconcileCompleted &&
-          !isForced &&
-          !resetHash &&
-          (key === 'kh_orders_list'
-            ? lastWriteTs >= fetchStartedAt
-            : lastWriteTs >= fetchStartedAt - 2500)
-        ) {
-          continue;
-        }
-
-        applyRemoteUpdate(key, value, emitEvents);
-      }
-
-      // Si ya había token al iniciar y una clave local aún no existe en el servidor, subirla automáticamente
-      if (!initialReconcileCompleted && getServerToken() && isErpAdminSurface()) {
-        for (const key of SERVER_SYNC_KEYS) {
-          if (key === 'kh_orders_list') continue;
+      if (initialReconcileCompleted && failedSyncValues.size > 0) {
+        for (const [key, pendingOp] of Array.from(failedSyncValues.entries())) {
           if (key === SETTINGS_KEY && settingsHasUnhydratedSensitiveFields) continue;
-          if (records[key] === undefined) {
-            const local = memoryMirror.get(key) ?? originalGetItemFn?.(key);
-            if (local !== null && local !== undefined) {
-              enqueueServerSync(key, { action: 'set', value: local });
-            }
+          if ((inFlightWrites.get(key) || 0) === 0) {
+            enqueueServerSync(key, pendingOp);
           }
         }
       }
-      return true;
-    } catch {
-      publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
-      return false;
-    } finally {
-      const wasCompleted = initialReconcileCompleted;
-      initialReconcileCompleted = true;
-      if (!wasCompleted && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('kh:initial-reconcile-complete'));
+
+      const fetchStartedAt = Date.now();
+      lastReconcileAt = fetchStartedAt;
+      try {
+        const params = new URLSearchParams();
+        if (useCatalogScope) params.set('scope', 'catalog');
+        if (lastHash) params.set('h', lastHash);
+        const qs = params.toString();
+        const url = qs ? `/api/storage?${qs}` : '/api/storage';
+        const res = await fetch(url, {
+          cache: 'no-store',
+          credentials: 'include',
+          headers: getAuthHeaders(),
+        });
+        if (!res.ok) {
+          publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+          return false;
+        }
+        if (!(res.headers.get('content-type') || '').includes('json')) {
+          publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+          return false;
+        }
+        const records: Record<string, unknown> = await res.json();
+        publishRealtimeStatus({
+          lastOk: true,
+          lastSyncAt: Date.now(),
+          mode: realtimeStatus.mode === 'sse' ? 'sse' : 'polling',
+        });
+        if (records.unchanged === true) return true;
+        lastHash = res.headers.get('x-content-hash') || '';
+        recordServerRevs(records.__revs);
+
+        for (const [key, rawValue] of Object.entries(records)) {
+          if (typeof rawValue !== 'string' || !isSharedKey(key)) continue;
+          const value = normalizeIncomingRemoteValue(key, rawValue);
+
+          if ((inFlightWrites.get(key) || 0) > 0 || pendingDebounceTimers.has(key)) continue;
+          if (failedSyncValues.has(key)) continue;
+          const isForced = forceKeys?.has(key) ?? false;
+          const lastWriteTs = lastLocalWriteAt.get(key) || 0;
+          if (
+            initialReconcileCompleted &&
+            !isForced &&
+            !resetHash &&
+            (key === 'kh_orders_list'
+              ? lastWriteTs >= fetchStartedAt
+              : lastWriteTs >= fetchStartedAt - 2500)
+          ) {
+            continue;
+          }
+
+          applyRemoteUpdate(key, value, emitEvents);
+        }
+
+        // Si ya había token al iniciar y una clave local aún no existe en el servidor, subirla automáticamente
+        if (!initialReconcileCompleted && getServerToken() && isErpAdminSurface()) {
+          for (const key of SERVER_SYNC_KEYS) {
+            if (key === 'kh_orders_list') continue;
+            if (key === SETTINGS_KEY && settingsHasUnhydratedSensitiveFields) continue;
+            if (records[key] === undefined) {
+              const local = memoryMirror.get(key) ?? originalGetItemFn?.(key);
+              if (local !== null && local !== undefined) {
+                enqueueServerSync(key, { action: 'set', value: local });
+              }
+            }
+          }
+        }
+        return true;
+      } catch {
+        publishRealtimeStatus({ lastOk: false, mode: realtimeStatus.mode === 'sse' ? 'sse' : 'offline' });
+        return false;
+      } finally {
+        const wasCompleted = initialReconcileCompleted;
+        initialReconcileCompleted = true;
+        if (!wasCompleted && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('kh:initial-reconcile-complete'));
+        }
       }
-    }
+    };
+
+    const p = run().finally(() => {
+      if (reconcileInFlight === p) {
+        reconcileInFlight = null;
+      }
+    });
+    reconcileInFlight = p;
+    return p;
   };
 
   reconcileNowHandler = (forceFull = false) => reconcileFromServer(true, undefined, forceFull);
@@ -1682,6 +1749,7 @@ export async function initDiskPersistence(): Promise<void> {
   };
 
   reconnectStreamHandler = () => {
+    if (!isOperationalRealtimeSurface()) return;
     ssePhpFallbackDetected = false;
     sseRetryDelayMs = 5000;
     hasOpenedOnce = false;
@@ -1689,24 +1757,52 @@ export async function initDiskPersistence(): Promise<void> {
     connectRealtimeStream();
   };
 
-  connectRealtimeStream();
+  // Solo las pantallas operativas (ERP, POS, KDS, Kiosco, Delivery) abren canal SSE persistente.
+  // Los clientes en /carta y tienda pública no consumen conexiones SSE ni sufren tormentas por cada pedido.
+  if (isOperationalRealtimeSurface()) {
+    connectRealtimeStream();
+  }
 
-  // 4. Reconciliación inmediata al volver a la pestaña + latido ETag ligero (18 bytes cuando no hay cambios)
-  // cada 3.5s incluso con SSE abierto, garantizando 0% pérdida de sincronización entre todos los apartados
+  const getDesiredPollIntervalMs = (): number => {
+    if (isOperationalRealtimeSurface()) {
+      // Con SSE activo, un latido de respaldo cada 20s es suficiente; sin SSE, 5s.
+      return realtimeStatus.mode === 'sse' ? 20_000 : 5_000;
+    }
+    if (isWebviewCartaSurface()) {
+      return 120_000; // /carta no necesita refrescar catálogo cada 3.5s
+    }
+    return hasActiveDeviceOrders() ? 15_000 : 60_000;
+  };
+
+  const maybeReconcileOnForeground = () => {
+    const minGapMs = isOperationalRealtimeSurface() ? 2_500 : 15_000;
+    if (Date.now() - lastReconcileAt < minGapMs) return;
+    void reconcileFromServer(true);
+  };
+
+  // 4. Reconciliación inteligente solo cuando la pestaña está visible y respetando el intervalo por tipo de vista
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      void reconcileFromServer(true);
-      if (!ssePhpFallbackDetected && (!eventSource || eventSource.readyState === EventSource.CLOSED)) {
+      maybeReconcileOnForeground();
+      if (
+        isOperationalRealtimeSurface() &&
+        !ssePhpFallbackDetected &&
+        (!eventSource || eventSource.readyState === EventSource.CLOSED)
+      ) {
         connectRealtimeStream();
       }
     }
   });
 
   window.addEventListener('focus', () => {
-    void reconcileFromServer(true);
+    if (document.visibilityState === 'visible') {
+      maybeReconcileOnForeground();
+    }
   });
 
   window.setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastReconcileAt < getDesiredPollIntervalMs()) return;
     void reconcileFromServer(true);
-  }, 3500);
+  }, 5000);
 }

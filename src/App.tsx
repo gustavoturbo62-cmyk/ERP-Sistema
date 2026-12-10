@@ -326,6 +326,21 @@ export function App() {
 
   useEffect(() => {
     if (isInstallRoute || typeof window === 'undefined') return;
+    // En producción ya instalada, evitar golpear /api/install.php en cada visita de clientes en /carta o tienda
+    try {
+      const p = window.location.pathname || '/';
+      if (
+        p.startsWith('/carta') ||
+        p.startsWith('/wa-menu') ||
+        p.startsWith('/comprobante') ||
+        sessionStorage.getItem('kh_install_status_ok') === '1' ||
+        Boolean(localStorage.getItem('gastro_erp_settings_v3'))
+      ) {
+        return;
+      }
+    } catch {
+      // ignore storage restrictions
+    }
     let cancelled = false;
     fetch('/api/install.php?action=status', { cache: 'no-store' })
       .then(async (res) => {
@@ -335,9 +350,17 @@ export function App() {
         return res.json();
       })
       .then((data) => {
-        if (!cancelled && data?.success && data.hasConfig === false && data.locked === false) {
-          window.history.replaceState({}, '', '/install');
-          setCurrentPath('/install');
+        if (!cancelled && data?.success) {
+          if (data.hasConfig === false && data.locked === false) {
+            window.history.replaceState({}, '', '/install');
+            setCurrentPath('/install');
+          } else {
+            try {
+              sessionStorage.setItem('kh_install_status_ok', '1');
+            } catch {
+              // ignore
+            }
+          }
         }
       })
       .catch(() => {

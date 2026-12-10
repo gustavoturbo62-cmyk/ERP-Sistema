@@ -1,8 +1,8 @@
 {
-  "buildId": "20261209225338",
-  "builtAt": "2026-12-09T22:53:38.139Z",
-  "commitSha": "2b9cc5d3",
-  "message": "feat(billing): direccion RUC10/DNI, buscar contacto Bandeja, vista previa en vivo y nuevo diseno factura ERP (release 20261209224315)",
+  "buildId": "20261210012247",
+  "builtAt": "2026-12-10T01:22:47.439Z",
+  "commitSha": "59da99d9",
+  "message": "fix(billing): ajuste responsive movil del modal Emitir Comprobante SUNAT (release 20261209225338)",
   "totalFiles": 155,
-  "manifestSha256": "48df76cd79b56df3146254f7ece53e986d600441a2e1f092f6010b1ae5b14f7c"
+  "manifestSha256": "ad09ffc231f416460f1d770930ecd9318d875bf79d1daa83160cd9f55410fe34"
 }

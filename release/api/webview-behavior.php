@@ -23,6 +23,13 @@ function ensureWebviewBehaviorTables(PDO $pdo): void {
     if ($ready) return;
     $ready = true;
 
+    // Evitar ejecutar 3 DDL (CREATE TABLE IF NOT EXISTS) con metadata locks en MySQL en cada request
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_wv_behavior_v1_' . md5($dbKey) . '.ok';
+    if (@is_file($flagFile)) {
+        return;
+    }
+
     $pdo->exec("CREATE TABLE IF NOT EXISTS webview_heatmap_points (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         session_id VARCHAR(64) NOT NULL,
@@ -77,21 +84,29 @@ function ensureWebviewBehaviorTables(PDO $pdo): void {
         UNIQUE KEY uniq_session_chunk (session_id, chunk_index),
         KEY idx_chunk_session (session_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    @file_put_contents($flagFile, (string)time());
 }
 
 function maybePruneOldBehaviorData(PDO $pdo): void {
-    // Limpieza ligera probabilística (1 de cada 25 escrituras) para mantener liviana la BD en cPanel
-    if (mt_rand(1, 25) !== 1) return;
+    // Limpieza acotada como máximo 1 vez cada 30 minutos (evita bloquear MySQL en hora pico)
+    $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
+    $pruneStamp = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_prune_wv_behavior_' . md5($dbKey) . '.ts';
+    $lastRun = @filemtime($pruneStamp);
+    if ($lastRun !== false && (time() - $lastRun) < 1800) {
+        return;
+    }
+    @touch($pruneStamp);
     try {
-        $pdo->exec("DELETE FROM webview_heatmap_points WHERE created_at < (NOW() - INTERVAL 90 DAY) LIMIT 5000");
-        $oldSessions = $pdo->query("SELECT session_id FROM webview_session_recordings WHERE updated_at < (NOW() - INTERVAL 30 DAY) LIMIT 100")->fetchAll(PDO::FETCH_COLUMN);
+        $pdo->exec("DELETE FROM webview_heatmap_points WHERE created_at < (NOW() - INTERVAL 90 DAY) LIMIT 500");
+        $oldSessions = $pdo->query("SELECT session_id FROM webview_session_recordings WHERE updated_at < (NOW() - INTERVAL 30 DAY) LIMIT 25")->fetchAll(PDO::FETCH_COLUMN);
         if (!empty($oldSessions)) {
             $placeholders = implode(',', array_fill(0, count($oldSessions), '?'));
             $pdo->prepare("DELETE FROM webview_session_chunks WHERE session_id IN ({$placeholders})")->execute($oldSessions);
             $pdo->prepare("DELETE FROM webview_session_recordings WHERE session_id IN ({$placeholders})")->execute($oldSessions);
         }
         // Mantener máximo 250 grabaciones más recientes
-        $excess = $pdo->query("SELECT session_id FROM webview_session_recordings ORDER BY updated_at DESC LIMIT 100 OFFSET 250")->fetchAll(PDO::FETCH_COLUMN);
+        $excess = $pdo->query("SELECT session_id FROM webview_session_recordings ORDER BY updated_at DESC LIMIT 25 OFFSET 250")->fetchAll(PDO::FETCH_COLUMN);
         if (!empty($excess)) {
             $placeholders = implode(',', array_fill(0, count($excess), '?'));
             $pdo->prepare("DELETE FROM webview_session_chunks WHERE session_id IN ({$placeholders})")->execute($excess);
@@ -147,10 +162,9 @@ if ($method === 'POST') {
         }
         $points = array_slice($points, 0, 60);
 
-        $ins = $pdo->prepare("INSERT INTO webview_heatmap_points
-            (session_id, visitor_id, branch_id, device, event_kind, x_pct, y_pct, y_px, viewport_w, viewport_h, scroll_h, element_label, element_tag)
-            VALUES (:sid, :vid, :bid, :dev, :kind, :xp, :yp, :ypx, :vw, :vh, :sh, :el, :et)");
-
+        // Un solo INSERT multi-fila dentro de transacción en lugar de hasta 60 commits individuales
+        $rowsSql = [];
+        $params = [];
         $saved = 0;
         foreach ($points as $pt) {
             if (!is_array($pt)) continue;
@@ -164,22 +178,31 @@ if ($method === 'POST') {
             $label = mb_substr(trim((string)($pt['elementLabel'] ?? '')), 0, 160);
             $tag = substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($pt['elementTag'] ?? '')), 0, 24);
 
-            $ins->execute([
-                ':sid'  => $sessionId,
-                ':vid'  => $visitorId,
-                ':bid'  => $branchId,
-                ':dev'  => $device,
-                ':kind' => $kind,
-                ':xp'   => $xPct,
-                ':yp'   => $yPct,
-                ':ypx'  => $yPx,
-                ':vw'   => $vw,
-                ':vh'   => $vh,
-                ':sh'   => $sh,
-                ':el'   => $label,
-                ':et'   => $tag,
-            ]);
+            $rowsSql[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+            array_push(
+                $params,
+                $sessionId,
+                $visitorId,
+                $branchId,
+                $device,
+                $kind,
+                $xPct,
+                $yPct,
+                $yPx,
+                $vw,
+                $vh,
+                $sh,
+                $label,
+                $tag
+            );
             $saved++;
+        }
+
+        if (!empty($rowsSql)) {
+            $sql = "INSERT INTO webview_heatmap_points
+                (session_id, visitor_id, branch_id, device, event_kind, x_pct, y_pct, y_px, viewport_w, viewport_h, scroll_h, element_label, element_tag)
+                VALUES " . implode(', ', $rowsSql);
+            $pdo->prepare($sql)->execute($params);
         }
 
         maybePruneOldBehaviorData($pdo);

@@ -66,6 +66,33 @@ const VISITOR_KEY = 'kh_wv_visitor_id_v1';
 const SESSION_KEY = 'kh_wv_session_id_v1';
 const LOCAL_HEATMAP_KEY = 'kh_wv_local_heatmap_v1';
 const LOCAL_RECORDINGS_KEY = 'kh_wv_local_recordings_v1';
+const RRWEB_SAMPLE_KEY = 'kh_wv_rrweb_sampled_v1';
+// Grabar 20% de sesiones en producción reduce 80% el tráfico MySQL MEDIUMTEXT y el consumo de CPU móvil
+const RRWEB_PRODUCTION_SAMPLE_RATE = 0.2;
+
+function isLocalDevHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname || '';
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function shouldRecordRrwebSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('record') === '1') return true;
+    if (params.get('record') === '0') return false;
+    if (isLocalDevHost()) return true;
+    const cached = sessionStorage.getItem(RRWEB_SAMPLE_KEY);
+    if (cached === '1') return true;
+    if (cached === '0') return false;
+    const sampled = Math.random() < RRWEB_PRODUCTION_SAMPLE_RATE;
+    sessionStorage.setItem(RRWEB_SAMPLE_KEY, sampled ? '1' : '0');
+    return sampled;
+  } catch {
+    return false;
+  }
+}
 
 interface LocalHeatmapEntry extends HeatmapPoint {
   sessionId: string;
@@ -313,7 +340,9 @@ export function startWebviewBehaviorCapture(options: {
   let addedToCart = false;
   let completedOrder = false;
   let chunkIndex = 0;
-  const MAX_CHUNKS = 50; // ~5-6 min de actividad intensa por sesión
+  const MAX_CHUNKS = 20; // Límite seguro de chunks por sesión para evitar saturar MySQL en hora pico
+  const localDevFallback = isLocalDevHost();
+  const rrwebEnabledForSession = shouldRecordRrwebSession();
 
   const heatmapQueue: Array<HeatmapPoint & { kind: 'click' | 'scroll' }> = [];
   const recordedScrollMilestones = new Set<number>();
@@ -394,17 +423,19 @@ export function startWebviewBehaviorCapture(options: {
   const flushHeatmap = (useBeacon = false) => {
     if (!heatmapQueue.length) return;
     const batch = heatmapQueue.splice(0, 60);
-    const ts = Date.now();
-    saveLocalHeatmapPoints(
-      batch.map((pt) => ({
-        ...pt,
-        sessionId,
-        visitorId,
-        branchId: currentBranchId,
-        device,
-        ts,
-      }))
-    );
+    if (localDevFallback) {
+      const ts = Date.now();
+      saveLocalHeatmapPoints(
+        batch.map((pt) => ({
+          ...pt,
+          sessionId,
+          visitorId,
+          branchId: currentBranchId,
+          device,
+          ts,
+        }))
+      );
+    }
     postBehavior(
       'heatmap',
       {
@@ -419,33 +450,34 @@ export function startWebviewBehaviorCapture(options: {
   };
 
   const flushRecording = (useBeacon = false) => {
-    if (!rrwebEventsBuffer.length || chunkIndex >= MAX_CHUNKS) return;
+    if (!rrwebEnabledForSession || !rrwebEventsBuffer.length || chunkIndex >= MAX_CHUNKS) return;
     const eventsToSend = rrwebEventsBuffer;
     rrwebEventsBuffer = [];
     const currentChunk = chunkIndex;
     chunkIndex += 1;
     const durationMs = Math.max(0, Date.now() - startedAtMs);
-    const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
-    const meta: SessionRecordingMeta = {
-      sessionId,
-      visitorId,
-      branchId: currentBranchId,
-      source,
-      device,
-      viewportW: window.innerWidth,
-      viewportH: window.innerHeight,
-      startedAt: startedAtIso,
-      updatedAt: nowIso,
-      durationMs,
-      eventsCount: eventsToSend.length,
-      clicksCount,
-      maxScrollPct,
-      addedToCart,
-      completedOrder,
-    };
-
-    saveLocalRecordingChunk(meta, eventsToSend);
+    if (localDevFallback) {
+      const nowIso = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const meta: SessionRecordingMeta = {
+        sessionId,
+        visitorId,
+        branchId: currentBranchId,
+        source,
+        device,
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        startedAt: startedAtIso,
+        updatedAt: nowIso,
+        durationMs,
+        eventsCount: eventsToSend.length,
+        clicksCount,
+        maxScrollPct,
+        addedToCart,
+        completedOrder,
+      };
+      saveLocalRecordingChunk(meta, eventsToSend);
+    }
 
     postBehavior(
       'record',
@@ -486,52 +518,60 @@ export function startWebviewBehaviorCapture(options: {
   document.addEventListener('visibilitychange', onVisibilityOrHide);
   window.addEventListener('pagehide', onPageHide);
 
-  const heatmapTimer = window.setInterval(() => flushHeatmap(false), 4500);
-  const recordTimer = window.setInterval(() => flushRecording(false), 6000);
+  const heatmapTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') flushHeatmap(false);
+  }, 12000);
+  const recordTimer = rrwebEnabledForSession
+    ? window.setInterval(() => {
+        if (document.visibilityState === 'visible') flushRecording(false);
+      }, 15000)
+    : null;
 
-  // Lazy-load rrweb para no impactar el tiempo de carga inicial de /carta
-  void import('rrweb')
-    .then((rrwebMod) => {
-      if (stopped || typeof rrwebMod.record !== 'function') return;
-      const stopRec = rrwebMod.record({
-        emit(event) {
-          if (stopped || chunkIndex >= MAX_CHUNKS) return;
-          rrwebEventsBuffer.push(event);
-          if (rrwebEventsBuffer.length >= 45) {
-            flushRecording(false);
-          }
-        },
-        maskInputOptions: {
-          password: true,
-          email: true,
-          tel: true,
-        },
-        sampling: {
-          mousemove: 90,
-          mouseInteraction: true,
-          scroll: 180,
-          input: 'last',
-        },
-        slimDOMOptions: {
-          script: true,
-          comment: true,
-          headFavicon: true,
-          headWhitespace: true,
-          headMetaSocial: true,
-          headMetaRobots: true,
-          headMetaHttpEquiv: true,
-        },
-        recordCanvas: false,
-        collectFonts: false,
-        inlineImages: false,
+  // Lazy-load rrweb solo en sesiones muestreadas (20%) para no saturar CPU móvil ni MySQL en hora pico
+  if (rrwebEnabledForSession) {
+    void import('rrweb')
+      .then((rrwebMod) => {
+        if (stopped || typeof rrwebMod.record !== 'function') return;
+        const stopRec = rrwebMod.record({
+          emit(event) {
+            if (stopped || chunkIndex >= MAX_CHUNKS) return;
+            rrwebEventsBuffer.push(event);
+            if (rrwebEventsBuffer.length >= 120) {
+              flushRecording(false);
+            }
+          },
+          maskInputOptions: {
+            password: true,
+            email: true,
+            tel: true,
+          },
+          sampling: {
+            mousemove: 200,
+            mouseInteraction: true,
+            scroll: 300,
+            input: 'last',
+          },
+          slimDOMOptions: {
+            script: true,
+            comment: true,
+            headFavicon: true,
+            headWhitespace: true,
+            headMetaSocial: true,
+            headMetaRobots: true,
+            headMetaHttpEquiv: true,
+          },
+          recordCanvas: false,
+          collectFonts: false,
+          inlineImages: false,
+        });
+        if (typeof stopRec === 'function') {
+          rrwebStopFn = stopRec;
+        }
+      })
+      .catch(() => {
+        // silencioso si rrweb no puede inicializarse
       });
-      if (typeof stopRec === 'function') {
-        rrwebStopFn = stopRec;
-      }
-    })
-    .catch(() => {
-      // silencioso si rrweb no puede inicializarse
-    });
+  }
 
   return {
     setBranchId: (bId: string) => {
@@ -549,7 +589,7 @@ export function startWebviewBehaviorCapture(options: {
       if (stopped) return;
       stopped = true;
       window.clearInterval(heatmapTimer);
-      window.clearInterval(recordTimer);
+      if (recordTimer !== null) window.clearInterval(recordTimer);
       if (scrollThrottleTimer !== null) window.clearTimeout(scrollThrottleTimer);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('scroll', onScroll);
