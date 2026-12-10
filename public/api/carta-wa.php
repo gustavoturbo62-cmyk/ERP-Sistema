@@ -512,6 +512,8 @@ if ($action === 'status_notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         sendResponse(['ok' => false, 'error' => 'No autorizado'], 401);
     }
     $payload = json_decode((string)file_get_contents('php://input'), true);
+    $orderId = is_array($payload) ? trim((string)($payload['orderId'] ?? '')) : '';
+    $statusKey = is_array($payload) ? trim((string)($payload['status'] ?? '')) : '';
     $bodyText = is_array($payload) ? trim((string)($payload['bodyText'] ?? '')) : '';
     $tenantId = is_array($payload) ? trim((string)($payload['branchId'] ?? '')) : '';
     $reqChatId = is_array($payload) ? trim((string)($payload['chatId'] ?? '')) : '';
@@ -519,6 +521,21 @@ if ($action === 'status_notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $orderNum = is_array($payload) ? ltrim(trim((string)($payload['orderNumber'] ?? '')), '#') : '';
     if ($bodyText === '') {
         sendResponse(['ok' => false, 'error' => 'Mensaje vacío'], 400);
+    }
+
+    // Deduplicación persistente en servidor por (orderId, status) para evitar envíos duplicados
+    $ordersList = cwLoadJson($pdo, 'kh_orders_list');
+    $ordIdx = null;
+    if ($orderId !== '' && $statusKey !== '' && is_array($ordersList)) {
+        foreach ($ordersList as $k => $o) {
+            if (is_array($o) && (string)($o['id'] ?? '') === $orderId) {
+                $ordIdx = $k;
+                if (!empty($o['notifiedStatuses'][$statusKey])) {
+                    sendResponse(['ok' => true, 'sent' => true, 'already' => true]);
+                }
+                break;
+            }
+        }
     }
 
     $phoneE164 = '';
@@ -581,6 +598,16 @@ if ($action === 'status_notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $sent = true;
             $sentTarget = $tDest;
             break;
+        }
+    }
+
+    if ($sent) {
+        if ($ordIdx !== null && $statusKey !== '') {
+            if (!isset($ordersList[$ordIdx]['notifiedStatuses']) || !is_array($ordersList[$ordIdx]['notifiedStatuses'])) {
+                $ordersList[$ordIdx]['notifiedStatuses'] = [];
+            }
+            $ordersList[$ordIdx]['notifiedStatuses'][$statusKey] = gmdate('c');
+            kvSet($pdo, 'kh_orders_list', json_encode(array_values($ordersList), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
     }
 

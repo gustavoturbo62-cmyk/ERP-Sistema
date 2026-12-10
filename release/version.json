@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210181756",
-  "builtAt": "2026-12-10T18:17:56.336Z",
-  "commitSha": "baab9bd7",
-  "message": "fix(whatsapp): enviar notificaciones de cambio de estado de pedidos de la carta al BSUID/chat del cliente con respaldo PHP (release 20261210180909)",
+  "buildId": "20261210182124",
+  "builtAt": "2026-12-10T18:21:24.604Z",
+  "commitSha": "cde543e6",
+  "message": "fix(carta): respetar opciones Preseleccionado e Incluido en grupos mixtos con contadores multiples (release 20261210181756)",
   "totalFiles": 156,
-  "manifestSha256": "f7f94b86da6bedecda54ae04697dc0c6479c112d5f9693d03b47ccb29851779b"
+  "manifestSha256": "4688836ca4b8a52d5e497a8306058e89097ee577920e5eb95d5780ffd570a6f9"
 }

@@ -6979,7 +6979,22 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
-      const { branchId, toPhone, chatId, fallbackPhone, useMetaTemplate, templateName, templateLanguage, bodyText, variables, orderNumber, credentialsOverride } = payload;
+      const { branchId, orderId, status, toPhone, chatId, fallbackPhone, useMetaTemplate, templateName, templateLanguage, bodyText, variables, orderNumber, credentialsOverride } = payload;
+
+      // Deduplicación en memoria por (pedido, estado) para evitar envíos duplicados entre pestañas o reintentos
+      const statusDedupKey =
+        (orderId || orderNumber) && status
+          ? `${String(orderId || orderNumber).replace(/^#+/, '')}:${String(status)}`
+          : '';
+      if (statusDedupKey) {
+        if (!globalThis.__khWaStatusDedup) globalThis.__khWaStatusDedup = new Map();
+        const prevTs = globalThis.__khWaStatusDedup.get(statusDedupKey);
+        if (typeof prevTs === 'number' && Date.now() - prevTs < 30 * 60 * 1000) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, already: true }));
+          return true;
+        }
+      }
 
       const resolved = resolveCredentials(branchId, null);
       let creds = credentialsOverride || (resolved ? resolved.creds : null);
@@ -7064,6 +7079,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       // Registrar también el mensaje de seguimiento dentro del hilo de conversación y emitir SSE al chat
+      if (result.ok && statusDedupKey && globalThis.__khWaStatusDedup) {
+        globalThis.__khWaStatusDedup.set(statusDedupKey, Date.now());
+      }
       if (result.ok && cleanTo) {
         const defaultB = branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1';
         let targetConv =

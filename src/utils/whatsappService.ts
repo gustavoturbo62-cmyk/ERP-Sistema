@@ -2342,6 +2342,43 @@ export async function sendAgentWhatsAppReply(params: {
   }
 }
 
+const WA_STATUS_SENT_STORAGE_KEY = 'kh_wa_status_sent_v1';
+const inFlightOrderStatusNotifications = new Set<string>();
+
+function wasOrderStatusAlreadyNotified(dedupKey: string): boolean {
+  if (inFlightOrderStatusNotifications.has(dedupKey)) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem(WA_STATUS_SENT_STORAGE_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, number>;
+    const ts = map?.[dedupKey];
+    if (typeof ts === 'number' && Date.now() - ts < 12 * 60 * 60 * 1000) {
+      return true;
+    }
+  } catch {
+    // noop
+  }
+  return false;
+}
+
+function markOrderStatusNotified(dedupKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem(WA_STATUS_SENT_STORAGE_KEY);
+    const map = (raw ? JSON.parse(raw) : {}) as Record<string, number>;
+    const now = Date.now();
+    // Limpiar entradas antiguas (> 12h)
+    for (const k of Object.keys(map)) {
+      if (now - map[k] > 12 * 60 * 60 * 1000) delete map[k];
+    }
+    map[dedupKey] = now;
+    sessionStorage.setItem(WA_STATUS_SENT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // noop
+  }
+}
+
 export async function notifyOrderStatusViaWhatsApp(params: {
   order: Order;
   status: OrderStatus;
@@ -2354,11 +2391,18 @@ export async function notifyOrderStatusViaWhatsApp(params: {
     return { ok: true, skipped: true };
   }
 
+  const dedupKey = `${params.order.id || params.order.orderNumber}:${params.status}`;
+  if (wasOrderStatusAlreadyNotified(dedupKey)) {
+    return { ok: true, skipped: true };
+  }
+  inFlightOrderStatusNotifications.add(dedupKey);
+
   const rawChatId = String(params.order.waChatId || '').trim().replace(/^\+/, '');
   const cleanPhone = normalizeWhatsAppPhone(params.order.customerPhone);
   const primaryTo = rawChatId && isWhatsAppUserId(rawChatId) ? rawChatId : cleanPhone;
   const fallbackTo = primaryTo !== cleanPhone ? cleanPhone : '';
   if (!primaryTo || (!isWhatsAppUserId(primaryTo) && primaryTo.length < 9)) {
+    inFlightOrderStatusNotifications.delete(dedupKey);
     return { ok: true, skipped: true };
   }
 
@@ -2375,6 +2419,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   const renderedBody = interpolateTemplateText(rule.bodyText, vars);
 
   if (!hasActiveWhatsAppCredentials(creds)) {
+    inFlightOrderStatusNotifications.delete(dedupKey);
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'order_status',
@@ -2398,6 +2443,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           orderId: params.order.id,
+          status: params.status,
           branchId: params.order.tenantId,
           toPhone: cleanPhone || undefined,
           chatId: rawChatId || undefined,
@@ -2418,6 +2464,8 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({
         branchId: params.order.tenantId,
+        orderId: params.order.id,
+        status: params.status,
         toPhone: primaryTo,
         chatId: rawChatId || undefined,
         fallbackPhone: fallbackTo || undefined,
@@ -2434,6 +2482,9 @@ export async function notifyOrderStatusViaWhatsApp(params: {
     let okSent = Boolean(data?.ok);
     if (!okSent && !data?.simulated) {
       okSent = await tryPhpFallback();
+    }
+    if (okSent) {
+      markOrderStatusNotified(dedupKey);
     }
     appendWhatsAppLog({
       direction: 'outbound',
@@ -2455,6 +2506,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   } catch (err) {
     const phpOk = await tryPhpFallback();
     if (phpOk) {
+      markOrderStatusNotified(dedupKey);
       appendWhatsAppLog({
         direction: 'outbound',
         channelType: 'order_status',
@@ -2480,6 +2532,8 @@ export async function notifyOrderStatusViaWhatsApp(params: {
       errorMessage: msg,
     });
     return { ok: false, error: msg };
+  } finally {
+    inFlightOrderStatusNotifications.delete(dedupKey);
   }
 }
 
