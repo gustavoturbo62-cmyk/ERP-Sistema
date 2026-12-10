@@ -359,6 +359,8 @@ function cwSendText(array $creds, string $to, string $text): bool {
 if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $payload = json_decode((string)file_get_contents('php://input'), true);
     $orderId = is_array($payload) ? trim((string)($payload['orderId'] ?? '')) : '';
+    $reqChatId = is_array($payload) ? trim((string)($payload['chatId'] ?? '')) : '';
+    $reqPhone = is_array($payload) ? trim((string)($payload['phone'] ?? '')) : '';
     if ($orderId === '') {
         sendResponse(['ok' => false, 'error' => 'Pedido faltante'], 400);
     }
@@ -382,16 +384,62 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $chatId = trim((string)($order['waChatId'] ?? ''));
-    $phone = trim((string)($order['customerPhone'] ?? ''));
-    $to = '';
-    if ($phone !== '' && !cwIsBsuid($phone) && strlen(cwDigits($phone)) >= 9) {
-        $to = cwDigits($phone);
-        if (strlen($to) === 9 && $to[0] === '9') $to = '51' . $to;
-    } elseif ($chatId !== '') {
-        $to = $chatId;
+    if ($chatId === '' && $reqChatId !== '' && cwIsBsuid($reqChatId)) {
+        $chatId = ltrim($reqChatId, '+');
     }
-    if ($to === '') {
-        sendResponse(['ok' => false, 'error' => 'El pedido no tiene número de WhatsApp'], 400);
+    $phoneRaw = trim((string)($order['customerPhone'] ?? ''));
+    if ($phoneRaw === '' && $reqPhone !== '') $phoneRaw = $reqPhone;
+    if ($chatId === '' && cwIsBsuid($phoneRaw)) {
+        $chatId = ltrim($phoneRaw, '+');
+    }
+
+    $phoneE164 = '';
+    if ($phoneRaw !== '' && !cwIsBsuid($phoneRaw) && strlen(cwDigits($phoneRaw)) >= 9) {
+        $phoneE164 = cwDigits($phoneRaw);
+        if (strlen($phoneE164) === 9 && $phoneE164[0] === '9') $phoneE164 = '51' . $phoneE164;
+    }
+
+    // Buscar la conversación activa en Bandeja (también recupera BSUID y la línea exacta del negocio)
+    $convs = cwLoadJson($pdo, 'kh_whatsapp_conversations_v1');
+    $matchedConvKey = null;
+    $matchedConv = null;
+    $phoneLast9 = $phoneE164 !== '' ? cwLast9($phoneE164) : '';
+    if ($convs) {
+        foreach ($convs as $ck => $c) {
+            if (!is_array($c)) continue;
+            $cp = ltrim((string)($c['customerPhone'] ?? ''), '+');
+            $sp = (string)($c['sharedPhone'] ?? '');
+            $ap = (string)($c['customerAccount']['phone'] ?? '');
+            $hit = ($chatId !== '' && strcasecmp($cp, ltrim($chatId, '+')) === 0);
+            if (!$hit && $phoneLast9 !== '') {
+                foreach ([$cp, $sp, $ap] as $cand) {
+                    if ($cand !== '' && !cwIsBsuid($cand) && cwLast9($cand) === $phoneLast9) { $hit = true; break; }
+                }
+            }
+            if ($hit) {
+                $matchedConvKey = $ck;
+                $matchedConv = $c;
+                break;
+            }
+        }
+    }
+
+    // Prioridad de destinatarios:
+    // 1) BSUID / chatId exacto del chat donde abrió la carta (ej. PE.29633735419581064)
+    // 2) customerPhone de la conversación activa encontrada
+    // 3) Número celular E.164 ingresado por el cliente (ej. 51998289752)
+    $targets = [];
+    if ($chatId !== '') $targets[] = ltrim($chatId, '+');
+    if (is_array($matchedConv) && !empty($matchedConv['customerPhone'])) {
+        $mcp = ltrim((string)$matchedConv['customerPhone'], '+');
+        if ($mcp !== '' && !in_array($mcp, $targets, true)) $targets[] = $mcp;
+    }
+    if ($phoneE164 !== '' && !in_array($phoneE164, $targets, true)) {
+        $targets[] = $phoneE164;
+    }
+
+    if (empty($targets)) {
+        sendResponse(['ok' => false, 'error' => 'El pedido no tiene número ni ID de WhatsApp'], 400);
     }
 
     $tenantId = (string)($order['tenantId'] ?? '');
@@ -406,11 +454,25 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($creds === null) {
         sendResponse(['ok' => false, 'error' => 'WhatsApp API del negocio no configurada'], 503);
     }
+    // Respetar la línea/cuenta exacta de la conversación si existe
+    if (is_array($matchedConv)) {
+        if (!empty($matchedConv['octuviaAccountId'])) {
+            $creds['octuviaAccountId'] = (string)$matchedConv['octuviaAccountId'];
+        }
+        if (!empty($matchedConv['phoneNumberId'])) {
+            $creds['phoneNumberId'] = (string)$matchedConv['phoneNumberId'];
+        }
+    }
 
     $text = cwBuildOrderMessage($order, $branchName);
-    $sent = cwSendText($creds, $to, $text);
-    if (!$sent && $chatId !== '' && strcasecmp(ltrim($chatId, '+'), ltrim($to, '+')) !== 0) {
-        $sent = cwSendText($creds, $chatId, $text);
+    $sent = false;
+    $sentTarget = '';
+    foreach ($targets as $tDest) {
+        if (cwSendText($creds, $tDest, $text)) {
+            $sent = true;
+            $sentTarget = $tDest;
+            break;
+        }
     }
 
     if ($sent) {
@@ -418,40 +480,26 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $orders[$idx]['cartaNotifiedAt'] = gmdate('c');
         kvSet($pdo, 'kh_orders_list', json_encode(array_values($orders), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-        $convs = cwLoadJson($pdo, 'kh_whatsapp_conversations_v1');
-        if ($convs) {
-            $target9 = cwIsBsuid($to) ? '' : cwLast9($to);
+        if ($matchedConvKey !== null && is_array($matchedConv)) {
             $nowIso = gmdate('c');
-            $changed = false;
-            foreach ($convs as $ck => $c) {
-                if (!is_array($c)) continue;
-                $cp = (string)($c['customerPhone'] ?? '');
-                $hit = ($chatId !== '' && strcasecmp(ltrim($cp, '+'), ltrim($chatId, '+')) === 0)
-                    || ($target9 !== '' && !cwIsBsuid($cp) && cwLast9($cp) === $target9);
-                if (!$hit) continue;
-                if (!isset($c['messages']) || !is_array($c['messages'])) $c['messages'] = [];
-                $c['messages'][] = [
-                    'id'         => 'wa_carta_' . uniqid(),
-                    'sender'     => 'bot',
-                    'senderName' => 'Bot Carta Express',
-                    'text'       => $text,
-                    'timestamp'  => $nowIso,
-                    'status'     => 'sent',
-                ];
-                $c['lastMessageAt'] = $nowIso;
-                $c['linkedOrderNumber'] = (string)($order['orderNumber'] ?? '');
-                $c['cart'] = [];
-                $convs[$ck] = $c;
-                $changed = true;
-                break;
-            }
-            if ($changed) {
-                kvSet($pdo, 'kh_whatsapp_conversations_v1', json_encode($convs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            }
+            if (!isset($matchedConv['messages']) || !is_array($matchedConv['messages'])) $matchedConv['messages'] = [];
+            $matchedConv['messages'][] = [
+                'id'         => 'wa_carta_' . uniqid(),
+                'sender'     => 'bot',
+                'senderName' => 'Bot Carta Express',
+                'text'       => $text,
+                'timestamp'  => $nowIso,
+                'status'     => 'sent',
+            ];
+            $matchedConv['lastMessageAt'] = $nowIso;
+            $matchedConv['linkedOrderNumber'] = (string)($order['orderNumber'] ?? '');
+            $matchedConv['cart'] = [];
+            $convs[$matchedConvKey] = $matchedConv;
+            kvSet($pdo, 'kh_whatsapp_conversations_v1', json_encode($convs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
     }
 
-    sendResponse(['ok' => $sent, 'sent' => $sent, 'orderNumber' => $order['orderNumber'] ?? '']);
+    sendResponse(['ok' => $sent, 'sent' => $sent, 'target' => $sentTarget, 'orderNumber' => $order['orderNumber'] ?? '']);
 }
 
 sendResponse(['ok' => false, 'error' => 'Acción no válida'], 400);

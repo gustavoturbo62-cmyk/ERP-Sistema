@@ -208,7 +208,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, []);
 
-  const currentCustomerIdentity = String(initialChatId || initialPhone || '').trim();
+  const resolvedWaChatId = useMemo(() => {
+    const fromChat = String(initialChatId || '').trim();
+    if (fromChat) return fromChat.replace(/^\+/, '');
+    const fromPhone = String(initialPhone || '').trim();
+    if (/^\+?[A-Z]{2}\.[A-Za-z0-9._-]{6,}$/i.test(fromPhone)) {
+      return fromPhone.replace(/^\+/, '');
+    }
+    return '';
+  }, [initialChatId, initialPhone]);
+
+  const currentCustomerIdentity = String(resolvedWaChatId || initialPhone || '').trim();
   const initialDraft = useMemo(
     () => loadWebviewDraft(currentCustomerIdentity || undefined),
     [currentCustomerIdentity]
@@ -1175,7 +1185,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               culqi_reference: paymentRef || '',
               total: created.total,
               items: created.items,
-              order: { ...created, waChatId: initialChatId || undefined },
+              order: { ...created, waChatId: resolvedWaChatId || undefined },
             }),
           });
           const data = await resp.json().catch(() => null);
@@ -1216,7 +1226,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       //    Primero vía servidor Node (registra en Bandeja); si no confirma envío, respaldo PHP directo.
       let whatsappSent = false;
       const summaryTextForBusinessApi = buildConfirmedWhatsAppText(finalOrder, paymentRef);
-      const targetPhoneForBot = String(initialChatId || initialPhone || resolvedPhone || '').trim();
+      const targetPhoneForBot = String(resolvedWaChatId || initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
           const waCfg = loadWhatsAppConfig();
@@ -1229,7 +1239,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               phone: targetPhoneForBot,
-              chatId: initialChatId || undefined,
+              chatId: resolvedWaChatId || undefined,
               branchId: selectedTenantId,
               customerName: resolvedName,
               customerPhone: resolvedPhone,
@@ -1292,7 +1302,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           const phpResp = await fetch('/api/carta-wa.php?action=notify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orderId: finalOrder.id }),
+            body: JSON.stringify({
+              orderId: finalOrder.id,
+              chatId: resolvedWaChatId || undefined,
+              phone: resolvedPhone || undefined,
+            }),
           });
           const phpData = await phpResp.json().catch(() => null);
           whatsappSent = Boolean(phpData?.sent);

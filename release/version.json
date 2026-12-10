@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210174755",
-  "builtAt": "2026-12-10T17:47:55.596Z",
-  "commitSha": "ad237e4d",
-  "message": "chore(release): build de produccion carta WhatsApp + Central de Pedidos (release 20261210173133)",
+  "buildId": "20261210175749",
+  "builtAt": "2026-12-10T17:57:49.832Z",
+  "commitSha": "a10c625d",
+  "message": "feat(carta): envio garantizado de detalle por API WhatsApp (Octuvia/Meta + fallback state) y validacion obligatoria de celular y monto contraentrega (release 20261210174755)",
   "totalFiles": 156,
-  "manifestSha256": "55c43450c3acdc8daea6adb7933f27b62955210b6c0a8bb49d89dcdae68bd181"
+  "manifestSha256": "b901c885882cec01697d5200f58994533bf86899e5445c6b9ce3c786b6d7ae28"
 }
