@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   Product,
   OrderItem,
@@ -623,7 +624,10 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
             groupName: group.name,
             choiceId: found.id,
             choiceName: found.name,
+            baseChoiceName: found.name,
             priceDelta: found.isIncluded ? 0 : resolveSubOptionPriceDelta(found, activeTenant.id),
+            ...(found.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
+            ...(group.required ? { isRequiredGroup: true } : {}),
           });
         }
       });
@@ -632,13 +636,14 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     customizingProduct.allowedExtras
       .filter((e) => e.enabled)
       .forEach((ext) => {
-        const qty = selectedExtras[ext.id] || 0;
+        const qty = Math.max(ext.isIncluded ? 1 : 0, selectedExtras[ext.id] || 0);
         if (qty > 0) {
           cartExtras.push({
             id: ext.id,
             name: ext.name,
             price: ext.isIncluded ? 0 : resolveExtraPrice(customizingProduct, ext, qty, activeTenant.id),
             quantity: qty,
+            ...(ext.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
           });
         }
       });
@@ -1617,11 +1622,12 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
                               1/2 {item.halfAndHalf.firstHalfName} + 1/2 {item.halfAndHalf.secondHalfName}
                             </span>
                           )}
-                          {item.extras.length > 0 && (
-                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium block">
-                              + {item.extras.map((e) => `${e.quantity}x ${e.name}`).join(', ')}
-                            </span>
-                          )}
+                          <OrderItemBreakdown
+                            subOptions={item.subOptions}
+                            extras={item.extras}
+                            variant="compact"
+                            className="mt-1"
+                          />
                         </div>
                       </div>
 

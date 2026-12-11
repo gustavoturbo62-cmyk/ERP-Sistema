@@ -17,6 +17,7 @@ import {
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { Order } from '../../types/catalog';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   CulqiPreferredFlow,
   isRealCulqiPublicKey,
@@ -338,16 +339,12 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
                           {item.quantity}x {item.productName}
                           {item.size?.name ? ` (${item.size.name})` : ''}
                         </div>
-                        {item.subOptions && item.subOptions.length > 0 && (
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
-                            {item.subOptions.map((s) => `${s.groupName}: ${s.choiceName}`).join(' · ')}
-                          </p>
-                        )}
-                        {item.extras && item.extras.length > 0 && (
-                          <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                            + {item.extras.map((ex) => `${ex.quantity}x ${ex.name}`).join(', ')}
-                          </p>
-                        )}
+                        <OrderItemBreakdown
+                          subOptions={item.subOptions}
+                          extras={item.extras}
+                          variant="compact"
+                          className="mt-1"
+                        />
                       </div>
                       <span className="font-mono font-bold shrink-0">
                         S/ {item.totalPrice.toFixed(2)}

@@ -532,6 +532,8 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
             const billableQty = Math.max(0, qty - freeQty);
             const totalChoicePrice = billableQty * (choice.priceDelta || 0) + nestedPriceDelta;
 
+            const baseChoiceName =
+              nestedNames.length > 0 ? `${choice.name} (${nestedNames.join(', ')})` : choice.name;
             let choiceName = choice.name;
             if (qty > 1) {
               choiceName += ` (x${qty})`;
@@ -545,8 +547,11 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               groupName: group.name,
               choiceId: choice.id,
               choiceName,
+              baseChoiceName,
               priceDelta: totalChoicePrice,
               quantity: qty,
+              ...(choice.isIncluded ? { isIncluded: true, includedQuantity: freeQty } : {}),
+              ...(group.required ? { isRequiredGroup: true } : {}),
             });
           }
         } else {
@@ -561,8 +566,11 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
               groupName: group.name,
               choiceId: choice.id,
               choiceName: fullChoiceName,
+              baseChoiceName: fullChoiceName,
               priceDelta: (choice.isIncluded ? 0 : (choice.priceDelta || 0)) + nestedPriceDelta,
               quantity: 1,
+              ...(choice.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
+              ...(group.required ? { isRequiredGroup: true } : {}),
             });
           }
         }
@@ -577,6 +585,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
           name: extra.name,
           price: extra.isIncluded ? 0 : resolveExtraPrice(product, extra, 1, activeTenantId),
           quantity: 1,
+          ...(extra.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
         });
       }
     });

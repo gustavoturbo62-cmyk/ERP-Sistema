@@ -1,4 +1,6 @@
 ﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
+import { formatOrderItemBreakdownInline } from '../../utils/orderItemSummary';
 import {
   X,
   Search,
@@ -1282,10 +1284,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 productName: [
                   it.productName,
                   it.size?.name ? `(${it.size.name})` : '',
-                  (it.subOptions || []).length > 0
-                    ? `[${(it.subOptions || []).map((s) => `${s.groupName}: ${s.choiceName}${s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}`).join(' · ')}]`
+                  formatOrderItemBreakdownInline(it, { showPrices: false })
+                    ? `[${formatOrderItemBreakdownInline(it, { showPrices: false })}]`
                     : '',
-                  (it.extras || []).length > 0 ? `+ ${(it.extras || []).map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}` : '',
                   it.notes ? `(Nota: ${it.notes})` : '',
                 ]
                   .filter(Boolean)
@@ -1297,13 +1298,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 subOptions: (it.subOptions || []).map((s) => ({
                   groupName: s.groupName,
                   choiceName: s.choiceName,
+                  ...(s.baseChoiceName ? { baseChoiceName: s.baseChoiceName } : {}),
                   quantity: s.quantity || 1,
                   priceDelta: Number(s.priceDelta || 0),
+                  ...(s.isIncluded ? { isIncluded: true, includedQuantity: s.includedQuantity || 1 } : {}),
+                  ...(s.isRequiredGroup ? { isRequiredGroup: true } : {}),
                 })),
                 extras: (it.extras || []).map((e) => ({
                   name: e.name,
                   quantity: e.quantity,
                   unitPrice: Number(e.price || 0),
+                  ...(e.isIncluded ? { isIncluded: true, includedQuantity: e.includedQuantity || 1 } : {}),
                 })),
                 notes: it.notes || undefined,
                 unitPrice: Number(it.unitPrice),
@@ -1832,23 +1837,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                               {it.quantity}x {it.productName}
                               {it.size?.name ? ` (${it.size.name})` : ''}
                             </div>
-                            {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 space-y-0.5">
-                                {it.subOptions.map((so, idx) => (
-                                  <div key={idx}>
-                                    • {so.groupName.replace(/:+$/, '')}: {so.choiceName}
-                                    {so.quantity && so.quantity > 1 && !so.choiceName.includes(`x${so.quantity}`)
-                                      ? ` x${so.quantity}`
-                                      : ''}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {Array.isArray(it.extras) && it.extras.length > 0 && (
-                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                + {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
-                              </div>
-                            )}
+                            <OrderItemBreakdown
+                              subOptions={it.subOptions}
+                              extras={it.extras}
+                              variant="compact"
+                              showPrices={false}
+                              className="mt-1"
+                            />
                           </div>
                           <span className="text-xs font-black text-zinc-900 dark:text-white tabular-nums shrink-0">
                             {formatSoles(it.totalPrice)}
@@ -1950,38 +1945,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             </div>
                           )}
 
-                          {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                            <div className="space-y-0.5 pt-0.5">
-                              {it.subOptions.map((so, idx) => (
-                                <div
-                                  key={idx}
-                                  className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug"
-                                >
-                                  <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                                    {so.groupName.replace(/:+$/, '')}:
-                                  </span>{' '}
-                                  {so.choiceName}
-                                  {so.quantity && so.quantity > 1 ? ` x${so.quantity}` : ''}
-                                  {so.priceDelta > 0 ? (
-                                    <span className="font-bold text-zinc-700 dark:text-zinc-300 tabular-nums">
-                                      {' '}(+{formatSoles(so.priceDelta * (so.quantity || 1))})
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {Array.isArray(it.extras) && it.extras.length > 0 && (
-                            <div className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug">
-                              <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                                Adicionales:
-                              </span>{' '}
-                              {it.extras
-                                .map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
-                                .join(', ')}
-                            </div>
-                          )}
+                          <OrderItemBreakdown
+                            subOptions={it.subOptions}
+                            extras={it.extras}
+                            variant="compact"
+                            className="pt-1"
+                          />
 
                           {it.notes?.trim() && (
                             <div className="text-[11px] italic text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 px-2.5 py-1 rounded-lg mt-1">

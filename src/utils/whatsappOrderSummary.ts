@@ -1,5 +1,6 @@
 import { Order } from '../types/catalog';
 import { CompanyInfo, Tenant } from '../types/settings';
+import { formatOrderItemBreakdownLines } from './orderItemSummary';
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
 
@@ -113,24 +114,13 @@ export function buildWhatsAppOrderSummary(params: WhatsAppOrderSummaryParams): s
         `   • Mitades: ${it.halfAndHalf.firstHalfName} / ${it.halfAndHalf.secondHalfName}`
       );
     }
-    if (Array.isArray(it.subOptions) && it.subOptions.length > 0) {
-      it.subOptions.forEach((so) => {
-        const qtyStr = so.quantity && so.quantity > 1 ? ` x${so.quantity}` : '';
-        const deltaStr =
-          so.priceDelta > 0
-            ? ` (+${formatSoles(so.priceDelta * (so.quantity || 1))})`
-            : '';
-        lines.push(
-          `   • ${so.groupName.replace(/:+$/, '')}: ${so.choiceName}${qtyStr}${deltaStr}`
-        );
-      });
-    }
-    if (Array.isArray(it.extras) && it.extras.length > 0) {
-      const extStr = it.extras
-        .map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
-        .join(', ');
-      lines.push(`   • Extras: ${extStr}`);
-    }
+    const breakdownLines = formatOrderItemBreakdownLines(it, {
+      currencySymbol: 'S/',
+      showPrices: true,
+      indent: '   ',
+      includeAdditionalsHeader: true,
+    });
+    breakdownLines.forEach((line) => lines.push(line));
     if (it.notes?.trim()) {
       lines.push(`   • Nota: ${it.notes.trim()}`);
     }

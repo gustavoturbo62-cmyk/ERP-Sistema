@@ -1,5 +1,6 @@
 import { Order, OrderItem } from '../types/catalog';
 import { DEFAULT_THERMAL_CONFIG, ThermalPrintConfig } from '../types/thermal';
+import { buildOrderItemBreakdown } from './orderItemSummary';
 
 export type { ThermalPrintConfig };
 
@@ -112,17 +113,30 @@ export function printThermalTicket(
                     : ''
                 }
                 ${
-                  r.showItemModifiers && item.subOptions && item.subOptions.length > 0
-                    ? item.subOptions
-                        .map((s) => `<div style="font-size: 9px; padding-left: 6px;">• ${s.groupName}: ${s.choiceName}</div>`)
-                        .join('')
-                    : ''
-                }
-                ${
-                  r.showItemModifiers && item.extras && item.extras.length > 0
-                    ? item.extras
-                        .map((e) => `<div style="font-size: 9px; padding-left: 6px;">+ ${e.name} (x${e.quantity})</div>`)
-                        .join('')
+                  r.showItemModifiers
+                    ? (() => {
+                        const bd = buildOrderItemBreakdown(item);
+                        if (!bd.hasDetails) return '';
+                        const parts: string[] = [];
+                        bd.groupedSelections.forEach((g) => {
+                          const vals = g.items
+                            .map((x) => `${stripEmojis(x.label)}${x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
+                            .join(' · ');
+                          parts.push(`<div style="font-size: 9px; padding-left: 6px;"><strong>${stripEmojis(g.groupName)}:</strong> ${vals}</div>`);
+                        });
+                        if (bd.includedItems.length > 0) {
+                          parts.push(`<div style="font-size: 9px; padding-left: 6px;"><strong>Incluye:</strong> ${bd.includedItems.map((x) => stripEmojis(x.label)).join(' + ')}</div>`);
+                        }
+                        if (bd.additionalItems.length > 0) {
+                          parts.push(`<div style="font-size: 9px; padding-left: 6px; margin-top: 2px; border-top: 1px dotted #666; padding-top: 2px;"><strong>+ Adicionales:</strong></div>`);
+                          bd.additionalItems.forEach((a) => {
+                            const qtyPrefix = a.quantity > 1 ? `${a.quantity}x ` : '';
+                            const priceStr = a.price > 0 ? ` (+S/ ${a.price.toFixed(2)})` : '';
+                            parts.push(`<div style="font-size: 9px; padding-left: 10px;">+ ${qtyPrefix}${stripEmojis(a.label)}${priceStr}</div>`);
+                          });
+                        }
+                        return parts.join('');
+                      })()
                     : ''
                 }
                 ${
@@ -201,23 +215,27 @@ export function printThermalTicket(
                 : ''
             }
             ${
-              c.showItemModifiers && Array.isArray(item.subOptions) && item.subOptions.length > 0
-                ? item.subOptions
-                    .map((s) => {
-                      const cleanGrp = stripEmojis(String(s.groupName || '')).replace(/:+\s*$/, '').trim();
-                      const rawChoice = stripEmojis(String(s.choiceName || ''));
-                      const hasQty = /\(x\d+\)|\bx\d+\b/i.test(rawChoice);
-                      const qtyTag = typeof s.quantity === 'number' && s.quantity > 1 && !hasQty ? ` (x${s.quantity})` : '';
-                      return `<div style="font-size: 11px; padding-left: 8px;">- ${cleanGrp ? `${cleanGrp}: ` : ''}<strong>${rawChoice}${qtyTag}</strong></div>`;
-                    })
-                    .join('')
-                : ''
-            }
-            ${
-              c.showItemModifiers && item.extras && item.extras.length > 0
-                ? item.extras
-                    .map((e) => `<div style="font-size: 11px; font-weight: bold; padding-left: 8px;">+ EXTRA: ${stripEmojis(e.name)} (x${e.quantity})</div>`)
-                    .join('')
+              c.showItemModifiers
+                ? (() => {
+                    const bd = buildOrderItemBreakdown(item);
+                    if (!bd.hasDetails) return '';
+                    const parts: string[] = [];
+                    bd.groupedSelections.forEach((g) => {
+                      const vals = g.items.map((x) => stripEmojis(x.label)).join(' · ');
+                      parts.push(`<div style="font-size: 11px; padding-left: 8px;">${stripEmojis(g.groupName)}: <strong>${vals}</strong></div>`);
+                    });
+                    if (bd.includedItems.length > 0) {
+                      parts.push(`<div style="font-size: 10px; padding-left: 8px;">[INCLUYE]: ${bd.includedItems.map((x) => stripEmojis(x.label)).join(' + ')}</div>`);
+                    }
+                    if (bd.additionalItems.length > 0) {
+                      parts.push(`<div style="font-size: 11px; font-weight: 900; padding-left: 8px; margin-top: 2px; border-top: 1px dotted #000; padding-top: 2px;">+ ADICIONALES:</div>`);
+                      bd.additionalItems.forEach((a) => {
+                        const qtyPrefix = a.quantity > 1 ? `${a.quantity}x ` : '';
+                        parts.push(`<div style="font-size: 11px; font-weight: bold; padding-left: 12px;">+ ${qtyPrefix}${stripEmojis(a.label)}</div>`);
+                      });
+                    }
+                    return parts.join('');
+                  })()
                 : ''
             }
             ${

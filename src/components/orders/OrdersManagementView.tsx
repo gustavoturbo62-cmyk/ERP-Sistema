@@ -8,6 +8,7 @@ import { ThermalTicketBuilderModal } from '../pos/ThermalTicketBuilderModal';
 import { printThermalTicket } from '../../utils/thermalPrinter';
 import { OrderDeleteTotpModal } from './OrderDeleteTotpModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   ActiveFilterToken,
   FilterChipBar,
@@ -1815,29 +1816,12 @@ export const OrdersManagementView: React.FC = () => {
                               {it.halfAndHalf.secondHalfName}
                             </p>
                           )}
-                          {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                            <div className="mt-1 space-y-0.5">
-                              {it.subOptions.map((s, sIdx) => {
-                                const cleanGroup = String(s.groupName || '').replace(/:+\s*$/, '').trim();
-                                const hasQty = /\(x\d+\)|\bx\d+\b/i.test(String(s.choiceName || ''));
-                                const qtyStr =
-                                  typeof s.quantity === 'number' && s.quantity > 1 && !hasQty
-                                    ? ` x${s.quantity}`
-                                    : '';
-                                return (
-                                  <p key={sIdx} className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-                                    • {cleanGroup ? <span className="font-medium">{cleanGroup}: </span> : null}
-                                    <span className="text-zinc-700 dark:text-zinc-200">{s.choiceName}{qtyStr}</span>
-                                  </p>
-                                );
-                              })}
-                            </div>
-                          )}
-                          {Array.isArray(it.extras) && it.extras.length > 0 && (
-                            <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium mt-0.5">
-                              + {it.extras.map((e) => `${Number(e.quantity || 1) > 1 ? `${e.quantity}x ` : ''}${e.name}`).join(', ')}
-                            </p>
-                          )}
+                          <OrderItemBreakdown
+                            subOptions={it.subOptions}
+                            extras={it.extras}
+                            variant="compact"
+                            className="mt-1"
+                          />
                         </div>
                       </div>
                       <span className="font-medium text-zinc-950 dark:text-white shrink-0 tabular-nums">

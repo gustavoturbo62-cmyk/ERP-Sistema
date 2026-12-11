@@ -189,6 +189,8 @@ export interface CartExtra {
   name: string;
   price: number;
   quantity: number;
+  isIncluded?: boolean;
+  includedQuantity?: number;
 }
 
 export interface CartSubOptionSelection {
@@ -196,8 +198,12 @@ export interface CartSubOptionSelection {
   groupName: string;
   choiceId: string;
   choiceName: string;
+  baseChoiceName?: string;
   priceDelta: number;
   quantity?: number;
+  isIncluded?: boolean;
+  includedQuantity?: number;
+  isRequiredGroup?: boolean;
 }
 
 export interface HalfAndHalfSelection {

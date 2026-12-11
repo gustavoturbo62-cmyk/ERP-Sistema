@@ -23,6 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import {
+  CartSubOptionSelection,
   Order,
   OrderItem,
   PaymentMethod,
@@ -555,20 +556,14 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
     const visibleSubs = getVisibleSubGroups(product, cfgSubSingle, cfgSubQuantities);
 
     let subDelta = 0;
-    const chosenSubs: Array<{
-      groupId: string;
-      groupName: string;
-      choiceId: string;
-      choiceName: string;
-      priceDelta: number;
-      quantity?: number;
-    }> = [];
+    const chosenSubs: CartSubOptionSelection[] = [];
 
     visibleSubs.forEach(g => {
       const singleIds = cfgSubSingle[g.id] || [];
       g.choices.forEach(ch => {
         if (ch.isMultiple) {
-          const qty = cfgSubQuantities[ch.id] || 0;
+          const minIncluded = ch.isIncluded ? Math.max(1, ch.freeQuantity || 1) : 0;
+          const qty = Math.max(minIncluded, cfgSubQuantities[ch.id] || 0);
           if (qty > 0) {
             const freeQty = ch.isIncluded ? Math.max(1, ch.freeQuantity || 1) : ch.freeQuantity || 0;
             const chargeable = Math.max(0, qty - freeQty);
@@ -579,11 +574,14 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
               groupName: g.name,
               choiceId: ch.id,
               choiceName: qty > 1 ? `${qty}× ${ch.name}` : ch.name,
+              baseChoiceName: ch.name,
               priceDelta: delta,
               quantity: qty,
+              ...(ch.isIncluded ? { isIncluded: true, includedQuantity: freeQty } : {}),
+              ...(g.required ? { isRequiredGroup: true } : {}),
             });
           }
-        } else if (singleIds.includes(ch.id)) {
+        } else if (ch.isIncluded || singleIds.includes(ch.id)) {
           const delta = ch.isIncluded ? 0 : ch.priceDelta;
           subDelta += delta;
 
@@ -597,24 +595,29 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
             }
           });
 
+          const fullName = nestedNames.length > 0 ? `${ch.name} (${nestedNames.join(', ')})` : ch.name;
           chosenSubs.push({
             groupId: g.id,
             groupName: g.name,
             choiceId: ch.id,
-            choiceName: nestedNames.length > 0 ? `${ch.name} (${nestedNames.join(', ')})` : ch.name,
+            choiceName: fullName,
+            baseChoiceName: fullName,
             priceDelta: delta,
+            ...(ch.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
+            ...(g.required ? { isRequiredGroup: true } : {}),
           });
         }
       });
     });
 
     const chosenExtras = (product.allowedExtras || [])
-      .filter(ex => ex.enabled && cfgExtraIds[ex.id])
+      .filter(ex => ex.enabled && (ex.isIncluded || cfgExtraIds[ex.id]))
       .map(ex => ({
         id: ex.id,
         name: ex.name,
         price: ex.isIncluded ? 0 : ex.price,
         quantity: 1,
+        ...(ex.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
       }));
 
     const extrasDelta = chosenExtras.reduce((s, e) => s + e.price * e.quantity, 0);
@@ -681,9 +684,24 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
       return;
     }
 
-    const defaultSubOptions = product.subOptions
+    const defaultSubOptions: CartSubOptionSelection[] = product.subOptions
       .filter(g => g.enabled)
       .flatMap(g => {
+        const included = g.choices.filter(c => c.isIncluded);
+        if (included.length > 0) {
+          return included.map(c => ({
+            groupId: g.id,
+            groupName: g.name,
+            choiceId: c.id,
+            choiceName: c.name,
+            baseChoiceName: c.name,
+            priceDelta: 0,
+            quantity: Math.max(1, c.freeQuantity || 1),
+            isIncluded: true,
+            includedQuantity: Math.max(1, c.freeQuantity || 1),
+            ...(g.required ? { isRequiredGroup: true } : {}),
+          }));
+        }
         const def = g.choices.find(c => c.isDefault);
         if (!def) return [];
         return [
@@ -692,7 +710,9 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
             groupName: g.name,
             choiceId: def.id,
             choiceName: def.name,
+            baseChoiceName: def.name,
             priceDelta: def.priceDelta,
+            ...(g.required ? { isRequiredGroup: true } : {}),
           },
         ];
       });

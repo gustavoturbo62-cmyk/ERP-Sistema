@@ -22,6 +22,7 @@ import {
   resolveProductBasePrice,
   resolveSizePrice,
 } from '../../utils/productPricing';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   loadHeldOrders,
   saveHeldOrders,
@@ -2192,16 +2193,13 @@ export const POSView: React.FC<POSViewProps> = ({
                         </span>
                       )}
                     </div>
-                    {item.subOptions && item.subOptions.length > 0 && (
-                      <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {item.subOptions.map((s) => s.choiceName).join(' · ')}
-                      </div>
-                    )}
-                    {item.extras && item.extras.length > 0 && (
-                      <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
-                        + {item.extras.map((e) => (e.quantity > 1 ? `${e.quantity}x ${e.name}` : e.name)).join(', ')}
-                      </div>
-                    )}
+                    <OrderItemBreakdown
+                      subOptions={item.subOptions}
+                      extras={item.extras}
+                      variant="compact"
+                      showPrices={false}
+                      className="mt-1"
+                    />
                     {item.notes && (
                       <div className="text-[10px] text-zinc-500 italic">"{item.notes}"</div>
                     )}
@@ -2266,17 +2264,13 @@ export const POSView: React.FC<POSViewProps> = ({
                       )}
                     </div>
 
-                    {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
-                      <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {item.subOptions.map((s) => s.choiceName).join(' · ')}
-                      </div>
-                    )}
-
-                    {Array.isArray(item.extras) && item.extras.length > 0 && (
-                      <div className="text-[10px] text-brand-600 dark:text-brand-400 font-medium">
-                        + {item.extras.map((e) => (e.quantity > 1 ? `${e.quantity}x ${e.name}` : e.name)).join(', ')}
-                      </div>
-                    )}
+                    <OrderItemBreakdown
+                      subOptions={item.subOptions}
+                      extras={item.extras}
+                      variant="compact"
+                      showPrices={false}
+                      className="mt-1"
+                    />
 
                     {item.notes && editingNoteItemId !== item.itemId && (
                       <div className="text-[10px] text-brand-700 dark:text-brand-300 italic mt-0.5">

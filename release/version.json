@@ -1,8 +1,8 @@
 {
-  "buildId": "20261211042219",
-  "builtAt": "2026-12-11T04:22:19.754Z",
-  "commitSha": "b8928ccf",
-  "message": "fix(inbox): corregir 404 octuvia-media, ventana 24h, contadores y layout de bandeja (release 20261210232045)",
-  "totalFiles": 156,
-  "manifestSha256": "095d26cdbb8960d9060770d1f27f6adb38329389079757332a502c573870969c"
+  "buildId": "20261211163726",
+  "builtAt": "2026-12-11T16:37:26.666Z",
+  "commitSha": "258768b5",
+  "message": "fix(carta): seleccionar automaticamente el local mas cercano por GPS (release 20261211042219)",
+  "totalFiles": 158,
+  "manifestSha256": "e001a083f5769f20cba01874c0d89a4cd7459ab78124f3d2b101bcaa734589a6"
 }

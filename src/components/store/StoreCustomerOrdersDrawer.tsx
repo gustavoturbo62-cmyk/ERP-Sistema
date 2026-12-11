@@ -4,6 +4,7 @@ import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   X,
   Receipt,
@@ -885,42 +886,13 @@ export const StoreCustomerOrdersDrawer: React.FC<StoreCustomerOrdersDrawerProps>
                                 Tamaño: {item.size.name}
                               </span>
                             )}
-                            {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {item.subOptions.map((s, idx) => {
-                                  const cleanGroup = String(s.groupName || '').replace(/:+\s*$/, '').trim();
-                                  return (
-                                    <span
-                                      key={idx}
-                                      className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md border leading-tight ${
-                                        isLightTheme
-                                          ? 'bg-zinc-50 border-zinc-200/80 text-zinc-700'
-                                          : 'bg-neutral-900 border-neutral-800 text-neutral-300'
-                                      }`}
-                                    >
-                                      <span className="opacity-65">{cleanGroup}:</span>
-                                      <strong className="font-bold">{s.choiceName}</strong>
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                            {Array.isArray(item.extras) && item.extras.length > 0 && (
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                {item.extras.map((e, idx) => (
-                                  <span
-                                    key={idx}
-                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                      isLightTheme
-                                        ? 'bg-amber-50 border-amber-200 text-amber-900'
-                                        : 'bg-amber-950/40 border-amber-800 text-amber-300'
-                                    }`}
-                                  >
-                                    ✨ {e.name} {e.quantity > 1 ? `x${e.quantity}` : ''}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
+                            <OrderItemBreakdown
+                              subOptions={item.subOptions}
+                              extras={item.extras}
+                              variant={isLightTheme ? 'compact' : 'dark'}
+                              showPrices={false}
+                              className="mt-1.5"
+                            />
                             {item.notes && (
                               <span
                                 className={`text-[11px] italic block ${

@@ -3,6 +3,7 @@ import { Order } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   Flame,
   ChefHat,
@@ -272,48 +273,18 @@ export const KitchenKDSView: React.FC = () => {
                 </div>
               )}
 
-              {/* Sub-options & Nested Sub-extras (completos con grupo y cantidad para cocina) */}
-              {Array.isArray(item.subOptions) && item.subOptions.length > 0 && (
-                <div className="pl-8 pt-1 space-y-1">
-                  {item.subOptions.map((s, sIdx) => {
-                    const cleanGroup = String(s.groupName || '').replace(/:+\s*$/, '').trim();
-                    const rawChoice = String(s.choiceName || '');
-                    const hasQtyInLabel = /\(x\d+\)|\bx\d+\b/i.test(rawChoice);
-                    const qtySuffix =
-                      typeof s.quantity === 'number' && s.quantity > 1 && !hasQtyInLabel
-                        ? ` x${s.quantity}`
-                        : '';
-                    return (
-                      <div
-                        key={`${s.groupId || 'g'}_${s.choiceId || sIdx}_${sIdx}`}
-                        className="flex items-start gap-1.5 text-[11px] leading-snug bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/70 rounded-lg px-2 py-1"
-                      >
-                        <span className="text-zinc-500 dark:text-zinc-400 font-semibold shrink-0">
-                          {cleanGroup ? `${cleanGroup}:` : '•'}
-                        </span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100 break-words">
-                          {rawChoice}
-                          {qtySuffix}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Extras Highlighted (con cantidad exacta para preparación en cocina) */}
-              {Array.isArray(item.extras) && item.extras.length > 0 && (
-                <div className="pl-8 pt-1 flex flex-wrap gap-1">
-                  {item.extras.map((extra, eIdx) => (
-                    <span
-                      key={`${extra.id || 'ext'}_${eIdx}`}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/40"
-                    >
-                      <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                      {Number(extra.quantity || 1) > 1 ? `${extra.quantity}x ` : '+ '}
-                      {extra.name}
-                    </span>
-                  ))}
+              {/* Sub-options, incluidos y adicionales compactos para cocina */}
+              {((Array.isArray(item.subOptions) && item.subOptions.length > 0) ||
+                (Array.isArray(item.extras) && item.extras.length > 0)) && (
+                <div className="pl-8 pt-1">
+                  <div className="bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/70 rounded-lg px-2.5 py-1.5">
+                    <OrderItemBreakdown
+                      subOptions={item.subOptions}
+                      extras={item.extras}
+                      variant="kds"
+                      showPrices={false}
+                    />
+                  </div>
                 </div>
               )}
 

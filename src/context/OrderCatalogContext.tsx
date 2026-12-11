@@ -659,8 +659,12 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
               groupName: String(s.groupName || s.group || 'Opción'),
               choiceId: String(s.choiceId || `ch_${sIdx}`),
               choiceName: String(s.choiceName || s.name || s.label || ''),
+              ...(typeof s.baseChoiceName === 'string' && s.baseChoiceName ? { baseChoiceName: s.baseChoiceName } : {}),
               priceDelta: Number(s.priceDelta || 0),
               ...(typeof s.quantity === 'number' ? { quantity: s.quantity } : {}),
+              ...(s.isIncluded ? { isIncluded: true } : {}),
+              ...(typeof s.includedQuantity === 'number' ? { includedQuantity: s.includedQuantity } : {}),
+              ...(s.isRequiredGroup ? { isRequiredGroup: true } : {}),
             }))
             .filter((s: any) => s.choiceName)
         : [];
@@ -675,6 +679,8 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     name: String(e.name || e.label || 'Extra'),
                     price: Number(e.price ?? e.unitPrice ?? 0),
                     quantity: Math.max(1, Number(e.quantity || 1)),
+                    ...(e.isIncluded ? { isIncluded: true } : {}),
+                    ...(typeof e.includedQuantity === 'number' ? { includedQuantity: e.includedQuantity } : {}),
                   }
             )
         : [];

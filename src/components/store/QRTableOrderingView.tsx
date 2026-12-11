@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Order, OrderItem, Product } from '../../types/catalog';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { CompanyInfo, Tenant, TenantCustomization } from '../../types/settings';
 import {
   resolveProductAvailability,
@@ -397,46 +398,12 @@ export const QRTableOrderingView: React.FC<QRTableOrderingViewProps> = ({
                     </div>
                   )}
 
-                  {item.subOptions && item.subOptions.length > 0 && (
-                    <ul
-                      className={`space-y-0.5 text-[11px] ${
-                        isLightTheme ? 'text-zinc-600' : 'text-neutral-400'
-                      }`}
-                    >
-                      {item.subOptions.map((sub, idx) => (
-                        <li key={`${sub.groupId}-${sub.choiceId}-${idx}`} className="flex items-center justify-between gap-2">
-                          <span className="truncate">
-                            <span className="font-semibold">{sub.groupName}:</span>{' '}
-                            {sub.quantity && sub.quantity > 1 ? `${sub.quantity}× ` : ''}
-                            {sub.choiceName}
-                          </span>
-                          {sub.priceDelta > 0 && (
-                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0">
-                              +S/ {(sub.priceDelta * (sub.quantity || 1)).toFixed(2)}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {item.extras && item.extras.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {item.extras.map((ext) => (
-                        <span
-                          key={ext.id}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            isLightTheme
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200/80'
-                              : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                          }`}
-                        >
-                          <span>+ {ext.name}</span>
-                          {ext.price > 0 && <span>(S/ {ext.price.toFixed(2)})</span>}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <OrderItemBreakdown
+                    subOptions={item.subOptions}
+                    extras={item.extras}
+                    variant={isLightTheme ? 'compact' : 'dark'}
+                    className="pt-0.5"
+                  />
 
                   {item.notes && item.notes.trim() && (
                     <p

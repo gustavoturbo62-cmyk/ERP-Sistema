@@ -818,6 +818,8 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           const includedFree = choice.isIncluded ? Math.max(1, choice.freeQuantity || 0) : choice.freeQuantity || 0;
           const billableQty = Math.max(0, qty - includedFree);
           const baseDelta = billableQty * effectiveDelta;
+          const baseChoiceName =
+            nestedNames.length > 0 ? `${choice.name} (${nestedNames.join(', ')})` : choice.name;
           let choiceName = choice.name;
           if (qty > 1) choiceName += ` (x${qty})`;
           if (nestedNames.length > 0) choiceName += ` (${nestedNames.join(', ')})`;
@@ -827,8 +829,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             groupName: group.name,
             choiceId: choice.id,
             choiceName,
+            baseChoiceName,
             priceDelta: baseDelta + nestedPriceDelta,
             quantity: qty,
+            ...(choice.isIncluded ? { isIncluded: true, includedQuantity: includedFree } : {}),
+            ...(group.required ? { isRequiredGroup: true } : {}),
           });
         } else {
           const baseDelta = choice.isIncluded ? 0 : effectiveDelta;
@@ -840,7 +845,10 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             groupName: group.name,
             choiceId: choice.id,
             choiceName,
+            baseChoiceName: choiceName,
             priceDelta: baseDelta + nestedPriceDelta,
+            ...(choice.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
+            ...(group.required ? { isRequiredGroup: true } : {}),
           });
         }
       });
@@ -856,6 +864,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           name: extra.name,
           price: resolveExtraPrice(product, extra, qty, activeTenantId),
           quantity: qty,
+          ...(extra.isIncluded ? { isIncluded: true, includedQuantity: 1 } : {}),
         });
       }
     });

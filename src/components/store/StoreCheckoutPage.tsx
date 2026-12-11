@@ -7,6 +7,7 @@ import { useBenefits } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
 import { useSettings } from '../../context/SettingsContext';
 import { WhatsAppPhoneOtpField, WhatsAppOtpFieldState } from './WhatsAppPhoneOtpField';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { lookupPersonByDni } from '../../utils/dniLookup';
 import { lookupRucFacturalo, emitInvoiceFacturalo } from '../../utils/facturaloApi';
 import {
@@ -1842,35 +1843,12 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                           🍕 1/2 {item.halfAndHalf.firstHalfName} + 1/2 {item.halfAndHalf.secondHalfName}
                         </span>
                       )}
-                      {item.subOptions && item.subOptions.length > 0 && (
-                        <div className="mt-1 space-y-0.5">
-                          {item.subOptions.map((s, idx) => (
-                            <div key={idx} className="text-[11px] leading-tight text-zinc-600 dark:text-neutral-300 break-words">
-                              <span className="font-semibold text-zinc-500 dark:text-neutral-400">• {s.groupName}:</span>{' '}
-                              <span className="font-medium text-zinc-900 dark:text-neutral-100">{s.choiceName}</span>
-                              {s.priceDelta > 0 && (
-                                <span className="ml-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                                  (+S/ {s.priceDelta.toFixed(2)})
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {item.extras && item.extras.length > 0 && (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {item.extras.map((e, idx) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-bold border bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300"
-                            >
-                              ✨ {e.name}
-                              {e.quantity > 1 && <span>x{e.quantity}</span>}
-                              {e.price > 0 && <span className="opacity-75">(+S/ {(e.price * e.quantity).toFixed(2)})</span>}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                      <OrderItemBreakdown
+                        subOptions={item.subOptions}
+                        extras={item.extras}
+                        variant="compact"
+                        className="mt-1"
+                      />
                       {item.notes && (
                         <div className="mt-1 text-[11px] italic text-zinc-500 dark:text-neutral-400 break-words">📝 {item.notes}</div>
                       )}

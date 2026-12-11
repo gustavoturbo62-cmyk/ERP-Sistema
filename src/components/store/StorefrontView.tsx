@@ -18,6 +18,7 @@ import {
   resolveSizePrice,
 } from '../../utils/productPricing';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useBenefits } from '../../context/BenefitsContext';
 import {
@@ -1261,8 +1262,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               groupName: g.name,
               choiceId: c.id,
               choiceName: incQty > 1 ? `${c.name} (x${incQty})` : c.name,
+              baseChoiceName: c.name,
               priceDelta: 0,
               quantity: incQty,
+              isIncluded: true,
+              includedQuantity: incQty,
+              ...(g.required ? { isRequiredGroup: true } : {}),
             };
           })
       );
@@ -1273,6 +1278,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
         name: e.name,
         price: 0,
         quantity: 1,
+        isIncluded: true,
+        includedQuantity: 1,
       }));
     const quickItem: OrderItem = {
       itemId: `upsell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2980,55 +2987,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                             </div>
                           )}
 
-                          {/* Sub-opciones y personalizaciones completas */}
-                          {item.subOptions && item.subOptions.length > 0 && (
-                            <div className="mt-1.5 space-y-1">
-                              {item.subOptions.map((s, idx) => (
-                                <div
-                                  key={idx}
-                                  className={`text-[11px] leading-tight flex items-start gap-1 flex-wrap ${
-                                    isLightTheme ? 'text-zinc-600' : 'text-neutral-300'
-                                  }`}
-                                >
-                                  <span className="font-semibold text-zinc-500 dark:text-neutral-400 shrink-0">
-                                    • {s.groupName}:
-                                  </span>
-                                  <span className="font-medium text-zinc-900 dark:text-neutral-100 break-words">
-                                    {s.choiceName}
-                                  </span>
-                                  {s.priceDelta > 0 && (
-                                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                                      (+S/ {s.priceDelta.toFixed(2)})
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Extras y adicionales */}
-                          {item.extras && item.extras.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {item.extras.map((e, idx) => (
-                                <span
-                                  key={idx}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
-                                    isLightTheme
-                                      ? 'bg-amber-50 border-amber-200 text-amber-900'
-                                      : 'bg-amber-950/40 border-amber-800 text-amber-300'
-                                  }`}
-                                >
-                                  <span>✨ {e.name}</span>
-                                  {e.quantity > 1 && <span className="opacity-90">x{e.quantity}</span>}
-                                  {e.price > 0 && (
-                                    <span className="opacity-75">
-                                      (+S/ {(e.price * e.quantity).toFixed(2)})
-                                    </span>
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          )}
+                          {/* Sub-opciones, incluidos y adicionales compactos */}
+                          <OrderItemBreakdown
+                            subOptions={item.subOptions}
+                            extras={item.extras}
+                            variant={isLightTheme ? 'compact' : 'dark'}
+                            className="mt-1.5"
+                          />
 
                           {/* Notas o indicaciones especiales */}
                           {item.notes && (

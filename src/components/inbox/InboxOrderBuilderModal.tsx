@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   X,
   ShoppingBag,
@@ -531,24 +532,12 @@ export const InboxOrderBuilderModal: React.FC<InboxOrderBuilderModalProps> = ({
                               </div>
                             )}
 
-                            {item.subOptions && item.subOptions.length > 0 && (
-                              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-                                {item.subOptions
-                                  .map(
-                                    (s) =>
-                                      `${s.groupName}: ${s.choiceName}${
-                                        s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''
-                                      }`
-                                  )
-                                  .join(' · ')}
-                              </div>
-                            )}
-
-                            {item.extras && item.extras.length > 0 && (
-                              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                                + {item.extras.map((ex) => `${ex.quantity}x ${ex.name}`).join(', ')}
-                              </div>
-                            )}
+                            <OrderItemBreakdown
+                              subOptions={item.subOptions}
+                              extras={item.extras}
+                              variant="compact"
+                              className="mt-0.5"
+                            />
 
                             {item.notes && (
                               <div className="text-[11px] italic text-amber-600 dark:text-amber-400">

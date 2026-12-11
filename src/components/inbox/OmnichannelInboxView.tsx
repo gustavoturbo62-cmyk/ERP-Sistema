@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { showBrowserNotification } from '../../utils/pwaManager';
 import { forcePersistKeyToServer } from '../../utils/diskPersistence';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   ArrowLeft,
   Eye,
@@ -6040,22 +6041,12 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                           • 1/2 {it.halfAndHalf.firstHalfName} + 1/2 {it.halfAndHalf.secondHalfName}
                         </div>
                       )}
-                      {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                        <div className="space-y-0.5">
-                          {it.subOptions.map((s, sIdx) => (
-                            <div key={sIdx} className="text-[11px] text-zinc-500">
-                              • <span className="font-medium">{String(s.groupName || 'Opción').replace(/:+$/, '')}:</span>{' '}
-                              {s.choiceName}
-                              {s.quantity && s.quantity > 1 ? ` x${s.quantity}` : ''}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {Array.isArray(it.extras) && it.extras.length > 0 && (
-                        <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                          + Extras: {it.extras.map((e) => `${e.name}${e.quantity > 1 ? ` x${e.quantity}` : ''}`).join(', ')}
-                        </div>
-                      )}
+                      <OrderItemBreakdown
+                        subOptions={it.subOptions}
+                        extras={it.extras}
+                        variant="compact"
+                        className="mt-1"
+                      />
                       {it.notes && (
                         <div className="text-[11px] italic text-zinc-500">
                           Nota: {it.notes}
