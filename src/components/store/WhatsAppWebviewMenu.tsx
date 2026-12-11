@@ -156,6 +156,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   });
 
   const appliedInitialBranchRef = useRef<string | null>(null);
+  const hasManualBranchSelectionRef = useRef(false);
 
   useEffect(() => {
     if (
@@ -330,6 +331,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       if (!silent) setGeoError('Tu navegador no soporta geolocalización GPS.');
       return;
     }
+    if (!silent) {
+      hasManualBranchSelectionRef.current = false;
+    }
     setIsLocating(true);
     setGeoError(null);
     navigator.geolocation.getCurrentPosition(
@@ -338,15 +342,6 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         const lng = Number(pos.coords.longitude.toFixed(6));
         setUserCoords({ lat, lng });
         setIsLocating(false);
-
-        // Evaluar automáticamente si otra sucursal cubre esta zona para delivery
-        const best = findBestBranchForPoint([lng, lat], availableTenants);
-        if (best.anyCovered && best.matchedTenant && best.matchedTenant.id !== selectedTenantId) {
-          const currentEval = best.evaluations.get(selectedTenantId);
-          if (!currentEval?.covered) {
-            setSelectedTenantId(best.matchedTenant.id);
-          }
-        }
 
         // Reverse geocoding suave para sugerir dirección si el campo está vacío
         try {
@@ -841,6 +836,28 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     () => branchesByDistance.find((b) => b.tenant.id === selectedTenantId) || null,
     [branchesByDistance, selectedTenantId]
   );
+
+  // Seleccionar automáticamente el local más cercano (o el de mejor cobertura en delivery) al detectar GPS
+  useEffect(() => {
+    if (!userCoords || hasManualBranchSelectionRef.current || branchesByDistance.length === 0) {
+      return;
+    }
+
+    let targetTenantId: string | null = null;
+    if (deliveryType === 'delivery') {
+      const best = findBestBranchForPoint([userCoords.lng, userCoords.lat], availableTenants);
+      targetTenantId =
+        best.anyCovered && best.matchedTenant
+          ? best.matchedTenant.id
+          : (branchesByDistance[0]?.tenant.id ?? null);
+    } else {
+      targetTenantId = branchesByDistance[0]?.tenant.id ?? null;
+    }
+
+    if (targetTenantId && targetTenantId !== selectedTenantId) {
+      setSelectedTenantId(targetTenantId);
+    }
+  }, [userCoords, branchesByDistance, deliveryType, availableTenants, selectedTenantId]);
 
   const deliveryComputation = useMemo(() => {
     const comp = calculateDynamicDeliveryFee({
@@ -2322,7 +2339,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             <button
                               key={tenant.id}
                               type="button"
-                              onClick={() => setSelectedTenantId(tenant.id)}
+                              onClick={() => {
+                                hasManualBranchSelectionRef.current = true;
+                                setSelectedTenantId(tenant.id);
+                              }}
                               className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
                                 isSelected
                                   ? 'border-emerald-500 bg-emerald-500/8'

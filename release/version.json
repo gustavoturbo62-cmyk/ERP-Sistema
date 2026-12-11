@@ -1,8 +1,8 @@
 {
-  "buildId": "20261210232045",
-  "builtAt": "2026-12-10T23:20:45.911Z",
-  "commitSha": "69f7aa62",
-  "message": "feat(carta): usar Logo Cabecera Tienda Virtual en cabecera superior de /carta (release 20261210195011)",
+  "buildId": "20261211042219",
+  "builtAt": "2026-12-11T04:22:19.754Z",
+  "commitSha": "b8928ccf",
+  "message": "fix(inbox): corregir 404 octuvia-media, ventana 24h, contadores y layout de bandeja (release 20261210232045)",
   "totalFiles": 156,
-  "manifestSha256": "74764e8fc7c5daadfb992fe883c3d6d4683e74bea8f7f12eb9adaed6a6422116"
+  "manifestSha256": "095d26cdbb8960d9060770d1f27f6adb38329389079757332a502c573870969c"
 }
