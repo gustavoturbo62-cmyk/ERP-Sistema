@@ -228,12 +228,12 @@ export const DriverModeView: React.FC = () => {
     return () => window.removeEventListener(DRIVER_FLEET_EVENT, onFleet);
   }, []);
 
-  // All dispatchable orders (Delivery + Para Llevar) for branch scope
+  // All delivery orders for branch scope (recibido, en_cocina, en_horno, listo, en_ruta, entregado)
   const dispatchOrders = useMemo(
     () =>
       orders.filter((o) => {
         if (o.status === 'cancelado') return false;
-        if (!isOrderDelivery(o) && !isOrderTakeaway(o)) return false;
+        if (!isOrderDelivery(o)) return false;
         if (branchScope === 'consolidated') return true;
         return o.tenantId === activeTenant.id;
       }),
@@ -295,7 +295,16 @@ export const DriverModeView: React.FC = () => {
     [dispatchOrders]
   );
 
-  const activeAllOrders = useMemo(() => [...readyOrders, ...kitchenOrders], [readyOrders, kitchenOrders]);
+  const assignedInRouteOrders = useMemo(
+    () =>
+      dispatchOrders.filter((o) => o.status === 'en_ruta' && Boolean(o.assignedDriverId)),
+    [dispatchOrders]
+  );
+
+  const activeAllOrders = useMemo(
+    () => [...readyOrders, ...kitchenOrders, ...assignedInRouteOrders],
+    [readyOrders, kitchenOrders, assignedInRouteOrders]
+  );
 
   const myDeliveredToday = useMemo(
     () =>
@@ -843,6 +852,17 @@ export const DriverModeView: React.FC = () => {
   };
 
   const handleTakeOrder = (order: Order) => {
+    const canPick =
+      order.status === 'listo' || (order.status === 'en_ruta' && !order.assignedDriverId);
+    if (!canPick) {
+      dispatchToast(
+        'Pedido en preparación',
+        `El pedido ${formatOrderCode(order.orderNumber)} se habilitará para recoger cuando pase a Listo.`,
+        'info'
+      );
+      return;
+    }
+
     const startPickup = () => {
       setPhotoModalState({
         isOpen: true,
@@ -1086,7 +1106,7 @@ export const DriverModeView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setHomeTab('listos');
+                setHomeTab('activos');
                 setShowPickupBoard(true);
               }}
               className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 dark:bg-zinc-900/95 text-zinc-950 dark:text-white border border-zinc-200/80 dark:border-zinc-700 shadow-lg text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.96] transition-transform cursor-pointer"
@@ -1789,11 +1809,11 @@ export const DriverModeView: React.FC = () => {
         </div>
       )}
 
-      {/* Cuerpo principal: Filtros + Cards de Delivery / Para Llevar en tiempo real */}
+      {/* Cuerpo principal: Filtros + Cards de Delivery en tiempo real */}
       <div className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] space-y-3 max-w-2xl w-full mx-auto">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-black tracking-[-0.01em] text-zinc-900 dark:text-white">
-            Pedidos en tiempo real
+            Pedidos de delivery
           </h2>
           <button
             type="button"
@@ -1992,15 +2012,49 @@ export const DriverModeView: React.FC = () => {
                     </span>
                   </div>
 
-                  {isReadyToPick && (
-                    <button
-                      type="button"
-                      onClick={() => handleTakeOrder(order)}
-                      className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
-                    >
-                      <PackageCheck className="w-4 h-4 shrink-0" />
-                      <span>Recoger Pedido</span>
-                    </button>
+                  {order.status !== 'entregado' && (
+                    isReadyToPick ? (
+                      <button
+                        type="button"
+                        onClick={() => handleTakeOrder(order)}
+                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
+                      >
+                        <PackageCheck className="w-4 h-4 shrink-0" />
+                        <span>Recoger Pedido</span>
+                      </button>
+                    ) : order.status === 'en_ruta' && order.assignedDriverId === currentUser.id ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedActiveOrderId(order.id);
+                          setShowPickupBoard(false);
+                        }}
+                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
+                      >
+                        <Bike className="w-4 h-4 shrink-0" />
+                        <span>En tu ruta · Ver mapa</span>
+                      </button>
+                    ) : order.status === 'en_ruta' && order.assignedDriverId ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Bike className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          En ruta · {order.assignedDriverName || 'Otro motorizado'}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span>Recoger Pedido · Esperando listo</span>
+                      </button>
+                    )
                   )}
 
                   {order.status === 'entregado' && order.deliveryProofPhoto && (

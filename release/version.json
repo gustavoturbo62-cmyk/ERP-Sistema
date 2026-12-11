@@ -1,8 +1,8 @@
 {
-  "buildId": "20261211233417",
-  "builtAt": "2026-12-11T23:34:17.758Z",
-  "commitSha": "50348136",
-  "message": "feat(orders): resumen compacto de promos con incluidos y adicionales separados en todos los canales (release 20261211163726)",
+  "buildId": "20261211234302",
+  "builtAt": "2026-12-11T23:43:02.365Z",
+  "commitSha": "691c429f",
+  "message": "feat(whatsapp): modo solo boton /carta costo , rechazo de audios/textos largos y pausa inteligente del bot (release 20261211233417)",
   "totalFiles": 158,
-  "manifestSha256": "3102fc34ed5969750d1da9f2a811589b8413ba33daf85f78351c345450d7d5ef"
+  "manifestSha256": "64fb7d36543e06fef1e11a40352cb5475f601b7022637b128de372c846e46507"
 }
