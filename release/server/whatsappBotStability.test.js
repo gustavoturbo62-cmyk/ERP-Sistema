@@ -8,6 +8,9 @@ const {
   matchesKeywordWholeWord,
   isComplexNaturalInquiry,
   resolveSmartFlowNode,
+  detectOrderIntentZeroCost,
+  buildSmartPauseUntil,
+  shouldAutoReactivateBot,
   InboundDeduplicator,
   ConversationTurnCoordinator,
 } = require('./whatsappBotStability');
@@ -231,4 +234,74 @@ test('resolveSmartFlowNode no secuestra consultas largas que empiezan con Hola (
     aiEnabled: true,
   });
   assert.equal(repeatHola.useAiAgent, true);
+});
+
+test('detectOrderIntentZeroCost intercepta intención de pedido, catálogo, audio y texto largo sin IA', () => {
+  const catalog = [
+    { name: 'Pizza Khalessi Especial', category: 'Pizzas Artesanales' },
+    { name: 'Calzone Napolitano', category: 'Entradas' },
+  ];
+
+  // Frases de compra comunes
+  for (const phrase of ['quiero pedir', 'una pepperoni', 'precio por favor', 'tienen delivery?', 'pasame la carta']) {
+    const res = detectOrderIntentZeroCost({ userText: phrase, catalog });
+    assert.equal(res.matched, true, `Debe interceptar "${phrase}"`);
+    assert.equal(res.reason, 'order_keyword');
+  }
+
+  // Coincidencia directa con producto del catálogo ERP
+  const prodMatch = detectOrderIntentZeroCost({ userText: 'tienen calzone napolitano hoy?', catalog });
+  assert.equal(prodMatch.matched, true);
+  assert.equal(prodMatch.reason, 'catalog_product_match');
+
+  // Nota de voz -> rechazo amable directo a /carta
+  const audioRes = detectOrderIntentZeroCost({ userText: '', mediaType: 'audio', catalog });
+  assert.equal(audioRes.matched, true);
+  assert.equal(audioRes.reason, 'audio_order_reject');
+
+  // Texto largo dictando pedido -> rechazo amable directo a /carta
+  const longOrder =
+    'Hola buenas noches, quisiera una familiar mitad hawaiana mitad pepperoni sin cebolla, un pan al ajo y una inca kola de 1.5L para Av. Larco 450, pago con Yape';
+  const longRes = detectOrderIntentZeroCost({ userText: longOrder, catalog });
+  assert.equal(longRes.matched, true);
+  assert.equal(longRes.reason, 'long_text_order_reject');
+
+  // Consultas de soporte/seguimiento/facturación NO deben ser secuestradas por /carta
+  for (const supportMsg of [
+    'donde esta mi pedido',
+    'necesito factura con mi ruc 20123456789',
+    'tengo un reclamo, llego fria',
+    'quiero hablar con un asesor humano',
+  ]) {
+    const res = detectOrderIntentZeroCost({ userText: supportMsg, catalog });
+    assert.equal(res.matched, false, `No debe secuestrar soporte: "${supportMsg}"`);
+  }
+});
+
+test('buildSmartPauseUntil y shouldAutoReactivateBot gestionan pausa configurable y cierre de chat', () => {
+  const baseNow = Date.UTC(2026, 11, 11, 20, 0, 0);
+  const until30 = buildSmartPauseUntil(30, baseNow);
+  assert.equal(Date.parse(until30), baseNow + 30 * 60_000);
+  assert.equal(buildSmartPauseUntil(0, baseNow), undefined);
+
+  // Dentro de la ventana de pausa -> sigue en modo humano
+  const activeHumanConv = { controlMode: 'human', pausedUntil: until30, isArchived: false };
+  assert.equal(shouldAutoReactivateBot(activeHumanConv, { nowMs: baseNow + 15 * 60_000 }).shouldReactivate, false);
+
+  // Expirada la pausa -> reactiva bot automáticamente
+  const expiredCheck = shouldAutoReactivateBot(activeHumanConv, { nowMs: baseNow + 31 * 60_000 });
+  assert.equal(expiredCheck.shouldReactivate, true);
+  assert.equal(expiredCheck.reason, 'pause_expired');
+
+  // Chat archivado/cerrado -> reactiva bot automáticamente si reactivateOnClose es true
+  const archivedConv = { controlMode: 'human', pausedUntil: until30, isArchived: true };
+  const closedCheck = shouldAutoReactivateBot(archivedConv, { nowMs: baseNow + 5 * 60_000, reactivateOnClose: true });
+  assert.equal(closedCheck.shouldReactivate, true);
+  assert.equal(closedCheck.reason, 'chat_closed');
+
+  // Si reactivateOnClose es false, respeta la pausa
+  assert.equal(
+    shouldAutoReactivateBot(archivedConv, { nowMs: baseNow + 5 * 60_000, reactivateOnClose: false }).shouldReactivate,
+    false
+  );
 });

@@ -1004,16 +1004,50 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     );
   };
 
+  const computeSmartPauseUntil = () => {
+    const mins = Number(config.humanHandoffMinutes ?? opsConfig.autoReactivateBotMinutes ?? 30);
+    if (!Number.isFinite(mins) || mins <= 0) return undefined;
+    return new Date(Date.now() + Math.max(1, Math.min(1440, Math.round(mins))) * 60_000).toISOString();
+  };
+
   const handleToggleArchive = (convId: string) => {
     const target = conversations.find((c) => c.id === convId);
     const nextArchived = !target?.isArchived;
+    const autoReactivateOnClose = config.humanAutoReactivateOnClose !== false;
     updateConversations((prev) =>
-      prev.map((c) => (c.id === convId ? { ...c, isArchived: nextArchived } : c))
+      prev.map((c) => {
+        if (c.id !== convId) return c;
+        const shouldReactivate = nextArchived && autoReactivateOnClose && c.controlMode === 'human';
+        return {
+          ...c,
+          isArchived: nextArchived,
+          ...(shouldReactivate ? { controlMode: 'bot' as const, pausedUntil: undefined } : {}),
+          ...(shouldReactivate
+            ? {
+                auditTrail: [
+                  ...(c.auditTrail || []),
+                  {
+                    id: `aud_${Date.now()}`,
+                    timestamp: new Date().toISOString(),
+                    actor: currentUser.name,
+                    action: 'Reactivó bot automáticamente al archivar/cerrar chat',
+                  },
+                ].slice(-25),
+              }
+            : {}),
+        };
+      })
     );
     if (selectedConvId === convId && nextArchived) handleCloseChat();
     dispatchToast(
       nextArchived ? 'Chat archivado' : 'Chat restaurado',
-      target ? `${target.customerName} fue ${nextArchived ? 'archivado' : 'movido a Activos'}.` : '',
+      target
+        ? `${target.customerName} fue ${nextArchived ? 'archivado' : 'movido a Activos'}${
+            nextArchived && autoReactivateOnClose && target.controlMode === 'human'
+              ? ' (bot reactivado automáticamente)'
+              : ''
+          }.`
+        : '',
       'info'
     );
   };
@@ -1189,6 +1223,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
         return {
           ...c,
           controlMode: 'human',
+          pausedUntil: computeSmartPauseUntil(),
           lastMessageAt: nowIso,
           messages: [
             ...c.messages,
@@ -1663,7 +1698,13 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     updateConversations((prev) =>
       prev.map((c) =>
         c.id === conv.id
-          ? { ...c, lastMessageAt: now, messages: [...c.messages, msg] }
+          ? {
+              ...c,
+              controlMode: 'human',
+              pausedUntil: computeSmartPauseUntil(),
+              lastMessageAt: now,
+              messages: [...c.messages, msg],
+            }
           : c
       )
     );
@@ -2087,7 +2128,12 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
       updateConversations((prev) =>
         prev.map((c) =>
           c.id === activeConversation.id
-            ? { ...c, lastMessageAt: msg.timestamp, messages: [...c.messages, msg] }
+            ? {
+                ...c,
+                pausedUntil: computeSmartPauseUntil(),
+                lastMessageAt: msg.timestamp,
+                messages: [...c.messages, msg],
+              }
             : c
         )
       );
@@ -2416,7 +2462,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
           activeViewerName: nextMode === 'human' ? currentUser.name : undefined,
           pausedUntil:
             nextMode === 'human'
-              ? new Date(Date.now() + (opsConfig.autoReactivateBotMinutes || 30) * 60_000).toISOString()
+              ? computeSmartPauseUntil()
               : undefined,
           auditTrail: [
             ...(c.auditTrail || []),

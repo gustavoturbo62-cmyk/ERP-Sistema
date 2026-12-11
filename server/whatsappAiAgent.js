@@ -2521,7 +2521,44 @@ async function runAiAgentTurn({
     };
   }
 
-  const systemInstruction = buildSystemInstruction({ state, aiConfig, conv, nodeInstruction });
+  const isCartaOnly = state?.config?.orderMode === 'carta_only';
+  const baseCartaOrigin = String(state?.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+    .trim()
+    .replace(/\/+$/, '');
+  let cartaOnlyUrl = `${baseCartaOrigin}/carta`;
+  try {
+    const cu = new URL(baseCartaOrigin.startsWith('http') ? baseCartaOrigin : `https://${baseCartaOrigin}`);
+    if (!cu.pathname || cu.pathname === '/') cu.pathname = '/carta';
+    cu.searchParams.set('wa', '1');
+    const effPhone = conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
+    if (effPhone) {
+      cu.searchParams.set('phone', String(effPhone));
+      cu.searchParams.set('wa_phone', String(effPhone));
+    }
+    if (conv?.customerPhone) {
+      cu.searchParams.set('chat', String(conv.customerPhone));
+      cu.searchParams.set('wa_chat_id', String(conv.customerPhone));
+    }
+    if (conv?.branchId) cu.searchParams.set('branch', String(conv.branchId));
+    cartaOnlyUrl = cu.toString();
+  } catch {
+    // fallback default
+  }
+  const cartaOnlyBtnLabel = String(state?.config?.cartaOnlyButtonLabel || '🍕 Ver Carta y Pedir')
+    .trim()
+    .slice(0, 20);
+  const baseSystemInstruction = buildSystemInstruction({ state, aiConfig, conv, nodeInstruction });
+  const systemInstruction = isCartaOnly
+    ? `${baseSystemInstruction}\n\n[MODO CERO CHARLA / SOLO BOTÓN /carta ACTIVO — PRIORIDAD MÁXIMA]:\n- PROHIBIDO tomar pedidos, armar carritos o cotizar listas de productos en lenguaje natural.\n- Si el cliente muestra cualquier intención de pedir, comprar, ver precios, ver carta o preguntar por delivery/recojo, responde en 1 sola frase muy breve y llama obligatoriamente a enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="${cartaOnlyBtnLabel}" y cta_url="${cartaOnlyUrl}".\n- Solo puedes responder dudas puntuales que NO sean de pedido (ej. estado de un pedido ya hecho, horarios, dirección, comprobantes SUNAT o derivar un reclamo).`
+    : baseSystemInstruction;
+  const effectiveTools = isCartaOnly
+    ? TOOL_DECLARATIONS.filter(
+        (t) =>
+          t.name !== 'gestionar_carrito' &&
+          t.name !== 'actualizar_comanda_virtual' &&
+          t.name !== 'crear_pedido_erp'
+      )
+    : TOOL_DECLARATIONS;
   const maxTurns = Math.max(4, Math.min(20, Number(aiConfig.maxHistoryTurns || 12)));
   const history = Array.isArray(conv.messages) ? conv.messages.slice(-maxTurns) : [];
 
@@ -2642,6 +2679,7 @@ async function runAiAgentTurn({
       systemInstruction,
       contents,
       temperature: effectiveTemperature,
+      tools: effectiveTools,
     });
 
     const candidate = data?.candidates?.[0];

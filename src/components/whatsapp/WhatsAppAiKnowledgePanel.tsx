@@ -1000,6 +1000,47 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
               </div>
             </div>
 
+            {/* Interruptor rápido Modo Cero Charla / Solo Botón /carta */}
+            <div
+              className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                config.orderMode === 'carta_only'
+                  ? 'border-amber-500/40 bg-amber-500/10'
+                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                    Modo &quot;Cero Charla / Solo Botón /carta&quot;
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    {config.orderMode === 'carta_only' ? 'ACTIVO · Costo $0 en pedidos' : 'Desactivado'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                  {config.orderMode === 'carta_only'
+                    ? 'Los pedidos, precios, audios y textos largos se interceptan sin usar Gemini y envían siempre el botón nativo a /carta.'
+                    : 'Actívalo para que el bot no tome pedidos por texto y derive toda intención de compra al botón /carta.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateConfig((prev) => ({
+                    ...prev,
+                    orderMode: prev.orderMode === 'carta_only' ? 'conversational' : 'carta_only',
+                  }))
+                }
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                  config.orderMode === 'carta_only'
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                    : 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90'
+                }`}
+              >
+                {config.orderMode === 'carta_only' ? 'Desactivar Solo /carta' : 'Activar Solo /carta'}
+              </button>
+            </div>
+
             {/* Permisos / Herramientas ERP */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
               {[

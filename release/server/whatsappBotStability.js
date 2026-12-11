@@ -731,6 +731,147 @@ function resolveSmartFlowNode({
   };
 }
 
+const NON_ORDER_SUPPORT_PATTERNS = [
+  /\b(donde esta mi pedido|estado de mi pedido|como va mi pedido|ya salio mi pedido|cuanto falta|mi pedido no llega|demora|retraso|tardando)\b/i,
+  /\b(reclamo|queja|mal estado|llego fria|llego frio|equivocado|faltaron|falto|me cobraron|devolucion|reembolso)\b/i,
+  /\b(boleta|factura|comprobante|ruc|dni|sunat)\b/i,
+  /\b(cancelar pedido|anular pedido|hablar con asesor|asesor humano|un humano|operador)\b/i,
+];
+
+const ZERO_COST_ORDER_INTENT_PATTERNS = [
+  /\b(quiero pedir|quisiera pedir|deseo pedir|necesito pedir|voy a pedir|puedo pedir|hacer un pedido|hacer pedido|tomar pedido|pasar pedido|pedir ahora|pedir pizza|pedir delivery)\b/i,
+  /\b(pedir|ordenar|comprar|encargar)\b/i,
+  /\b(la carta|tu carta|su carta|ver carta|pasame la carta|enviame la carta|mandame la carta|carta|el menu|tu menu|ver menu|menu|catalogo|lista de precios|precios|precio|cuanto cuesta|cuanto sale|cuanto esta|que tienen|que venden|que pizzas|sabores|combos|promos|promociones|ofertas)\b/i,
+  /\b(delivery|envio|reparto|a domicilio|para llevar|recojo|recoger en tienda)\b/i,
+  /\b(una|un|dos|tres|cuatro|cinco|seis|\d+)\s+(pizza|pizzas|familiar|familiares|grande|grandes|mediana|medianas|personal|personales|combo|combos|gaseosa|gaseosas|bebida|bebidas|pan|lasana|pasta|alitas|tequenos|empanada|calzone|hawaiana|pepperoni|americana|suprema|carnivora|margarita|vegetariana|cuatro quesos|4 quesos|mitad)\b/i,
+  /\b(pepperoni|hawaiana|americana|suprema|carnivora|cuatro quesos|4 quesos|pan al ajo|mitad y mitad)\b/i,
+];
+
+const LONG_ORDER_DICTATION_HINTS = [
+  /\b(pizza|pizzas|familiar|grande|mediana|personal|combo|gaseosa|inca kola|coca cola|agua|pan al ajo|extra|sin cebolla|sin pina|mitad|salsa|borde|delivery|direccion|av\.?|jr\.?|calle|mz\.?|lt\.?|urb\.?|yape|plin|efectivo|vuelto|para llevar|recojo)\b/i,
+];
+
+/**
+ * Enrutador determinista de costo $0 para el modo "Cero Charla / Solo Botón /carta".
+ * Intercepta audios, textos largos dictando pedidos, palabras clave de compra y nombres
+ * reales del catálogo ANTES de invocar a Gemini.
+ */
+function detectOrderIntentZeroCost({
+  userText = '',
+  mediaType = null,
+  isSticker = false,
+  catalog = [],
+  rejectAudioOrLongText = true,
+  longTextThreshold = 80,
+} = {}) {
+  // 1. Nota de voz / audio -> rechazo amable directo a /carta (evita transcripción y errores)
+  if (rejectAudioOrLongText !== false && mediaType === 'audio' && !isSticker) {
+    return { matched: true, reason: 'audio_order_reject', matchedTerm: 'audio' };
+  }
+
+  const raw = String(userText || '').trim();
+  if (!raw) {
+    return { matched: false, reason: null };
+  }
+
+  const normalized = normalizeKeywordText(raw);
+  if (!normalized) {
+    return { matched: false, reason: null };
+  }
+
+  const threshold = Math.max(40, Math.min(400, Number(longTextThreshold) || 80));
+  const isLongText = raw.length >= threshold || (raw.includes('\n') && raw.length >= 45);
+
+  // 2. Respetar consultas explícitas de soporte/seguimiento/facturación si NO están pidiendo algo nuevo
+  const isSupportOnly = NON_ORDER_SUPPORT_PATTERNS.some((re) => re.test(normalized));
+  const hasExplicitNewOrder =
+    /\b(quiero pedir|quisiera pedir|deseo pedir|hacer un pedido|hacer pedido|ver carta|la carta|el menu|precios|precio|cuanto cuesta|cuanto sale)\b/i.test(
+      normalized
+    ) ||
+    /\b(una|un|dos|tres|cuatro|\d+)\s+(pizza|pizzas|familiar|grande|mediana|personal|combo|gaseosa|bebida|pepperoni|hawaiana|americana|suprema)\b/i.test(
+      normalized
+    );
+
+  if (isSupportOnly && !hasExplicitNewOrder) {
+    return { matched: false, reason: null };
+  }
+
+  // 3. Coincidencia directa por palabras clave / patrones de compra
+  for (const re of ZERO_COST_ORDER_INTENT_PATTERNS) {
+    const m = normalized.match(re);
+    if (m) {
+      if (rejectAudioOrLongText !== false && isLongText) {
+        return { matched: true, reason: 'long_text_order_reject', matchedTerm: m[0] };
+      }
+      return { matched: true, reason: 'order_keyword', matchedTerm: m[0] };
+    }
+  }
+
+  // 4. Coincidencia con nombres reales de productos o categorías del catálogo ERP
+  if (Array.isArray(catalog) && catalog.length > 0) {
+    for (const item of catalog) {
+      if (!item) continue;
+      const candidates = [item.name, item.category].filter(Boolean);
+      for (const cand of candidates) {
+        const cleanCand = normalizeKeywordText(cand);
+        if (cleanCand.length < 4) continue;
+        if (matchesKeywordWholeWord(raw, cleanCand)) {
+          if (rejectAudioOrLongText !== false && isLongText) {
+            return { matched: true, reason: 'long_text_order_reject', matchedTerm: String(cand) };
+          }
+          return { matched: true, reason: 'catalog_product_match', matchedTerm: String(cand) };
+        }
+      }
+    }
+  }
+
+  // 5. Texto largo que dicta un pedido (múltiples líneas, comas o pistas de comida/dirección)
+  if (rejectAudioOrLongText !== false && isLongText) {
+    const hasDictationHint = LONG_ORDER_DICTATION_HINTS.some((re) => re.test(normalized));
+    const hasMultiLineOrList = raw.split('\n').filter((l) => l.trim()).length >= 2 || (raw.match(/,/g) || []).length >= 2;
+    if (hasDictationHint || hasMultiLineOrList) {
+      return { matched: true, reason: 'long_text_order_reject', matchedTerm: 'long_text' };
+    }
+  }
+
+  return { matched: false, reason: null };
+}
+
+/**
+ * Calcula el timestamp ISO de expiración de pausa humana según los minutos configurados.
+ * Si minutes <= 0, devuelve undefined (pausa manual sin reactivación automática por tiempo).
+ */
+function buildSmartPauseUntil(minutes, nowMs = Date.now()) {
+  const mins = Number(minutes);
+  if (!Number.isFinite(mins) || mins <= 0) return undefined;
+  const clamped = Math.max(1, Math.min(1440, Math.round(mins)));
+  return new Date(nowMs + clamped * 60_000).toISOString();
+}
+
+/**
+ * Evalúa si una conversación en modo humano debe reactivar automáticamente el bot
+ * por expiración de inactividad (`pausedUntil`) o por haber sido archivada/cerrada.
+ */
+function shouldAutoReactivateBot(conv, options = {}) {
+  if (!conv || conv.controlMode !== 'human') {
+    return { shouldReactivate: false, reason: null };
+  }
+  const { nowMs = Date.now(), reactivateOnClose = true } = options;
+
+  if (reactivateOnClose !== false && (conv.isArchived === true || conv.isResolved === true)) {
+    return { shouldReactivate: true, reason: 'chat_closed' };
+  }
+
+  if (conv.pausedUntil) {
+    const untilMs = Date.parse(conv.pausedUntil);
+    if (Number.isFinite(untilMs) && nowMs >= untilMs) {
+      return { shouldReactivate: true, reason: 'pause_expired' };
+    }
+  }
+
+  return { shouldReactivate: false, reason: null };
+}
+
 module.exports = {
   NO_REPLY_TOKEN_REGEX,
   normalizeForComparison,
@@ -739,6 +880,9 @@ module.exports = {
   isBareGreetingOrMenuCommand,
   isComplexNaturalInquiry,
   resolveSmartFlowNode,
+  detectOrderIntentZeroCost,
+  buildSmartPauseUntil,
+  shouldAutoReactivateBot,
   computeReplySimilarity,
   isParaphrasedDuplicateReply,
   isModelNoReply,

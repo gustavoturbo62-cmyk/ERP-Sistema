@@ -1,8 +1,8 @@
 {
-  "buildId": "20261211163726",
-  "builtAt": "2026-12-11T16:37:26.666Z",
-  "commitSha": "258768b5",
-  "message": "fix(carta): seleccionar automaticamente el local mas cercano por GPS (release 20261211042219)",
+  "buildId": "20261211233417",
+  "builtAt": "2026-12-11T23:34:17.758Z",
+  "commitSha": "50348136",
+  "message": "feat(orders): resumen compacto de promos con incluidos y adicionales separados en todos los canales (release 20261211163726)",
   "totalFiles": 158,
-  "manifestSha256": "e001a083f5769f20cba01874c0d89a4cd7459ab78124f3d2b101bcaa734589a6"
+  "manifestSha256": "3102fc34ed5969750d1da9f2a811589b8413ba33daf85f78351c345450d7d5ef"
 }

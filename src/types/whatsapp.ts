@@ -2,6 +2,7 @@ import { OrderStatus } from './catalog';
 
 export type WhatsAppNumberMode = 'centralized' | 'per_branch';
 export type WhatsAppSalesMode = 'in_chat_order' | 'storefront_link';
+export type WhatsAppOrderMode = 'conversational' | 'carta_only';
 
 export type WhatsAppInteractionType =
   | 'text'
@@ -490,9 +491,21 @@ export interface WhatsAppOtpConfig {
 export interface WhatsAppModuleConfig {
   numberMode: WhatsAppNumberMode;
   salesMode: WhatsAppSalesMode;
+  /** Modo "Cero Charla / Solo Botón /carta": intercepta intención de pedido sin IA y envía siempre el botón /carta */
+  orderMode?: WhatsAppOrderMode;
+  /** Mensaje breve fijo enviado junto al botón /carta cuando orderMode === 'carta_only' */
+  cartaOnlyMessage?: string;
+  /** Etiqueta del botón nativo cta_url hacia /carta (máx. 20 caracteres en Meta API) */
+  cartaOnlyButtonLabel?: string;
+  /** Si es true (por defecto en carta_only), responde con rechazo amable + botón /carta ante audios o textos largos dictando pedido */
+  cartaOnlyRejectAudioOrLongText?: boolean;
+  /** Umbral de caracteres para considerar un texto largo de pedido (por defecto 80) */
+  cartaOnlyLongTextThreshold?: number;
   autoReplyEnabled: boolean;
   autoReplySchedule?: WhatsAppAutoReplySchedule;
   humanHandoffMinutes: number;
+  /** Si es true (por defecto), reactiva automáticamente el bot al archivar o cerrar el chat */
+  humanAutoReactivateOnClose?: boolean;
   storefrontBaseUrl: string;
   realtimeServerUrl: string;
   centralizedCredentials: WhatsAppMetaCredentials;

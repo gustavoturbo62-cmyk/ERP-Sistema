@@ -1258,6 +1258,101 @@ export const ApiConnectionsTab: React.FC = () => {
           </button>
         </div>
 
+        {/* Modo "Cero Charla / Solo Botón /carta" (Enrutador de intención costo $0) */}
+        <div
+          className={`p-4 rounded-xl border-2 transition-all space-y-3 ${
+            config.orderMode === 'carta_only'
+              ? 'border-amber-500 bg-amber-500/5 dark:bg-amber-500/10'
+              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-sm text-zinc-900 dark:text-white">
+                  Modo &quot;Cero Charla / Solo Botón /carta&quot; para Pedidos
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                  Costo $0 IA · &lt; 200 ms
+                </span>
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Desactiva la toma de pedidos en lenguaje natural. Ante cualquier intención de compra (&quot;quiero pedir&quot;, &quot;una pepperoni&quot;, &quot;precio&quot;, &quot;delivery&quot;), intercepta el mensaje sin gastar tokens de Gemini y responde al instante con un botón nativo <code className="font-mono text-[11px]">cta_url</code> directo a <code className="font-mono text-[11px]">/carta</code> con teléfono, chat y sede prellenados.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                checked={config.orderMode === 'carta_only'}
+                onChange={(e) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    orderMode: e.target.checked ? 'carta_only' : 'conversational',
+                  }))
+                }
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-zinc-300 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+            </label>
+          </div>
+
+          {config.orderMode === 'carta_only' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-amber-500/20">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                  Texto breve fijo enviado junto al botón /carta
+                </label>
+                <input
+                  type="text"
+                  value={
+                    config.cartaOnlyMessage ??
+                    '¡Hola! Arma tu pedido rápido con fotos, precios y delivery en nuestra carta interactiva 👇'
+                  }
+                  onChange={(e) =>
+                    updateConfig((prev) => ({ ...prev, cartaOnlyMessage: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                  Texto del botón CTA (máx. 20 caracteres)
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={config.cartaOnlyButtonLabel ?? '🍕 Ver Carta y Pedir'}
+                  onChange={(e) =>
+                    updateConfig((prev) => ({
+                      ...prev,
+                      cartaOnlyButtonLabel: e.target.value.slice(0, 20),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
+                />
+              </div>
+              <div className="flex items-center">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-zinc-700 dark:text-zinc-300 pt-3 md:pt-5">
+                  <input
+                    type="checkbox"
+                    checked={config.cartaOnlyRejectAudioOrLongText !== false}
+                    onChange={(e) =>
+                      updateConfig((prev) => ({
+                        ...prev,
+                        cartaOnlyRejectAudioOrLongText: e.target.checked,
+                      }))
+                    }
+                    className="accent-amber-500 mt-0.5"
+                  />
+                  <span>
+                    <strong>Rechazo amable de audios o textos largos:</strong> responde &quot;Para evitar errores en tu pedido, ármalo rápido aquí 👇&quot; + botón <code className="font-mono text-[11px]">/carta</code>.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
           <div>
             <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
@@ -1270,23 +1365,42 @@ export const ApiConnectionsTab: React.FC = () => {
               className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
-              Pausa automática del bot al responder un asesor (minutos)
+          <div className="space-y-2">
+            <div>
+              <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                Pausa inteligente del bot al responder un asesor (minutos, 0 = manual)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={1440}
+                value={config.humanHandoffMinutes}
+                onChange={(e) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    humanHandoffMinutes: Math.max(0, Math.min(1440, Number(e.target.value) || 0)),
+                  }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
+              />
+              <p className="text-[11px] text-zinc-500 mt-1">
+                Cada respuesta manual del asesor reinicia la pausa y el bot se reactiva automáticamente al pasar los minutos de inactividad.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer text-xs text-zinc-700 dark:text-zinc-300">
+              <input
+                type="checkbox"
+                checked={config.humanAutoReactivateOnClose !== false}
+                onChange={(e) =>
+                  updateConfig((prev) => ({
+                    ...prev,
+                    humanAutoReactivateOnClose: e.target.checked,
+                  }))
+                }
+                className="accent-emerald-600"
+              />
+              <span>Reactivar bot automáticamente al archivar o cerrar el chat</span>
             </label>
-            <input
-              type="number"
-              min={5}
-              max={240}
-              value={config.humanHandoffMinutes}
-              onChange={(e) =>
-                updateConfig((prev) => ({
-                  ...prev,
-                  humanHandoffMinutes: Math.max(5, Number(e.target.value) || 30),
-                }))
-              }
-              className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm"
-            />
           </div>
         </div>
       </div>

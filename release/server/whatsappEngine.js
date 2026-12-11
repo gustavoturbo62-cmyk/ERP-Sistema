@@ -12,6 +12,9 @@ const {
   isNonActionableAck,
   sanitizeWhatsAppReply,
   resolveSmartFlowNode,
+  detectOrderIntentZeroCost,
+  buildSmartPauseUntil,
+  shouldAutoReactivateBot,
   InboundDeduplicator,
   ConversationTurnCoordinator,
 } = require('./whatsappBotStability');
@@ -2363,6 +2366,151 @@ function buildPersonalizedStoreUrl(conv, baseStoreUrl) {
   }
 }
 
+/**
+ * Construye el enlace directo a /carta con phone, chat y branch prellenados
+ * para el modo "Cero Charla / Solo Botón /carta".
+ */
+function buildPersonalizedCartaUrl(conv, baseStoreUrl, extraParams = {}) {
+  const cleanBase = String(baseStoreUrl || state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+    .trim()
+    .replace(/\/+$/, '');
+  try {
+    const u = new URL(cleanBase.startsWith('http') ? cleanBase : `https://${cleanBase}`);
+    if (!u.pathname || u.pathname === '/' || !/^\/(carta|wa-menu)\b/i.test(u.pathname)) {
+      u.pathname = '/carta';
+    }
+    u.searchParams.set('wa', '1');
+    const effectivePhone = conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
+    if (effectivePhone) {
+      u.searchParams.set('phone', String(effectivePhone));
+      u.searchParams.set('wa_phone', String(effectivePhone));
+    }
+    if (conv?.customerPhone) {
+      u.searchParams.set('chat', String(conv.customerPhone));
+      u.searchParams.set('wa_chat_id', String(conv.customerPhone));
+    }
+    const effectiveBranch = conv?.branchId || (Array.isArray(state.branches) && state.branches[0]?.id) || '';
+    if (effectiveBranch) {
+      u.searchParams.set('branch', String(effectiveBranch));
+    }
+    const effectiveName = conv?.customerAccount?.fullName || conv?.customerName || '';
+    if (effectiveName && !String(effectiveName).startsWith('+') && !isWhatsAppUserId(String(effectiveName))) {
+      u.searchParams.set('wa_name', String(effectiveName).slice(0, 60));
+    }
+    if (conv?.deliveryMode) u.searchParams.set('mode', conv.deliveryMode === 'pickup' ? 'pickup' : 'delivery');
+    if (conv?.deliveryAddress) u.searchParams.set('address', String(conv.deliveryAddress).slice(0, 160));
+    if (conv?.lastGps && Number.isFinite(conv.lastGps.lat) && Number.isFinite(conv.lastGps.lng)) {
+      u.searchParams.set('lat', Number(conv.lastGps.lat).toFixed(6));
+      u.searchParams.set('lng', Number(conv.lastGps.lng).toFixed(6));
+    }
+    if (extraParams && typeof extraParams === 'object') {
+      for (const [k, v] of Object.entries(extraParams)) {
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          u.searchParams.set(k, String(v));
+        }
+      }
+    }
+    return u.toString();
+  } catch {
+    return `${cleanBase}/carta`;
+  }
+}
+
+function buildCartaOnlyReply(conv, reason = 'order_keyword', customConfig = null) {
+  const cfg = customConfig || state.config || {};
+  const isAudioOrLongReject = reason === 'audio_order_reject' || reason === 'long_text_order_reject';
+  const defaultMsg =
+    String(cfg.cartaOnlyMessage || '').trim() ||
+    '¡Hola! Arma tu pedido rápido con fotos, precios y delivery en nuestra carta interactiva 👇';
+  const bodyText = isAudioOrLongReject
+    ? 'Para evitar errores en tu pedido, ármalo rápido aquí 👇'
+    : defaultMsg;
+  const ctaLabel = String(cfg.cartaOnlyButtonLabel || '🍕 Ver Carta y Pedir')
+    .trim()
+    .slice(0, 20);
+  const cartaUrl = buildPersonalizedCartaUrl(conv, cfg.storefrontBaseUrl);
+  return {
+    text: bodyText,
+    interactiveType: 'cta_url',
+    ctaLabel: ctaLabel || 'Ver Carta y Pedir',
+    ctaUrl: cartaUrl,
+    footerText: 'Pedido rápido y sin errores',
+    options: [],
+    cartaOnlyMatched: true,
+    cartaOnlyReason: reason,
+  };
+}
+
+/**
+ * Enrutador de costo $0 antes de invocar a Gemini: si orderMode === 'carta_only'
+ * y el mensaje muestra intención de pedido, nota de voz o texto largo dictando pedido,
+ * responde al instante (< 200 ms) con el botón cta_url a /carta.
+ */
+function tryZeroCostCartaOnlyRoute({ conv, userText, mediaType, isSticker, config, catalog }) {
+  const cfg = config || state.config || {};
+  if (cfg.orderMode !== 'carta_only') return null;
+  const detection = detectOrderIntentZeroCost({
+    userText,
+    mediaType,
+    isSticker,
+    catalog: Array.isArray(catalog) ? catalog : state.catalog,
+    rejectAudioOrLongText: cfg.cartaOnlyRejectAudioOrLongText !== false,
+    longTextThreshold: cfg.cartaOnlyLongTextThreshold,
+  });
+  if (!detection.matched) return null;
+  return {
+    reply: buildCartaOnlyReply(conv, detection.reason, cfg),
+    detection,
+  };
+}
+
+function applySmartHumanPause(conv, customMinutes = null) {
+  if (!conv) return;
+  conv.controlMode = 'human';
+  const mins =
+    customMinutes !== null && customMinutes !== undefined
+      ? Number(customMinutes)
+      : Number(state.config?.humanHandoffMinutes ?? 30);
+  const nextUntil = buildSmartPauseUntil(mins);
+  if (nextUntil) {
+    conv.pausedUntil = nextUntil;
+  } else {
+    conv.pausedUntil = undefined;
+  }
+}
+
+function checkAndAutoReactivateConversation(conv) {
+  if (!conv) return false;
+  const reactivateOnClose = state.config?.humanAutoReactivateOnClose !== false;
+  const check = shouldAutoReactivateBot(conv, { reactivateOnClose });
+  if (check.shouldReactivate) {
+    conv.controlMode = 'bot';
+    conv.pausedUntil = undefined;
+    if (check.reason === 'chat_closed') {
+      conv.isArchived = false;
+      conv.isResolved = false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function sweepExpiredHumanPauses() {
+  let changed = false;
+  const reactivateOnClose = state.config?.humanAutoReactivateOnClose !== false;
+  for (const conv of Object.values(state.conversations || {})) {
+    const check = shouldAutoReactivateBot(conv, { reactivateOnClose });
+    if (check.shouldReactivate && check.reason === 'pause_expired') {
+      conv.controlMode = 'bot';
+      conv.pausedUntil = undefined;
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistState();
+  }
+}
+
 function applySharedContactToConversation(conv, contactCard, rawText) {
   if (!conv) return null;
   let candidatePhone = '';
@@ -3262,6 +3410,9 @@ function buildBotReply(conv, userInput, buttonId) {
   }
 
   if (targetNode.type === 'order_catalog') {
+    if (cfg.orderMode === 'carta_only') {
+      return buildCartaOnlyReply(conv, 'order_keyword', cfg);
+    }
     if (salesMode === 'storefront_link') {
       return {
         text: `Puedes ver nuestra carta completa con fotos y pagar en línea desde aquí:\n${storeUrl}`,
@@ -3697,10 +3848,16 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
           markMetaMessageAsRead(creds, msg.id);
         }
 
-        // Verificar si la pausa humana expiró
-        if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
-          conv.controlMode = 'bot';
-          conv.pausedUntil = undefined;
+        // Verificar si la pausa humana expiró o el chat fue cerrado/archivado
+        if (checkAndAutoReactivateConversation(conv)) {
+          appendLog({
+            direction: 'inbound',
+            channelType: 'chatbot_flow',
+            branchId: conv.branchId || 'central',
+            toPhone: fromPhone,
+            summary: 'Bot reactivado automáticamente tras finalizar pausa humana / inactividad',
+            status: 'received',
+          });
         }
 
         // Auto-respuesta del chatbot (respeta esquema 24/7, 24/6 o horario personalizado)
@@ -3756,16 +3913,37 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
               let stateMutated = false;
 
               if (decision.action === 'bot_flow') {
+                const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+                  conv,
+                  userText: batch.userText,
+                  mediaType: batch.mediaType,
+                  isSticker: batch.isSticker,
+                });
+                if (zeroCostCarta) {
+                  reply = zeroCostCarta.reply;
+                  appendLog({
+                    direction: 'outbound',
+                    channelType: 'chatbot_flow',
+                    branchId: conv.branchId || 'central',
+                    toPhone: fromPhone,
+                    summary: `[Carta-Only $0 · ${zeroCostCarta.detection.reason}] Enviado botón /carta sin invocar IA`,
+                    status: 'sent',
+                  });
+                }
+
                 const aiCfg = (state.config && state.config.aiAgent) || {};
                 const wantsMultimodalAi =
+                  !reply &&
                   aiCfg.enabled &&
                   (batch.incomingLocation ||
                     (batch.mediaType === 'audio' && aiCfg.enableVoiceNotes && batch.incomingMediaId) ||
                     (batch.mediaType === 'image' && aiCfg.enablePaymentVoucherVision && batch.incomingMediaId));
 
-                const flowReply = wantsMultimodalAi
-                  ? { useAiAgent: true, nodeInstruction: '' }
-                  : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+                const flowReply = reply
+                  ? null
+                  : wantsMultimodalAi
+                    ? { useAiAgent: true, nodeInstruction: '' }
+                    : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
                 if (batch.capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
                   flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${batch.capturedContact.sharedPhone}).\n\n${flowReply.text}`;
                 }
@@ -4132,10 +4310,7 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
         status: 'delivered',
       });
 
-      if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
-        conv.controlMode = 'bot';
-        conv.pausedUntil = undefined;
-      }
+      checkAndAutoReactivateConversation(conv);
 
       if (conv.controlMode === 'bot') {
         if (
@@ -4166,10 +4341,62 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
         let reply = null;
         let stateMutated = false;
         if (decision.action === 'bot_flow') {
-          const flowReply = safeBuildBotReply(conv, userText, buttonId);
+          const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+            conv,
+            userText,
+            mediaType,
+            isSticker: false,
+          });
+          if (zeroCostCarta) {
+            reply = zeroCostCarta.reply;
+          }
+          const flowReply = reply ? null : safeBuildBotReply(conv, userText, buttonId);
           if (flowReply && flowReply.useAiAgent) {
             try {
-              const aiRes = await runAiAgentTurn({
+              // Enrutador costo $0 en el simulador cuando orderMode === 'carta_only'
+      const simZeroCost = tryZeroCostCartaOnlyRoute({
+        conv: simConv,
+        userText,
+        mediaType: payload.mediaType || null,
+        isSticker: false,
+        config: simState.config,
+        catalog: simState.catalog,
+      });
+      if (simZeroCost) {
+        const simReply = simZeroCost.reply;
+        simConv.messages.push({
+          id: `sim_bot_${Date.now()}`,
+          sender: 'bot',
+          text: simReply.text,
+          timestamp: new Date().toISOString(),
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            replyText: simReply.text,
+            toolTrace: [
+              {
+                tool: 'enrutador_carta_cero_costo',
+                args: { reason: simZeroCost.detection.reason, matchedTerm: simZeroCost.detection.matchedTerm || '' },
+                resultSummary: `Interceptado en <1ms (costo $0, sin invocar Gemini) → Botón /carta (${simReply.ctaUrl})`,
+              },
+            ],
+            cart: simConv.cart || [],
+            handoffTriggered: false,
+            interactiveReply: {
+              interactiveType: 'cta_url',
+              ctaLabel: simReply.ctaLabel,
+              ctaUrl: simReply.ctaUrl,
+              footerText: simReply.footerText,
+              options: [],
+            },
+          })
+        );
+        return true;
+      }
+
+      const aiRes = await runAiAgentTurn({
                 conv,
                 userText,
                 mediaData: null,
@@ -5087,12 +5314,8 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           : extractedMedia
             ? ''
             : `[${obj.type || 'mensaje'}]`);
-      conv.controlMode = 'human';
+      applySmartHumanPause(conv);
       turnCoordinator.cancelConversation(convKey);
-      const handoffMins = Number(state.config?.humanHandoffMinutes ?? 30);
-      if (handoffMins > 0) {
-        conv.pausedUntil = new Date(Date.now() + handoffMins * 60 * 1000).toISOString();
-      }
       if (accountId) conv.octuviaAccountId = accountId;
       conv.lastMessageAt = nowIso;
       conv.messages.push({
@@ -5395,9 +5618,15 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       });
     }
 
-    if (conv.controlMode === 'human' && conv.pausedUntil && Date.now() >= Date.parse(conv.pausedUntil)) {
-      conv.controlMode = 'bot';
-      conv.pausedUntil = undefined;
+    if (checkAndAutoReactivateConversation(conv)) {
+      appendLog({
+        direction: 'inbound',
+        channelType: 'chatbot_flow',
+        branchId: conv.branchId || branchId,
+        toPhone: fromPhone,
+        summary: 'Bot reactivado automáticamente tras finalizar pausa humana / inactividad',
+        status: 'received',
+      });
     }
 
     if (conv.controlMode === 'human' && !options.skipBotReply) {
@@ -5522,6 +5751,26 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   ctaLabel: '🍕 Abrir Tienda',
                   options: [],
                 };
+              }
+            }
+
+            if (!reply) {
+              const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+                conv,
+                userText: batch.userText,
+                mediaType: batch.mediaType,
+                isSticker: batch.isSticker,
+              });
+              if (zeroCostCarta) {
+                reply = zeroCostCarta.reply;
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'chatbot_flow',
+                  branchId: conv.branchId || branchId,
+                  toPhone: fromPhone,
+                  summary: `[Carta-Only $0 · ${zeroCostCarta.detection.reason}] Enviado botón /carta sin invocar IA`,
+                  status: 'sent',
+                });
               }
             }
 
@@ -6771,6 +7020,49 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         orders: Array.isArray(payload.orders) ? [...payload.orders] : [...state.orders],
       };
 
+      // Enrutador costo $0 en el simulador cuando orderMode === 'carta_only'
+      const simZeroCost = tryZeroCostCartaOnlyRoute({
+        conv: simConv,
+        userText,
+        mediaType: payload.mediaType || null,
+        isSticker: false,
+        config: simState.config,
+        catalog: simState.catalog,
+      });
+      if (simZeroCost) {
+        const simReply = simZeroCost.reply;
+        simConv.messages.push({
+          id: `sim_bot_${Date.now()}`,
+          sender: 'bot',
+          text: simReply.text,
+          timestamp: new Date().toISOString(),
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            replyText: simReply.text,
+            toolTrace: [
+              {
+                tool: 'enrutador_carta_cero_costo',
+                args: { reason: simZeroCost.detection.reason, matchedTerm: simZeroCost.detection.matchedTerm || '' },
+                resultSummary: `Interceptado en <1ms (costo $0, sin invocar Gemini) → Botón /carta (${simReply.ctaUrl})`,
+              },
+            ],
+            cart: simConv.cart || [],
+            handoffTriggered: false,
+            interactiveReply: {
+              interactiveType: 'cta_url',
+              ctaLabel: simReply.ctaLabel,
+              ctaUrl: simReply.ctaUrl,
+              footerText: simReply.footerText,
+              options: [],
+            },
+          })
+        );
+        return true;
+      }
+
       const aiRes = await runAiAgentTurn({
         conv: simConv,
         userText,
@@ -7359,7 +7651,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           ? saveDataUrlMediaToDisk(mediaUrl, mediaType, mediaFilename, outgoingMsgId) || mediaUrl
           : mediaUrl;
       if (matchedConv) {
-        matchedConv.controlMode = 'human';
+        applySmartHumanPause(matchedConv);
         turnCoordinator.cancelConversation(matchedConv.id);
         matchedConv.lastMessageAt = nowIso;
         if (!Array.isArray(matchedConv.messages)) matchedConv.messages = [];
@@ -9193,6 +9485,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
   // 7. Obtener conversaciones y logs almacenados en el servidor (con caché incremental por versión)
   if (pathname === '/api/whatsapp/state' && req.method === 'GET') {
+    sweepExpiredHumanPauses();
     const reqVersion = String((parsedUrl && parsedUrl.query && parsedUrl.query.v) || '').trim();
     const currentVersion = String(stateVersion);
     if (reqVersion && reqVersion === currentVersion) {
