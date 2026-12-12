@@ -6,6 +6,116 @@ export type { ThermalPrintConfig };
 
 const STORAGE_KEY = 'kh_thermal_print_config';
 
+const LEGACY_PLACEHOLDERS = {
+  businessName: ['GASTRO RESTAURANTE', 'GASTROERP'],
+  slogan: ['El verdadero sabor al horno de piedra'],
+  ruc: ['RUC 20608945123', '20608945123'],
+  address: ['Av. Primavera 1024, Santiago de Surco - Lima'],
+  phone: ['Central: (01) 748-9000 · WhatsApp: 998-289-752'],
+  wifiInfo: ['WiFi Clientes: Gastro_Guest (Clave: pizza2026)'],
+};
+
+function isLegacyPlaceholder(val: string | undefined, list: string[]): boolean {
+  const clean = String(val || '').trim();
+  if (!clean) return true;
+  return list.some((p) => p.toLowerCase() === clean.toLowerCase());
+}
+
+export interface LiveBusinessTicketProfile {
+  brandName: string;
+  legalName: string;
+  logoUrl: string;
+  ruc: string;
+  branchName: string;
+  address: string;
+  phone: string;
+  website: string;
+  wallet?: {
+    provider: string;
+    phone: string;
+    holderName: string;
+    qrImageUrl?: string;
+  };
+}
+
+export function resolveLiveBusinessProfile(orderTenantId?: string): LiveBusinessTicketProfile {
+  const fallback: LiveBusinessTicketProfile = {
+    brandName: '',
+    legalName: '',
+    logoUrl: '',
+    ruc: '',
+    branchName: '',
+    address: '',
+    phone: '',
+    website: '',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem('gastro_erp_settings_v3');
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Record<string, any>;
+    const company = parsed?.companyInfo || {};
+    const cust = parsed?.customization || {};
+    const tenants: Array<Record<string, any>> = Array.isArray(parsed?.tenants) ? parsed.tenants : [];
+    const targetTenantId = orderTenantId || parsed?.activeTenantId || tenants[0]?.id;
+    const tenant = tenants.find((t) => t?.id === targetTenantId) || tenants[0] || {};
+    const ops = tenant?.operations || {};
+
+    const wallets: Array<Record<string, any>> = Array.isArray(company.wallets) ? company.wallets : [];
+    const matchedWallet =
+      wallets.find((w) => w && (!w.branchId || w.branchId === targetTenantId)) || wallets[0];
+
+    const brandName = String(
+      company.commercialName || cust.appName || company.legalName || ''
+    ).trim();
+    const legalName = String(company.legalName || '').trim();
+    const logoUrl = String(
+      cust.storeHeaderLogo || cust.logoLight || cust.logoDark || cust.favicon || ''
+    ).trim();
+    const rawRuc = String(company.ruc || '').trim();
+    const ruc = rawRuc ? (rawRuc.toUpperCase().startsWith('RUC') ? rawRuc : `RUC ${rawRuc}`) : '';
+    const branchName = String(tenant.name || '').trim();
+    const address = String(ops.address || company.fiscalAddress || '').trim();
+    const phoneParts = [
+      ops.phone ? `Tel: ${String(ops.phone).trim()}` : '',
+      company.phone && String(company.phone).trim() !== String(ops.phone || '').trim()
+        ? `Central: ${String(company.phone).trim()}`
+        : '',
+    ].filter(Boolean);
+    const phone = phoneParts.join(' · ');
+    const website = String(company.website || '').trim();
+
+    return {
+      brandName,
+      legalName,
+      logoUrl,
+      ruc,
+      branchName,
+      address,
+      phone,
+      website,
+      wallet: matchedWallet
+        ? {
+            provider: String(matchedWallet.provider || 'Yape / Plin'),
+            phone: String(matchedWallet.phone || ''),
+            holderName: String(matchedWallet.holderName || ''),
+            qrImageUrl: matchedWallet.qrImageUrl ? String(matchedWallet.qrImageUrl) : undefined,
+          }
+        : undefined,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function escapeHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export function getThermalConfig(): ThermalPrintConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -47,17 +157,34 @@ export function printThermalTicket(
   customConfig?: ThermalPrintConfig
 ): void {
   const config = customConfig || getThermalConfig();
+  const live = resolveLiveBusinessProfile(order.tenantId);
   const widthMm = config.paperWidth === '58mm' ? '54mm' : '76mm';
   const fontSize =
-    config.density === 'compact' ? '11px' : config.density === 'expanded' ? '14px' : '12px';
+    config.density === 'compact' ? '11px' : config.density === 'expanded' ? '13.5px' : '12px';
   const fontFamily =
-    config.fontFamily === 'monospace' ? "'Courier New', Courier, monospace" : "system-ui, -apple-system, sans-serif";
+    config.fontFamily === 'monospace'
+      ? "'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'Courier New', monospace"
+      : "'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
 
-  const orderNum = order.orderNumber || '#KH-000';
-  const dateStr = order.createdAt ? new Date(order.createdAt).toLocaleString('es-PE') : new Date().toLocaleString('es-PE');
+  const orderNum = order.orderNumber || '#000';
+  const dateStr = order.createdAt
+    ? new Date(order.createdAt).toLocaleString('es-PE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : new Date().toLocaleString('es-PE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
   const channelLabel =
     order.channel === 'pos-salon'
-      ? `SALÓN ${order.tableNumber ? `(Mesa: ${order.tableNumber})` : ''}`
+      ? `SALÓN${order.tableNumber ? ` · MESA ${order.tableNumber}` : ''}`
       : order.channel === 'pos-takeaway'
       ? 'PARA LLEVAR'
       : order.channel === 'pos-delivery'
@@ -70,46 +197,101 @@ export function printThermalTicket(
 
   if (type === 'receipt') {
     const r = config.receipt;
-    const subtotal = order.subtotal ?? (order.total - (order.deliveryFee || 0));
-    const igvAmount = subtotal * 0.18;
+    const resolvedBrand =
+      (!isLegacyPlaceholder(r.businessName, LEGACY_PLACEHOLDERS.businessName) && r.businessName.trim()) ||
+      live.brandName ||
+      'MI RESTAURANTE';
+    const resolvedSlogan = !isLegacyPlaceholder(r.slogan, LEGACY_PLACEHOLDERS.slogan)
+      ? r.slogan.trim()
+      : '';
+    const resolvedRuc =
+      (!isLegacyPlaceholder(r.ruc, LEGACY_PLACEHOLDERS.ruc) && r.ruc.trim()) || live.ruc;
+    const resolvedAddress =
+      (!isLegacyPlaceholder(r.address, LEGACY_PLACEHOLDERS.address) && r.address.trim()) ||
+      live.address;
+    const resolvedPhone =
+      (!isLegacyPlaceholder(r.phone, LEGACY_PLACEHOLDERS.phone) && r.phone.trim()) || live.phone;
+    const resolvedWifi = !isLegacyPlaceholder(r.wifiInfo, LEGACY_PLACEHOLDERS.wifiInfo)
+      ? r.wifiInfo.trim()
+      : '';
+
+    const subtotal = order.subtotal ?? Math.max(0, order.total - (order.deliveryFee || 0));
+    const opGravada = order.total / 1.18;
+    const igvAmount = order.total - opGravada;
     const tipAmount = order.total * ((r.tipPercentage || 10) / 100);
 
     htmlContent = `
-      <div style="text-align: center; margin-bottom: 8px;">
-        ${r.showLogo ? '<div style="font-size: 20px; font-weight: 900; letter-spacing: 1px;">GASTROERP</div>' : ''}
-        <div style="font-weight: bold; font-size: 13px;">${stripEmojis(r.businessName)}</div>
-        ${r.slogan ? `<div style="font-size: 10px; font-style: italic; margin-bottom: 2px;">${stripEmojis(r.slogan)}</div>` : ''}
-        ${r.ruc ? `<div style="font-size: 11px;">${stripEmojis(r.ruc)}</div>` : ''}
-        ${r.address ? `<div style="font-size: 10px;">${stripEmojis(r.address)}</div>` : ''}
-        ${r.phone ? `<div style="font-size: 10px;">${stripEmojis(r.phone)}</div>` : ''}
+      <div style="text-align: center; margin-bottom: 10px;">
+        ${
+          r.showLogo && live.logoUrl
+            ? `<div style="margin-bottom: 5px;"><img src="${escapeHtml(live.logoUrl)}" alt="${escapeHtml(resolvedBrand)}" style="max-height: 44px; max-width: 140px; object-fit: contain; filter: grayscale(100%) contrast(1.25); display: inline-block;" /></div>`
+            : ''
+        }
+        <div style="font-size: 17px; font-weight: 900; letter-spacing: -0.02em; text-transform: uppercase; line-height: 1.15;">
+          ${escapeHtml(stripEmojis(resolvedBrand))}
+        </div>
+        ${
+          live.legalName && live.legalName.toLowerCase() !== resolvedBrand.toLowerCase()
+            ? `<div style="font-size: 9.5px; font-weight: 600; color: #333; margin-top: 1px;">${escapeHtml(stripEmojis(live.legalName))}</div>`
+            : ''
+        }
+        ${
+          resolvedSlogan
+            ? `<div style="font-size: 10px; font-style: italic; color: #444; margin-top: 2px;">${escapeHtml(stripEmojis(resolvedSlogan))}</div>`
+            : ''
+        }
+        ${
+          resolvedRuc
+            ? `<div style="font-size: 10.5px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums;">${escapeHtml(stripEmojis(resolvedRuc))}</div>`
+            : ''
+        }
+        ${
+          live.branchName
+            ? `<div style="font-size: 10px; font-weight: 700; margin-top: 2px;">Sede: ${escapeHtml(stripEmojis(live.branchName))}</div>`
+            : ''
+        }
+        ${
+          resolvedAddress
+            ? `<div style="font-size: 9.5px; color: #222; margin-top: 1px;">${escapeHtml(stripEmojis(resolvedAddress))}</div>`
+            : ''
+        }
+        ${
+          resolvedPhone
+            ? `<div style="font-size: 9.5px; color: #222; margin-top: 1px; font-variant-numeric: tabular-nums;">${escapeHtml(stripEmojis(resolvedPhone))}</div>`
+            : ''
+        }
       </div>
 
-      <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 4px 0; margin-bottom: 8px; font-size: 11px;">
-        ${r.showOrderNumber ? `<div><strong>ORDEN:</strong> ${orderNum}</div>` : ''}
-        ${r.showDateTime ? `<div><strong>FECHA:</strong> ${dateStr}</div>` : ''}
-        ${r.showChannel ? `<div><strong>CANAL:</strong> ${channelLabel}</div>` : ''}
-        ${r.showCustomer && order.customerName ? `<div><strong>CLIENTE:</strong> ${order.customerName}${order.customerDni ? ` · DNI: ${order.customerDni}` : ''}</div>` : ''}
-        ${order.deliveryAddress ? `<div><strong>DIRECCIÓN:</strong> ${order.deliveryAddress}</div>` : ''}
+      <div style="border: 1.5px solid #111; border-radius: 8px; padding: 7px 9px; margin-bottom: 10px; font-size: 10.5px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px dashed #999;">
+          ${r.showOrderNumber ? `<span style="font-size: 13px; font-weight: 900; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;">${escapeHtml(orderNum)}</span>` : '<span></span>'}
+          ${r.showChannel ? `<span style="background: #111; color: #fff; font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 999px; letter-spacing: 0.04em;">${escapeHtml(channelLabel)}</span>` : ''}
+        </div>
+        ${r.showDateTime ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Fecha</span><span style="font-weight: 700; font-variant-numeric: tabular-nums;">${escapeHtml(dateStr)}</span></div>` : ''}
+        ${r.showCustomer && order.customerName ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Cliente</span><span style="font-weight: 700; text-align: right;">${escapeHtml(order.customerName)}${order.customerDni ? ` · ${escapeHtml(order.customerDni)}` : ''}</span></div>` : ''}
+        ${order.deliveryAddress ? `<div style="margin-top: 3px; font-size: 10px;"><span style="color: #444; font-weight: 600;">Dirección:</span> <span style="font-weight: 600;">${escapeHtml(order.deliveryAddress)}</span></div>` : ''}
       </div>
 
       <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11px;">
         <thead>
-          <tr style="border-bottom: 1px solid #000; text-align: left;">
-            <th style="padding-bottom: 2px;">CANT. DESCRIPCIÓN</th>
-            <th style="text-align: right; padding-bottom: 2px;">TOTAL</th>
+          <tr style="border-bottom: 1.5px solid #111; text-align: left;">
+            <th style="padding-bottom: 4px; font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">Detalle</th>
+            <th style="text-align: right; padding-bottom: 4px; font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">Importe</th>
           </tr>
         </thead>
         <tbody>
           ${(order.items || [])
             .map(
               (item) => `
-            <tr>
-              <td style="padding-top: 3px; vertical-align: top;">
-                <strong>${item.quantity}x</strong> ${item.productName}
-                ${r.showItemSizes && item.size ? `<span style="font-size: 10px;"> (${item.size.name})</span>` : ''}
+            <tr style="border-bottom: 1px dashed #ccc;">
+              <td style="padding: 5px 4px 5px 0; vertical-align: top;">
+                <div style="font-weight: 700; line-height: 1.25;">
+                  <span style="display: inline-block; font-weight: 900; margin-right: 3px; font-variant-numeric: tabular-nums;">${item.quantity}x</span>${escapeHtml(item.productName)}
+                  ${r.showItemSizes && item.size ? `<span style="font-size: 10px; font-weight: 600; color: #333;"> (${escapeHtml(item.size.name)})</span>` : ''}
+                </div>
                 ${
                   item.halfAndHalf
-                    ? `<div style="font-size: 10px; padding-left: 6px;">½ ${item.halfAndHalf.firstHalfName} + ½ ${item.halfAndHalf.secondHalfName}</div>`
+                    ? `<div style="font-size: 9.5px; color: #333; padding-left: 8px; margin-top: 1px;">½ ${escapeHtml(item.halfAndHalf.firstHalfName)} + ½ ${escapeHtml(item.halfAndHalf.secondHalfName)}</div>`
                     : ''
                 }
                 ${
@@ -120,19 +302,19 @@ export function printThermalTicket(
                         const parts: string[] = [];
                         bd.groupedSelections.forEach((g) => {
                           const vals = g.items
-                            .map((x) => `${stripEmojis(x.label)}${x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
+                            .map((x) => `${escapeHtml(stripEmojis(x.label))}${x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
                             .join(' · ');
-                          parts.push(`<div style="font-size: 9px; padding-left: 6px;"><strong>${stripEmojis(g.groupName)}:</strong> ${vals}</div>`);
+                          parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>${escapeHtml(stripEmojis(g.groupName))}:</strong> ${vals}</div>`);
                         });
                         if (bd.includedItems.length > 0) {
-                          parts.push(`<div style="font-size: 9px; padding-left: 6px;"><strong>Incluye:</strong> ${bd.includedItems.map((x) => stripEmojis(x.label)).join(' + ')}</div>`);
+                          parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>Incluye:</strong> ${bd.includedItems.map((x) => escapeHtml(stripEmojis(x.label))).join(' + ')}</div>`);
                         }
                         if (bd.additionalItems.length > 0) {
-                          parts.push(`<div style="font-size: 9px; padding-left: 6px; margin-top: 2px; border-top: 1px dotted #666; padding-top: 2px;"><strong>+ Adicionales:</strong></div>`);
+                          parts.push(`<div style="font-size: 9px; font-weight: 800; color: #111; padding-left: 8px; margin-top: 2px;">+ Adicionales:</div>`);
                           bd.additionalItems.forEach((a) => {
                             const qtyPrefix = a.quantity > 1 ? `${a.quantity}x ` : '';
                             const priceStr = a.price > 0 ? ` (+S/ ${a.price.toFixed(2)})` : '';
-                            parts.push(`<div style="font-size: 9px; padding-left: 10px;">+ ${qtyPrefix}${stripEmojis(a.label)}${priceStr}</div>`);
+                            parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 12px;">· ${qtyPrefix}${escapeHtml(stripEmojis(a.label))}${priceStr}</div>`);
                           });
                         }
                         return parts.join('');
@@ -141,11 +323,11 @@ export function printThermalTicket(
                 }
                 ${
                   r.showItemNotes && item.notes
-                    ? `<div style="font-size: 9px; font-style: italic; padding-left: 6px;">Nota: ${item.notes}</div>`
+                    ? `<div style="font-size: 9.5px; font-style: italic; color: #333; padding-left: 8px; margin-top: 2px;">Nota: ${escapeHtml(item.notes)}</div>`
                     : ''
                 }
               </td>
-              <td style="text-align: right; padding-top: 3px; vertical-align: top; white-space: nowrap;">
+              <td style="text-align: right; padding-top: 5px; vertical-align: top; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums;">
                 S/ ${item.totalPrice.toFixed(2)}
               </td>
             </tr>
@@ -155,29 +337,35 @@ export function printThermalTicket(
         </tbody>
       </table>
 
-      <div style="border-top: 1px dashed #000; padding-top: 4px; margin-bottom: 8px; font-size: 11px;">
-        ${r.showSubtotal ? `<div style="display: flex; justify-content: space-between;"><span>SUBTOTAL:</span><span>S/ ${subtotal.toFixed(2)}</span></div>` : ''}
-        ${r.showIgvBreakdown ? `<div style="display: flex; justify-content: space-between;"><span>OP. GRAVADA / IGV (18%):</span><span>S/ ${igvAmount.toFixed(2)}</span></div>` : ''}
-        ${r.showDeliveryFee && order.deliveryFee && order.deliveryFee > 0 ? `<div style="display: flex; justify-content: space-between;"><span>ENVÍO DELIVERY:</span><span>S/ ${order.deliveryFee.toFixed(2)}</span></div>` : ''}
-        ${r.showDiscount && order.discount && order.discount > 0 ? `<div style="display: flex; justify-content: space-between;"><span>DESCUENTO:</span><span>- S/ ${order.discount.toFixed(2)}</span></div>` : ''}
-        <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; border-top: 1px solid #000; padding-top: 3px; margin-top: 3px;">
-          <span>TOTAL A PAGAR:</span>
+      <div style="padding-top: 2px; margin-bottom: 10px; font-size: 10.5px; font-variant-numeric: tabular-nums;">
+        ${r.showSubtotal ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Subtotal</span><span style="font-weight: 700;">S/ ${subtotal.toFixed(2)}</span></div>` : ''}
+        ${r.showIgvBreakdown ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>Op. Gravada</span><span>S/ ${opGravada.toFixed(2)}</span></div><div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>IGV (18%)</span><span>S/ ${igvAmount.toFixed(2)}</span></div>` : ''}
+        ${r.showDeliveryFee && order.deliveryFee && order.deliveryFee > 0 ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Delivery</span><span style="font-weight: 700;">S/ ${order.deliveryFee.toFixed(2)}</span></div>` : ''}
+        ${r.showDiscount && order.discount && order.discount > 0 ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Descuento</span><span style="font-weight: 700;">- S/ ${order.discount.toFixed(2)}</span></div>` : ''}
+        <div style="display: flex; justify-content: space-between; align-items: center; background: #111; color: #fff; border-radius: 6px; padding: 6px 9px; margin-top: 5px; font-size: 13.5px; font-weight: 900;">
+          <span>TOTAL A PAGAR</span>
           <span>S/ ${order.total.toFixed(2)}</span>
         </div>
-        ${r.showTipSuggestion ? `<div style="display: flex; justify-content: space-between; font-size: 10px; font-style: italic; margin-top: 2px;"><span>Propina Sugerida (${r.tipPercentage}%):</span><span>S/ ${tipAmount.toFixed(2)}</span></div>` : ''}
+        ${r.showTipSuggestion ? `<div style="display: flex; justify-content: space-between; font-size: 9.5px; font-style: italic; color: #444; margin-top: 4px;"><span>Propina sugerida (${r.tipPercentage}%)</span><span>S/ ${tipAmount.toFixed(2)}</span></div>` : ''}
       </div>
 
-      <div style="text-align: center; border-top: 1px dashed #000; padding-top: 6px; font-size: 10px;">
-        ${r.wifiInfo ? `<div style="margin-bottom: 2px;">${r.wifiInfo}</div>` : ''}
-        ${r.footerMessage ? `<div style="font-weight: bold; margin-bottom: 4px;">${r.footerMessage}</div>` : ''}
+      <div style="text-align: center; border-top: 1px dashed #888; padding-top: 7px; font-size: 9.5px;">
+        ${resolvedWifi ? `<div style="margin-bottom: 3px; color: #333;">${escapeHtml(resolvedWifi)}</div>` : ''}
+        ${r.footerMessage ? `<div style="font-weight: 700; margin-bottom: 5px; color: #111;">${escapeHtml(r.footerMessage)}</div>` : ''}
         ${
-          r.showQrCode
-            ? `<div style="margin-top: 4px; display: inline-block; padding: 4px; border: 1px solid #000; font-size: 8px; font-weight: bold;">
-                [ QR PAGOS YAPE / SUNAT ]<br/>
-                <span style="font-family: monospace;">KH-PAGOS-${orderNum.replace(/\D/g, '')}</span>
+          r.showQrCode && live.wallet
+            ? `<div style="margin-top: 4px; display: inline-block; padding: 6px 10px; border: 1.5px solid #111; border-radius: 8px;">
+                ${
+                  live.wallet.qrImageUrl
+                    ? `<img src="${escapeHtml(live.wallet.qrImageUrl)}" alt="QR ${escapeHtml(live.wallet.provider)}" style="width: 82px; height: 82px; object-fit: contain; display: block; margin: 0 auto 4px;" />`
+                    : ''
+                }
+                <div style="font-size: 9px; font-weight: 900; text-transform: uppercase;">${escapeHtml(live.wallet.provider)}: ${escapeHtml(live.wallet.phone)}</div>
+                ${live.wallet.holderName ? `<div style="font-size: 8.5px; color: #333;">${escapeHtml(live.wallet.holderName)}</div>` : ''}
                </div>`
             : ''
         }
+        ${live.website ? `<div style="margin-top: 5px; font-size: 8.5px; color: #555;">${escapeHtml(live.website)}</div>` : ''}
       </div>
     `;
   } else {

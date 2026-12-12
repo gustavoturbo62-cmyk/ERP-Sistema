@@ -4,6 +4,7 @@ import {
   getThermalConfig,
   saveThermalConfig,
   printThermalTicket,
+  resolveLiveBusinessProfile,
 } from '../../utils/thermalPrinter';
 import { DEFAULT_THERMAL_CONFIG } from '../../types/thermal';
 import { useSettings } from '../../context/SettingsContext';
@@ -758,64 +759,84 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
               </span>
             </div>
 
-            {/* Paper Ticket Simulation */}
+            {/* Paper Ticket Simulation (Diseño moderno + datos reales de empresa) */}
+            {(() => {
+              const liveBiz = resolveLiveBusinessProfile();
+              const previewBrand = config.receipt.businessName.trim() || liveBiz.brandName || 'MI RESTAURANTE';
+              const previewRuc = config.receipt.ruc.trim() || liveBiz.ruc;
+              const previewAddress = config.receipt.address.trim() || liveBiz.address;
+              const previewPhone = config.receipt.phone.trim() || liveBiz.phone;
+              return (
             <div
               style={{
                 width: config.paperWidth === '58mm' ? '280px' : '360px',
                 maxWidth: '100%',
-                fontFamily: config.fontFamily === 'monospace' ? "'Courier New', Courier, monospace" : 'system-ui',
+                fontFamily:
+                  config.fontFamily === 'monospace'
+                    ? "'JetBrains Mono', 'Consolas', 'Courier New', monospace"
+                    : "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
               }}
               className="bg-white text-zinc-950 p-5 shadow-2xl rounded-xs border-t-8 border-b-8 border-dashed border-zinc-400 text-xs leading-normal transition-all my-auto box-border"
             >
               {activeTab === 'receipt' ? (
                 // RECEIPT PREVIEW
                 <div>
-                  {config.receipt.showLogo && (
-                    <div className="text-center text-sm font-black tracking-wider mb-1">
-                      GASTROERP
+                  {config.receipt.showLogo && liveBiz.logoUrl && (
+                    <div className="flex justify-center mb-1.5">
+                      <img
+                        src={liveBiz.logoUrl}
+                        alt={previewBrand}
+                        className="max-h-11 max-w-[140px] object-contain grayscale contrast-125"
+                      />
                     </div>
                   )}
-                  <div className="text-center font-bold text-xs uppercase mb-0.5 break-words">
-                    {config.receipt.businessName}
+                  <div className="text-center font-black text-base tracking-tight uppercase mb-0.5 break-words leading-tight">
+                    {previewBrand}
                   </div>
+                  {liveBiz.legalName && liveBiz.legalName.toLowerCase() !== previewBrand.toLowerCase() && (
+                    <div className="text-center text-[9.5px] font-semibold text-zinc-600 break-words">
+                      {liveBiz.legalName}
+                    </div>
+                  )}
                   {config.receipt.slogan && (
                     <div className="text-center text-[10px] italic text-zinc-600 mb-0.5 break-words">
                       {config.receipt.slogan}
                     </div>
                   )}
-                  {config.receipt.ruc && (
-                    <div className="text-center text-[10px] font-mono">{config.receipt.ruc}</div>
+                  {previewRuc && (
+                    <div className="text-center text-[10.5px] font-bold tabular-nums mt-0.5">{previewRuc}</div>
                   )}
-                  {config.receipt.address && (
-                    <div className="text-center text-[9px] text-zinc-600 break-words">{config.receipt.address}</div>
+                  {liveBiz.branchName && (
+                    <div className="text-center text-[10px] font-bold text-zinc-700">Sede: {liveBiz.branchName}</div>
                   )}
-                  {config.receipt.phone && (
-                    <div className="text-center text-[9px] text-zinc-600 mb-2">{config.receipt.phone}</div>
+                  {previewAddress && (
+                    <div className="text-center text-[9.5px] text-zinc-600 break-words">{previewAddress}</div>
+                  )}
+                  {previewPhone && (
+                    <div className="text-center text-[9.5px] text-zinc-600 mb-2 tabular-nums">{previewPhone}</div>
                   )}
 
-                  <div className="border-t border-b border-dashed border-zinc-900 py-1.5 my-2 text-[10px] space-y-0.5">
-                    {config.receipt.showOrderNumber && (
-                      <div className="flex justify-between font-bold">
-                        <span>ORDEN:</span>
-                        <span className="font-mono">#KH-1028</span>
-                      </div>
-                    )}
+                  <div className="border-[1.5px] border-zinc-900 rounded-lg p-2 my-2.5 text-[10px] space-y-1">
+                    <div className="flex justify-between items-center pb-1 border-b border-dashed border-zinc-400">
+                      {config.receipt.showOrderNumber ? (
+                        <span className="text-xs font-black tabular-nums">#KH-1028</span>
+                      ) : <span />}
+                      {config.receipt.showChannel && (
+                        <span className="bg-zinc-900 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full">
+                          SALÓN · MESA 4
+                        </span>
+                      )}
+                    </div>
                     {config.receipt.showDateTime && (
                       <div className="flex justify-between">
-                        <span>FECHA:</span>
-                        <span className="font-mono">{previewNow.toLocaleDateString()} {previewNow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                    )}
-                    {config.receipt.showChannel && (
-                      <div className="flex justify-between">
-                        <span>CANAL:</span>
-                        <span className="font-bold">SALÓN (Mesa 4)</span>
+                        <span className="text-zinc-500 font-semibold">Fecha</span>
+                        <span className="font-bold tabular-nums">{previewNow.toLocaleDateString()} {previewNow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                     )}
                     {config.receipt.showCustomer && (
                       <div className="flex justify-between">
-                        <span>CLIENTE:</span>
-                        <span>Cesar Alexander (72849102)</span>
+                        <span className="text-zinc-500 font-semibold">Cliente</span>
+                        <span className="font-bold">Cesar Alexander (72849102)</span>
                       </div>
                     )}
                   </div>
@@ -967,6 +988,8 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         </div>
 

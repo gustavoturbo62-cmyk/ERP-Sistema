@@ -1,8 +1,8 @@
 {
-  "buildId": "20261212081416",
-  "builtAt": "2026-12-12T08:14:16.158Z",
-  "commitSha": "9b0c1ce5",
-  "message": "feat(carta,pos): rediseño Material Design 3, GPS preciso, contra entrega, gesto atrás y ticket en vivo POS (release 20261212080948)",
+  "buildId": "20261212082846",
+  "builtAt": "2026-12-12T08:28:46.824Z",
+  "commitSha": "bf38e97f",
+  "message": "fix(carta): fijar solo barra de categorias al hacer scroll con fondo solido opaco (release 20261212081416)",
   "totalFiles": 161,
-  "manifestSha256": "92e1a64796dc241c7b19061bca320823c73f796aa8a909a51cab3f61d19f8d8d"
+  "manifestSha256": "cbe8e5def80bbc9dcb07161259fb09f3c75ad0ac4bd223a68f3e85b2bc608f82"
 }
