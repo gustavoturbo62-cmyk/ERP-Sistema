@@ -1,8 +1,8 @@
 {
-  "buildId": "20261212080948",
-  "builtAt": "2026-12-12T08:09:48.407Z",
-  "commitSha": "0f20695c",
-  "message": "fix(boot): polyfills ES5, watchdog de diagnostico en splash, timeout IndexedDB y bootstrap protegido (release 20261212024706)",
+  "buildId": "20261212081416",
+  "builtAt": "2026-12-12T08:14:16.158Z",
+  "commitSha": "9b0c1ce5",
+  "message": "feat(carta,pos): rediseño Material Design 3, GPS preciso, contra entrega, gesto atrás y ticket en vivo POS (release 20261212080948)",
   "totalFiles": 161,
-  "manifestSha256": "8f50e51f0dae3a96f512dd4142fa341410ad4cea9a2085ee6f8b815cd8745737"
+  "manifestSha256": "92e1a64796dc241c7b19061bca320823c73f796aa8a909a51cab3f61d19f8d8d"
 }

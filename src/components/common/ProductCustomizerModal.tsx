@@ -1299,7 +1299,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           <div
             className={`absolute top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 transition-colors duration-200 ${
               isScrolledPastHero
-                ? 'bg-white/98 dark:bg-zinc-950/98 md:backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
+                ? 'bg-white dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
                 : 'bg-transparent'
             }`}
           >

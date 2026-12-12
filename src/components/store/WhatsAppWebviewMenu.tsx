@@ -1960,9 +1960,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         totalItemsCount > 0 ? 'carta-has-cart-bar' : ''
       }`}
     >
-      {/* Material Design 3 Top App Bar + SearchBar + Expressive Filter Chips (ligero y 60fps en gama baja/media) */}
-      <header className="sticky top-0 z-30 bg-[#F9FAFC]/98 dark:bg-[#121318]/98 md:backdrop-blur-md border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.08)]">
-        <div className="max-w-lg mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-3 space-y-2.5">
+      {/* Material Design 3 Top App Bar + SearchBar (se oculta naturalmente al hacer scroll para dar más espacio al menú) */}
+      <header className="bg-[#F9FAFC] dark:bg-[#121318]">
+        <div className="max-w-lg mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-2 space-y-2.5">
           {/* M3 Leading Top App Bar: Brand Avatar + Nombre + Sede + Estado GPS */}
           <div className="flex items-center justify-between gap-2.5 px-3.5 sm:px-4">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -2052,7 +2052,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               )}
             </div>
           </div>
+        </div>
+      </header>
 
+      {/* Solo la barra de categorías queda fija arriba al hacer scroll (fondo 100% sólido opaco, sin transparencias) */}
+      <nav
+        aria-label="Navegación de categorías"
+        className="sticky top-0 z-30 bg-[#F9FAFC] dark:bg-[#121318] border-b border-zinc-200/80 dark:border-zinc-800/80 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.08)]"
+      >
+        <div className="max-w-lg mx-auto pt-[max(0.5rem,env(safe-area-inset-top))] pb-2.5 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
           {/* M3 Expressive Filter Chips (Categorías en cápsulas táctiles con miniatura) */}
           <div
             role="tablist"
@@ -2112,7 +2120,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             })}
           </div>
         </div>
-      </header>
+      </nav>
 
       {/* Main Product Feed */}
       <main className="max-w-lg mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-3.5 space-y-3">

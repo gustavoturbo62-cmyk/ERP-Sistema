@@ -1,1 +1,0 @@
-export{t as default}from"./OmnichannelInboxView-CKdb3NTk.js";
