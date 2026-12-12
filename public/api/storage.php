@@ -210,14 +210,59 @@ if ($method === 'GET') {
     // scope=carta aplica SIEMPRE (incluso si el navegador tiene cookie admin), para que /carta nunca descargue las 48 claves del ERP
     $isCartaScope = ($scope === 'carta');
     $isCatalogScope = ($scope === 'catalog' && $admin === null);
-    $isLightweightPublic = $isCartaScope || $isCatalogScope;
+    $isLoginScope = ($scope === 'login' && $admin === null);
+    $isKdsScope = ($scope === 'kds' && $admin !== null);
+    $isPosScope = ($scope === 'pos' && $admin !== null);
+    $isLightweightPublic = $isCartaScope || $isCatalogScope || $isLoginScope;
 
     if (!$isLightweightPublic) {
         ensureOrdersHydrated($pdo);
     }
 
     if ($key === null) {
-        if ($isCartaScope) {
+        if ($isLoginScope) {
+            // Arranque ultra-liviano de la pantalla de Login (/admin sin sesión): solo branding/ajustes sanitizados.
+            $readable = [
+                'gastro_erp_settings_v3',
+            ];
+            if (!isset($_GET['h'])) {
+                header('Cache-Control: public, max-age=15, stale-while-revalidate=30');
+            }
+        } elseif ($isKdsScope) {
+            // Alcance ultra-liviano exclusivo para terminales de Cocina KDS (6 claves en lugar de 48).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'gastro_erp_rbac_v3',
+                'gastro_erp_hr_v1',
+                'kh_orders_list',
+                'kh_catalog_products',
+                'kh_product_categories_v1',
+            ];
+        } elseif ($isPosScope) {
+            // Alcance liviano exclusivo para terminales de Caja / POS (excluye tienda virtual, galería, WhatsApp, inventario y auditoría).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'gastro_erp_rbac_v3',
+                'gastro_erp_hr_v1',
+                'kh_orders_list',
+                'kh_pos_held_orders_v1',
+                'kh_catalog_products',
+                'kh_product_categories_v1',
+                'kh_product_option_templates_v1',
+                'kh_erp_benefits_v1',
+                'kh_floor_tables_v1',
+                'kh_floor_plan_fixtures_v1',
+                'kh_floor_zones_v1',
+                'kh_customers_crm_v1',
+                'kh_store_customer_accounts_v1',
+                'kh_sunat_invoices_v1',
+                'kh_facturalo_api_config_v1',
+                'kh_reniec_api_config',
+                'gastro_erp_cash_closings_v1',
+                'gastro_loyalty_v1',
+                'kh_label_config_v1',
+            ];
+        } elseif ($isCartaScope) {
             // Alcance ultra-liviano exclusivo para /carta y /wa-menu:
             // excluye kh_orders_list y kh_store_builder_v2 (reduce 60-80% el payload inicial).
             $readable = [

@@ -3,7 +3,6 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 import { RBACProvider, useRBAC } from './context/RBACContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { OrderCatalogProvider } from './context/OrderCatalogContext';
-import { StoreBuilderProvider } from './context/StoreBuilderContext';
 import { StoreCustomerProvider } from './context/StoreCustomerContext';
 import { BenefitsProvider } from './context/BenefitsContext';
 import { InventoryProvider } from './context/InventoryContext';
@@ -46,6 +45,8 @@ const loadInstallerWizardView = () =>
   }));
 const loadHRProvider = () =>
   import('./context/HRContext').then(m => ({ default: m.HRProvider }));
+const loadStoreBuilderProvider = () =>
+  import('./context/StoreBuilderContext').then(m => ({ default: m.StoreBuilderProvider }));
 const loadInboxAppView = () =>
   import('./components/inbox/InboxAppView').then(m => ({ default: m.InboxAppView }));
 const loadWhatsAppWebviewMenu = () =>
@@ -63,6 +64,7 @@ const JobsLandingView = lazyWithRetry(loadJobsLandingView);
 const ReservationsLandingView = lazyWithRetry(loadReservationsLandingView);
 const InstallerWizardView = lazyWithRetry(loadInstallerWizardView);
 const LazyHRProvider = lazyWithRetry(loadHRProvider);
+const LazyStoreBuilderProvider = lazyWithRetry(loadStoreBuilderProvider);
 const InboxAppView = lazyWithRetry(loadInboxAppView);
 const WhatsAppWebviewMenu = lazyWithRetry(loadWhatsAppWebviewMenu);
 const PublicInvoiceView = lazyWithRetry(loadPublicInvoiceView);
@@ -103,6 +105,7 @@ export function preloadInitialRouteChunk(): void {
   }
 
   if (path.startsWith('/p/')) {
+    void loadStoreBuilderProvider();
     void loadCustomPagePublicView();
     return;
   }
@@ -135,6 +138,7 @@ export function preloadInitialRouteChunk(): void {
     return;
   }
 
+  void loadStoreBuilderProvider();
   void loadStorefrontView();
 }
 
@@ -145,17 +149,51 @@ interface AppGateProps {
 
 const AppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk }) => {
   const { isAuthenticated } = useSettings();
-  return (
-    <LazyHRProvider>
-      {isAuthenticated ? (
-        <MainLayout
-          onNavigateToStore={onNavigateToStore}
-          onNavigateToKiosk={onNavigateToKiosk}
-        />
-      ) : (
+  const { currentUser, hasPermission } = useRBAC();
+
+  // Antes de iniciar sesión, NO montar los 6 providers pesados (Catálogo, Inventario, Galería, CRM, Beneficios, Tienda).
+  // Esto reduce drásticamente el tiempo de carga inicial en PCs Celeron.
+  if (!isAuthenticated) {
+    return (
+      <LazyHRProvider>
         <LoginScreen onNavigateToStore={onNavigateToStore} />
-      )}
-    </LazyHRProvider>
+      </LazyHRProvider>
+    );
+  }
+
+  // Solo cargar StoreBuilderProvider (3,700 líneas de temas web) si el usuario puede editar Diseño Tienda o Páginas.
+  // Usuarios de Cocina (KDS), Caja (POS) o Delivery jamás descargan ni montan el constructor de tienda.
+  const needsStoreBuilder =
+    currentUser.roleId === 'role-admin' ||
+    hasPermission('settings:manage') ||
+    hasPermission('store:manage') ||
+    hasPermission('settings:appearance');
+
+  const mainShell = (
+    <MainLayout
+      onNavigateToStore={onNavigateToStore}
+      onNavigateToKiosk={onNavigateToKiosk}
+    />
+  );
+
+  return (
+    <OrderCatalogProvider>
+      <InventoryProvider>
+        <MediaGalleryProvider>
+          <StoreCustomerProvider>
+            <BenefitsProvider>
+              <LazyHRProvider>
+                {needsStoreBuilder ? (
+                  <LazyStoreBuilderProvider>{mainShell}</LazyStoreBuilderProvider>
+                ) : (
+                  mainShell
+                )}
+              </LazyHRProvider>
+            </BenefitsProvider>
+          </StoreCustomerProvider>
+        </MediaGalleryProvider>
+      </InventoryProvider>
+    </OrderCatalogProvider>
   );
 };
 
@@ -443,6 +481,23 @@ export function App() {
     );
   }
 
+  if (isAdminRoute) {
+    return (
+      <ErrorBoundary>
+        <RBACProvider>
+          <SettingsProvider>
+            <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
+              <AppGate
+                onNavigateToStore={() => navigate('/')}
+                onNavigateToKiosk={() => navigate('/kiosco')}
+              />
+            </Suspense>
+          </SettingsProvider>
+        </RBACProvider>
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <RBACProvider>
@@ -452,62 +507,59 @@ export function App() {
               <MediaGalleryProvider>
                 <StoreCustomerProvider>
                   <BenefitsProvider>
-                    <StoreBuilderProvider>
-                      <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
-                        {isInboxRoute ? (
-                          <NativeAppGate
-                            onNavigateToStore={() => navigate('/')}
-                            onNavigateToKiosk={() => navigate('/kiosco')}
-                          />
-                        ) : isKioskRoute ? (
-                          <KioskSelfServiceView
-                            embeddedInAdmin={false}
-                            onExitToAdmin={() => navigate('/admin')}
-                          />
-                        ) : isAdminRoute ? (
-                          <AppGate
-                            onNavigateToStore={() => navigate('/')}
-                            onNavigateToKiosk={() => navigate('/kiosco')}
-                          />
-                        ) : isReservationsRoute ? (
-                          <ReservationsLandingView
-                            tenantSlugOrId={reservationTenantSlug}
+                    <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
+                      {isInboxRoute ? (
+                        <NativeAppGate
+                          onNavigateToStore={() => navigate('/')}
+                          onNavigateToKiosk={() => navigate('/kiosco')}
+                        />
+                      ) : isKioskRoute ? (
+                        <KioskSelfServiceView
+                          embeddedInAdmin={false}
+                          onExitToAdmin={() => navigate('/admin')}
+                        />
+                      ) : isReservationsRoute ? (
+                        <ReservationsLandingView
+                          tenantSlugOrId={reservationTenantSlug}
+                          onNavigateHome={() => navigate('/')}
+                        />
+                      ) : isJobsRoute ? (
+                        <LazyHRProvider>
+                          <JobsLandingView
+                            jobSlugOrId={jobsSlugOrId}
+                            onNavigate={navigate}
                             onNavigateHome={() => navigate('/')}
+                            onNavigateToAdmin={() => navigate('/admin')}
                           />
-                        ) : isJobsRoute ? (
-                          <LazyHRProvider>
-                            <JobsLandingView
-                              jobSlugOrId={jobsSlugOrId}
-                              onNavigate={navigate}
-                              onNavigateHome={() => navigate('/')}
-                              onNavigateToAdmin={() => navigate('/admin')}
-                            />
-                          </LazyHRProvider>
-                        ) : payOrderId ? (
-                          <OrderPaymentPage
-                            orderId={payOrderId}
-                            onNavigateHome={() => navigate('/')}
-                          />
-                        ) : isWebviewMenuRoute ? (
-                          <WhatsAppWebviewMenu
-                            initialBranchId={webviewBranchId}
-                            initialPhone={webviewPhone}
-                            initialName={webviewName}
-                            initialChatId={webviewChatId}
-                            initialAddress={webviewAddress}
-                            initialMode={webviewMode}
-                          />
-                        ) : customPageSlug ? (
+                        </LazyHRProvider>
+                      ) : payOrderId ? (
+                        <OrderPaymentPage
+                          orderId={payOrderId}
+                          onNavigateHome={() => navigate('/')}
+                        />
+                      ) : isWebviewMenuRoute ? (
+                        <WhatsAppWebviewMenu
+                          initialBranchId={webviewBranchId}
+                          initialPhone={webviewPhone}
+                          initialName={webviewName}
+                          initialChatId={webviewChatId}
+                          initialAddress={webviewAddress}
+                          initialMode={webviewMode}
+                        />
+                      ) : customPageSlug ? (
+                        <LazyStoreBuilderProvider>
                           <CustomPagePublicView
                             slug={customPageSlug}
                             onNavigateHome={() => navigate('/')}
                             onNavigateToAdmin={() => navigate('/admin')}
                           />
-                        ) : (
+                        </LazyStoreBuilderProvider>
+                      ) : (
+                        <LazyStoreBuilderProvider>
                           <StorefrontView onNavigateToAdmin={() => navigate('/admin')} />
-                        )}
-                      </Suspense>
-                    </StoreBuilderProvider>
+                        </LazyStoreBuilderProvider>
+                      )}
+                    </Suspense>
                   </BenefitsProvider>
                 </StoreCustomerProvider>
               </MediaGalleryProvider>

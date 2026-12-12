@@ -18,6 +18,7 @@ import {
   loadWhatsAppConversations,
   WHATSAPP_CONVERSATIONS_KEY,
 } from '../utils/whatsappService';
+import { syncStorageScopeIfNeeded } from '../utils/diskPersistence';
 
 const loadDashboardView = () =>
   import('./dashboard/DashboardView').then(m => ({ default: m.DashboardView }));
@@ -282,13 +283,31 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [opsMenuOpen]);
-  const [marketingInitialTab, setMarketingInitialTab] = useState<'clients' | 'whatsapp' | undefined>(undefined);
-  const [liveInboxUnreadCount, setLiveInboxUnreadCount] = useState<number>(() =>
-    loadWhatsAppConversations().reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0)
+  const { currentUser, setCurrentUser, roles, hasPermission, resolvedDefaultModule } = useRBAC();
+  const canAccessModule = React.useCallback(
+    (mod: MainModuleId): boolean => {
+      if (currentUser.roleId === 'role-admin') return true;
+      const requiredAny = MODULE_PERMISSION_MAP[mod];
+      if (!requiredAny || requiredAny.length === 0) return true;
+      return requiredAny.some((perm) => hasPermission(perm));
+    },
+    [currentUser.roleId, hasPermission]
   );
 
-  // Burbuja en tiempo real de mensajes no leídos en Bandeja (SSE + cambios locales + cross-tab)
+  const canMonitorWhatsApp = canAccessModule('inbox') || canAccessModule('whatsapp');
+  const [marketingInitialTab, setMarketingInitialTab] = useState<'clients' | 'whatsapp' | undefined>(undefined);
+  const [liveInboxUnreadCount, setLiveInboxUnreadCount] = useState<number>(() =>
+    canMonitorWhatsApp
+      ? loadWhatsAppConversations().reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0)
+      : 0
+  );
+
+  // Burbuja en tiempo real de mensajes no leídos en Bandeja (solo si el rol tiene acceso a Bandeja/WhatsApp)
   useEffect(() => {
+    if (!canMonitorWhatsApp) {
+      setLiveInboxUnreadCount(0);
+      return;
+    }
     const recomputeUnread = () => {
       const total = loadWhatsAppConversations().reduce(
         (acc, c) => acc + (Number(c.unreadCount) || 0),
@@ -332,18 +351,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       window.removeEventListener('kh-whatsapp-conversations-updated', recomputeUnread);
       window.removeEventListener('storage', onStorage);
     };
-  }, []);
-
-  const { currentUser, setCurrentUser, roles, hasPermission, resolvedDefaultModule } = useRBAC();
-  const canAccessModule = React.useCallback(
-    (mod: MainModuleId): boolean => {
-      if (currentUser.roleId === 'role-admin') return true;
-      const requiredAny = MODULE_PERMISSION_MAP[mod];
-      if (!requiredAny || requiredAny.length === 0) return true;
-      return requiredAny.some((perm) => hasPermission(perm));
-    },
-    [currentUser.roleId, hasPermission]
-  );
+  }, [canMonitorWhatsApp]);
   const { todayRecords, getEmployeeProfile, updateEmployeeProfile } = useHR();
   const { orders, customers } = useOrderCatalog();
   const { items: invItems, getItemStock } = useInventory();
@@ -503,6 +511,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
     } catch {
       // ignore
     }
+    syncStorageScopeIfNeeded();
   }, [activeMainModule]);
 
   // Auto-redirect to user's default module (or first permitted module) when current role lacks access to activeMainModule
@@ -2597,7 +2606,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         deliveryPendingCount={liveDeliveryPendingCount}
         lowStockCount={liveLowStockCount}
       />
-      <SeasonalOverlay surface="erp" />
+      {activeMainModule !== 'kitchen' && activeMainModule !== 'pos' && (
+        <SeasonalOverlay surface="erp" />
+      )}
 
       {/* MODAL NATIVO <dialog> PARA EDITAR PERFIL DESDE LA CARD DEL SIDEBAR */}
       <dialog

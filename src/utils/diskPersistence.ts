@@ -257,10 +257,86 @@ function hasActiveDeviceOrders(): boolean {
   }
 }
 
-function resolvePublicStorageScope(): 'carta' | 'catalog' | null {
-  if (isOperationalRealtimeSurface()) return null;
+// Claves mínimas por perfil operativo (espejo de storage.php) para terminales Celeron / gama baja
+const KDS_SCOPE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_orders_list',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+]);
+
+const POS_SCOPE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_orders_list',
+  'kh_pos_held_orders_v1',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+  'kh_product_option_templates_v1',
+  'kh_erp_benefits_v1',
+  'kh_floor_tables_v1',
+  'kh_floor_plan_fixtures_v1',
+  'kh_floor_zones_v1',
+  'kh_customers_crm_v1',
+  'kh_store_customer_accounts_v1',
+  'kh_sunat_invoices_v1',
+  'kh_facturalo_api_config_v1',
+  'kh_reniec_api_config',
+  'gastro_erp_cash_closings_v1',
+  'gastro_loyalty_v1',
+  'kh_label_config_v1',
+]);
+
+type StorageSyncScope = 'carta' | 'catalog' | 'login' | 'kds' | 'pos' | null;
+
+let lastAppliedStorageScope: StorageSyncScope = null;
+
+function resolveStorageScope(): StorageSyncScope {
   if (isWebviewCartaSurface()) return 'carta';
+  if (isErpAdminSurface()) {
+    const isAuth =
+      Boolean(getServerToken()) ||
+      originalGetItemFn?.('gastro_erp_auth_v1') === 'authenticated';
+    if (!isAuth) return 'login';
+    try {
+      const mod = originalGetItemFn?.('kh_active_main_module') || localStorage.getItem('kh_active_main_module');
+      if (mod === 'kitchen') return 'kds';
+      if (mod === 'pos') return 'pos';
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+  if (isOperationalRealtimeSurface()) return null;
   return hasActiveDeviceOrders() ? null : 'catalog';
+}
+
+function resolveLoginHydrationScope(roleId?: string): 'kds' | 'pos' | null {
+  const lower = String(roleId || '').toLowerCase();
+  if (lower === 'role-kitchen' || lower === 'kitchen' || lower === 'cocina') return 'kds';
+  if (lower === 'role-cashier' || lower === 'cashier' || lower === 'pos' || lower === 'cajero') return 'pos';
+  try {
+    const mod = originalGetItemFn?.('kh_active_main_module') || localStorage.getItem('kh_active_main_module');
+    if (mod === 'kitchen') return 'kds';
+    if (mod === 'pos') return 'pos';
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Si el usuario cambia de un módulo liviano (KDS/POS) a otro módulo del ERP, hidrata el resto de claves bajo demanda. */
+export function syncStorageScopeIfNeeded(): void {
+  const nextScope = resolveStorageScope();
+  if (nextScope !== lastAppliedStorageScope) {
+    lastAppliedStorageScope = nextScope;
+    if (reconcileNowHandler) {
+      void reconcileNowHandler(true);
+    }
+  }
 }
 
 export interface ServerSessionCheckResult {
@@ -483,8 +559,11 @@ export async function authenticateAndHydrateServer(
     rejectedPins.delete(cleanPin);
     localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: body.token, expires: body.expires }));
 
-    // Hidratar inmediatamente claves protegidas desde /api/storage con cookie HttpOnly + token
-    const storageRes = await fetch('/api/storage', {
+    // Hidratar inmediatamente claves protegidas desde /api/storage con scope mínimo si es terminal KDS/POS
+    const loginScope = resolveLoginHydrationScope(body.user?.roleId);
+    lastAppliedStorageScope = loginScope;
+    const storageUrl = loginScope ? `/api/storage?scope=${loginScope}` : '/api/storage';
+    const storageRes = await fetch(storageUrl, {
       cache: 'no-store',
       credentials: 'include',
       headers: { 'x-erp-token': body.token },
@@ -1414,7 +1493,7 @@ export async function initDiskPersistence(): Promise<void> {
   }
 
   let lastHash = '';
-  let lastUsedScope: 'carta' | 'catalog' | null | undefined = undefined;
+  let lastUsedScope: StorageSyncScope | undefined = undefined;
   let lastReconcileAt = 0;
   let reconcileInFlight: Promise<boolean> | null = null;
 
@@ -1428,11 +1507,12 @@ export async function initDiskPersistence(): Promise<void> {
     }
 
     const run = async (): Promise<boolean> => {
-      const publicScope = forceKeys ? null : resolvePublicStorageScope();
-      if (resetHash || (lastUsedScope !== undefined && lastUsedScope !== publicScope)) {
+      const activeScope = forceKeys ? null : resolveStorageScope();
+      lastAppliedStorageScope = activeScope;
+      if (resetHash || (lastUsedScope !== undefined && lastUsedScope !== activeScope)) {
         lastHash = '';
       }
-      lastUsedScope = publicScope;
+      lastUsedScope = activeScope;
 
       if (initialReconcileCompleted && failedSyncValues.size > 0) {
         for (const [key, pendingOp] of Array.from(failedSyncValues.entries())) {
@@ -1447,7 +1527,7 @@ export async function initDiskPersistence(): Promise<void> {
       lastReconcileAt = fetchStartedAt;
       try {
         const params = new URLSearchParams();
-        if (publicScope) params.set('scope', publicScope);
+        if (activeScope) params.set('scope', activeScope);
         if (lastHash) params.set('h', lastHash);
         const qs = params.toString();
         const url = qs ? `/api/storage?${qs}` : '/api/storage';
@@ -1775,7 +1855,9 @@ export async function initDiskPersistence(): Promise<void> {
             }
             return;
           }
+          const activeSseScope = resolveStorageScope();
           if (rawParsed?.type === 'driver_location_update' && rawParsed?.ping?.driverId) {
+            if (activeSseScope === 'kds') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-driver-location', { detail: rawParsed.ping })
             );
@@ -1788,30 +1870,35 @@ export async function initDiskPersistence(): Promise<void> {
             return;
           }
           if (rawParsed?.action === 'whatsapp_customer_created' && rawParsed?.account) {
+            if (activeSseScope === 'kds') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-customer-created', { detail: rawParsed.account })
             );
             return;
           }
           if (rawParsed?.action === 'whatsapp_message' && rawParsed?.conversation) {
+            if (activeSseScope === 'kds' || activeSseScope === 'pos') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-message', { detail: rawParsed.conversation })
             );
             return;
           }
           if (rawParsed?.action === 'whatsapp_status' && rawParsed?.messageId) {
+            if (activeSseScope === 'kds' || activeSseScope === 'pos') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-status', { detail: rawParsed })
             );
             return;
           }
           if (rawParsed?.action === 'whatsapp_account_alert') {
+            if (activeSseScope === 'kds' || activeSseScope === 'pos') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-alert', { detail: rawParsed })
             );
             return;
           }
           if (rawParsed?.action === 'whatsapp_octuvia_event') {
+            if (activeSseScope === 'kds' || activeSseScope === 'pos') return;
             window.dispatchEvent(
               new CustomEvent('kh-sse-whatsapp-octuvia-event', { detail: rawParsed })
             );
@@ -1819,6 +1906,9 @@ export async function initDiskPersistence(): Promise<void> {
           }
           const msg: StorageSsePayload = rawParsed;
           if (!msg.key || !isSharedKey(msg.key) || msg.senderId === CLIENT_ID) return;
+          // Ignorar claves fuera del alcance de terminales KDS/POS para evitar descargas y re-renders innecesarios en Celeron
+          if (activeSseScope === 'kds' && !KDS_SCOPE_KEYS.has(msg.key)) return;
+          if (activeSseScope === 'pos' && !POS_SCOPE_KEYS.has(msg.key)) return;
 
           if (msg.action === 'remove') {
             lastHash = '';
