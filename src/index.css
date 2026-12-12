@@ -238,38 +238,76 @@ dialog:modal {
   }
 }
 
-/* Full-screen Product Detail transition for /carta (page push, NOT bottom-sheet modal) */
+/* Material Design 3 Expressive + iOS Fluid Spring Motion Tokens for /carta (composite-only: transform + opacity) */
+:root {
+  --m3-spring-spatial: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --m3-spring-decel: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @keyframes cartaProductPageEnter {
   from {
     opacity: 0;
-    transform: translate3d(20px, 0, 0);
+    transform: translate3d(0, 18px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
+}
+
+@keyframes cartaM3CardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cartaM3FabIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cartaM3BadgePop {
+  0% {
+    transform: scale(0.75);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.carta-m3-press {
+  transition: transform 170ms var(--m3-spring-spatial);
+}
+.carta-m3-press:active {
+  transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .carta-product-view-enter {
-    animation: cartaProductPageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: cartaProductPageEnter 260ms var(--m3-spring-decel) both;
   }
-}
-
-@keyframes cartaCategorySwap {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
+  .carta-m3-card-in {
+    animation: cartaM3CardIn 280ms var(--m3-spring-decel) both;
   }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+  .carta-m3-fab-in {
+    animation: cartaM3FabIn 320ms var(--m3-spring-spatial) both;
   }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .carta-category-swap {
-    animation: cartaCategorySwap 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  .carta-m3-badge-pop {
+    animation: cartaM3BadgePop 260ms var(--m3-spring-spatial) both;
   }
 }
 
@@ -302,7 +340,7 @@ dialog:modal {
 }
 
 .no-scrollbar {
-  touch-action: pan-x;
+  touch-action: pan-x pan-y;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -311,9 +349,20 @@ dialog:modal {
   display: none;
 }
 
+/* /carta performance: defer off-screen product cards below the initial fold (per modern-web-guidance) */
+.carta-card-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 280px;
+}
+
+/* /carta scroll-padding so keyboard/focus elements stay clear of the sticky bottom cart bar */
+.carta-has-cart-bar {
+  scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+}
+
 dialog:modal.modal-pos-customizer {
-  max-width: min(94vw, 1140px) !important;
-  width: min(94vw, 1140px) !important;
+  max-width: min(96vw, 1180px) !important;
+  width: min(96vw, 1180px) !important;
 }
 
 dialog:modal.modal-wide,

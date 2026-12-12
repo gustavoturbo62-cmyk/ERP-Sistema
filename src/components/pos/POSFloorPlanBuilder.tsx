@@ -746,10 +746,10 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
 
   return (
     <section className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs overflow-hidden">
-      {/* Top Architectural Bar: Floors / Zones Manager & View Mode Switcher */}
-      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-zinc-50/70 dark:bg-zinc-950/60 border-b border-zinc-200/80 dark:border-zinc-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-        {/* Left: Floor / Zone Tabs + Floor CRUD buttons (single scrollable row on mobile) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+      {/* Top Architectural Bar: Floors / Zones Manager & View Mode Switcher (adapta sin cortes en pantallas cuadradas, medianas y grandes) */}
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-zinc-50/70 dark:bg-zinc-950/60 border-b border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
+        {/* Left: Floor / Zone Tabs + Floor CRUD buttons */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5 min-w-0 max-w-full">
           {availableZones.map((zone) => {
             const active = effectiveZone === zone && activeZoneFilter !== 'todas';
             const countInZone = branchTables.filter((t) => t.zone === zone).length;
@@ -831,8 +831,8 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
         </div>
 
         {/* Right: View Switcher (Plano 2D vs Cuadrícula), QRs & Builder Mode */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap">
-          <div className="inline-flex p-0.5 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-300/60 dark:border-zinc-700">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap shrink-0 max-w-full">
+          <div className="inline-flex p-0.5 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-300/60 dark:border-zinc-700 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -841,25 +841,25 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
                   onChangeZoneFilter(availableZones[0]);
                 }
               }}
-              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'blueprint'
                   ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <MapIcon className="w-3.5 h-3.5 text-amber-500" />
+              <MapIcon className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>Plano 2D</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'grid'
                   ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
               <span>Cuadrícula</span>
             </button>
           </div>
@@ -991,13 +991,13 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
       {/* MAIN VIEW: 2D ARCHITECTURAL FLOOR PLAN vs COMPACT GRID */}
       {viewMode === 'blueprint' ? (
         <div className="p-2.5 sm:p-4 bg-zinc-100/70 dark:bg-zinc-950/80 space-y-2">
-          <p className="md:hidden text-[11px] font-medium text-zinc-500 dark:text-zinc-400 text-center">
-            Desliza horizontalmente para recorrer todo el plano o cambia a Cuadrícula
+          <p className="xl:hidden text-[11px] font-medium text-zinc-500 dark:text-zinc-400 text-center">
+            Desliza horizontalmente para recorrer todo el plano sin superposición o cambia a Cuadrícula
           </p>
           <div
             style={{
               WebkitOverflowScrolling: 'touch',
-              touchAction: isBuilderMode ? 'pan-x pan-y' : 'pan-x pan-y',
+              touchAction: 'pan-x pan-y',
             }}
             className="w-full overflow-x-auto overflow-y-hidden rounded-2xl pb-1"
           >
@@ -1011,7 +1011,7 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
                   'radial-gradient(circle, rgba(161, 161, 170, 0.28) 1px, transparent 1px)',
                 backgroundSize: '22px 22px',
               }}
-              className={`relative min-w-[820px] lg:min-w-full w-full h-[520px] sm:h-[600px] rounded-2xl bg-white dark:bg-[#111319] border-2 overflow-hidden select-none shadow-inner transition-colors ${
+              className={`relative min-w-[880px] w-full h-[520px] sm:h-[580px] xl:h-[620px] rounded-2xl bg-white dark:bg-[#111319] border-2 overflow-hidden select-none shadow-inner transition-colors ${
                 isBuilderMode
                   ? 'border-amber-500/60'
                   : 'border-zinc-300/80 dark:border-zinc-800'

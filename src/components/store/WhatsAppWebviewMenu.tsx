@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
+﻿import React, { useMemo, useState, useEffect, useRef, useDeferredValue, useCallback } from 'react';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { formatOrderItemBreakdownInline } from '../../utils/orderItemSummary';
 import {
@@ -31,6 +31,7 @@ import {
   Tag,
   Clock,
   MessageCircle,
+  LayoutGrid,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -77,6 +78,7 @@ interface WhatsAppWebviewMenuProps {
 }
 
 type ActivePaymentOptionId = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
+type CashOnDeliverySubMethod = 'efectivo' | 'yape' | 'tarjeta';
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
 
@@ -102,8 +104,11 @@ interface WebviewCheckoutDraft {
   customerName: string;
   customerPhoneInput: string;
   selectedPayment?: ActivePaymentOptionId;
+  cashOnDeliveryMethod?: CashOnDeliverySubMethod;
   operationCode: string;
   cashTendered: string;
+  userCoords?: { lat: number; lng: number } | null;
+  geoAccuracy?: number | null;
 }
 
 function loadWebviewDraft(expectedIdentity?: string): Partial<WebviewCheckoutDraft> {
@@ -134,6 +139,185 @@ function clearWebviewDraft(): void {
     // noop
   }
 }
+
+interface CartaProductCardProps {
+  product: Product;
+  index: number;
+  isAvailable: boolean;
+  price: number;
+  isFrom: boolean;
+  compareAt?: number;
+  customizable: boolean;
+  qtyInCart: number;
+  primaryColor: string;
+  onOpenDetail: (product: Product) => void;
+  onQuickAction: (product: Product) => void;
+}
+
+const CartaProductCard = React.memo<CartaProductCardProps>(
+  ({
+    product,
+    index,
+    isAvailable,
+    price,
+    isFrom,
+    compareAt,
+    customizable,
+    qtyInCart,
+    primaryColor,
+    onOpenDetail,
+    onQuickAction,
+  }) => {
+    const isAboveFold = index < 4;
+    const discountPct =
+      compareAt && compareAt > price
+        ? Math.round(((compareAt - price) / compareAt) * 100)
+        : 0;
+
+    return (
+      <div
+        data-track-label={`Producto: ${product.name}`}
+        onClick={() => onOpenDetail(product)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenDetail(product);
+          }
+        }}
+        style={{
+          touchAction: 'manipulation',
+          ...(index < 6 ? { animationDelay: `${index * 28}ms` } : {}),
+          ...(qtyInCart > 0 ? { borderColor: `${primaryColor}88` } : {}),
+        }}
+        className={`group relative flex flex-col min-w-0 overflow-hidden rounded-[24px] bg-white dark:bg-[#16181E] border carta-m3-press cursor-pointer ${
+          index < 6 ? 'carta-m3-card-in' : ''
+        } ${
+          !isAboveFold ? 'carta-card-deferred' : ''
+        } ${
+          isAvailable
+            ? qtyInCart > 0
+              ? 'shadow-[0_6px_18px_-10px_rgba(0,0,0,0.18)]'
+              : 'border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
+            : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
+        }`}
+      >
+        {/* Full Uncropped Product Image (M3 inset stage) */}
+        <div className="p-2 pb-0">
+          <div className="relative w-full aspect-square rounded-[18px] bg-[#F4F5F8] dark:bg-zinc-800/60 overflow-hidden flex items-center justify-center p-1.5">
+            {product.imageUrl ? (
+              <img
+                src={product.imageUrl}
+                alt={product.name}
+                width={320}
+                height={320}
+                loading={isAboveFold ? 'eager' : 'lazy'}
+                decoding="async"
+                fetchPriority={index < 2 ? 'high' : isAboveFold ? 'auto' : 'low'}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-zinc-400">
+                <ShoppingBag className="w-7 h-7 opacity-40" />
+              </div>
+            )}
+            {discountPct >= 5 ? (
+              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-xs">
+                -{discountPct}%
+              </span>
+            ) : product.badge?.trim() ? (
+              <span
+                style={{ backgroundColor: primaryColor }}
+                className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-white text-[10px] font-black max-w-[75%] truncate shadow-xs"
+              >
+                {product.badge.trim()}
+              </span>
+            ) : null}
+            {!isAvailable && (
+              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                Agotado
+              </span>
+            )}
+            {qtyInCart > 0 && (
+              <span
+                key={qtyInCart}
+                style={{ backgroundColor: primaryColor }}
+                className="carta-m3-badge-pop absolute top-2 right-2 min-w-[24px] h-[24px] px-1.5 rounded-full text-[11px] font-black tabular-nums text-white ring-2 ring-white dark:ring-[#16181E] flex items-center justify-center shadow-sm"
+              >
+                {qtyInCart}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Card Body */}
+        <div className="p-2.5 min-[360px]:p-3 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-[13px] min-[360px]:text-[13.5px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-snug line-clamp-2 break-words">
+              {product.name}
+            </h2>
+            {product.description?.trim() && (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug line-clamp-2 break-words">
+                {product.description.trim()}
+              </p>
+            )}
+            {(customizable || product.productType === 'half_and_half' || product.dineInOnly) && (
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {product.productType === 'half_and_half' ? (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold inline-flex items-center gap-0.5">
+                    <Sparkles className="w-2.5 h-2.5 shrink-0" /> Mitad y Mitad
+                  </span>
+                ) : customizable ? (
+                  <span className="px-2 py-0.5 rounded-full bg-[#EEF0F5] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[9.5px] font-semibold inline-flex items-center gap-0.5">
+                    <SlidersHorizontal className="w-2.5 h-2.5 text-zinc-400 shrink-0" /> Personalizable
+                  </span>
+                ) : null}
+                {product.dineInOnly && (
+                  <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[9.5px] font-bold">
+                    Solo salón
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2.5 pt-0.5">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              {!product.hideBasePriceCard && (
+                <span className="text-[14px] min-[360px]:text-[15px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
+                  {isFrom ? 'Desde ' : ''}
+                  {formatSoles(price)}
+                </span>
+              )}
+              {compareAt && compareAt > price && (
+                <span className="text-[11px] font-semibold text-zinc-400 line-through tabular-nums whitespace-nowrap">
+                  {formatSoles(compareAt)}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-track-label={`CTA: ${product.name}`}
+              disabled={!isAvailable}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAction(product);
+              }}
+              style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
+              className="w-full h-10 px-3 rounded-full text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 carta-m3-press disabled:opacity-40 whitespace-nowrap select-none shadow-[0_3px_10px_-3px_rgba(0,0,0,0.22)]"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.6] shrink-0" />
+              <span>{customizable ? 'Elegir' : 'Agregar'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+CartaProductCard.displayName = 'CartaProductCard';
 
 export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
@@ -179,9 +363,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   );
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [isCategoryLoading, setIsCategoryLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const categoryTimerRef = useRef<number | null>(null);
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const categoryBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // Cupón de descuento en comanda
@@ -189,29 +372,21 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
 
-  const handleSelectCategory = (catId: string) => {
-    if (catId === selectedCategory) return;
-    setSelectedCategory(catId);
-    setIsCategoryLoading(true);
-    categoryBtnRefs.current[catId]?.scrollIntoView({
-      behavior: 'smooth',
-      inline: 'center',
-      block: 'nearest',
-    });
-    if (window.scrollY > 40) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-    if (categoryTimerRef.current) window.clearTimeout(categoryTimerRef.current);
-    categoryTimerRef.current = window.setTimeout(() => {
-      setIsCategoryLoading(false);
-    }, 140);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (categoryTimerRef.current) window.clearTimeout(categoryTimerRef.current);
-    };
-  }, []);
+  const handleSelectCategory = useCallback(
+    (catId: string) => {
+      if (catId === selectedCategory) return;
+      setSelectedCategory(catId);
+      categoryBtnRefs.current[catId]?.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+      if (window.scrollY > 40) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [selectedCategory]
+  );
 
   const resolvedWaChatId = useMemo(() => {
     const fromChat = String(initialChatId || '').trim();
@@ -322,71 +497,248 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [paymentRefUsed, setPaymentRefUsed] = useState<string>('');
 
-  // Geolocalización GPS del cliente (para cobertura delivery, tarifa por zona y recomendación de local cercano)
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // Geolocalización GPS precisa del cliente (multi-muestra con watchPosition + maximumAge: 0)
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() =>
+    initialDraft.userCoords &&
+    typeof initialDraft.userCoords.lat === 'number' &&
+    typeof initialDraft.userCoords.lng === 'number'
+      ? initialDraft.userCoords
+      : null
+  );
+  const [geoAccuracy, setGeoAccuracy] = useState<number | null>(() =>
+    typeof initialDraft.geoAccuracy === 'number' ? initialDraft.geoAccuracy : null
+  );
   const [isLocating, setIsLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
-  const [autoLocateAttempted, setAutoLocateAttempted] = useState(false);
+  const geoWatchIdRef = useRef<number | null>(null);
+  const geoRefineTimerRef = useRef<number | null>(null);
+  const geoFallbackTimerRef = useRef<number | null>(null);
+  const geoCardRef = useRef<HTMLDivElement>(null);
+  const userEditedAddressRef = useRef(false);
+  const initialLocateTriggeredRef = useRef(false);
+  const step2AutoLocateDoneRef = useRef(false);
 
-  const requestUserLocation = (silent = false) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      if (!silent) setGeoError('Tu navegador no soporta geolocalización GPS.');
-      return;
+  const stopGeoWatch = useCallback(() => {
+    if (geoWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      geoWatchIdRef.current = null;
     }
-    if (!silent) {
-      hasManualBranchSelectionRef.current = false;
+    if (geoRefineTimerRef.current !== null) {
+      window.clearTimeout(geoRefineTimerRef.current);
+      geoRefineTimerRef.current = null;
     }
-    setIsLocating(true);
-    setGeoError(null);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+    if (geoFallbackTimerRef.current !== null) {
+      window.clearTimeout(geoFallbackTimerRef.current);
+      geoFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => stopGeoWatch();
+  }, [stopGeoWatch]);
+
+  const reverseGeocodeAddress = useCallback(async (lat: number, lng: number) => {
+    try {
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=es`
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const road = data?.address?.road || data?.address?.pedestrian || data?.address?.residential || '';
+        const houseNum = data?.address?.house_number || '';
+        const suburb =
+          data?.address?.suburb ||
+          data?.address?.neighbourhood ||
+          data?.address?.city_district ||
+          data?.address?.town ||
+          '';
+        const formatted =
+          [road && houseNum ? `${road} ${houseNum}` : road, suburb].filter(Boolean).join(', ') ||
+          data?.display_name?.split(',').slice(0, 3).join(',') ||
+          '';
+        if (formatted) {
+          setAddress((prev) => (userEditedAddressRef.current && prev.trim() ? prev : formatted.trim()));
+        }
+      }
+    } catch {
+      // silencioso si Nominatim no responde
+    }
+  }, []);
+
+  const requestUserLocation = useCallback(
+    (silent = false) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setGeoError('Tu navegador no soporta geolocalización GPS. Abre la carta desde Chrome o Safari.');
+        return;
+      }
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setGeoError(
+          'El navegador bloquea el GPS en conexiones sin HTTPS. Abre la carta desde tu dominio seguro (https://).'
+        );
+        return;
+      }
+      if (!silent) {
+        hasManualBranchSelectionRef.current = false;
+      }
+      stopGeoWatch();
+      setIsLocating(true);
+      setGeoError(null);
+
+      let bestFix: { lat: number; lng: number; accuracy: number } | null = null;
+      let finished = false;
+      const TARGET_ACCURACY_M = 25;
+      const FALLBACK_DELAY_MS = 3500;
+      const MAX_REFINE_MS = 9500;
+
+      const acceptFix = (pos: GeolocationPosition) => {
+        if (finished) return;
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
-        setUserCoords({ lat, lng });
-        setIsLocating(false);
+        const acc = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 999;
 
-        // Reverse geocoding suave para sugerir dirección si el campo está vacío
-        try {
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es`
-          );
-          if (resp.ok) {
-            const data = await resp.json();
-            const road = data?.address?.road || data?.address?.pedestrian || '';
-            const houseNum = data?.address?.house_number || '';
-            const suburb = data?.address?.suburb || data?.address?.city_district || data?.address?.town || '';
-            const formatted = [road && houseNum ? `${road} ${houseNum}` : road, suburb]
-              .filter(Boolean)
-              .join(', ') || data?.display_name?.split(',').slice(0, 3).join(',') || '';
-            if (formatted) {
-              setAddress((prev) => prev || formatted.trim());
-            }
+        if (!bestFix || acc < bestFix.accuracy) {
+          bestFix = { lat, lng, accuracy: acc };
+          setUserCoords({ lat, lng });
+          setGeoAccuracy(Math.round(acc));
+          if (acc <= 150) setGeoError(null);
+        }
+
+        // En cuanto logramos señal satelital precisa (<= 25m), cerramos de inmediato
+        if (acc <= TARGET_ACCURACY_M) {
+          finalizeBestFix();
+        }
+      };
+
+      const finalizeBestFix = () => {
+        if (finished) return;
+        finished = true;
+        stopGeoWatch();
+        setIsLocating(false);
+        if (bestFix) {
+          setUserCoords({ lat: bestFix.lat, lng: bestFix.lng });
+          setGeoAccuracy(Math.round(bestFix.accuracy));
+          if (bestFix.accuracy > 150) {
+            setGeoError(
+              `Ubicación aproximada (±${Math.round(bestFix.accuracy)} m). Activa "Ubicación precisa" en tu celular y pulsa Actualizar.`
+            );
           }
-        } catch {
-          // silencioso si Nominatim no responde
+          void reverseGeocodeAddress(bestFix.lat, bestFix.lng);
         }
-      },
-      (err) => {
+      };
+
+      const handleTerminalError = (err: GeolocationPositionError) => {
+        if (bestFix) {
+          finalizeBestFix();
+          return;
+        }
+        if (finished) return;
+        finished = true;
+        stopGeoWatch();
         setIsLocating(false);
-        if (!silent) {
+        setGeoError(
+          err.code === 1
+            ? 'Permiso de ubicación denegado. Activa el GPS y permite "Ubicación precisa" en tu navegador para continuar con delivery.'
+            : err.code === 2
+              ? 'No se detecta señal GPS. Enciende la ubicación de tu celular e inténtalo de nuevo.'
+              : 'No pudimos fijar tu ubicación GPS. Verifica que el GPS esté encendido e intenta nuevamente.'
+        );
+      };
+
+      // Respaldo rápido Wi-Fi/red a los 3.5s si el GPS satelital tarda en interiores o escritorio
+      geoFallbackTimerRef.current = window.setTimeout(() => {
+        if (finished || bestFix) return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            acceptFix(pos);
+          },
+          () => {
+            // Si falla el respaldo, el watcher principal o el timeout final cerrarán limpiamente
+          },
+          {
+            enableHighAccuracy: false,
+            timeout: 5500,
+            maximumAge: 30000,
+          }
+        );
+      }, FALLBACK_DELAY_MS);
+
+      // Límite máximo garantizado: nunca queda atascado en "Ubicando..."
+      geoRefineTimerRef.current = window.setTimeout(() => {
+        if (bestFix) {
+          finalizeBestFix();
+        } else if (!finished) {
+          finished = true;
+          stopGeoWatch();
+          setIsLocating(false);
           setGeoError(
-            err.code === 1
-              ? 'Permiso de ubicación denegado. Actívalo en tu celular para calcular tu zona.'
-              : 'No pudimos obtener tu ubicación GPS. Intenta nuevamente.'
+            'Tiempo de espera agotado buscando tu ubicación. Enciende el GPS, permite el acceso y pulsa Detectar GPS.'
           );
         }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  };
+      }, MAX_REFINE_MS);
 
-  // Solicitar geolocalización automáticamente al abrir el cajón de comanda por primera vez
+      geoWatchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          acceptFix(pos);
+        },
+        (err) => {
+          // Si el usuario denegó permiso (code 1), fallar de inmediato; si fue error temporal de alta precisión,
+          // intentar lectura estándar antes de rendirse
+          if (err.code === 1 || bestFix) {
+            handleTerminalError(err);
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              acceptFix(pos);
+              finalizeBestFix();
+            },
+            (fallbackErr) => {
+              handleTerminalError(fallbackErr);
+            },
+            {
+              enableHighAccuracy: false,
+              timeout: 5000,
+              maximumAge: 30000,
+            }
+          );
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 9000,
+          maximumAge: 0,
+        }
+      );
+    },
+    [stopGeoWatch, reverseGeocodeAddress]
+  );
+
+  // Solicitar y fijar ubicación GPS precisa apenas abre /carta (solo una vez)
   useEffect(() => {
-    if (drawerOpen && !userCoords && !autoLocateAttempted) {
-      setAutoLocateAttempted(true);
-      requestUserLocation(true);
+    if (initialLocateTriggeredRef.current || userCoords) return;
+    initialLocateTriggeredRef.current = true;
+    requestUserLocation(true);
+  }, [userCoords, requestUserLocation]);
+
+  // Reiniciar el intento automático de Paso 2 cada vez que se cierra el drawer
+  useEffect(() => {
+    if (!drawerOpen) {
+      step2AutoLocateDoneRef.current = false;
     }
-  }, [drawerOpen, userCoords, autoLocateAttempted]);
+  }, [drawerOpen]);
+
+  // Al entrar a Entrega y Pago en modo Delivery, intentar UNA sola vez si aún no hay coordenadas (nunca en bucle)
+  useEffect(() => {
+    if (
+      drawerOpen &&
+      checkoutStep === 'entrega_pago' &&
+      deliveryType === 'delivery' &&
+      !userCoords &&
+      !step2AutoLocateDoneRef.current
+    ) {
+      step2AutoLocateDoneRef.current = true;
+      requestUserLocation(false);
+    }
+  }, [drawerOpen, checkoutStep, deliveryType, userCoords, requestUserLocation]);
 
   // Auto-detectar datos registrados del cliente (desde cuentas locales, CRM o servidor Node.js)
   useEffect(() => {
@@ -535,8 +887,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (cfg.cashEnabled === true) {
       methods.push({
         id: 'efectivo',
-        label: 'Efectivo',
-        subtitle: 'Pago contra entrega',
+        label: 'Pago contra entrega',
+        subtitle: 'Efectivo, Yape o Tarjeta (POS) al recibir',
       });
     }
 
@@ -547,7 +899,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       } else if (activeWallets.length > 0) {
         methods.push({ id: 'yape_plin', label: 'Yape / Plin', subtitle: 'Billetera digital' });
       } else {
-        methods.push({ id: 'efectivo', label: 'Efectivo', subtitle: 'Contra entrega' });
+        methods.push({
+          id: 'efectivo',
+          label: 'Pago contra entrega',
+          subtitle: 'Efectivo, Yape o Tarjeta (POS) al recibir',
+        });
       }
     }
     return methods;
@@ -555,6 +911,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const [selectedPayment, setSelectedPayment] = useState<ActivePaymentOptionId>(
     () => initialDraft.selectedPayment || enabledPaymentMethods[0]?.id || 'culqi'
+  );
+  const [cashOnDeliveryMethod, setCashOnDeliveryMethod] = useState<CashOnDeliverySubMethod>(
+    () => initialDraft.cashOnDeliveryMethod || 'efectivo'
   );
   const [culqiFlow, setCulqiFlow] = useState<CulqiPreferredFlow>(() =>
     culqiConfig?.yapeEnabled !== false ? 'yape_express' : 'tarjeta'
@@ -574,8 +933,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         customerName,
         customerPhoneInput,
         selectedPayment,
+        cashOnDeliveryMethod,
         operationCode,
         cashTendered,
+        userCoords,
+        geoAccuracy,
       };
       sessionStorage.setItem(WV_DRAFT_STORAGE_KEY, JSON.stringify(draft));
     } catch {
@@ -590,8 +952,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     customerName,
     customerPhoneInput,
     selectedPayment,
+    cashOnDeliveryMethod,
     operationCode,
     cashTendered,
+    userCoords,
+    geoAccuracy,
   ]);
 
   // Volver al Paso 1 si el carrito se vacía
@@ -660,10 +1025,35 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }));
   }, [visibleProducts]);
 
+  const categorySliderItems = useMemo(() => {
+    const firstImageByCat = new Map<string, string>();
+    for (const p of visibleProducts) {
+      if (p.category && p.imageUrl && !firstImageByCat.has(p.category)) {
+        firstImageByCat.set(p.category, p.imageUrl);
+      }
+    }
+    return [
+      { id: 'all', name: 'Todos', image: '' },
+      ...activeCategories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        image: firstImageByCat.get(c.id) || '',
+      })),
+    ];
+  }, [activeCategories, visibleProducts]);
+
+  const cartQtyByProductId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of cart) {
+      map[item.productId] = (map[item.productId] || 0) + item.quantity;
+    }
+    return map;
+  }, [cart]);
+
   const filteredProducts = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase();
     const matches = visibleProducts.filter((p) => {
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-      const q = searchTerm.trim().toLowerCase();
       if (q && !`${p.name || ''} ${p.description || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -676,7 +1066,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       });
     }
     return matches;
-  }, [visibleProducts, selectedCategory, searchTerm]);
+  }, [visibleProducts, selectedCategory, deferredSearchTerm]);
 
   const getProductDisplayPrice = (product: Product): { price: number; isFrom: boolean; compareAt?: number } => {
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
@@ -1030,10 +1420,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (phoneDigits.length < 9) {
       return { valid: false, reason: 'Ingresa tu número de WhatsApp (9 dígitos) para enviarte el detalle.' };
     }
+    if (deliveryType === 'delivery' && !userCoords) {
+      return {
+        valid: false,
+        reason: isLocating
+          ? 'Detectando tu ubicación GPS precisa...'
+          : 'Activa y detecta tu ubicación GPS precisa para delivery.',
+      };
+    }
     if (deliveryType === 'delivery' && !address.trim()) {
       return { valid: false, reason: 'Ingresa tu dirección exacta de entrega.' };
     }
-    if (selectedPayment === 'efectivo') {
+    if (selectedPayment === 'efectivo' && cashOnDeliveryMethod === 'efectivo') {
       if (!cashTendered.trim() || parsedCashTendered <= 0) {
         return { valid: false, reason: 'Indica con cuánto pagas en efectivo (contra entrega) para confirmar.' };
       }
@@ -1045,7 +1443,20 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
     }
     return { valid: true, reason: '' };
-  }, [cart.length, customerName, customerPhoneInput, deliveryType, address, selectedPayment, cashTendered, parsedCashTendered, grandTotal]);
+  }, [
+    cart.length,
+    customerName,
+    customerPhoneInput,
+    deliveryType,
+    userCoords,
+    isLocating,
+    address,
+    selectedPayment,
+    cashOnDeliveryMethod,
+    cashTendered,
+    parsedCashTendered,
+    grandTotal,
+  ]);
 
   const handlePayAndConfirm = async () => {
     if (cart.length === 0 || isPaying) return;
@@ -1054,6 +1465,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
     if (!checkoutValidation.valid) {
       setPaymentError(checkoutValidation.reason);
+      if (deliveryType === 'delivery' && !userCoords) {
+        geoCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (!isLocating) requestUserLocation(false);
+        return;
+      }
       if (deliveryType === 'delivery' && !address.trim()) {
         setInvalidField('address');
         addressInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1139,7 +1555,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           : 'Transferencia (constancia por WhatsApp)';
         isPaidNow = true;
       } else if (selectedPayment === 'efectivo') {
-        paymentRef = cashTendered.trim() ? `Efectivo (paga con S/ ${cashTendered.trim()})` : 'Efectivo';
+        if (cashOnDeliveryMethod === 'yape') {
+          paymentRef = 'Contra entrega · Yape/Plin al motorizado';
+        } else if (cashOnDeliveryMethod === 'tarjeta') {
+          paymentRef = 'Contra entrega · Tarjeta (llevar POS)';
+        } else {
+          paymentRef = cashTendered.trim()
+            ? parsedCashTendered === grandTotal
+              ? `Contra entrega · Efectivo exacto (${formatSoles(grandTotal)})`
+              : `Contra entrega · Efectivo (paga con S/ ${cashTendered.trim()})`
+            : 'Contra entrega · Efectivo';
+        }
         isPaidNow = true;
       }
 
@@ -1173,6 +1599,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           ...(customerEmail.trim() ? { customerEmail: customerEmail.trim() } : {}),
           deliveryAddress: resolvedAddress,
           deliveryReference: resolvedRef || undefined,
+          ...(deliveryType === 'delivery' && userCoords
+            ? { deliveryLat: userCoords.lat, deliveryLng: userCoords.lng }
+            : {}),
           paymentMethod: finalPaymentMethod,
           paymentStatus: finalPaymentMethod === 'culqi' ? 'pagado' : 'pendiente',
           culqiReference: paymentRef || undefined,
@@ -1368,66 +1797,269 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
   };
 
+  const handleOpenProductDetail = useCallback(
+    (product: Product) => {
+      if (!resolveProductAvailability(product, selectedTenantId)) {
+        dispatchToast('Producto agotado', `${product.name} no está disponible en ${currentBranch?.name || 'esta sede'}.`, 'warning');
+        return;
+      }
+      trackWebviewEvent({
+        eventType: 'product_view',
+        branchId: selectedTenantId,
+        hasPhone: Boolean(initialPhone),
+        productId: product.id,
+        productName: product.name,
+      });
+      if (typeof window !== 'undefined' && window.history.state?.__cartaStep !== 'product') {
+        window.history.pushState({ __cartaStep: 'product', productId: product.id }, '', window.location.href);
+      }
+      setCustomizingProduct(product);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedTenantId, currentBranch?.name, initialPhone]
+  );
+
+  const handleQuickProductAction = useCallback(
+    (product: Product) => {
+      if (!resolveProductAvailability(product, selectedTenantId)) {
+        dispatchToast('Producto agotado', `${product.name} no está disponible en ${currentBranch?.name || 'esta sede'}.`, 'warning');
+        return;
+      }
+      if (productNeedsCustomizer(product)) {
+        handleOpenProductDetail(product);
+        return;
+      }
+      handleQuickAddOrCustomize(product, false);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedTenantId, currentBranch?.name, initialPhone, handleOpenProductDetail]
+  );
+
+  const closeProductDetailView = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.state?.__cartaStep === 'product') {
+      window.history.back();
+      return;
+    }
+    setCustomizingProduct(null);
+  }, []);
+
+  const openComandaDrawer = useCallback(() => {
+    setCheckoutStep('comanda');
+    setDrawerOpen(true);
+    if (typeof window !== 'undefined' && window.history.state?.__cartaStep !== 'comanda') {
+      window.history.pushState({ __cartaStep: 'comanda' }, '', window.location.href);
+    }
+  }, []);
+
+  const advanceToEntregaPago = useCallback(() => {
+    setCheckoutStep('entrega_pago');
+    setPaymentError(null);
+    if (typeof window !== 'undefined' && window.history.state?.__cartaStep !== 'entrega_pago') {
+      window.history.pushState({ __cartaStep: 'entrega_pago' }, '', window.location.href);
+    }
+  }, []);
+
+  const stepBackInCheckout = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      (window.history.state?.__cartaStep === 'entrega_pago' ||
+        window.history.state?.__cartaStep === 'comanda')
+    ) {
+      window.history.back();
+      return;
+    }
+    if (!confirmedOrder && checkoutStep === 'entrega_pago' && cart.length > 0) {
+      setCheckoutStep('comanda');
+      setPaymentError(null);
+    } else {
+      setDrawerOpen(false);
+    }
+  }, [confirmedOrder, checkoutStep, cart.length]);
+
+  const closeCheckoutDrawerCompletely = useCallback(() => {
+    const curStep = typeof window !== 'undefined' ? window.history.state?.__cartaStep : null;
+    setDrawerOpen(false);
+    setCheckoutStep('comanda');
+    if (typeof window !== 'undefined') {
+      if (curStep === 'entrega_pago') {
+        window.history.go(-2);
+      } else if (curStep === 'comanda') {
+        window.history.back();
+      }
+    }
+  }, []);
+
+  // Sincronización con gesto de retroceso móvil / botón Atrás de Android (paso a paso sin salir a la tienda principal)
+  const navStateRef = useRef({
+    hasProduct: false,
+    drawerOpen: false,
+    checkoutStep: 'comanda' as 'comanda' | 'entrega_pago',
+    hasConfirmedOrder: false,
+  });
+  navStateRef.current = {
+    hasProduct: Boolean(customizingProduct),
+    drawerOpen,
+    checkoutStep,
+    hasConfirmedOrder: Boolean(confirmedOrder),
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // Centinela base para evitar que el gesto atrás en el catálogo saque al usuario hacia '/'
+    if (!window.history.state?.__cartaGuard) {
+      window.history.replaceState(
+        { ...(window.history.state || {}), __cartaStep: 'catalog', __cartaGuard: 'base' },
+        '',
+        window.location.href
+      );
+      window.history.pushState(
+        { __cartaStep: 'catalog', __cartaGuard: 'active' },
+        '',
+        window.location.href
+      );
+    }
+
+    const onPopState = (ev: PopStateEvent) => {
+      const { hasProduct, drawerOpen: isOpen, checkoutStep: step, hasConfirmedOrder } = navStateRef.current;
+
+      if (hasProduct) {
+        setCustomizingProduct(null);
+        return;
+      }
+
+      if (isOpen && step === 'entrega_pago' && !hasConfirmedOrder) {
+        setCheckoutStep('comanda');
+        setPaymentError(null);
+        return;
+      }
+
+      if (isOpen) {
+        setDrawerOpen(false);
+        setCheckoutStep('comanda');
+        return;
+      }
+
+      // Si el usuario ya está en el catálogo de /carta y desliza atrás hacia el centinela base,
+      // re-fijamos la entrada activa para permanecer dentro de /carta
+      if (ev.state?.__cartaGuard === 'base') {
+        window.history.pushState(
+          { __cartaStep: 'catalog', __cartaGuard: 'active' },
+          '',
+          window.location.href
+        );
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   return (
-    <div className="min-h-screen min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F6F6F8] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] antialiased">
-      {/* Cabecera moderna: logo + buscador instantáneo (AJAX) + slider de categorías circulares */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_14px_rgba(0,0,0,0.03)]">
-        <div className="max-w-lg mx-auto pt-[max(0.65rem,env(safe-area-inset-top))] pb-3">
-          <div className="flex justify-center px-4 pb-2.5">
-            {cartaHeaderLogoUrl ? (
-              <img
-                src={cartaHeaderLogoUrl}
-                alt={companyInfo?.commercialName || customization.appName || 'Logo'}
-                className="h-10 max-w-[180px] object-contain"
-              />
-            ) : (
-              <span className="text-base font-black tracking-tight" style={{ color: primaryColor }}>
-                {companyInfo?.commercialName || customization.appName || 'Carta'}
+    <div
+      className={`min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F3F5F9] dark:bg-[#0D0E12] text-zinc-900 dark:text-zinc-100 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] antialiased ${
+        totalItemsCount > 0 ? 'carta-has-cart-bar' : ''
+      }`}
+    >
+      {/* Material Design 3 Top App Bar + SearchBar + Expressive Filter Chips (ligero y 60fps en gama baja/media) */}
+      <header className="sticky top-0 z-30 bg-[#F9FAFC]/98 dark:bg-[#121318]/98 md:backdrop-blur-md border-b border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.08)]">
+        <div className="max-w-lg mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-3 space-y-2.5">
+          {/* M3 Leading Top App Bar: Brand Avatar + Nombre + Sede + Estado GPS */}
+          <div className="flex items-center justify-between gap-2.5 px-3.5 sm:px-4">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              {cartaHeaderLogoUrl ? (
+                <div className="w-11 h-11 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-1 shadow-xs overflow-hidden shrink-0 flex items-center justify-center">
+                  <img
+                    src={cartaHeaderLogoUrl}
+                    alt={brandName}
+                    width={44}
+                    height={44}
+                    decoding="async"
+                    fetchPriority="high"
+                    className="w-full h-full object-cover rounded-xl"
+                  />
+                </div>
+              ) : (
+                <div
+                  style={{ backgroundColor: primaryColor }}
+                  className="w-11 h-11 rounded-2xl text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs"
+                >
+                  {brandName.charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1 leading-tight">
+                <h1 className="text-[15px] sm:text-base font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate">
+                  {brandName}
+                </h1>
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{currentBranch?.name || 'Carta Digital'} · Abierto</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => requestUserLocation(false)}
+              disabled={isLocating}
+              aria-label={userCoords ? 'Actualizar ubicación GPS' : 'Activar ubicación GPS'}
+              className={`h-9 px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 carta-m3-press border transition-colors ${
+                userCoords
+                  ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-white dark:bg-zinc-900 border-zinc-200/90 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs'
+              }`}
+            >
+              {isLocating ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Navigation className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">
+                {isLocating
+                  ? 'GPS...'
+                  : userCoords
+                    ? geoAccuracy !== null && geoAccuracy <= 150
+                      ? `±${geoAccuracy}m`
+                      : 'GPS OK'
+                    : 'Ubicar'}
               </span>
-            )}
+            </button>
           </div>
 
-          <div className="px-3.5 pb-3">
+          {/* M3 Search Bar (Surface Container High Pill) */}
+          <div className="px-3.5 sm:px-4">
             <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-zinc-500 dark:text-zinc-400 pointer-events-none" />
               <input
                 type="search"
                 inputMode="search"
                 enterKeyHint="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar pizzas, bebidas, combos..."
+                placeholder="Buscar en la carta..."
                 aria-label="Buscar en la carta"
-                className="w-full h-11 pl-10 pr-10 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-[0_4px_14px_-8px_rgba(0,0,0,0.18)] text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0"
-                style={{ ['--tw-ring-color' as string]: `${primaryColor}55` }}
+                className="w-full h-[50px] pl-11 pr-11 rounded-full bg-[#E9EDF4] dark:bg-zinc-900 border-[1.5px] border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:bg-white dark:focus:bg-zinc-800/90 text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0 transition-colors"
+                style={{ ['--tw-ring-color' as string]: `${primaryColor}35` }}
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
                   aria-label="Limpiar búsqueda"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 flex items-center justify-center active:scale-90 transition-transform"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-zinc-200/90 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 flex items-center justify-center carta-m3-press"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
 
+          {/* M3 Expressive Filter Chips (Categorías en cápsulas táctiles con miniatura) */}
           <div
             role="tablist"
             aria-label="Categorías de la carta"
-            style={{ touchAction: 'pan-x' }}
-            className="flex items-start gap-3.5 overflow-x-auto no-scrollbar snap-x scroll-smooth px-3.5 py-0.5"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x px-3.5 sm:px-4 py-0.5"
           >
-            {[
-              { id: 'all', name: 'Todos', image: '' },
-              ...activeCategories.map((c) => ({
-                id: c.id,
-                name: c.name,
-                image: visibleProducts.find((p) => p.category === c.id && p.imageUrl)?.imageUrl || '',
-              })),
-            ].map((cat) => {
+            {categorySliderItems.map((cat) => {
               const isActive = selectedCategory === cat.id;
               return (
                 <button
@@ -1439,32 +2071,42 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => handleSelectCategory(cat.id)}
-                  style={{ touchAction: 'manipulation' }}
-                  className="snap-start shrink-0 w-[66px] flex flex-col items-center gap-1.5 active:scale-95 transition-transform select-none"
+                  style={{
+                    touchAction: 'manipulation',
+                    ...(isActive
+                      ? { backgroundColor: primaryColor, borderColor: primaryColor, color: '#ffffff' }
+                      : {}),
+                  }}
+                  className={`snap-start shrink-0 h-11 pl-1.5 pr-4 rounded-full border-[1.5px] inline-flex items-center gap-2 carta-m3-press transition-colors select-none ${
+                    isActive
+                      ? 'shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)] font-extrabold'
+                      : 'bg-white dark:bg-zinc-900 border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold'
+                  }`}
                 >
                   <span
-                    className="w-14 h-14 rounded-full overflow-hidden bg-white dark:bg-zinc-900 flex items-center justify-center shadow-[0_4px_12px_-4px_rgba(0,0,0,0.25)] border-2 transition-all duration-200"
-                    style={{
-                      borderColor: isActive ? primaryColor : 'transparent',
-                      boxShadow: isActive ? `0 0 0 3px ${primaryColor}22` : undefined,
-                    }}
+                    className={`w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                    }`}
                   >
                     {cat.image ? (
-                      <img src={cat.image} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      <img
+                        src={cat.image}
+                        alt=""
+                        width={28}
+                        height={28}
+                        loading="eager"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : cat.id === 'all' ? (
+                      <LayoutGrid className="w-3.5 h-3.5" />
                     ) : (
-                      <span className="text-lg font-black" style={{ color: primaryColor }}>
-                        {cat.id === 'all' ? '🍽️' : cat.name.charAt(0)}
-                      </span>
+                      <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
                     )}
                   </span>
-                  <span
-                    className={`text-[11px] leading-tight text-center w-full truncate ${
-                      isActive ? 'font-black' : 'font-semibold text-zinc-600 dark:text-zinc-400'
-                    }`}
-                    style={isActive ? { color: primaryColor } : undefined}
-                  >
-                    {cat.name}
-                  </span>
+                  <span className="text-xs leading-none whitespace-nowrap">{cat.name}</span>
                 </button>
               );
             })}
@@ -1472,8 +2114,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         </div>
       </header>
 
-      {/* Main Product Feed (AJAX-style smooth category swap) */}
-      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3.5 space-y-3">
+      {/* Main Product Feed */}
+      <main className="max-w-lg mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-3.5 space-y-3">
         {matchedAccountName && (
           <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -1483,23 +2125,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
         )}
 
-        {isCategoryLoading ? (
-          <div className="grid grid-cols-2 gap-3" aria-busy="true">
-            {[0, 1, 2, 3].map((sk) => (
-              <div
-                key={sk}
-                className="rounded-[20px] bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 overflow-hidden animate-pulse"
-              >
-                <div className="w-full aspect-square bg-zinc-100 dark:bg-zinc-800/80" />
-                <div className="p-2.5 space-y-2">
-                  <div className="h-3.5 w-4/5 rounded-md bg-zinc-200/80 dark:bg-zinc-800" />
-                  <div className="h-3 w-3/5 rounded-md bg-zinc-100 dark:bg-zinc-800/70" />
-                  <div className="h-9 w-full rounded-xl bg-zinc-200/70 dark:bg-zinc-800 mt-1" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : filteredProducts.length === 0 ? (
+        {filteredProducts.length === 0 ? (
           <div className="py-16 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
               <ShoppingBag className="w-5 h-5" />
@@ -1522,185 +2148,64 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             )}
           </div>
         ) : (
-          <div key={selectedCategory} className="carta-category-swap grid grid-cols-2 gap-2.5 sm:gap-3">
-            {filteredProducts.map((product) => {
+          <div className="grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3">
+            {filteredProducts.map((product, idx) => {
               const isAvailable = resolveProductAvailability(product, selectedTenantId);
               const { price, isFrom, compareAt } = getProductDisplayPrice(product);
               const customizable = productNeedsCustomizer(product);
-              const qtyInCart = cart
-                .filter((c) => c.productId === product.id)
-                .reduce((sum, c) => sum + c.quantity, 0);
-              const discountPct =
-                compareAt && compareAt > price
-                  ? Math.round(((compareAt - price) / compareAt) * 100)
-                  : 0;
+              const qtyInCart = cartQtyByProductId[product.id] || 0;
 
               return (
-                <div
+                <CartaProductCard
                   key={product.id}
-                  data-track-label={`Producto: ${product.name}`}
-                  onClick={() => handleQuickAddOrCustomize(product, true)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      handleQuickAddOrCustomize(product, true);
-                    }
-                  }}
-                  style={{
-                    touchAction: 'manipulation',
-                    ...(qtyInCart > 0 ? { borderColor: `${primaryColor}77` } : {}),
-                  }}
-                  className={`group relative flex flex-col overflow-hidden rounded-[20px] bg-white dark:bg-zinc-900 border transition-transform duration-150 active:scale-[0.98] cursor-pointer ${
-                    isAvailable
-                      ? qtyInCart > 0
-                        ? 'shadow-[0_6px_20px_-10px_rgba(0,0,0,0.16)]'
-                        : 'border-zinc-200/80 dark:border-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.03)]'
-                      : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
-                  }`}
-                >
-                  {/* Full Uncropped Product Image */}
-                  <div className="relative w-full aspect-square bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-100 dark:border-zinc-800 overflow-hidden flex items-center justify-center p-1.5">
-                    {product.imageUrl ? (
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-400 text-lg">
-                        🍽️
-                      </div>
-                    )}
-                    {discountPct >= 5 ? (
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-xs">
-                        -{discountPct}%
-                      </span>
-                    ) : product.badge?.trim() ? (
-                      <span
-                        style={{ backgroundColor: primaryColor }}
-                        className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-white text-[10px] font-black shadow-xs max-w-[75%] truncate"
-                      >
-                        {product.badge.trim()}
-                      </span>
-                    ) : null}
-                    {!isAvailable && (
-                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold shadow-xs">
-                        Agotado
-                      </span>
-                    )}
-                    {qtyInCart > 0 && (
-                      <span
-                        style={{ backgroundColor: primaryColor }}
-                        className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-black tabular-nums text-white shadow-md ring-2 ring-white dark:ring-zinc-900 flex items-center justify-center"
-                      >
-                        {qtyInCart}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Card Body */}
-                  <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
-                    <div className="space-y-1">
-                      <h2 className="text-[13px] font-extrabold tracking-[-0.015em] text-zinc-950 dark:text-white leading-snug line-clamp-2">
-                        {product.name}
-                      </h2>
-                      {product.description?.trim() && (
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug line-clamp-2">
-                          {product.description.trim()}
-                        </p>
-                      )}
-                      {(customizable || product.productType === 'half_and_half' || product.dineInOnly) && (
-                        <div className="flex flex-wrap items-center gap-1">
-                          {product.productType === 'half_and_half' ? (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[9px] font-bold inline-flex items-center gap-0.5">
-                              <Sparkles className="w-2.5 h-2.5" /> Mitad y Mitad
-                            </span>
-                          ) : customizable ? (
-                            <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[9px] font-semibold inline-flex items-center gap-0.5">
-                              <SlidersHorizontal className="w-2.5 h-2.5 text-zinc-400" /> Personalizable
-                            </span>
-                          ) : null}
-                          {product.dineInOnly && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[9px] font-bold">
-                              Solo salón
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-2 pt-0.5">
-                      <div className="flex items-baseline gap-1.5 flex-wrap">
-                        {!product.hideBasePriceCard && (
-                          <span className="text-[14px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
-                            {isFrom ? 'Desde ' : ''}
-                            {formatSoles(price)}
-                          </span>
-                        )}
-                        {compareAt && compareAt > price && (
-                          <span className="text-[10px] font-semibold text-zinc-400 line-through tabular-nums">
-                            {formatSoles(compareAt)}
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        data-track-label={`CTA: ${product.name}`}
-                        disabled={!isAvailable}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleQuickAddOrCustomize(product, false);
-                        }}
-                        style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-                        className="w-full h-9 px-3 rounded-xl text-xs font-extrabold text-white inline-flex items-center justify-center gap-1 shadow-xs active:scale-[0.96] transition-transform duration-150 disabled:opacity-40 whitespace-nowrap select-none"
-                      >
-                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>{customizable ? 'Elegir' : 'Agregar'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  product={product}
+                  index={idx}
+                  isAvailable={isAvailable}
+                  price={price}
+                  isFrom={isFrom}
+                  compareAt={compareAt}
+                  customizable={customizable}
+                  qtyInCart={qtyInCart}
+                  primaryColor={primaryColor}
+                  onOpenDetail={handleOpenProductDetail}
+                  onQuickAction={handleQuickProductAction}
+                />
               );
             })}
           </div>
         )}
       </main>
 
-      {/* Sticky Bottom Thumb-Zone Cart Bar (Protegida contra safe-area y barras de navegación móvil) */}
+      {/* Sticky Bottom M3 Extended FAB Cart Bar (Protegida contra safe-area y botones táctiles de navegación móvil) */}
       {totalItemsCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 px-3 sm:px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F6F6F8] via-[#F6F6F8]/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95 pointer-events-none">
-          <div className="max-w-lg mx-auto pointer-events-auto">
+        <div className="fixed inset-x-0 bottom-0 z-40 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F3F5F9] via-[#F3F5F9]/95 to-transparent dark:from-[#0D0E12] dark:via-[#0D0E12]/95 pointer-events-none">
+          <div className="max-w-lg mx-auto pointer-events-auto carta-m3-fab-in">
             <button
               type="button"
               data-track-label="Abrir Checkout"
-              onClick={() => {
-                setCheckoutStep('comanda');
-                setDrawerOpen(true);
-              }}
+              onClick={openComandaDrawer}
               style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-              className="w-full min-h-[54px] px-3.5 sm:px-4 py-2.5 rounded-2xl text-white shadow-[0_12px_30px_-8px_rgba(0,0,0,0.38)] flex items-center justify-between gap-2.5 sm:gap-3 active:scale-[0.98] transition-transform duration-150 select-none"
+              className="w-full min-h-[58px] px-4 py-3 rounded-[24px] text-white shadow-[0_12px_28px_-6px_rgba(0,0,0,0.36)] flex items-center justify-between gap-2.5 sm:gap-3 carta-m3-press select-none"
             >
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <span className="min-w-[28px] h-7 px-2 rounded-xl bg-white/20 flex items-center justify-center text-xs font-black tabular-nums shrink-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <span
+                  key={totalItemsCount}
+                  className="carta-m3-badge-pop min-w-[30px] h-8 px-2.5 rounded-full bg-white/22 flex items-center justify-center text-xs font-black tabular-nums shrink-0"
+                >
                   {totalItemsCount}
                 </span>
                 <div className="text-left leading-tight min-w-0 flex-1">
-                  <div className="text-[13px] sm:text-sm font-black truncate">
+                  <div className="text-[13.5px] sm:text-sm font-black truncate">
                     {confirmedOrder ? `Pedido #${confirmedOrder.orderNumber} confirmado` : 'Ver mi pedido'}
                   </div>
-                  <div className="text-[10px] text-white/85 truncate">
+                  <div className="text-[11px] text-white/85 truncate">
                     {confirmedOrder ? 'Toca para volver al chat de WhatsApp' : 'Confirmar entrega y forma de pago'}
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 font-black text-sm sm:text-base shrink-0 tabular-nums">
                 <span>{formatSoles(discountedSubtotal)}</span>
-                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <ShoppingBag className="w-[18px] h-[18px] shrink-0" />
               </div>
             </button>
           </div>
@@ -1711,27 +2216,27 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       <ProductCustomizerModal
         product={customizingProduct}
         isOpen={Boolean(customizingProduct)}
-        onClose={() => setCustomizingProduct(null)}
+        onClose={closeProductDetailView}
         onAddToCart={handleAddToCart}
         mode="storefront"
         previewTenantId={selectedTenantId}
         layoutVariant="carta_sheet"
       />
 
-      {/* Full-Screen App Comanda, Entrega y Pago, y Confirmación (NO modal de abajo hacia arriba) */}
+      {/* Full-Screen App Comanda, Entrega y Pago, y Confirmación (Material Design 3 espacioso) */}
       {drawerOpen && (
         <div
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs flex items-stretch md:items-center md:justify-center"
-          onClick={() => setDrawerOpen(false)}
+          onClick={closeCheckoutDrawerCompletely}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="carta-product-view-enter w-full md:max-w-[520px] h-screen h-[100dvh] md:h-[92dvh] md:rounded-[30px] bg-[#F7F8FA] dark:bg-zinc-950 flex flex-col overflow-hidden md:shadow-2xl text-zinc-950 dark:text-white"
+            className="carta-product-view-enter w-full md:max-w-[540px] h-full md:h-[92dvh] md:rounded-[30px] bg-[#F3F5F9] dark:bg-[#0D0E12] flex flex-col overflow-hidden md:shadow-2xl text-zinc-950 dark:text-white"
           >
-            {/* Clean App Header (Sin emoticones) */}
-            <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 bg-white dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+            {/* M3 Top App Bar del Checkout */}
+            <div className="pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.95rem,env(safe-area-inset-top))] pb-3.5 bg-[#F9FAFC] dark:bg-[#121318] border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -1740,32 +2245,25 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       ? 'Checkout Volver a Comanda'
                       : 'Cerrar Checkout'
                   }
-                  onClick={() => {
-                    if (!confirmedOrder && checkoutStep === 'entrega_pago' && cart.length > 0) {
-                      setCheckoutStep('comanda');
-                      setPaymentError(null);
-                    } else {
-                      setDrawerOpen(false);
-                    }
-                  }}
+                  onClick={stepBackInCheckout}
                   aria-label={
                     !confirmedOrder && checkoutStep === 'entrega_pago'
                       ? 'Volver a tu pedido'
                       : 'Volver a la carta'
                   }
-                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-100 shrink-0 active:scale-90 transition-transform"
+                  className="w-11 h-11 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-100 shrink-0 carta-m3-press shadow-2xs"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
-                  <h3 className="text-base font-black tracking-tight text-zinc-950 dark:text-white truncate leading-tight">
+                  <h3 className="text-[17px] font-black tracking-tight text-zinc-950 dark:text-white truncate leading-tight">
                     {confirmedOrder
                       ? 'Pedido Confirmado'
                       : checkoutStep === 'comanda'
                         ? 'Tu Pedido'
                         : 'Entrega y Pago'}
                   </h3>
-                  <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                     {confirmedOrder
                       ? `Orden #${String(confirmedOrder.orderNumber || '').replace(/^#+/, '')}`
                       : checkoutStep === 'comanda'
@@ -1781,25 +2279,25 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   data-track-label="Vaciar Comanda"
                   onClick={handleClearCart}
                   aria-label="Vaciar pedido"
-                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-rose-600 dark:hover:text-rose-400 shrink-0 active:scale-90 transition-all"
+                  className="w-11 h-11 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:text-rose-600 dark:hover:text-rose-400 shrink-0 carta-m3-press shadow-2xs"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-[18px] h-[18px]" />
                 </button>
               ) : (
                 <button
                   type="button"
                   data-track-label="Cerrar Checkout"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={closeCheckoutDrawerCompletely}
                   aria-label="Cerrar"
-                  className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 flex items-center justify-center text-zinc-500 shrink-0 active:scale-90 transition-transform"
+                  className="w-11 h-11 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-500 shrink-0 carta-m3-press shadow-2xs"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5" />
                 </button>
               )}
             </div>
 
-            {/* Scrollable Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3.5">
+            {/* Scrollable Body (espacioso M3) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 py-5 space-y-5">
               {/* VISTA FINAL: GRACIAS POR TU PEDIDO */}
               {confirmedOrder ? (
                 <div className="space-y-4 py-2">
@@ -1905,34 +2403,34 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   </button>
                 </div>
               ) : checkoutStep === 'comanda' ? (
-                /* PASO 1: COMANDA COMPLETA TIPO APP (Productos ancho completo + detalles claros + abajo cantidad/precio + cupón) */
-                <div className="space-y-3">
+                /* PASO 1: COMANDA COMPLETA M3 ESPACIOSA */
+                <div className="space-y-4">
                   {cart.map((it) => (
                     <div
                       key={it.itemId}
-                      className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3"
+                      className="bg-white dark:bg-[#16181E] rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4"
                     >
                       {/* Info del producto a ancho completo */}
-                      <div className="flex items-start gap-3">
+                      <div className="flex items-start gap-3.5">
                         {it.productImage ? (
                           <img
                             src={it.productImage}
                             alt={it.productName}
-                            className="w-16 h-16 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 shrink-0"
+                            className="w-[72px] h-[72px] rounded-2xl object-cover bg-[#F4F5F8] dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 shrink-0"
                           />
                         ) : (
-                          <div className="w-16 h-16 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
-                            <ShoppingBag className="w-5 h-5" />
+                          <div className="w-[72px] h-[72px] rounded-2xl bg-[#F4F5F8] dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
+                            <ShoppingBag className="w-6 h-6" />
                           </div>
                         )}
 
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex items-start justify-between gap-2">
-                            <h4 className="text-[14px] font-black text-zinc-950 dark:text-white leading-snug">
+                            <h4 className="text-[15px] font-black text-zinc-950 dark:text-white leading-snug break-words">
                               {it.productName}
                             </h4>
                             {it.size?.name && (
-                              <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-extrabold text-zinc-600 dark:text-zinc-300 shrink-0">
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#EEF0F5] dark:bg-zinc-800 text-[11px] font-extrabold text-zinc-700 dark:text-zinc-300 shrink-0">
                                 {it.size.name}
                               </span>
                             )}
@@ -1953,57 +2451,58 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           />
 
                           {it.notes?.trim() && (
-                            <div className="text-[11px] italic text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 px-2.5 py-1 rounded-lg mt-1">
+                            <div className="text-xs italic text-zinc-600 dark:text-zinc-400 bg-[#F4F5F8] dark:bg-zinc-800/60 px-3 py-1.5 rounded-xl mt-1.5">
                               Nota: {it.notes.trim()}
                             </div>
                           )}
                         </div>
                       </div>
 
-                      {/* Fila inferior: Precio + Selector de cantidad estilo cápsula mediano */}
-                      <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
-                        <div>
-                          <span className="text-[15px] font-black text-zinc-950 dark:text-white tabular-nums">
+                      {/* Fila inferior: Precio + Selector de cantidad M3 ergonómico en cápsula */}
+                      <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800/90 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="text-base font-black text-zinc-950 dark:text-white tabular-nums block leading-tight">
                             {formatSoles(it.totalPrice)}
                           </span>
                           {it.quantity > 1 && (
-                            <span className="ml-1.5 text-[11px] font-medium text-zinc-400 tabular-nums">
-                              ({formatSoles(it.unitPrice)} c/u)
+                            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                              {formatSoles(it.unitPrice)} c/u
                             </span>
                           )}
                         </div>
 
-                        <div className="inline-flex items-center h-8 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0">
+                        <div className="inline-flex items-center h-10 p-1 gap-1 rounded-full bg-[#F1F3F7] dark:bg-zinc-800/90 border border-zinc-200/75 dark:border-zinc-700/80 shrink-0">
                           <button
                             type="button"
                             onClick={() => updateCartItemQty(it.itemId, -1)}
                             aria-label={it.quantity === 1 ? `Quitar ${it.productName}` : `Disminuir ${it.productName}`}
-                            className="w-8 h-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-90 transition-colors"
+                            className="w-8 h-8 rounded-full bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-700 dark:text-zinc-200 carta-m3-press"
                           >
                             {it.quantity === 1 ? (
-                              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                              <Trash2 className="w-4 h-4 text-rose-500" />
                             ) : (
-                              <Minus className="w-3.5 h-3.5 stroke-[2]" />
+                              <Minus className="w-4 h-4 stroke-[2.2]" />
                             )}
                           </button>
-                          <span className="min-w-[26px] text-center font-semibold text-[13px] text-zinc-800 dark:text-zinc-200 tabular-nums select-none">
-                            {String(it.quantity).padStart(2, '0')}
+                          <span className="min-w-[28px] text-center font-black text-sm text-zinc-900 dark:text-white tabular-nums select-none">
+                            {it.quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateCartItemQty(it.itemId, 1)}
                             aria-label={`Aumentar ${it.productName}`}
-                            className="w-8 h-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-90 transition-colors"
+                            style={{ backgroundColor: primaryColor }}
+                            className="w-8 h-8 rounded-full text-white shadow-xs flex items-center justify-center carta-m3-press"
                           >
-                            <Plus className="w-3.5 h-3.5 stroke-[2]" />
+                            <Plus className="w-4 h-4 stroke-[2.4]" />
                           </button>
                         </div>
                       </div>
                     </div>
                   ))}
 
-                  {/* Campo de Cupón (estilo Imagen 1) */}
-                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-2">
+                  {/* Campo de Cupón M3 */}
+                  <div className="bg-white dark:bg-[#16181E] rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-2">
                     {appliedCouponCode && couponDiscount > 0 ? (
                       <div className="flex items-center justify-between gap-2 px-2 py-1">
                         <div className="flex items-center gap-2 min-w-0">
@@ -2029,8 +2528,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2">
-                        <Tag className="w-4 h-4 text-zinc-400 ml-2 shrink-0" />
+                      <div className="flex items-center gap-2.5 p-1">
+                        <Tag className="w-[18px] h-[18px] text-zinc-400 ml-2.5 shrink-0" />
                         <input
                           type="text"
                           value={couponInput}
@@ -2045,13 +2544,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             }
                           }}
                           placeholder="Código de cupón"
-                          className="flex-1 min-w-0 h-10 bg-transparent text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 placeholder:font-medium outline-none uppercase"
+                          className="flex-1 min-w-0 h-12 bg-transparent text-sm font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 placeholder:font-normal outline-none uppercase"
                         />
                         <button
                           type="button"
                           onClick={handleApplyCoupon}
                           style={{ backgroundColor: primaryColor }}
-                          className="h-9 px-4 rounded-xl text-white text-xs font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+                          className="h-11 px-5 rounded-full text-white text-xs font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-transform"
                         >
                           Aplicar
                         </button>
@@ -2065,10 +2564,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   </div>
                 </div>
               ) : (
-                /* PASO 2: ENTREGA Y PAGO (Mismo tamaño completo tipo app) */
-                <div className="space-y-3.5">
-                  {/* Botones Delivery o Recojo en local */}
-                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-1.5 grid grid-cols-2 gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                /* PASO 2: ENTREGA Y PAGO (Material Design 3 espacioso y ergonómico) */
+                <div className="space-y-4">
+                  {/* Botones Delivery o Recojo en local (M3 Segmented Pill) */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 p-1.5 grid grid-cols-2 gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
                     <button
                       type="button"
                       data-track-label="Entrega: Delivery"
@@ -2076,15 +2575,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         setDeliveryType('delivery');
                         setPaymentError(null);
                       }}
-                      className={`h-11 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                      className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
                         deliveryType === 'delivery'
                           ? 'text-white shadow-sm'
                           : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                       style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
                     >
-                      <Truck className="w-4 h-4" />
-                      <span>Delivery</span>
+                      <Truck className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Delivery</span>
                     </button>
                     <button
                       type="button"
@@ -2094,34 +2593,34 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         setPaymentError(null);
                         setInvalidField(null);
                       }}
-                      className={`h-11 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                      className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
                         deliveryType === 'recojo'
                           ? 'text-white shadow-sm'
                           : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                       style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
                     >
-                      <Store className="w-4 h-4" />
-                      <span>Recojo en local</span>
+                      <Store className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Recojo en local</span>
                     </button>
                   </div>
 
-                  {/* Datos del cliente (Autorrelleno con WhatsApp) */}
-                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                  {/* Datos del cliente (Material Design 3 campos amplios) */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white">
+                      <span className="text-[13px] font-extrabold tracking-tight text-zinc-900 dark:text-white">
                         Tus datos de contacto
                       </span>
                       {(initialPhone || matchedAccountName) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                          <MessageCircle className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                          <MessageCircle className="w-3.5 h-3.5" />
                           WhatsApp
                         </span>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-zinc-500 block">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block pl-1">
                           Nombre completo <span className="text-rose-500">*</span>
                         </label>
                         <input
@@ -2131,16 +2630,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             setCustomerName(e.target.value);
                             if (paymentError) setPaymentError(null);
                           }}
-                          placeholder="Tu nombre"
-                          className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                          placeholder="Ej. María Pérez"
+                          className={`w-full h-[52px] px-4 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/70 border-[1.5px] text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-colors ${
                             customerName.trim().length < 2
-                              ? 'border-amber-400/80 dark:border-amber-500/60'
-                              : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
+                              ? 'border-amber-400/90 dark:border-amber-500/60 focus:border-amber-500'
+                              : 'border-zinc-200/90 dark:border-zinc-700 focus:border-zinc-500 dark:focus:border-zinc-400 focus:bg-white dark:focus:bg-zinc-900'
                           }`}
                         />
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-semibold text-zinc-500 block">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block pl-1">
                           Número de WhatsApp <span className="text-rose-500">*</span>
                         </label>
                         <input
@@ -2152,10 +2651,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             if (paymentError) setPaymentError(null);
                           }}
                           placeholder="Celular (9 dígitos)"
-                          className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
+                          className={`w-full h-[52px] px-4 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/70 border-[1.5px] text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-colors ${
                             customerPhoneInput.replace(/\D/g, '').length < 9
-                              ? 'border-amber-400/80 dark:border-amber-500/60'
-                              : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
+                              ? 'border-amber-400/90 dark:border-amber-500/60 focus:border-amber-500'
+                              : 'border-zinc-200/90 dark:border-zinc-700 focus:border-zinc-500 dark:focus:border-zinc-400 focus:bg-white dark:focus:bg-zinc-900'
                           }`}
                         />
                       </div>
@@ -2164,18 +2663,19 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                   {/* Dirección (Delivery) o Local (Recojo) */}
                   {deliveryType === 'delivery' ? (
-                    <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
-                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white block">
+                    <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+                      <span className="text-[13px] font-extrabold tracking-tight text-zinc-900 dark:text-white block">
                         Dirección de entrega
                       </span>
 
                       <div
+                        ref={geoCardRef}
                         className={`p-2.5 rounded-xl border space-y-2 ${
                           isDeliveryBlockedByCoverage
                             ? 'bg-amber-500/10 border-amber-500/35'
                             : userCoords
                               ? 'bg-emerald-500/10 border-emerald-500/25'
-                              : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700'
+                              : 'bg-rose-500/5 border-rose-500/35'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -2186,17 +2686,19 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                   ? 'text-amber-600 dark:text-amber-400'
                                   : userCoords
                                     ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-zinc-500'
+                                    : 'text-rose-500'
                               }`}
                             />
                             <span className="truncate">
                               {isLocating
-                                ? 'Detectando tu ubicación...'
+                                ? userCoords
+                                  ? 'Afinando precisión GPS...'
+                                  : 'Detectando GPS preciso...'
                                 : isDeliveryBlockedByCoverage
                                   ? 'GPS fuera de zona habitual'
                                   : userCoords
-                                    ? `Cobertura confirmada (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
-                                    : 'Autocompletar con GPS (opcional)'}
+                                    ? `GPS preciso (${activeBranchDistanceInfo?.distanceKm?.toFixed(1) ?? '0.0'} km)`
+                                    : 'Ubicación GPS precisa (obligatoria)'}
                             </span>
                           </div>
                           <button
@@ -2204,15 +2706,62 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             data-track-label="Actualizar GPS"
                             disabled={isLocating}
                             onClick={() => requestUserLocation(false)}
-                            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
+                            style={!userCoords ? { backgroundColor: primaryColor, color: '#ffffff' } : undefined}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 active:scale-95 transition-transform disabled:opacity-60 ${
+                              userCoords
+                                ? 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+                                : 'shadow-xs'
+                            }`}
                           >
-                            {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar' : 'Usar GPS'}
+                            {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar' : 'Detectar GPS'}
                           </button>
                         </div>
 
+                        {/* Coordenadas GPS exactas capturadas */}
+                        {userCoords ? (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-zinc-900/90 border border-emerald-500/25 text-[11px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="font-mono font-bold text-zinc-800 dark:text-zinc-100 truncate tabular-nums">
+                                {userCoords.lat.toFixed(6)}, {userCoords.lng.toFixed(6)}
+                              </span>
+                              {geoAccuracy !== null && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 tabular-nums ${
+                                    geoAccuracy <= 35
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : geoAccuracy <= 150
+                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  ±{geoAccuracy} m
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyText(
+                                  `${userCoords.lat.toFixed(6)}, ${userCoords.lng.toFixed(6)}`,
+                                  'Coordenadas GPS'
+                                )
+                              }
+                              aria-label="Copiar coordenadas GPS"
+                              className="p-1 rounded-md text-zinc-500 hover:text-zinc-800 dark:hover:text-white shrink-0"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-rose-700 dark:text-rose-300 font-medium leading-snug">
+                            Pulsa <strong>Detectar GPS</strong> y permite el acceso a tu <strong>ubicación precisa</strong> para colocar tus coordenadas exactas.
+                          </p>
+                        )}
+
                         {geoError && (
-                          <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                            {geoError} Puedes escribir tu dirección abajo.
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium leading-snug">
+                            {geoError}
                           </p>
                         )}
 
@@ -2249,32 +2798,45 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         )}
                       </div>
 
-                      <input
-                        ref={addressInputRef}
-                        type="text"
-                        value={address}
-                        onChange={(e) => {
-                          setAddress(e.target.value);
-                          if (invalidField === 'address') setInvalidField(null);
-                          if (paymentError) setPaymentError(null);
-                        }}
-                        placeholder="Dirección exacta de entrega *"
-                        className={`w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
-                          invalidField === 'address'
-                            ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/70 dark:bg-rose-950/30'
-                            : 'border-zinc-200 dark:border-zinc-700 focus:border-zinc-400 dark:focus:border-zinc-500'
-                        }`}
-                      />
-                      <input
-                        type="text"
-                        value={reference}
-                        onChange={(e) => setReference(e.target.value)}
-                        placeholder="Referencia / Piso / Dpto (opcional)"
-                        className="w-full h-11 px-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
-                      />
+                      <div className="space-y-3">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block pl-1">
+                            Dirección exacta <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            ref={addressInputRef}
+                            type="text"
+                            value={address}
+                            onChange={(e) => {
+                              userEditedAddressRef.current = true;
+                              setAddress(e.target.value);
+                              if (invalidField === 'address') setInvalidField(null);
+                              if (paymentError) setPaymentError(null);
+                            }}
+                            placeholder="Ej. Av. Universitaria 1240, Urb. ..."
+                            className={`w-full h-[52px] px-4 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/70 border-[1.5px] text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition-colors ${
+                              invalidField === 'address'
+                                ? 'border-rose-500 ring-2 ring-rose-500/20 bg-rose-50/70 dark:bg-rose-950/30'
+                                : 'border-zinc-200/90 dark:border-zinc-700 focus:border-zinc-500 dark:focus:border-zinc-400 focus:bg-white dark:focus:bg-zinc-900'
+                            }`}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 block pl-1">
+                            Referencia / Piso / Dpto (opcional)
+                          </label>
+                          <input
+                            type="text"
+                            value={reference}
+                            onChange={(e) => setReference(e.target.value)}
+                            placeholder="Ej. Frente al parque, casa blanca piso 2"
+                            className="w-full h-[52px] px-4 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/70 border-[1.5px] border-zinc-200/90 dark:border-zinc-700 text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-500 dark:focus:border-zinc-400 focus:bg-white dark:focus:bg-zinc-900 transition-colors"
+                          />
+                        </div>
+                      </div>
                     </div>
                   ) : (
-                    <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                    <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-zinc-900 dark:text-white">
                           <MapPin className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
@@ -2352,19 +2914,19 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     </div>
                   )}
 
-                  {/* Método de Pago Fácil y Entendible */}
-                  <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 p-3.5 space-y-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                  {/* Método de Pago Fácil y Entendible (Material Design 3) */}
+                  <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white">
+                      <span className="text-[13px] font-extrabold tracking-tight text-zinc-900 dark:text-white">
                         ¿Cómo deseas pagar?
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         Pago seguro
                       </span>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {enabledPaymentMethods.map((pm) => {
                         const Icon =
                           pm.id === 'culqi'
@@ -2386,28 +2948,28 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                               setInvalidField(null);
                             }}
                             style={isSelected ? { borderColor: primaryColor } : undefined}
-                            className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                            className={`w-full min-h-[64px] p-3.5 rounded-2xl border-[1.5px] text-left transition-colors flex items-center justify-between gap-3 ${
                               isSelected
-                                ? 'bg-zinc-50 dark:bg-zinc-800/80 shadow-2xs ring-1 ring-black/5'
-                                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                                ? 'bg-zinc-50/90 dark:bg-zinc-800/80 shadow-xs'
+                                : 'border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div
-                                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                                className="w-10 h-10 rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center shrink-0"
                                 style={
                                   isSelected
                                     ? { backgroundColor: primaryColor, color: '#ffffff' }
                                     : undefined
                                 }
                               >
-                                <Icon className={`w-4 h-4 ${isSelected ? '' : 'text-zinc-500'}`} />
+                                <Icon className={`w-[18px] h-[18px] ${isSelected ? '' : 'text-zinc-600 dark:text-zinc-300'}`} />
                               </div>
                               <div className="min-w-0 leading-tight">
-                                <div className="text-xs font-extrabold text-zinc-950 dark:text-white truncate">
+                                <div className="text-[13px] font-extrabold text-zinc-950 dark:text-white truncate">
                                   {pm.label}
                                 </div>
-                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                                   {pm.subtitle}
                                 </div>
                               </div>
@@ -2436,7 +2998,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             Confirmación al instante
                           </span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-2 min-[360px]:grid-cols-3 gap-1.5">
                           {culqiConfig?.yapeEnabled !== false && (
                             <button
                               type="button"
@@ -2520,7 +3082,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           value={operationCode}
                           onChange={(e) => setOperationCode(e.target.value)}
                           placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
-                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-purple-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          className="w-full h-[50px] px-4 rounded-2xl bg-white dark:bg-zinc-900 border-[1.5px] border-purple-500/35 text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-purple-500 transition-colors"
                         />
                       </div>
                     )}
@@ -2558,78 +3120,147 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           value={operationCode}
                           onChange={(e) => setOperationCode(e.target.value)}
                           placeholder="N° de operación (opcional — o envía captura en WhatsApp)"
-                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-blue-500/30 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          className="w-full h-[50px] px-4 rounded-2xl bg-white dark:bg-zinc-900 border-[1.5px] border-blue-500/35 text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-blue-500 transition-colors"
                         />
                       </div>
                     )}
 
                     {selectedPayment === 'efectivo' && (
-                      <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] font-extrabold text-zinc-800 dark:text-zinc-200">
-                            ¿Con cuánto pagas? <span className="text-rose-500">*</span>
-                          </label>
-                          {parsedCashTendered >= grandTotal && parsedCashTendered > 0 && (
-                            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                              {parsedCashTendered === grandTotal
-                                ? 'Monto exacto'
-                                : `Vuelto: ${formatSoles(parsedCashTendered - grandTotal)}`}
-                            </span>
-                          )}
+                      <div className="p-4 rounded-2xl bg-zinc-50/90 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700 space-y-3.5">
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-extrabold text-zinc-900 dark:text-white block">
+                            ¿Cómo pagarás al motorizado?
+                          </span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                            Avísanos para que vaya preparado con vuelto, QR o POS.
+                          </span>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCashTendered(grandTotal.toFixed(2));
-                              if (paymentError) setPaymentError(null);
-                            }}
-                            className={`h-8 px-3 rounded-full text-[11px] font-extrabold border transition active:scale-95 ${
-                              parsedCashTendered === grandTotal
-                                ? 'border-transparent text-white'
-                                : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
-                            }`}
-                            style={parsedCashTendered === grandTotal ? { backgroundColor: primaryColor } : undefined}
-                          >
-                            Exacto ({formatSoles(grandTotal)})
-                          </button>
-                          {[20, 50, 100, 200]
-                            .filter((bill) => bill > grandTotal)
-                            .slice(0, 3)
-                            .map((bill) => (
+
+                        {/* 3 opciones de Pago Contra Entrega: Efectivo, Yape, Tarjeta (POS) */}
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              { id: 'efectivo', label: 'Efectivo', icon: Banknote },
+                              { id: 'yape', label: 'Yape / Plin', icon: Wallet },
+                              { id: 'tarjeta', label: 'Tarjeta POS', icon: CreditCard },
+                            ] as const
+                          ).map((opt) => {
+                            const OptIcon = opt.icon;
+                            const isSubSelected = cashOnDeliveryMethod === opt.id;
+                            return (
                               <button
-                                key={bill}
+                                key={opt.id}
                                 type="button"
+                                data-track-label={`Contra entrega: ${opt.label}`}
                                 onClick={() => {
-                                  setCashTendered(String(bill));
+                                  setCashOnDeliveryMethod(opt.id);
                                   if (paymentError) setPaymentError(null);
                                 }}
-                                className={`h-8 px-3 rounded-full text-[11px] font-extrabold border transition active:scale-95 tabular-nums ${
-                                  parsedCashTendered === bill
-                                    ? 'border-transparent text-white'
+                                style={
+                                  isSubSelected
+                                    ? { backgroundColor: primaryColor, borderColor: primaryColor, color: '#ffffff' }
+                                    : undefined
+                                }
+                                className={`min-h-[64px] px-2 py-2.5 rounded-2xl border-[1.5px] flex flex-col items-center justify-center gap-1.5 text-center transition-colors active:scale-95 ${
+                                  isSubSelected
+                                    ? 'shadow-sm font-extrabold'
+                                    : 'border-zinc-200/90 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 font-bold hover:border-zinc-300 dark:hover:border-zinc-600'
+                                }`}
+                              >
+                                <OptIcon className="w-[18px] h-[18px] shrink-0" />
+                                <span className="text-[11px] leading-tight">{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {cashOnDeliveryMethod === 'efectivo' && (
+                          <div className="space-y-3 pt-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-xs font-bold text-zinc-800 dark:text-zinc-200">
+                                ¿Con cuánto pagas? <span className="text-rose-500">*</span>
+                              </label>
+                              {parsedCashTendered >= grandTotal && parsedCashTendered > 0 && (
+                                <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                  {parsedCashTendered === grandTotal
+                                    ? 'Monto exacto'
+                                    : `Vuelto: ${formatSoles(parsedCashTendered - grandTotal)}`}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCashTendered(grandTotal.toFixed(2));
+                                  if (paymentError) setPaymentError(null);
+                                }}
+                                className={`h-10 px-3.5 rounded-full text-xs font-extrabold border-[1.5px] transition-colors active:scale-95 ${
+                                  parsedCashTendered === grandTotal
+                                    ? 'border-transparent text-white shadow-xs'
                                     : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
                                 }`}
-                                style={parsedCashTendered === bill ? { backgroundColor: primaryColor } : undefined}
+                                style={parsedCashTendered === grandTotal ? { backgroundColor: primaryColor } : undefined}
                               >
-                                S/ {bill}
+                                Exacto ({formatSoles(grandTotal)})
                               </button>
-                            ))}
-                        </div>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={cashTendered}
-                          onChange={(e) => {
-                            setCashTendered(e.target.value);
-                            if (paymentError) setPaymentError(null);
-                          }}
-                          placeholder={`Ingresa el monto (mínimo ${formatSoles(grandTotal)}) *`}
-                          className={`w-full h-11 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none transition ${
-                            !cashTendered.trim() || parsedCashTendered < grandTotal
-                              ? 'border-amber-400/90 dark:border-amber-500/60'
-                              : 'border-emerald-500/60'
-                          }`}
-                        />
+                              {[20, 50, 100, 200]
+                                .filter((bill) => bill > grandTotal)
+                                .slice(0, 3)
+                                .map((bill) => (
+                                  <button
+                                    key={bill}
+                                    type="button"
+                                    onClick={() => {
+                                      setCashTendered(String(bill));
+                                      if (paymentError) setPaymentError(null);
+                                    }}
+                                    className={`h-10 px-3.5 rounded-full text-xs font-extrabold border-[1.5px] transition-colors active:scale-95 tabular-nums ${
+                                      parsedCashTendered === bill
+                                        ? 'border-transparent text-white shadow-xs'
+                                        : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                                    }`}
+                                    style={parsedCashTendered === bill ? { backgroundColor: primaryColor } : undefined}
+                                  >
+                                    S/ {bill}
+                                  </button>
+                                ))}
+                            </div>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={cashTendered}
+                              onChange={(e) => {
+                                setCashTendered(e.target.value);
+                                if (paymentError) setPaymentError(null);
+                              }}
+                              placeholder={`Ingresa el monto (mínimo ${formatSoles(grandTotal)}) *`}
+                              className={`w-full h-[52px] px-4 rounded-2xl bg-white dark:bg-zinc-900 border-[1.5px] text-sm font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 placeholder:font-normal outline-none transition-colors ${
+                                !cashTendered.trim() || parsedCashTendered < grandTotal
+                                  ? 'border-amber-400/90 dark:border-amber-500/60'
+                                  : 'border-emerald-500/70'
+                              }`}
+                            />
+                          </div>
+                        )}
+
+                        {cashOnDeliveryMethod === 'yape' && (
+                          <div className="p-3 rounded-2xl bg-purple-500/10 border border-purple-500/25 flex items-start gap-2.5 text-xs text-purple-900 dark:text-purple-200">
+                            <Wallet className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                            <span>
+                              Avisaremos al motorizado para que lleve el <strong>QR oficial de Yape / Plin</strong> y puedas pagar al recibir tu pedido.
+                            </span>
+                          </div>
+                        )}
+
+                        {cashOnDeliveryMethod === 'tarjeta' && (
+                          <div className="p-3 rounded-2xl bg-blue-500/10 border border-blue-500/25 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+                            <CreditCard className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                            <span>
+                              Avisaremos al motorizado para que lleve el <strong>POS inalámbrico</strong> y puedas pagar con tarjeta de débito o crédito en puerta.
+                            </span>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2637,9 +3268,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               )}
             </div>
 
-            {/* Footer fijo: Error + Resumen de totales + CTA */}
+            {/* Footer fijo M3: Error + Resumen de totales + CTA Pill */}
             {(cart.length > 0 || Boolean(confirmedOrder)) && (
-              <div className="px-3.5 sm:px-4 pt-3.5 pb-[calc(1.15rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 space-y-3 shrink-0">
+              <div className="pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-4 pb-[calc(1.45rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-[#F9FAFC] dark:bg-[#121318] space-y-3.5 shrink-0">
                 {(paymentError || (checkoutStep === 'entrega_pago' && !checkoutValidation.valid)) && !confirmedOrder && (
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-2 text-xs font-bold text-rose-700 dark:text-rose-300">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -2693,17 +3324,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <button
                       type="button"
                       data-track-label="Checkout Paso 2: Entrega y Pago"
-                      onClick={() => {
-                        setCheckoutStep('entrega_pago');
-                        setPaymentError(null);
-                      }}
-                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
+                      onClick={advanceToEntregaPago}
+                      className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap"
                       style={{ backgroundColor: primaryColor }}
                     >
-                      <span>Continuar a entrega y pago</span>
-                      <span className="opacity-85">·</span>
-                      <span className="tabular-nums">{formatSoles(discountedSubtotal)}</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <span className="truncate">Continuar a entrega y pago</span>
+                      <span className="opacity-85 shrink-0">·</span>
+                      <span className="tabular-nums shrink-0">{formatSoles(discountedSubtotal)}</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
                   ) : (
                     <button
@@ -2711,18 +3339,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       data-track-label="Confirmar y Enviar Pedido"
                       disabled={isPaying || !checkoutValidation.valid}
                       onClick={handlePayAndConfirm}
-                      className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                      className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                       style={{ backgroundColor: primaryColor }}
                     >
                       {isPaying ? (
                         <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Confirmando pedido...</span>
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          <span className="truncate">Confirmando pedido...</span>
                         </>
                       ) : (
                         <>
-                          {selectedPayment === 'culqi' ? <CreditCard className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-                          <span>
+                          {selectedPayment === 'culqi' ? <CreditCard className="w-4 h-4 shrink-0" /> : <Send className="w-4 h-4 shrink-0" />}
+                          <span className="truncate">
                             {selectedPayment === 'culqi'
                               ? `Pagar ${formatSoles(grandTotal)} ahora`
                               : `Confirmar pedido · ${formatSoles(grandTotal)}`}
@@ -2736,11 +3364,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     type="button"
                     data-track-label="Cerrar Carta y Volver al Chat"
                     onClick={() => closeCartaAndReturnToChat(true)}
-                    className="w-full h-12 px-4 rounded-2xl text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition whitespace-nowrap"
+                    className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}
                   >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Cerrar carta y volver al chat</span>
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Cerrar carta y volver al chat</span>
                   </button>
                 )}
               </div>

@@ -498,6 +498,33 @@ export function App() {
     );
   }
 
+  if (isWebviewMenuRoute) {
+    return (
+      <ErrorBoundary>
+        <RBACProvider>
+          <SettingsProvider>
+            <OrderCatalogProvider>
+              <StoreCustomerProvider>
+                <BenefitsProvider>
+                  <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
+                    <WhatsAppWebviewMenu
+                      initialBranchId={webviewBranchId}
+                      initialPhone={webviewPhone}
+                      initialName={webviewName}
+                      initialChatId={webviewChatId}
+                      initialAddress={webviewAddress}
+                      initialMode={webviewMode}
+                    />
+                  </Suspense>
+                </BenefitsProvider>
+              </StoreCustomerProvider>
+            </OrderCatalogProvider>
+          </SettingsProvider>
+        </RBACProvider>
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <RBACProvider>

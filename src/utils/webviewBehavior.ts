@@ -76,12 +76,36 @@ function isLocalDevHost(): boolean {
   return host === 'localhost' || host === '127.0.0.1' || host === '::1';
 }
 
+function isConstrainedMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const nav = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean; effectiveType?: string };
+    };
+    if (nav.connection?.saveData) return true;
+    if (
+      nav.connection?.effectiveType &&
+      ['slow-2g', '2g', '3g'].includes(nav.connection.effectiveType)
+    ) {
+      return true;
+    }
+    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) return true;
+    if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4) return true;
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 function shouldRecordRrwebSession(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('record') === '1') return true;
     if (params.get('record') === '0') return false;
+    // En móviles gama baja/media o ahorro de datos, omitir rrweb para mantener 60fps constantes
+    if (isConstrainedMobileDevice()) return false;
     if (isLocalDevHost()) return true;
     const cached = sessionStorage.getItem(RRWEB_SAMPLE_KEY);
     if (cached === '1') return true;
@@ -527,8 +551,10 @@ export function startWebviewBehaviorCapture(options: {
       }, 15000)
     : null;
 
-  // Lazy-load rrweb solo en sesiones muestreadas (20%) para no saturar CPU móvil ni MySQL en hora pico
-  if (rrwebEnabledForSession) {
+  // Lazy-load rrweb solo en sesiones muestreadas (20%) y diferido en idle para no competir con LCP ni CPU móvil
+  let rrwebIdleTimer: number | null = null;
+  const startDeferredRrweb = () => {
+    if (stopped) return;
     void import('rrweb')
       .then((rrwebMod) => {
         if (stopped || typeof rrwebMod.record !== 'function') return;
@@ -571,6 +597,23 @@ export function startWebviewBehaviorCapture(options: {
       .catch(() => {
         // silencioso si rrweb no puede inicializarse
       });
+  };
+
+  if (rrwebEnabledForSession) {
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof winWithIdle.requestIdleCallback === 'function') {
+      rrwebIdleTimer = window.setTimeout(() => {
+        rrwebIdleTimer = null;
+        winWithIdle.requestIdleCallback?.(startDeferredRrweb, { timeout: 3000 });
+      }, 2200);
+    } else {
+      rrwebIdleTimer = window.setTimeout(() => {
+        rrwebIdleTimer = null;
+        startDeferredRrweb();
+      }, 2500);
+    }
   }
 
   return {
@@ -591,6 +634,7 @@ export function startWebviewBehaviorCapture(options: {
       window.clearInterval(heatmapTimer);
       if (recordTimer !== null) window.clearInterval(recordTimer);
       if (scrollThrottleTimer !== null) window.clearTimeout(scrollThrottleTimer);
+      if (rrwebIdleTimer !== null) window.clearTimeout(rrwebIdleTimer);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibilityOrHide);

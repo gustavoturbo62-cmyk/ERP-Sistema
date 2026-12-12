@@ -1043,6 +1043,111 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     extraQuantities,
   ]);
 
+  const liveTicketLines = useMemo(() => {
+    if (!product) return [] as Array<{ label: string; detail?: string; amount?: number; included?: boolean }>;
+    const lines: Array<{ label: string; detail?: string; amount?: number; included?: boolean }> = [];
+
+    if (isApparel && product.apparelConfig) {
+      const col = product.apparelConfig.colors.find((c) => c.id === apparelColorId);
+      const sz = product.apparelConfig.sizes.find((s) => s.id === apparelSizeId);
+      const mod = product.apparelConfig.models.find((m) => m.id === apparelModelId);
+      if (col) lines.push({ label: `Color: ${col.name}`, amount: col.priceDelta || 0 });
+      if (sz) lines.push({ label: `Talla: ${sz.name}`, amount: sz.priceDelta || 0 });
+      if (mod) lines.push({ label: `Corte: ${mod.name}`, amount: mod.priceDelta || 0 });
+      if (apparelGiftWrap) {
+        lines.push({ label: 'Empaque de regalo', amount: product.apparelConfig.giftWrapPrice || 0 });
+      }
+      if (apparelCustomPrintText.trim()) {
+        lines.push({
+          label: `Personalizado: ${apparelCustomPrintText.trim()}`,
+          amount: product.apparelConfig.customPrintPrice || 0,
+        });
+      }
+    } else {
+      if (selectedSize) {
+        lines.push({
+          label: `Tamaño: ${selectedSize.name}`,
+          amount: resolveSizePrice(product, selectedSize, activeTenantId),
+        });
+      }
+      if (isHalfAndHalf && firstHalfPizza && secondHalfPizza) {
+        lines.push({
+          label: 'Mitad y Mitad',
+          detail: `${firstHalfPizza.name} / ${secondHalfPizza.name}`,
+        });
+      }
+      visibleSubOptionGroups.forEach((group) => {
+        (group.choices || []).forEach((choice) => {
+          if (!isChoiceActive(group, choice)) return;
+          const q = choice.isMultiple ? subOptionQuantities[choice.id] || 0 : 1;
+          if (q <= 0) return;
+          const delta = resolveSubOptionPriceDelta(choice, activeTenantId);
+          const freeQty = choice.freeQuantity || 0;
+          const paidQty = choice.isIncluded ? 0 : Math.max(0, q - freeQty);
+          const lineAmt = paidQty * delta;
+
+          const nestedSelected = selectedNestedChoices[choice.id] || [];
+          const nestedParts: string[] = [];
+          let nestedAmt = 0;
+          (choice.nestedChoices || []).forEach((nest) => {
+            if (nest.isMultiple) {
+              const nq = nestedChoiceQuantities[getNestedKey(choice.id, nest.id)] || 0;
+              if (nq > 0) {
+                nestedParts.push(nq > 1 ? `${nq}x ${nest.name}` : nest.name);
+                nestedAmt += nq * (nest.priceDelta || 0);
+              }
+            } else if (nestedSelected.includes(nest.id)) {
+              nestedParts.push(nest.name);
+              nestedAmt += nest.priceDelta || 0;
+            }
+          });
+
+          lines.push({
+            label: q > 1 ? `${q}x ${choice.name}` : choice.name,
+            detail: nestedParts.length > 0 ? nestedParts.join(', ') : undefined,
+            amount: lineAmt + nestedAmt,
+            included: choice.isIncluded || lineAmt + nestedAmt === 0,
+          });
+        });
+      });
+
+      enabledExtras.forEach((ext) => {
+        const q = extraQuantities[ext.id] || 0;
+        if (q <= 0) return;
+        const unitExt = getEffectiveExtraUnitPrice(ext, q);
+        const lineAmt = ext.isIncluded ? 0 : unitExt * q;
+        lines.push({
+          label: q > 1 ? `${q}x ${ext.name}` : ext.name,
+          amount: lineAmt,
+          included: ext.isIncluded || lineAmt === 0,
+        });
+      });
+    }
+
+    return lines;
+  }, [
+    product,
+    isApparel,
+    apparelColorId,
+    apparelSizeId,
+    apparelModelId,
+    apparelGiftWrap,
+    apparelCustomPrintText,
+    selectedSize,
+    activeTenantId,
+    isHalfAndHalf,
+    firstHalfPizza,
+    secondHalfPizza,
+    visibleSubOptionGroups,
+    selectedSubOptions,
+    selectedSubOptionsMulti,
+    subOptionQuantities,
+    selectedNestedChoices,
+    nestedChoiceQuantities,
+    enabledExtras,
+    extraQuantities,
+  ]);
+
   const productImageSrc =
     (isApparel && selectedApparelColor?.imageUrl) ||
     (!isApparel && selectedSize?.imageUrl) ||
@@ -1103,7 +1208,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           ref={(el) => {
             sectionRefs.current[sectionId] = el;
           }}
-          className={`transition-all duration-200 ${
+          className={`transition-colors duration-200 ${
             isCollapsed
               ? 'rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/70 px-3.5 py-2.5'
               : 'space-y-3'
@@ -1188,13 +1293,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="carta-product-view-enter touch-surface relative w-full md:max-w-[520px] h-screen h-[100dvh] md:h-[92dvh] md:rounded-[30px] md:shadow-2xl bg-white dark:bg-zinc-950 flex flex-col overflow-hidden text-zinc-950 dark:text-white"
+          className="carta-product-view-enter touch-surface relative w-full md:max-w-[520px] h-full md:h-[92dvh] md:rounded-[30px] md:shadow-2xl bg-white dark:bg-zinc-950 flex flex-col overflow-hidden text-zinc-950 dark:text-white"
         >
           {/* Floating Top Controls (stay pinned while white sheet slides over hero image) */}
           <div
-            className={`absolute top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 transition-all duration-200 ${
+            className={`absolute top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 transition-colors duration-200 ${
               isScrolledPastHero
-                ? 'bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
+                ? 'bg-white/98 dark:bg-zinc-950/98 md:backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
                 : 'bg-transparent'
             }`}
           >
@@ -1208,7 +1313,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             </button>
 
             <div
-              className={`min-w-0 flex-1 text-center transition-all duration-200 ${
+              className={`min-w-0 flex-1 text-center transition-[opacity,transform] duration-200 ${
                 isScrolledPastHero ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
               }`}
             >
@@ -1247,22 +1352,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             }}
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain relative bg-zinc-950"
           >
-            {/* Sticky Full-Bleed Hero Image (z-0, covered by white sheet on scroll) */}
-            <div className="sticky top-0 z-0 w-full h-[38vh] h-[38dvh] sm:h-[42dvh] min-h-[210px] max-h-[380px] overflow-hidden bg-zinc-900 select-none">
+            {/* Sticky Full-Bleed Hero Image (z-0, covered by white sheet on scroll; sin blur-2xl pesado para fluidez en gama baja) */}
+            <div className="sticky top-0 z-0 w-full h-[36vh] h-[36dvh] sm:h-[42dvh] min-h-[160px] sm:min-h-[210px] max-h-[380px] overflow-hidden bg-zinc-900 select-none">
               {productImageSrc ? (
-                <>
-                  <img
-                    src={productImageSrc}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
-                  />
-                  <img
-                    src={productImageSrc}
-                    alt={product.name}
-                    className="relative z-10 w-full h-full object-cover object-center"
-                  />
-                </>
+                <img
+                  src={productImageSrc}
+                  alt={product.name}
+                  decoding="async"
+                  fetchPriority="high"
+                  className="relative z-10 w-full h-full object-cover object-center"
+                />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-zinc-500 text-5xl">
                   🍽️
@@ -1277,19 +1376,19 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               )}
             </div>
 
-            {/* White Rounded Sheet (z-10, slides UP & OVER the hero image when scrolling) */}
-            <div className="relative z-10 -mt-7 rounded-t-[28px] bg-white dark:bg-zinc-950 shadow-[0_-10px_32px_rgba(0,0,0,0.16)] min-h-[68vh] min-h-[68dvh] px-4 sm:px-5 pt-5 sm:pt-6 pb-8 space-y-4 sm:space-y-5 overflow-x-hidden">
+            {/* White Rounded Sheet (z-10, Material Design 3 spacious surface) */}
+            <div className="relative z-10 -mt-7 rounded-t-[30px] bg-white dark:bg-[#121318] shadow-[0_-10px_28px_rgba(0,0,0,0.14)] min-h-[68vh] min-h-[68dvh] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-6 pb-10 space-y-5 sm:space-y-6 overflow-x-clip">
               {/* Product Title + Price + Description */}
               <div className="space-y-2">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-2.5 sm:gap-3">
                   <h2
                     id={titleId}
-                    className="text-[22px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white leading-tight"
+                    className="min-w-0 flex-1 text-lg min-[360px]:text-[22px] font-black tracking-[-0.02em] text-zinc-950 dark:text-white leading-tight break-words"
                   >
                     {product.name}
                   </h2>
                   <div className="text-right shrink-0">
-                    <span className="text-[21px] font-black tracking-tight text-zinc-950 dark:text-white tabular-nums block leading-tight">
+                    <span className="text-lg min-[360px]:text-[21px] font-black tracking-tight text-zinc-950 dark:text-white tabular-nums block leading-tight">
                       S/ {unitPrice.toFixed(2)}
                     </span>
                     {product.compareAtPrice && product.compareAtPrice > unitPrice && (
@@ -1326,7 +1425,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                         <select
                           value={firstHalfId}
                           onChange={(e) => setFirstHalfId(e.target.value)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-zinc-50/90 dark:bg-zinc-900 border-[1.5px] border-zinc-200/90 dark:border-zinc-800 text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500 transition-colors"
                         >
                           {availableFlavorPizzas.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -1345,7 +1444,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                             setSecondHalfId(e.target.value);
                             scheduleCollapseAndAdvance('half_and_half');
                           }}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                          className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-zinc-50/90 dark:bg-zinc-900 border-[1.5px] border-zinc-200/90 dark:border-zinc-800 text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500 transition-colors"
                         >
                           {availableFlavorPizzas.map((p) => (
                             <option key={p.id} value={p.id}>
@@ -1482,7 +1581,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                   badgeText: 'Obligatorio',
                   badgeRequired: true,
                   children: (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2.5">
                       {enabledSizes.map((size) => {
                         const isSelected = selectedSize?.id === size.id;
                         const sizePrice = resolveSizePrice(product, size, activeTenantId);
@@ -1494,15 +1593,15 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                               setSelectedSize(size);
                               scheduleCollapseAndAdvance('size');
                             }}
-                            className={`flex-1 min-w-[96px] min-h-[44px] px-4 py-2.5 rounded-full text-center transition-all active:scale-95 flex flex-col items-center justify-center ${
+                            className={`flex-1 min-w-[100px] min-h-[54px] px-4 py-2.5 rounded-2xl border-[1.5px] text-center transition-colors carta-m3-press flex flex-col items-center justify-center ${
                               isSelected
-                                ? 'bg-brand-500 text-brand-foreground shadow-sm'
-                                : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/75 dark:hover:bg-zinc-800'
+                                ? 'border-brand-500 bg-brand-500 text-brand-foreground shadow-[0_6px_16px_-6px_rgba(0,0,0,0.3)]'
+                                : 'border-zinc-200/90 dark:border-zinc-800 bg-[#F4F5F8] dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40'
                             }`}
                           >
-                            <span className="font-extrabold text-xs leading-tight">{size.name}</span>
+                            <span className="font-extrabold text-[13px] leading-tight">{size.name}</span>
                             <span
-                              className={`text-[10px] font-bold tabular-nums mt-0.5 ${
+                              className={`text-[11px] font-bold tabular-nums mt-0.5 ${
                                 isSelected ? 'text-brand-foreground/90' : 'text-zinc-500 dark:text-zinc-400'
                               }`}
                             >
@@ -1576,12 +1675,12 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                   handleSelectSingleChoice(group, choice.id);
                                 }
                               }}
-                              className={`min-h-[48px] w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm transition-all cursor-pointer active:scale-[0.99] ${
+                              className={`min-h-[56px] w-full flex items-center justify-between px-4 py-3.5 rounded-[20px] border-[1.5px] text-xs sm:text-sm transition-colors cursor-pointer carta-m3-press ${
                                 isSelected
-                                  ? 'border-brand-500 bg-brand-500/8 text-zinc-950 dark:text-white font-semibold shadow-2xs'
+                                  ? 'border-brand-500 bg-brand-500/8 text-zinc-950 dark:text-white font-semibold shadow-xs'
                                   : !isSelected && isGroupMulti && isGroupAtMax
                                   ? 'border-zinc-200/70 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 text-zinc-400 opacity-50 cursor-not-allowed'
-                                  : 'border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/70 text-zinc-900 dark:text-zinc-100 hover:border-brand-500/40'
+                                  : 'border-zinc-200/85 dark:border-zinc-800 bg-[#F7F8FB] dark:bg-zinc-900/80 text-zinc-900 dark:text-zinc-100 hover:border-brand-500/40'
                               }`}
                             >
                               <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1673,7 +1772,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
                                 {isMultiple && (
                                   <div
-                                    className="inline-flex items-center h-8 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                    className="inline-flex items-center h-10 p-1 gap-1 rounded-full border border-zinc-200/80 dark:border-zinc-700/80 bg-[#EEF0F5] dark:bg-zinc-800/90 shrink-0"
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     <button
@@ -1681,21 +1780,21 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                       disabled={qty <= 0}
                                       onClick={() => handleUpdateChoiceQty(group, choice, -1)}
                                       aria-label={`Disminuir ${choice.name}`}
-                                      className="!min-h-0 !min-w-0 w-8 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                      className="!min-h-0 !min-w-0 w-8 h-8 rounded-full bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 shadow-2xs flex items-center justify-center disabled:opacity-35 carta-m3-press"
                                     >
-                                      <Minus className="w-3.5 h-3.5 stroke-[2]" aria-hidden="true" />
+                                      <Minus className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
                                     </button>
-                                    <span className="min-w-[26px] text-center font-semibold text-[13px] text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
-                                      {String(qty).padStart(2, '0')}
+                                    <span className="min-w-[26px] text-center font-black text-sm text-zinc-900 dark:text-white tabular-nums select-none">
+                                      {qty}
                                     </span>
                                     <button
                                       type="button"
                                       disabled={isChoiceAtMax}
                                       onClick={() => handleUpdateChoiceQty(group, choice, 1)}
                                       aria-label={`Aumentar ${choice.name}`}
-                                      className="!min-h-0 !min-w-0 w-8 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                      className="!min-h-0 !min-w-0 w-8 h-8 rounded-full bg-brand-500 text-brand-foreground shadow-xs flex items-center justify-center disabled:opacity-35 carta-m3-press"
                                     >
-                                      <Plus className="w-3.5 h-3.5 stroke-[2]" aria-hidden="true" />
+                                      <Plus className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
                                     </button>
                                   </div>
                                 )}
@@ -1722,7 +1821,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                   )}
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-2">
+                                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
                                   {choice.nestedChoices!.map((nest) => {
                                     const isNestMultiple = !!nest.isMultiple;
                                     const nestQty = isNestMultiple
@@ -1765,7 +1864,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                             )}
                                           </div>
                                           <div
-                                            className="inline-flex items-center h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                            className="inline-flex items-center h-9 p-0.5 gap-1 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-[#EEF0F5] dark:bg-zinc-800 shrink-0"
                                             onClick={(e) => e.stopPropagation()}
                                           >
                                             <button
@@ -1773,21 +1872,21 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                               disabled={nestQty <= 0}
                                               onClick={() => handleUpdateNestedQty(choice, nest, -1, group)}
                                               aria-label={`Disminuir ${nest.name}`}
-                                              className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                              className="!min-h-0 !min-w-0 w-7 h-7 rounded-full bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 shadow-2xs flex items-center justify-center disabled:opacity-35 carta-m3-press"
                                             >
-                                              <Minus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                              <Minus className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
                                             </button>
-                                            <span className="min-w-[22px] text-center font-semibold text-xs text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
-                                              {String(nestQty).padStart(2, '0')}
+                                            <span className="min-w-[22px] text-center font-black text-xs text-zinc-900 dark:text-white tabular-nums select-none">
+                                              {nestQty}
                                             </span>
                                             <button
                                               type="button"
                                               disabled={isNestAtMax}
                                               onClick={() => handleUpdateNestedQty(choice, nest, 1, group)}
                                               aria-label={`Aumentar ${nest.name}`}
-                                              className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center disabled:opacity-30 active:scale-90 transition-colors"
+                                              className="!min-h-0 !min-w-0 w-7 h-7 rounded-full bg-brand-500 text-brand-foreground shadow-xs flex items-center justify-center disabled:opacity-35 carta-m3-press"
                                             >
-                                              <Plus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                              <Plus className="w-3 h-3 stroke-[2.4]" aria-hidden="true" />
                                             </button>
                                           </div>
                                         </div>
@@ -1846,7 +1945,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                   badgeText: 'Opcional',
                   badgeRequired: false,
                   children: (
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2.5">
                       {enabledExtras.map((extra) => {
                         const qty = extraQuantities[extra.id] || 0;
                         const isChecked = qty > 0;
@@ -1860,25 +1959,25 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                 handleToggleExtra(extra.id);
                               }
                             }}
-                            className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border transition-all cursor-pointer active:scale-[0.98] ${
+                            className={`flex items-center justify-between gap-2.5 p-3.5 rounded-[22px] border-[1.5px] transition-colors cursor-pointer carta-m3-press ${
                               isChecked
-                                ? 'border-brand-500 bg-brand-500/[0.06] shadow-xs'
-                                : 'border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-[0_2px_10px_rgba(0,0,0,0.04)] hover:border-brand-500/40'
+                                ? 'border-brand-500 bg-brand-500/[0.07] shadow-xs'
+                                : 'border-zinc-200/85 dark:border-zinc-800 bg-[#F7F8FB] dark:bg-zinc-900/90 hover:border-brand-500/40'
                             }`}
                           >
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
                               {extra.imageUrl && (
                                 <img
                                   src={extra.imageUrl}
                                   alt={extra.name}
-                                  className="w-10 h-10 rounded-xl object-cover bg-zinc-100 dark:bg-zinc-800 shrink-0"
+                                  className="w-12 h-12 rounded-2xl object-cover bg-white dark:bg-zinc-800 shrink-0 border border-zinc-200/60 dark:border-zinc-700"
                                 />
                               )}
                               <div className="min-w-0 flex-1">
-                                <span className="block text-xs font-extrabold text-zinc-950 dark:text-white truncate leading-tight">
+                                <span className="block text-[13px] font-extrabold text-zinc-950 dark:text-white truncate leading-tight">
                                   {extra.name}
                                 </span>
-                                <span className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                <span className="block text-xs font-bold text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5">
                                   {extra.isIncluded ? 'Incluido' : `+ S/ ${effectivePrice.toFixed(2)}`}
                                 </span>
                               </div>
@@ -1886,41 +1985,41 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
                             {extra.conditionalRule && isChecked ? (
                               <div
-                                className="inline-flex items-center h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                                className="inline-flex items-center h-9 p-0.5 gap-1 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-white dark:bg-zinc-950 shrink-0"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateExtraQty(extra.id, -1)}
                                   aria-label={`Disminuir ${extra.name}`}
-                                  className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center active:scale-90 transition-colors"
+                                  className="!min-h-0 !min-w-0 w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center carta-m3-press"
                                 >
-                                  <Minus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                  <Minus className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
                                 </button>
-                                <span className="min-w-[22px] text-center font-semibold text-xs text-zinc-700 dark:text-zinc-200 tabular-nums select-none">
-                                  {String(qty).padStart(2, '0')}
+                                <span className="min-w-[22px] text-center font-black text-xs text-zinc-900 dark:text-white tabular-nums select-none">
+                                  {qty}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateExtraQty(extra.id, 1)}
                                   aria-label={`Aumentar ${extra.name}`}
-                                  className="!min-h-0 !min-w-0 w-7 h-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center active:scale-90 transition-colors"
+                                  className="!min-h-0 !min-w-0 w-7 h-7 rounded-full bg-brand-500 text-brand-foreground flex items-center justify-center carta-m3-press"
                                 >
-                                  <Plus className="w-3 h-3 stroke-[2]" aria-hidden="true" />
+                                  <Plus className="w-3 h-3 stroke-[2.4]" aria-hidden="true" />
                                 </button>
                               </div>
                             ) : (
                               <span
-                                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors shadow-xs ${
                                   isChecked
                                     ? 'bg-emerald-500 text-white'
                                     : 'bg-brand-500 text-brand-foreground'
                                 }`}
                               >
                                 {isChecked ? (
-                                  <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                                  <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
                                 ) : (
-                                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                                  <Plus className="w-4 h-4 stroke-[2.6]" aria-hidden="true" />
                                 )}
                               </span>
                             )}
@@ -1931,11 +2030,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                   ),
                 })}
 
-              {/* Notes */}
-              <div className="space-y-1.5 pt-1">
+              {/* Notes (Material Design 3 spacious textarea) */}
+              <div className="space-y-2 pt-1">
                 <label
                   htmlFor={notesId}
-                  className="text-xs font-extrabold text-zinc-700 dark:text-zinc-300 block"
+                  className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block pl-1"
                 >
                   {isApparel ? 'Nota adicional / Observación' : 'Instrucciones para cocina (opcional)'}
                 </label>
@@ -1948,8 +2047,8 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                       ? 'Ej: Entregar en bolsa separada, nota de regalo...'
                       : 'Ej: Sin orégano, bien crocante, salsa aparte...'
                   }
-                  rows={2}
-                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-brand-500 resize-none"
+                  rows={3}
+                  className="w-full px-4 py-3.5 text-sm bg-zinc-50/90 dark:bg-zinc-900 border-[1.5px] border-zinc-200/90 dark:border-zinc-800 rounded-2xl text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-brand-500 focus:bg-white dark:focus:bg-zinc-900 resize-none transition-colors"
                 />
               </div>
             </div>
@@ -1963,28 +2062,28 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             </div>
           )}
 
-          {/* Footer Actions — Manteniendo exactamente el botón de agregar al carrito actual */}
-          <div className="px-3.5 sm:px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] border-t border-erp-border bg-white dark:bg-zinc-950 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center bg-erp-card border border-erp-border rounded-xl p-1 shrink-0">
+          {/* Footer Actions M3: Pill Stepper ergonómico + CTA Filled Pill */}
+          <div className="pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-3.5 pb-[calc(1.45rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-[#F9FAFC] dark:bg-[#121318] flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center h-12 p-1 gap-1 rounded-full bg-[#ECEFF4] dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 shrink-0">
               <button
                 type="button"
                 aria-label="Disminuir cantidad"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
-                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
+                className="!min-h-0 !min-w-0 h-10 w-10 rounded-full bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-700 dark:text-zinc-200 disabled:opacity-35 carta-m3-press"
               >
-                <Minus className="w-4 h-4" aria-hidden="true" />
+                <Minus className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
               </button>
-              <span className="w-7 sm:w-9 text-center font-black text-sm text-erp-text tabular-nums">
+              <span className="min-w-[28px] text-center font-black text-base text-zinc-950 dark:text-white tabular-nums select-none">
                 {quantity}
               </span>
               <button
                 type="button"
                 aria-label="Aumentar cantidad"
                 onClick={() => setQuantity((q) => q + 1)}
-                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
+                className="!min-h-0 !min-w-0 h-10 w-10 rounded-full bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-900 dark:text-white carta-m3-press"
               >
-                <Plus className="w-4 h-4" aria-hidden="true" />
+                <Plus className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
               </button>
             </div>
 
@@ -1992,9 +2091,12 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={handleAdd}
               disabled={!selectionValidation.valid}
-              className="saas-btn-primary flex-1 min-w-0 min-h-[48px] sm:min-h-[50px] whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-xl font-bold text-xs sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-2 sm:gap-3"
+              className="saas-btn-primary flex-1 min-w-0 min-h-[52px] whitespace-nowrap shrink-0 px-4 sm:px-5 py-3 !rounded-full font-black text-xs min-[360px]:text-sm sm:text-[15px] disabled:opacity-45 disabled:cursor-not-allowed carta-m3-press shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] flex items-center justify-between gap-2 sm:gap-3"
             >
-              <span className="truncate">
+              <span className="truncate min-[360px]:hidden">
+                {mode === 'pos' ? 'Comanda' : 'Agregar'}
+              </span>
+              <span className="truncate hidden min-[360px]:inline">
                 {mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}
               </span>
               <span className="font-black tracking-tight tabular-nums shrink-0">
@@ -2053,9 +2155,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
           {/* MAIN SPLIT BODY (Left Product Summary on Desktop + Right Scrollable Options) */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-            {/* DESKTOP LEFT PANEL: Square 1:1 Image + Product Info + Live Selection Summary */}
-            <aside className="hidden md:flex md:w-[290px] lg:w-[330px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/45 p-5 gap-4 overflow-y-auto sidebar-scroll">
-              <div className="relative aspect-square w-full rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden flex items-center justify-center shrink-0">
+            {/* DESKTOP LEFT PANEL: Product Image + Modern Live Thermal Ticket */}
+            <aside className="hidden md:flex md:w-[275px] lg:w-[305px] xl:w-[335px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/55 p-4 gap-3.5 overflow-y-auto sidebar-scroll">
+              <div className="relative aspect-[4/3] lg:aspect-square w-full max-h-[220px] lg:max-h-[250px] rounded-2xl bg-erp-card border border-erp-border overflow-hidden flex items-center justify-center shrink-0 p-2">
                 <img
                   src={productImageSrc}
                   alt={product.name}
@@ -2068,45 +2170,118 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                <h2 className="text-lg font-extrabold text-erp-text leading-snug">
+              <div className="space-y-1">
+                <h2 className="text-base lg:text-[17px] font-black text-erp-text leading-snug break-words">
                   {product.name}
                 </h2>
                 {product.description && (
-                  <p className="text-xs text-erp-muted leading-relaxed line-clamp-3">
+                  <p className="text-[11px] text-erp-muted leading-relaxed line-clamp-2">
                     {product.description}
                   </p>
                 )}
-                <div className="pt-1 flex items-baseline justify-between border-t border-erp-border/60">
-                  <span className="text-[11px] font-semibold text-erp-muted">Precio unitario</span>
-                  <span className="text-base font-black text-erp-text tabular-nums">
-                    S/ {unitPrice.toFixed(2)}
+              </div>
+
+              {/* Modern Live Thermal Ticket Card */}
+              <div className="relative flex-1 flex flex-col rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-[0_6px_22px_-12px_rgba(0,0,0,0.18)] overflow-hidden">
+                {/* Ticket Header Strip */}
+                <div className="px-3.5 py-2.5 bg-zinc-900 dark:bg-zinc-950 text-white flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                    <span className="text-[10px] font-black uppercase tracking-[0.12em] truncate">
+                      Ticket en vivo
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-black tabular-nums shrink-0">
+                    {quantity} {quantity === 1 ? 'und.' : 'unds.'}
                   </span>
+                </div>
+
+                {/* Ticket Body */}
+                <div className="relative px-3.5 py-3 flex-1 flex flex-col justify-between gap-3">
+                  {/* Subtle perforated ticket notches */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -left-2 top-8 w-4 h-4 rounded-full bg-erp-subcard border-r border-zinc-200 dark:border-zinc-800"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-2 top-8 w-4 h-4 rounded-full bg-erp-subcard border-l border-zinc-200 dark:border-zinc-800"
+                  />
+
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-dashed border-zinc-200 dark:border-zinc-800">
+                      <span className="text-xs font-extrabold text-zinc-900 dark:text-white leading-snug break-words">
+                        {quantity}x {product.name}
+                      </span>
+                      <span className="text-xs font-black text-zinc-900 dark:text-white tabular-nums shrink-0">
+                        S/ {resolveProductBasePrice(product, activeTenantId).toFixed(2)}
+                      </span>
+                    </div>
+
+                    {liveTicketLines.length > 0 ? (
+                      <div className="space-y-1.5 max-h-[180px] overflow-y-auto sidebar-scroll pr-0.5">
+                        {liveTicketLines.map((line, idx) => (
+                          <div key={`${line.label}-${idx}`} className="flex items-start justify-between gap-2 text-[11px]">
+                            <div className="min-w-0 flex-1 leading-snug">
+                              <span className="font-semibold text-zinc-700 dark:text-zinc-200 break-words">
+                                · {line.label}
+                              </span>
+                              {line.detail && (
+                                <span className="block text-[10px] text-zinc-500 dark:text-zinc-400 pl-2">
+                                  {line.detail}
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`font-bold tabular-nums shrink-0 ${
+                                line.included
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-zinc-800 dark:text-zinc-200'
+                              }`}
+                            >
+                              {line.included
+                                ? 'Incl.'
+                                : line.amount && line.amount > 0
+                                  ? `+S/ ${line.amount.toFixed(2)}`
+                                  : 'S/ 0.00'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-zinc-400 dark:text-zinc-500 italic py-1 leading-snug">
+                        Selecciona tamaño, complementos o bebidas para ver el desglose aquí.
+                      </p>
+                    )}
+
+                    {notes.trim() && (
+                      <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-800 dark:text-amber-300 leading-snug break-words">
+                        <strong>Nota:</strong> {notes.trim()}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Ticket Totals Footer */}
+                  <div className="pt-2.5 border-t border-dashed border-zinc-300 dark:border-zinc-700 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <span>Precio unitario</span>
+                      <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums">
+                        S/ {unitPrice.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm font-black text-zinc-950 dark:text-white pt-0.5">
+                      <span>TOTAL</span>
+                      <span className="text-brand-600 dark:text-brand-400 tabular-nums">
+                        S/ {totalPrice.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Live Selection Summary */}
-              {summaryChips.length > 0 && (
-                <div className="pt-2 border-t border-erp-border/60 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-erp-muted block">
-                    Tu selección
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {summaryChips.map((chip, idx) => (
-                      <span
-                        key={`${chip}-${idx}`}
-                        className="px-2 py-0.5 rounded-lg bg-erp-card border border-erp-border text-[11px] font-semibold text-erp-text"
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* Apparel SKU & Stock on Desktop Left Panel */}
               {isApparel && matchedApparelVariant && (
-                <div className="mt-auto pt-2 border-t border-erp-border/60 flex flex-col gap-1.5 text-[11px]">
+                <div className="pt-2 border-t border-erp-border/60 flex flex-col gap-1.5 text-[11px]">
                   {matchedApparelVariant.sku && (
                     <span className="px-2.5 py-1 rounded-lg bg-erp-card border border-erp-border font-mono text-erp-muted truncate">
                       SKU: {matchedApparelVariant.sku}
@@ -2505,7 +2680,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
                         {(group.choices || []).map((choice) => {
                           const isMultiple = !!choice.isMultiple;
                           const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
@@ -2533,7 +2708,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                           const isSubLimitReached = maxSubLimit !== null && totalNestedSelected >= maxSubLimit;
 
                           return (
-                            <div key={choice.id} className={`space-y-2 ${isSelected && hasNested ? 'lg:col-span-2' : ''}`}>
+                            <div key={choice.id} className={`space-y-2 ${isSelected && hasNested ? 'xl:col-span-2' : ''}`}>
                               <div
                                 onClick={() => {
                                   if (isMultiple) {
@@ -2545,9 +2720,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                     handleSelectSingleChoice(group, choice.id);
                                   }
                                 }}
-                                className={`min-h-[48px] w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm transition-all cursor-pointer active:scale-[0.99] ${
+                                className={`min-h-[56px] w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl border-[1.5px] text-xs sm:text-sm transition-colors cursor-pointer active:scale-[0.99] ${
                                   isSelected
-                                    ? 'border-brand-500 bg-brand-500/10 text-erp-text font-semibold ring-1 ring-brand-500/25'
+                                    ? 'border-brand-500 bg-brand-500/10 text-erp-text font-semibold ring-1 ring-brand-500/20'
                                     : !isSelected && isGroupMulti && isGroupAtMax
                                     ? 'border-erp-border bg-erp-subcard/40 text-erp-muted opacity-50 cursor-not-allowed'
                                     : 'border-erp-border bg-erp-subcard/60 text-erp-text hover:border-brand-500/40'
@@ -2577,41 +2752,56 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                     <img
                                       src={choice.imageUrl}
                                       alt={choice.name}
-                                      className="w-9 h-9 rounded-lg object-contain bg-erp-card shrink-0 border border-erp-border"
+                                      className="w-10 h-10 rounded-xl object-contain bg-erp-card shrink-0 border border-erp-border"
                                     />
                                   )}
 
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="truncate font-semibold">{choice.name}</span>
+                                      <span className="font-bold text-[13px] leading-snug break-words line-clamp-2">
+                                        {choice.name}
+                                      </span>
                                       {choice.isRecommended && (
-                                        <span className="px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400 text-[9px] font-bold uppercase">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-400 text-[9px] font-bold uppercase shrink-0">
                                           Recomendado
                                         </span>
                                       )}
                                       {freeQty > 0 && (
-                                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold shrink-0">
                                           {freeQty} Gratis
                                         </span>
                                       )}
                                       {hasNested && (
-                                        <span className="px-1.5 py-0.5 rounded bg-erp-card border border-erp-border text-erp-muted text-[9px] font-bold inline-flex items-center gap-0.5">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-erp-card border border-erp-border text-erp-muted text-[9px] font-bold inline-flex items-center gap-0.5 shrink-0">
                                           <Layers className="w-2.5 h-2.5" aria-hidden="true" />
                                           {choice.nestedChoices!.length} sub-opc.
                                         </span>
                                       )}
                                     </div>
+                                    {isMultiple && !choice.hidePrice && (
+                                      <span
+                                        className={`block text-[11px] font-bold tabular-nums mt-0.5 ${
+                                          choice.isIncluded || resolveSubOptionPriceDelta(choice, activeTenantId) <= 0
+                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            : 'text-brand-600 dark:text-brand-400'
+                                        }`}
+                                      >
+                                        {choice.isIncluded || resolveSubOptionPriceDelta(choice, activeTenantId) <= 0
+                                          ? 'Incluido'
+                                          : `+S/ ${resolveSubOptionPriceDelta(choice, activeTenantId).toFixed(2)}`}
+                                      </span>
+                                    )}
                                     {choice.description && (
-                                      <p className="text-[11px] text-erp-muted truncate">
+                                      <p className="text-[11px] text-erp-muted leading-snug line-clamp-2 mt-0.5">
                                         {choice.description}
                                       </p>
                                     )}
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-2 shrink-0 ml-2">
-                                  {!choice.hidePrice && (
-                                    <span className="text-xs font-bold text-erp-muted tabular-nums">
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {!isMultiple && !choice.hidePrice && (
+                                    <span className="text-xs font-extrabold text-erp-muted tabular-nums whitespace-nowrap">
                                       {resolveSubOptionPriceDelta(choice, activeTenantId) > 0
                                         ? `+S/ ${resolveSubOptionPriceDelta(choice, activeTenantId).toFixed(2)}`
                                         : 'Incluido'}
@@ -2620,7 +2810,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
                                   {isMultiple && (
                                     <div
-                                      className="flex items-center gap-1"
+                                      className="inline-flex items-center h-9 p-0.5 gap-1 rounded-full bg-erp-card border border-erp-border shrink-0"
                                       onClick={(e) => e.stopPropagation()}
                                     >
                                       <button
@@ -2628,17 +2818,19 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                         disabled={qty <= 0}
                                         onClick={() => handleUpdateChoiceQty(group, choice, -1)}
                                         aria-label={`Disminuir ${choice.name}`}
-                                        className="w-8 h-8 rounded-lg border border-erp-border bg-erp-card text-erp-text flex items-center justify-center disabled:opacity-30 active:scale-90"
+                                        className="w-7 h-7 rounded-full border border-erp-border bg-erp-subcard text-erp-text flex items-center justify-center disabled:opacity-30 active:scale-90 transition-transform"
                                       >
                                         <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                                       </button>
-                                      <span className="w-6 text-center font-black text-xs tabular-nums">{qty}</span>
+                                      <span className="min-w-[22px] text-center font-black text-xs tabular-nums select-none">
+                                        {qty}
+                                      </span>
                                       <button
                                         type="button"
                                         disabled={isChoiceAtMax}
                                         onClick={() => handleUpdateChoiceQty(group, choice, 1)}
                                         aria-label={`Aumentar ${choice.name}`}
-                                        className="w-8 h-8 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center font-black disabled:opacity-30 active:scale-90"
+                                        className="w-7 h-7 rounded-full bg-brand-500 text-brand-foreground flex items-center justify-center font-black disabled:opacity-30 active:scale-90 transition-transform"
                                       >
                                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                                       </button>
@@ -2667,7 +2859,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                     )}
                                   </div>
 
-                                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
                                     {choice.nestedChoices!.map((nest) => {
                                       const isNestMultiple = !!nest.isMultiple;
                                       const nestQty = isNestMultiple
@@ -2710,7 +2902,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                                 />
                                               )}
                                               <div className="min-w-0">
-                                                <span className="block truncate">{nest.name}</span>
+                                                <span className="block line-clamp-2 leading-snug break-words">{nest.name}</span>
                                                 {nest.priceDelta > 0 && !nest.hidePrice && (
                                                   <span className="font-bold text-brand-600 dark:text-brand-400 text-[11px] tabular-nums">
                                                     +S/ {nest.priceDelta.toFixed(2)} c/u

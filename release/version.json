@@ -1,8 +1,8 @@
 {
-  "buildId": "20261212024706",
-  "builtAt": "2026-12-12T02:47:06.530Z",
-  "commitSha": "3b839585",
-  "message": "perf(kds,pos): carga ultraliviana por perfil (scope login/kds/pos), lazy StoreBuilder y filtrado SSE (release 20261212023108)",
+  "buildId": "20261212080948",
+  "builtAt": "2026-12-12T08:09:48.407Z",
+  "commitSha": "0f20695c",
+  "message": "fix(boot): polyfills ES5, watchdog de diagnostico en splash, timeout IndexedDB y bootstrap protegido (release 20261212024706)",
   "totalFiles": 161,
-  "manifestSha256": "17da72a46ac7a9a9231ba8d6c96fbcb9260377501a9b9302901e1b343e4135c4"
+  "manifestSha256": "8f50e51f0dae3a96f512dd4142fa341410ad4cea9a2085ee6f8b815cd8745737"
 }
