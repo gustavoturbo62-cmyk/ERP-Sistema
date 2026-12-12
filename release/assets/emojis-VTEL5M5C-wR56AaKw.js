@@ -1,1 +1,0 @@
-export{t as default}from"./OmnichannelInboxView-BQ-hQ84z.js";

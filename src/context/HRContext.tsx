@@ -494,6 +494,32 @@ interface HRContextType {
 
 const HRContext = createContext<HRContextType | undefined>(undefined);
 
+function loadFreshHydratedHR(): PersistedHRData | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(HR_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || parsed.__public === true) {
+      return null;
+    }
+    return {
+      profiles: parsed.profiles || {},
+      attendanceRecords: Array.isArray(parsed.attendanceRecords) ? parsed.attendanceRecords : [],
+      weeklyShifts: Array.isArray(parsed.weeklyShifts) ? parsed.weeklyShifts : [],
+      payrollMovements: Array.isArray(parsed.payrollMovements) ? parsed.payrollMovements : [],
+      securityPolicy: {
+        ...DEFAULT_SECURITY_POLICY,
+        ...(parsed.securityPolicy || {}),
+      },
+      jobPostings: Array.isArray(parsed.jobPostings) ? parsed.jobPostings : undefined,
+      jobApplications: Array.isArray(parsed.jobApplications) ? parsed.jobApplications : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function loadPersistedHR(): PersistedHRData | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -810,29 +836,41 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const shouldGateLoginByAttendance = (
     user: User
   ): { gated: boolean; reason?: string; profile: EmployeeHRProfile } => {
-    const profile = getEmployeeProfile(user);
+    // Leer directamente el payload real recién hidratado tras el login en servidor,
+    // evitando que un estado previo a la hidratación (con defaults estrictos) bloquee el Ingreso Libre.
+    const freshHr = loadFreshHydratedHR();
+    const effectivePolicy = freshHr?.securityPolicy ?? securityPolicy;
+    const effectiveProfile =
+      freshHr?.profiles?.[user.id] ??
+      profiles[user.id] ??
+      createDefaultProfileForUser(user, 0);
+    const effectiveRecords = freshHr?.attendanceRecords ?? attendanceRecords;
+    const today = getLocalTodayIso();
+    const hasAttendanceToday = effectiveRecords.some(
+      r => r.userId === user.id && r.date === today && Boolean(r.checkInTime)
+    );
 
-    if (!securityPolicy.enforceAttendanceToLogin) {
-      return { gated: false, profile };
+    if (!effectivePolicy.enforceAttendanceToLogin) {
+      return { gated: false, profile: effectiveProfile };
     }
 
-    if (user.roleId === 'role-admin' && securityPolicy.exemptSuperAdmin) {
-      return { gated: false, profile };
+    if (user.roleId === 'role-admin' && effectivePolicy.exemptSuperAdmin) {
+      return { gated: false, profile: effectiveProfile };
     }
 
-    if (!profile.requiresAttendanceToLogin) {
-      return { gated: false, profile };
+    if (!effectiveProfile.requiresAttendanceToLogin) {
+      return { gated: false, profile: effectiveProfile };
     }
 
-    if (hasActiveAttendanceToday(user.id)) {
-      return { gated: false, profile };
+    if (hasAttendanceToday) {
+      return { gated: false, profile: effectiveProfile };
     }
 
     return {
       gated: true,
       reason:
         'No registramos tu marcación de entrada hoy en el Reloj Biométrico ni en Asistencia de Tienda.',
-      profile,
+      profile: effectiveProfile,
     };
   };
 
@@ -1040,11 +1078,13 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
       };
     }
 
-    const profile = getEmployeeProfile(targetUser);
+    const freshHr = loadFreshHydratedHR();
+    const effectivePolicy = freshHr?.securityPolicy ?? securityPolicy;
+    const profile = freshHr?.profiles?.[targetUser.id] ?? getEmployeeProfile(targetUser);
     let matchedSource: 'master' | 'personal' | undefined;
 
-    if (securityPolicy.allowMasterTotpUnlock && securityPolicy.masterTotpSecret) {
-      const masterCheck = await verifyTotpCode(securityPolicy.masterTotpSecret, clean, 1);
+    if (effectivePolicy.allowMasterTotpUnlock && effectivePolicy.masterTotpSecret) {
+      const masterCheck = await verifyTotpCode(effectivePolicy.masterTotpSecret, clean, 1);
       if (masterCheck.valid) {
         matchedSource = 'master';
       }
@@ -1052,7 +1092,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 
     if (
       !matchedSource &&
-      securityPolicy.allowPersonalTotpUnlock &&
+      effectivePolicy.allowPersonalTotpUnlock &&
       profile.totpEnabled &&
       profile.personalTotpSecret
     ) {

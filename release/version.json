@@ -1,8 +1,8 @@
 {
-  "buildId": "20261211234302",
-  "builtAt": "2026-12-11T23:43:02.365Z",
-  "commitSha": "691c429f",
-  "message": "feat(whatsapp): modo solo boton /carta costo , rechazo de audios/textos largos y pausa inteligente del bot (release 20261211233417)",
-  "totalFiles": 158,
-  "manifestSha256": "64fb7d36543e06fef1e11a40352cb5475f601b7022637b128de372c846e46507"
+  "buildId": "20261212020139",
+  "builtAt": "2026-12-12T02:01:39.826Z",
+  "commitSha": "090a45fa",
+  "message": "feat(delivery): mostrar todos los pedidos de delivery en motorizado y habilitar recoger al pasar a listo (release 20261211234302)",
+  "totalFiles": 159,
+  "manifestSha256": "f716b2f12d875f98c17d8981e2b184455b584d4af9670256884c3047ae0586aa"
 }

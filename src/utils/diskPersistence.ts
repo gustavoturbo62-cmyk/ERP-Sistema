@@ -157,6 +157,21 @@ const SETTINGS_KEY = 'gastro_erp_settings_v3';
 const RBAC_KEY = 'gastro_erp_rbac_v3';
 const TOKEN_KEY = 'erp_api_token';
 
+// Claves críticas que deben hidratarse primero; el resto se aplica en lotes sin bloquear el hilo principal (PCs Celeron / gama baja)
+const PRIORITY_HYDRATE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_orders_list',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+  'kh_store_builder_v2',
+]);
+
+function yieldToMainThread(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
 const rejectedPins = new Set<string>();
 let authInFlight: Promise<boolean> | null = null;
 let authBackoffUntil = 0;
@@ -478,12 +493,31 @@ export async function authenticateAndHydrateServer(
       const records: Record<string, unknown> = await storageRes.json();
       recordServerRevs(records.__revs);
       settingsHasUnhydratedSensitiveFields = false;
-      for (const [key, rawValue] of Object.entries(records)) {
-        if (typeof rawValue === 'string' && isSharedKey(key)) {
+      const entries = Object.entries(records).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string' && isSharedKey(entry[0])
+      );
+      // Aplicar primero claves críticas de autenticación/RRHH de forma síncrona antes de retornar
+      const deferredEntries: [string, string][] = [];
+      for (const [key, rawValue] of entries) {
+        if (PRIORITY_HYDRATE_KEYS.has(key)) {
           applyRemoteUpdate(key, rawValue, true);
+        } else {
+          deferredEntries.push([key, rawValue]);
         }
       }
       initialReconcileCompleted = true;
+      // Aplicar el resto de claves en pequeños lotes cediendo el hilo principal para no congelar PCs Celeron
+      if (deferredEntries.length > 0) {
+        void (async () => {
+          for (let i = 0; i < deferredEntries.length; i += 1) {
+            const [key, rawValue] = deferredEntries[i];
+            applyRemoteUpdate(key, rawValue, true);
+            if ((i + 1) % 5 === 0) {
+              await yieldToMainThread();
+            }
+          }
+        })();
+      }
     }
 
     return { ok: true, reachable: true, viaCookie: Boolean(body.viaCookie), user: body.user };
@@ -1440,8 +1474,12 @@ export async function initDiskPersistence(): Promise<void> {
         lastHash = res.headers.get('x-content-hash') || '';
         recordServerRevs(records.__revs);
 
-        for (const [key, rawValue] of Object.entries(records)) {
-          if (typeof rawValue !== 'string' || !isSharedKey(key)) continue;
+        const incomingEntries = Object.entries(records)
+          .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && isSharedKey(entry[0]))
+          .sort((a, b) => Number(PRIORITY_HYDRATE_KEYS.has(b[0])) - Number(PRIORITY_HYDRATE_KEYS.has(a[0])));
+
+        let appliedCount = 0;
+        for (const [key, rawValue] of incomingEntries) {
           const value = normalizeIncomingRemoteValue(key, rawValue);
 
           if ((inFlightWrites.get(key) || 0) > 0 || pendingDebounceTimers.has(key)) continue;
@@ -1460,6 +1498,11 @@ export async function initDiskPersistence(): Promise<void> {
           }
 
           applyRemoteUpdate(key, value, emitEvents);
+          appliedCount += 1;
+          // Ceder el hilo principal cada 5 claves al emitir eventos para evitar bloqueos en CPUs de 2 núcleos (Celeron)
+          if (emitEvents && appliedCount % 5 === 0) {
+            await yieldToMainThread();
+          }
         }
 
         // Si ya había token al iniciar y una clave local aún no existe en el servidor, subirla automáticamente

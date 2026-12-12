@@ -1446,7 +1446,10 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
   );
 
   useEffect(() => {
-    setConsistencyReport(computeConsistencyReport());
+    const timer = window.setTimeout(() => {
+      setConsistencyReport(computeConsistencyReport());
+    }, 450);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenants, users, roles, companyInfo, isOnline, activeTenant.id]);
 

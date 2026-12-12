@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gastro-pwa-v4';
+const CACHE_NAME = 'gastro-pwa-v5';
 const CORE_ASSETS = ['/', '/manifest.webmanifest', '/api/favicon.php'];
 
 self.addEventListener('install', (event) => {
