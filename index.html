@@ -428,6 +428,106 @@
               if (headLink) headLink.href = icon;
             }
           } catch (e) {}
+
+          // Polyfills ligeros ES5 para navegadores antiguos en PCs Celeron (Chrome 80-97 / Edge antiguo)
+          try {
+            if (typeof window.structuredClone !== 'function') {
+              window.structuredClone = function (val) {
+                if (val === null || typeof val !== 'object') return val;
+                return JSON.parse(JSON.stringify(val));
+              };
+            }
+            if (typeof Object.hasOwn !== 'function') {
+              Object.hasOwn = function (obj, prop) {
+                return Object.prototype.hasOwnProperty.call(obj, prop);
+              };
+            }
+            if (!Array.prototype.at) {
+              Array.prototype.at = function (n) {
+                var k = Math.trunc(n) || 0;
+                if (k < 0) k += this.length;
+                if (k < 0 || k >= this.length) return undefined;
+                return this[k];
+              };
+            }
+            if (!String.prototype.replaceAll) {
+              String.prototype.replaceAll = function (search, replacement) {
+                if (search instanceof RegExp) return this.replace(search, replacement);
+                return this.split(String(search)).join(String(replacement));
+              };
+            }
+          } catch (e) {}
+
+          // Diagnóstico visible en pantalla si el arranque falla o supera 8s (nunca quedarse congelado en blanco)
+          window.__khBootStage = 'html-loaded';
+          window.__khBootErrors = [];
+          function showBootDiagnostic(reason) {
+            try {
+              var splashEl = document.getElementById('kh-brand-splash');
+              if (!splashEl) return; // React ya montó y reemplazó el splash
+              var existing = document.getElementById('kh-boot-diag');
+              var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+              var chromeMatch = ua.match(/(?:Chrome|Edg)\/([\d.]+)/);
+              var browserInfo = chromeMatch ? chromeMatch[0] : ua.slice(0, 60);
+              var detail = (reason || 'Tiempo de espera excedido') + ' | Etapa: ' + (window.__khBootStage || '?') + ' | ' + browserInfo;
+              if (existing) {
+                var txt = document.getElementById('kh-boot-diag-txt');
+                if (txt) txt.textContent = detail;
+                return;
+              }
+              var box = document.createElement('div');
+              box.id = 'kh-boot-diag';
+              box.style.cssText = 'position:relative;z-index:2;max-width:420px;margin:14px 16px 0;padding:12px 14px;border-radius:14px;background:rgba(24,24,27,0.92);border:1px solid rgba(244,63,94,0.45);color:#f4f4f5;font-size:12px;line-height:1.45;text-align:left;';
+              box.innerHTML =
+                '<div style="font-weight:700;color:#fda4af;margin-bottom:4px;">El sistema está tardando o encontró un error al iniciar</div>' +
+                '<div id="kh-boot-diag-txt" style="font-family:monospace;font-size:11px;color:#d4d4d8;word-break:break-word;margin-bottom:10px;"></div>' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<button id="kh-boot-reset-btn" type="button" style="cursor:pointer;padding:7px 12px;border-radius:9px;border:0;background:#f97316;color:#fff;font-weight:700;font-size:12px;">Limpiar caché y recargar</button>' +
+                '<button id="kh-boot-reload-btn" type="button" style="cursor:pointer;padding:7px 12px;border-radius:9px;border:1px solid rgba(255,255,255,0.2);background:transparent;color:#f4f4f5;font-weight:600;font-size:12px;">Reintentar</button>' +
+                '</div>';
+              splashEl.appendChild(box);
+              var txtEl = document.getElementById('kh-boot-diag-txt');
+              if (txtEl) txtEl.textContent = detail;
+              var reloadBtn = document.getElementById('kh-boot-reload-btn');
+              if (reloadBtn) reloadBtn.onclick = function () { window.location.reload(); };
+              var resetBtn = document.getElementById('kh-boot-reset-btn');
+              if (resetBtn) {
+                resetBtn.onclick = function () {
+                  resetBtn.textContent = 'Limpiando...';
+                  try {
+                    if ('caches' in window) {
+                      caches.keys().then(function (ks) {
+                        for (var i = 0; i < ks.length; i++) caches.delete(ks[i]);
+                      });
+                    }
+                    if ('serviceWorker' in navigator) {
+                      navigator.serviceWorker.getRegistrations().then(function (regs) {
+                        for (var i = 0; i < regs.length; i++) regs[i].unregister();
+                      });
+                    }
+                  } catch (e) {}
+                  setTimeout(function () { window.location.reload(); }, 500);
+                };
+              }
+            } catch (e) {}
+          }
+          window.addEventListener('error', function (ev) {
+            var msg = (ev && ev.message) ? ev.message : 'Error cargando módulo JS';
+            window.__khBootErrors.push(msg);
+            showBootDiagnostic(msg);
+          }, true);
+          window.addEventListener('unhandledrejection', function (ev) {
+            var r = ev && ev.reason;
+            var msg = (r && r.message) ? r.message : String(r || 'Promesa rechazada');
+            window.__khBootErrors.push(msg);
+            showBootDiagnostic(msg);
+          });
+          setTimeout(function () {
+            if (document.getElementById('kh-brand-splash')) {
+              var lastErr = window.__khBootErrors.length > 0 ? window.__khBootErrors[0] : 'No respondió el módulo principal (revisar versión del navegador o red)';
+              showBootDiagnostic(lastErr);
+            }
+          }, 8000);
         })();
       </script>
     </div>

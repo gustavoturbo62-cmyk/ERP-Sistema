@@ -1,8 +1,8 @@
 {
-  "buildId": "20261212023108",
-  "builtAt": "2026-12-12T02:31:08.155Z",
-  "commitSha": "4a025d29",
-  "message": "fix(auth,perf): respetar Ingreso Libre tras hidratacion y optimizar arranque en PCs Celeron (release 20261212020139)",
+  "buildId": "20261212024706",
+  "builtAt": "2026-12-12T02:47:06.530Z",
+  "commitSha": "3b839585",
+  "message": "perf(kds,pos): carga ultraliviana por perfil (scope login/kds/pos), lazy StoreBuilder y filtrado SSE (release 20261212023108)",
   "totalFiles": 161,
-  "manifestSha256": "e754ed9a469e851afca07020755003af44aaaa03dc3865338bce3d804ba5496e"
+  "manifestSha256": "17da72a46ac7a9a9231ba8d6c96fbcb9260377501a9b9302901e1b343e4135c4"
 }

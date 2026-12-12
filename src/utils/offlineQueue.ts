@@ -47,6 +47,17 @@ function openOfflineDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
 
   dbPromise = new Promise((resolve, reject) => {
+    let settled = false
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            dbPromise = null;
+            reject(new Error('IndexedDB open timeout'));
+          }, 2000)
+        : null;
+
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -57,10 +68,25 @@ function openOfflineDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_SNAPSHOTS, { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      resolve(req.result);
+    };
     req.onerror = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) window.clearTimeout(timer);
       dbPromise = null;
       reject(req.error || new Error('Failed to open IndexedDB'));
+    };
+    req.onblocked = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      dbPromise = null;
+      reject(new Error('IndexedDB blocked'));
     };
   });
 

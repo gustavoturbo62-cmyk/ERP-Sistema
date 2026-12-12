@@ -7,6 +7,16 @@ import { registerServiceWorker } from './utils/pwaManager'
 import { installServerApiBridge, isInboxAppMode, isNativeCapacitor } from './utils/serverUrl'
 import { installChunkErrorRecovery } from './utils/lazyWithRetry'
 
+const setBootStage = (stage: string) => {
+  try {
+    (window as unknown as { __khBootStage?: string }).__khBootStage = stage
+  } catch {
+    // ignore
+  }
+}
+
+setBootStage('main-loaded')
+
 // 0. Recuperación automática ante chunks JS obsoletos tras nuevos despliegues
 installChunkErrorRecovery()
 
@@ -23,6 +33,7 @@ if (!isNativeCapacitor()) {
 
 // 2. Iniciar en paralelo la precarga del chunk de la vista activa para cero cascada de red
 preloadInitialRouteChunk()
+setBootStage('preloaded')
 
 const rootEl = document.getElementById('root')!
 
@@ -91,33 +102,40 @@ function preloadHeroLcpImage(url: string, maxWaitMs: number): Promise<void> {
 }
 
 async function bootstrap() {
-  const hasCachedState = Boolean(localStorage.getItem('gastro_erp_settings_v3'))
-  let forceServerHydration = false
+  setBootStage('bootstrap-start')
   try {
-    if (sessionStorage.getItem('kh_force_server_hydration') === '1') {
-      forceServerHydration = true
-      sessionStorage.removeItem('kh_force_server_hydration')
+    const hasCachedState = Boolean(localStorage.getItem('gastro_erp_settings_v3'))
+    let forceServerHydration = false
+    try {
+      if (sessionStorage.getItem('kh_force_server_hydration') === '1') {
+        forceServerHydration = true
+        sessionStorage.removeItem('kh_force_server_hydration')
+      }
+    } catch {
+      // ignore sessionStorage restrictions
     }
-  } catch {
-    // ignore sessionStorage restrictions
+
+    if (!hasCachedState || forceServerHydration) {
+      setBootStage('hydrating-server')
+      // Primera visita o recarga tras actualización del sistema: hidratar desde MySQL ANTES de montar React
+      await Promise.race([
+        initDiskPersistence().catch(() => undefined),
+        new Promise<void>(resolve => setTimeout(resolve, forceServerHydration ? 3500 : 2500)),
+      ])
+      // Precargar la imagen Hero LCP antes de quitar el splash para evitar recuadros grises vacíos
+      const heroUrl = resolveHeroPreloadUrl()
+      if (heroUrl) {
+        await preloadHeroLcpImage(heroUrl, 1200)
+      }
+    } else {
+      // Recarga habitual (F5): renderizar en 0ms y sincronizar cambios del servidor en vivo vía eventos
+      void initDiskPersistence().catch(() => undefined)
+    }
+  } catch (err) {
+    console.warn('[GastroERP] Error durante bootstrap inicial, continuando montaje:', err)
   }
 
-  if (!hasCachedState || forceServerHydration) {
-    // Primera visita o recarga tras actualización del sistema: hidratar desde MySQL ANTES de montar React
-    await Promise.race([
-      initDiskPersistence(),
-      new Promise<void>(resolve => setTimeout(resolve, forceServerHydration ? 4000 : 3000)),
-    ])
-    // Precargar la imagen Hero LCP antes de quitar el splash para evitar recuadros grises vacíos
-    const heroUrl = resolveHeroPreloadUrl()
-    if (heroUrl) {
-      await preloadHeroLcpImage(heroUrl, 1200)
-    }
-  } else {
-    // Recarga habitual (F5): renderizar en 0ms y sincronizar cambios del servidor en vivo vía eventos
-    void initDiskPersistence()
-  }
-
+  setBootStage('react-render')
   createRoot(rootEl).render(
     <StrictMode>
       <App />
