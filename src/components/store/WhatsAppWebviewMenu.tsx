@@ -453,6 +453,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   >([]);
   const [isSearchingAddress, setIsSearchingAddress] = useState(false);
   const [showManualMap, setShowManualMap] = useState(false);
+  const [pickupBranchChosen, setPickupBranchChosen] = useState<boolean>(false);
   const [invalidField, setInvalidField] = useState<'address' | 'operationCode' | null>(null);
   const addressInputRef = useRef<HTMLInputElement>(null);
   const operationCodeInputRef = useRef<HTMLInputElement>(null);
@@ -3740,6 +3741,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     type="button"
                     onClick={() => {
                       setDeliveryType('recojo');
+                      setPickupBranchChosen(false);
                       setOnboardingStep('pickup_branch');
                     }}
                     className="w-full p-4 rounded-2xl border-[1.5px] border-zinc-200/90 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600 bg-zinc-50/70 dark:bg-zinc-950/60 text-left flex items-center gap-3.5 transition-all carta-m3-press group"
@@ -3849,6 +3851,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         type="button"
                         onClick={() => {
                           setDeliveryType('recojo');
+                          setPickupBranchChosen(false);
                           setOnboardingStep('pickup_branch');
                         }}
                         className="w-full h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap carta-m3-press"
@@ -3964,7 +3967,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                   <div className="space-y-2">
                     {branchesByDistance.map(({ tenant, distanceKm }, bIdx) => {
-                      const isSelected = tenant.id === selectedTenantId;
+                      const isSelected = pickupBranchChosen && tenant.id === selectedTenantId;
                       const isNearest = Boolean(userCoords) && bIdx === 0;
                       return (
                         <button
@@ -3973,6 +3976,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           onClick={() => {
                             hasManualBranchSelectionRef.current = true;
                             setSelectedTenantId(tenant.id);
+                            setPickupBranchChosen(true);
                           }}
                           className={`w-full p-3.5 rounded-2xl border-[1.5px] text-left transition-all flex items-center justify-between gap-2.5 ${
                             isSelected
@@ -4025,32 +4029,42 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 {onboardingStep === 'delivery_location' ? (
                   <button
                     type="button"
-                    disabled={!userCoords || isDeliveryBlockedByCoverage}
+                    disabled={isLocating || !userCoords || isDeliveryBlockedByCoverage}
                     onClick={completeOnboarding}
                     style={{ backgroundColor: primaryColor }}
                     className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <span>
-                      {!userCoords
-                        ? 'Activa o marca tu ubicación para continuar'
-                        : isDeliveryBlockedByCoverage
-                          ? 'Ubicación fuera de cobertura'
-                          : 'Ir a la carta'}
+                      {isLocating
+                        ? 'Detectando ubicación...'
+                        : !userCoords
+                          ? 'Activa o marca tu ubicación para continuar'
+                          : isDeliveryBlockedByCoverage
+                            ? 'Ubicación fuera de cobertura'
+                            : 'Ir a la carta'}
                     </span>
-                    {userCoords && !isDeliveryBlockedByCoverage && (
+                    {!isLocating && userCoords && !isDeliveryBlockedByCoverage && (
                       <ArrowRight className="w-4 h-4 shrink-0" />
                     )}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={!selectedTenantId}
+                    disabled={isLocating || !pickupBranchChosen || !selectedTenantId}
                     onClick={completeOnboarding}
                     style={{ backgroundColor: primaryColor }}
-                    className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40"
+                    className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <span>Ir a la carta · {currentBranch?.name || 'Local'}</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isLocating
+                        ? 'Detectando local más cercano...'
+                        : !pickupBranchChosen
+                          ? 'Elige un local para continuar'
+                          : `Ir a la carta · ${currentBranch?.name || 'Local'}`}
+                    </span>
+                    {!isLocating && pickupBranchChosen && selectedTenantId && (
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    )}
                   </button>
                 )}
               </div>
