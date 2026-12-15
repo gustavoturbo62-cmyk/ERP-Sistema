@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215024350",
-  "builtAt": "2026-12-15T02:43:50.876Z",
-  "commitSha": "b1249703",
-  "message": "feat(ticket,orders): diseño moderno de recibo desde detalles de pedidos, perfil real de empresa y migracion v2 (release 20261215023543)",
+  "buildId": "20261215025321",
+  "builtAt": "2026-12-15T02:53:21.506Z",
+  "commitSha": "c537a977",
+  "message": "feat(orders): formato compacto global de detalle de pedidos en WhatsApp PHP/Node, Bandeja y Motorizado (release 20261215024350)",
   "totalFiles": 161,
-  "manifestSha256": "6fb743a2171c678f5628392a38ce1a79b6a5af11bc0ede6d003152368621699f"
+  "manifestSha256": "ad0d6ff6a1897760913c6367de9f89e46c8db73fb222e06d2aa6005535bcfe44"
 }
