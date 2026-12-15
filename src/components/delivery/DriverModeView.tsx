@@ -6,7 +6,8 @@ import { WhatsAppChatMessage, WhatsAppConversation } from '../../types/whatsapp'
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
-import { InAppDriverMap, getOrderApproxCoords } from './InAppDriverMap';
+import { InAppDriverMap, extractExactOrderCoords, formatExactCoords } from './InAppDriverMap';
+import { OrderMiniMapPreview } from './OrderMiniMapPreview';
 import { ProofPhotoCaptureModal } from './ProofPhotoCaptureModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { getMapboxSettings } from '../../utils/mapboxConfig';
@@ -68,6 +69,7 @@ import {
   Check,
   CheckCheck,
   Plus,
+  Copy,
   RefreshCw,
 } from 'lucide-react';
 
@@ -97,20 +99,91 @@ function formatElapsedCompact(createdAt: string, nowMs: number): string {
   return `${days}d`;
 }
 
-function getGreetingByHour(): string {
-  const h = new Date().getHours();
-  if (h < 12) return 'Buenos días,';
-  if (h < 19) return 'Buenas tardes,';
-  return 'Buenas noches,';
+function formatDistanceShort(meters: number): string {
+  const rounded = Math.max(0, Math.round(meters));
+  if (rounded < 1000) return `${rounded} m`;
+  return `${(rounded / 1000).toFixed(1)} km`;
 }
 
-function getInitials(name: string): string {
-  return String(name || 'M')
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || '')
-    .join('');
+interface RoutedOrderItem {
+  order: Order;
+  exactCoords: [number, number] | null;
+  stopNumber: number | null;
+  distanceFromPrevMeters: number | null;
+  distanceBadge: string | null;
+}
+
+/**
+ * Ordena los pedidos por cercanía encadenada (vecino más cercano):
+ * Parada #1 = más cercana al motorizado (o sucursal).
+ * Parada #2 = más cercana a la Parada #1, Parada #3 = más cercana a la Parada #2, etc.
+ * Los pedidos sin coordenadas GPS exactas se colocan al final sin inventar pines.
+ */
+function sortOrdersByProximityRoute(
+  list: Order[],
+  origin: [number, number],
+  hasDriverGps: boolean
+): RoutedOrderItem[] {
+  const withCoords: Array<{ order: Order; coords: [number, number] }> = [];
+  const withoutCoords: Order[] = [];
+
+  for (const order of list) {
+    const exact = extractExactOrderCoords(order);
+    if (exact) {
+      withCoords.push({ order, coords: exact });
+    } else {
+      withoutCoords.push(order);
+    }
+  }
+
+  const ordered: RoutedOrderItem[] = [];
+  const remaining = [...withCoords];
+  let currentPoint: [number, number] = origin;
+
+  while (remaining.length > 0) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const d = haversineDistanceMeters(
+        currentPoint[0],
+        currentPoint[1],
+        remaining[i].coords[0],
+        remaining[i].coords[1]
+      );
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+
+    const picked = remaining.splice(bestIdx, 1)[0];
+    const stopNumber = ordered.length + 1;
+    const distanceBadge =
+      stopNumber === 1
+        ? `${formatDistanceShort(bestDist)} ${hasDriverGps ? 'desde ti' : 'desde local'}`
+        : `+${formatDistanceShort(bestDist)} desde #${stopNumber - 1}`;
+
+    ordered.push({
+      order: picked.order,
+      exactCoords: picked.coords,
+      stopNumber,
+      distanceFromPrevMeters: Math.round(bestDist),
+      distanceBadge,
+    });
+    currentPoint = picked.coords;
+  }
+
+  for (const order of withoutCoords) {
+    ordered.push({
+      order,
+      exactCoords: null,
+      stopNumber: null,
+      distanceFromPrevMeters: null,
+      distanceBadge: null,
+    });
+  }
+
+  return ordered;
 }
 
 function maskCustomerPhone(raw?: string): string {
@@ -244,19 +317,18 @@ export const DriverModeView: React.FC = () => {
   const [selectedActiveOrderId, setSelectedActiveOrderId] = useState<string | null>(null);
   const [showPickupBoard, setShowPickupBoard] = useState<boolean>(false);
 
-  const myActiveOrders = useMemo(() => {
+  const myActiveOrdersRouted = useMemo(() => {
     const active = dispatchOrders.filter(
       (o) => o.status === 'en_ruta' && o.assignedDriverId === currentUser.id
     );
     const refOrigin = driverPos || defaultBranchCenter;
-    return [...active].sort((a, b) => {
-      const ca = getOrderApproxCoords(a, defaultBranchCenter);
-      const cb = getOrderApproxCoords(b, defaultBranchCenter);
-      const da = haversineDistanceMeters(refOrigin[0], refOrigin[1], ca[0], ca[1]);
-      const db = haversineDistanceMeters(refOrigin[0], refOrigin[1], cb[0], cb[1]);
-      return da - db;
-    });
+    return sortOrdersByProximityRoute(active, refOrigin, Boolean(driverPos));
   }, [dispatchOrders, currentUser.id, driverPos, defaultBranchCenter]);
+
+  const myActiveOrders = useMemo(
+    () => myActiveOrdersRouted.map((item) => item.order),
+    [myActiveOrdersRouted]
+  );
 
   const myActiveOrder = useMemo(() => {
     if (myActiveOrders.length === 0) return null;
@@ -787,14 +859,19 @@ export const DriverModeView: React.FC = () => {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [isDriverOnline]);
 
-  // Compute in-app route whenever active order changes
+  // Compute in-app route whenever active order changes (solo con coordenadas GPS exactas para evitar desvíos)
+  const myActiveOrderExactCoords = useMemo(
+    () => extractExactOrderCoords(myActiveOrder),
+    [myActiveOrder]
+  );
+
   useEffect(() => {
-    if (!myActiveOrder) {
+    if (!myActiveOrder || !myActiveOrderExactCoords) {
       setActiveRoute(null);
       return;
     }
     const origin = driverPos || defaultBranchCenter;
-    const dest = getOrderApproxCoords(myActiveOrder, defaultBranchCenter);
+    const dest = myActiveOrderExactCoords;
     let cancelled = false;
     fetchInAppRoute({
       orderId: myActiveOrder.id,
@@ -808,13 +885,19 @@ export const DriverModeView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [myActiveOrder?.id, defaultBranchCenter]);
+  }, [myActiveOrder?.id, myActiveOrderExactCoords, defaultBranchCenter]);
 
   const distanceToDestMeters = useMemo(() => {
-    if (!myActiveOrder || !driverPos) return null;
-    const dest = getOrderApproxCoords(myActiveOrder, defaultBranchCenter);
-    return Math.round(haversineDistanceMeters(driverPos[0], driverPos[1], dest[0], dest[1]));
-  }, [myActiveOrder, driverPos, defaultBranchCenter]);
+    if (!myActiveOrderExactCoords || !driverPos) return null;
+    return Math.round(
+      haversineDistanceMeters(
+        driverPos[0],
+        driverPos[1],
+        myActiveOrderExactCoords[0],
+        myActiveOrderExactCoords[1]
+      )
+    );
+  }, [myActiveOrderExactCoords, driverPos]);
 
   const isNearDestination = distanceToDestMeters !== null && distanceToDestMeters <= 70;
   const etaMinutes = activeRoute ? Math.max(1, Math.round(activeRoute.durationSeconds / 60)) : null;
@@ -852,32 +935,46 @@ export const DriverModeView: React.FC = () => {
   };
 
   const handleTakeOrder = (order: Order) => {
-    const canPick =
-      order.status === 'listo' || (order.status === 'en_ruta' && !order.assignedDriverId);
-    if (!canPick) {
+    const isTakenByOther =
+      order.status === 'en_ruta' &&
+      Boolean(order.assignedDriverId) &&
+      order.assignedDriverId !== currentUser.id;
+    if (isTakenByOther) {
       dispatchToast(
-        'Pedido en preparación',
-        `El pedido ${formatOrderCode(order.orderNumber)} se habilitará para recoger cuando pase a Listo.`,
-        'info'
+        'Pedido en ruta',
+        `El pedido ${formatOrderCode(order.orderNumber)} ya fue tomado por ${order.assignedDriverName || 'otro motorizado'}.`,
+        'warning'
       );
       return;
     }
 
+    const canAccept =
+      order.status === 'recibido' ||
+      order.status === 'en_cocina' ||
+      order.status === 'en_horno' ||
+      order.status === 'listo' ||
+      (order.status === 'en_ruta' && !order.assignedDriverId);
+    if (!canAccept) {
+      return;
+    }
+
     const startPickup = () => {
+      const stageLabel =
+        order.status === 'listo' || order.status === 'en_ruta' ? 'Recoger Pedido' : 'Aceptar Pedido';
       setPhotoModalState({
         isOpen: true,
         order,
         stage: 'pickup',
-        title: `Recoger Pedido · ${formatOrderCode(order.orderNumber)}`,
+        title: `${stageLabel} · ${formatOrderCode(order.orderNumber)}`,
       });
     };
 
     if (driverStatus === 'descanso' || driverStatus === 'offline') {
       openNoticeModal({
         title: 'Activa tu turno',
-        message: 'Estás en modo descanso o salida. ¿Deseas ponerte Disponible y recoger este pedido ahora?',
+        message: 'Estás en modo descanso o salida. ¿Deseas ponerte Disponible y aceptar este pedido ahora?',
         tone: 'info',
-        confirmLabel: 'Sí, Recoger Pedido',
+        confirmLabel: 'Sí, Aceptar Pedido',
         cancelLabel: 'Cancelar',
         onConfirm: () => {
           setDriverAvailabilityStatus({
@@ -895,12 +992,46 @@ export const DriverModeView: React.FC = () => {
     startPickup();
   };
 
+  const handleCopyCoords = useCallback(
+    (coordsText: string) => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(coordsText);
+        }
+        dispatchToast('Coordenadas copiadas', coordsText, 'success');
+      } catch {
+        dispatchToast('Coordenadas GPS', coordsText, 'info');
+      }
+    },
+    [dispatchToast]
+  );
+
   const handleOpenExternalNav = (provider: 'waze' | 'google', order: Order) => {
-    const dest = getOrderApproxCoords(order, defaultBranchCenter);
+    const exact = extractExactOrderCoords(order);
+    if (exact) {
+      const url =
+        provider === 'waze'
+          ? `https://waze.com/ul?ll=${exact[0]},${exact[1]}&navigate=yes`
+          : `https://www.google.com/maps/dir/?api=1&destination=${exact[0]},${exact[1]}&travelmode=driving`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    const addressQuery = String(order.deliveryAddress || '').trim();
+    if (!addressQuery) {
+      dispatchToast('Sin ubicación', 'Este pedido no tiene coordenadas GPS ni dirección registrada.', 'warning');
+      return;
+    }
+    dispatchToast(
+      'Sin GPS exacto',
+      'Abriendo navegación por dirección escrita (sin coordenadas del cliente).',
+      'info'
+    );
+    const encoded = encodeURIComponent(addressQuery);
     const url =
       provider === 'waze'
-        ? `https://waze.com/ul?ll=${dest[0]},${dest[1]}&navigate=yes`
-        : `https://www.google.com/maps/dir/?api=1&destination=${dest[0]},${dest[1]}`;
+        ? `https://waze.com/ul?q=${encoded}&navigate=yes`
+        : `https://www.google.com/maps/dir/?api=1&destination=${encoded}&travelmode=driving`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -910,7 +1041,9 @@ export const DriverModeView: React.FC = () => {
       const text = rawText.trim();
       if (!text || isSendingChat) return;
 
-      const cleanPhone = normalizeWhatsAppPhone(myActiveOrder.customerPhone);
+      // Priorizar el identificador real de conversación (preserva BSUID o teléfono con código de país)
+      const preferredRecipient = activeOrderConversation?.customerPhone || myActiveOrder.customerPhone;
+      const cleanPhone = normalizeWhatsAppPhone(preferredRecipient);
       if (!cleanPhone) {
         dispatchToast('Sin teléfono válido', 'Este pedido no tiene un número de WhatsApp registrado.', 'warning');
         return;
@@ -920,7 +1053,7 @@ export const DriverModeView: React.FC = () => {
       const waConfig = loadWhatsAppConfig();
       const nowIso = new Date().toISOString();
       const optimisticId = `drv_${Date.now()}`;
-      const branchId = myActiveOrder.tenantId || activeTenant.id;
+      const branchId = activeOrderConversation?.branchId || myActiveOrder.tenantId || activeTenant.id;
       const tail = cleanPhone.slice(-9);
 
       const newMsg: WhatsAppChatMessage = {
@@ -935,7 +1068,10 @@ export const DriverModeView: React.FC = () => {
       // Persistir inmediatamente en la bandeja omnicanal del sistema
       const currentList = loadWhatsAppConversations();
       const existingIdx = currentList.findIndex(
-        (c) => c.channel === 'whatsapp' && normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail
+        (c) =>
+          c.channel === 'whatsapp' &&
+          (normalizeWhatsAppPhone(c.customerPhone) === cleanPhone ||
+            normalizeWhatsAppPhone(c.customerPhone).slice(-9) === tail)
       );
       let updatedList: WhatsAppConversation[];
       if (existingIdx >= 0) {
@@ -980,10 +1116,12 @@ export const DriverModeView: React.FC = () => {
       });
 
       setIsSendingChat(false);
+      const deliveredReal = Boolean(res.ok && !res.simulated);
 
       // Actualizar ID real (msg_…) y estado final en la bandeja
       const latest = loadWhatsAppConversations().map((c) => {
-        if (c.channel !== 'whatsapp' || normalizeWhatsAppPhone(c.customerPhone).slice(-9) !== tail) {
+        const cNorm = normalizeWhatsAppPhone(c.customerPhone);
+        if (c.channel !== 'whatsapp' || (cNorm !== cleanPhone && cNorm.slice(-9) !== tail)) {
           return c;
         }
         return {
@@ -993,8 +1131,16 @@ export const DriverModeView: React.FC = () => {
               ? {
                   ...m,
                   ...(res.messageId ? { id: res.messageId } : {}),
-                  status: res.ok ? ('sent' as const) : res.simulated ? ('sent' as const) : ('failed' as const),
-                  ...(res.ok ? {} : res.error ? { errorMessage: res.error } : {}),
+                  status: deliveredReal ? ('sent' as const) : ('failed' as const),
+                  ...(deliveredReal
+                    ? {}
+                    : {
+                        errorMessage:
+                          res.error ||
+                          (res.simulated
+                            ? 'WhatsApp API inactiva en el servidor'
+                            : 'No se pudo entregar el mensaje'),
+                      }),
                 }
               : m
           ),
@@ -1003,19 +1149,30 @@ export const DriverModeView: React.FC = () => {
       saveWhatsAppConversations(latest);
       setInboxConversations(latest);
 
-      if (res.ok) {
+      if (deliveredReal) {
         dispatchToast(
-          res.simulated ? 'Mensaje guardado en Bandeja' : 'Mensaje enviado al cliente',
-          res.simulated
-            ? 'Registrado en la bandeja del sistema (modo simulación).'
-            : `Enviado vía WhatsApp API a ${myActiveOrder.customerName}.`,
+          'Mensaje enviado al cliente',
+          `Entregado vía WhatsApp a ${myActiveOrder.customerName}.`,
           'success'
         );
+      } else if (res.simulated) {
+        dispatchToast(
+          'WhatsApp API inactiva en el servidor',
+          'Verifica las credenciales de WhatsApp en Configuración para enviar mensajes reales.',
+          'warning'
+        );
       } else {
-        dispatchToast('No se pudo enviar por WhatsApp API', res.error || 'Revisa tu conexión.', 'warning');
+        dispatchToast('No se pudo enviar por WhatsApp', res.error || 'Revisa tu conexión a internet.', 'warning');
       }
     },
-    [myActiveOrder, isSendingChat, activeTenant.id, currentUser.name, dispatchToast]
+    [
+      myActiveOrder,
+      activeOrderConversation,
+      isSendingChat,
+      activeTenant.id,
+      currentUser.name,
+      dispatchToast,
+    ]
   );
 
   const formatPaymentBadge = (method: PaymentMethod) => {
@@ -1036,13 +1193,12 @@ export const DriverModeView: React.FC = () => {
       ? Math.max(0, Math.floor((nowMs - new Date(selfDriverState.currentBreakStartedAt).getTime()) / 1000))
       : 0;
 
-  const firstName = currentUser.name.trim().split(/\s+/)[0] || 'Motorizado';
   const branchCleanName = activeTenant.name.replace('Gastro - ', '');
   const branchLogoUrl = resolveMediaUrl(
     customization.logoLight || customization.favicon || customization.logoDark || ''
   );
 
-  const visibleHomeOrders =
+  const visibleHomeOrdersRaw =
     homeTab === 'activos'
       ? activeAllOrders
       : homeTab === 'listos'
@@ -1050,6 +1206,16 @@ export const DriverModeView: React.FC = () => {
         : homeTab === 'cocina'
           ? kitchenOrders
           : myDeliveredToday;
+
+  const visibleHomeOrdersRouted = useMemo(
+    () =>
+      sortOrdersByProximityRoute(
+        visibleHomeOrdersRaw,
+        driverPos || defaultBranchCenter,
+        Boolean(driverPos)
+      ),
+    [visibleHomeOrdersRaw, driverPos, defaultBranchCenter]
+  );
 
   // ============================================================================
   // PANTALLA 2: PEDIDOS RECOGIDOS / EN RUTA (Soporta 1, 2, 3+ pedidos simultáneos)
@@ -1129,26 +1295,22 @@ export const DriverModeView: React.FC = () => {
           </div>
 
           <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3">
-            {/* Selector de múltiples pedidos simultáneos (1 toque para cambiar de parada) */}
-            {myActiveOrders.length > 1 && (
+            {/* Selector de múltiples pedidos simultáneos ordenados por distancia entre paradas */}
+            {myActiveOrdersRouted.length > 1 && (
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5 pb-1">
-                {myActiveOrders.map((ord, idx) => {
+                {myActiveOrdersRouted.map((routed, idx) => {
+                  const ord = routed.order;
                   const isSelected = ord.id === myActiveOrder.id;
                   const ordConv = getConversationForOrder(ord);
                   const ordUnread = getScopedUnreadForOrder(ord, ordConv);
-                  const ordCoords = getOrderApproxCoords(ord, defaultBranchCenter);
-                  const refOrigin = driverPos || defaultBranchCenter;
-                  const distM = Math.round(
-                    haversineDistanceMeters(refOrigin[0], refOrigin[1], ordCoords[0], ordCoords[1])
-                  );
-                  const distText = distM < 1000 ? `${distM}m` : `${(distM / 1000).toFixed(1)}km`;
+                  const distText = routed.distanceBadge || 'Sin GPS';
                   const shortName = (ord.customerName || 'Cliente').trim().split(/\s+/)[0];
                   return (
                     <button
                       key={ord.id}
                       type="button"
                       onClick={() => setSelectedActiveOrderId(ord.id)}
-                      className={`relative px-3 py-2 rounded-2xl border text-left whitespace-nowrap shrink-0 flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer ${
+                      className={`carta-m3-press relative px-3.5 py-2 rounded-full border text-left whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer ${
                         isSelected
                           ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 border-zinc-950 dark:border-white shadow-md'
                           : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-zinc-700'
@@ -1214,34 +1376,55 @@ export const DriverModeView: React.FC = () => {
               </div>
             </div>
 
-            {/* Origen -> Destino estilo Imagen 4 */}
-            <div className="grid grid-cols-2 gap-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/70 border border-zinc-200/70 dark:border-zinc-800">
-              <div className="flex items-start gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center shrink-0 mt-0.5">
-                  <Store className="w-3.5 h-3.5" />
+            {/* Origen -> Destino con coordenadas exactas copiables */}
+            <div className="space-y-2 p-3 rounded-[20px] bg-[#F3F5F9] dark:bg-zinc-950/70 border border-zinc-200/70 dark:border-zinc-800">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex items-start gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center shrink-0 mt-0.5">
+                    <Store className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Origen</p>
+                    <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                      {orderBranchName}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Origen</p>
-                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                    {orderBranchName}
-                  </p>
+                <div className="flex items-start gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Destino</p>
+                    <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2">
+                      {myActiveOrder.deliveryAddress || 'Dirección de entrega'}
+                    </p>
+                    {myActiveOrder.deliveryReference && (
+                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                        Ref: {myActiveOrder.deliveryReference}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="flex items-start gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <MapPin className="w-3.5 h-3.5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Destino</p>
-                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2">
-                    {myActiveOrder.deliveryAddress || 'Dirección de entrega'}
-                  </p>
-                  {myActiveOrder.deliveryReference && (
-                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      Ref: {myActiveOrder.deliveryReference}
-                    </p>
-                  )}
-                </div>
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                {myActiveOrderExactCoords ? (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCoords(formatExactCoords(myActiveOrderExactCoords))}
+                    className="carta-m3-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-bold tabular-nums cursor-pointer min-w-0"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="truncate">GPS: {formatExactCoords(myActiveOrderExactCoords)}</span>
+                    <Copy className="w-3 h-3 shrink-0" />
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Sin GPS exacto · Navegar por dirección
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1603,147 +1786,176 @@ export const DriverModeView: React.FC = () => {
   }
 
   // ============================================================================
-  // PANTALLA 1: INICIO DEL MOTORIZADO (Estilo Imagen 3: Foto + Saludo + Widget Estado + Cards en tiempo real)
+  // PANTALLA 1: DESPACHO MOTORIZADO — Material Design 3 (Mapa + Coordenadas + Ruta por Distancia)
   // ============================================================================
   return (
-    <div className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-zinc-100 dark:bg-zinc-950 select-none [-webkit-tap-highlight-color:transparent]">
-      {/* Hero oscuro redondeado estilo Imagen 3 */}
-      <div className="shrink-0 bg-zinc-950 text-white rounded-b-[28px] px-4 pt-4 pb-5 shadow-xl space-y-4">
-        {/* Fila superior: Avatar + Saludo + Badge de entregas hoy */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {currentUser.avatarUrl ? (
-              <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.name}
-                className="w-12 h-12 rounded-full object-cover ring-2 ring-white/20 shrink-0"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-full bg-emerald-600 text-white font-black text-base flex items-center justify-center ring-2 ring-white/20 shrink-0">
-                {getInitials(currentUser.name)}
-              </div>
-            )}
+    <div className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-[#F3F5F9] dark:bg-[#0D0E12] select-none [-webkit-tap-highlight-color:transparent]">
+      {/* App Bar M3 compacta (sin foto, sin nombre de motorizado ni card de Hoy) */}
+      <header className="shrink-0 bg-white dark:bg-[#181A20] border-b border-zinc-200/80 dark:border-zinc-800/80 px-4 pt-[max(0.875rem,env(safe-area-inset-top,0px))] pb-3.5">
+        <div className="max-w-5xl mx-auto space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-zinc-400 leading-tight">{getGreetingByHour()}</p>
-              <h1 className="text-xl font-black tracking-[-0.02em] text-white truncate leading-tight">
-                {firstName}
+              <h1 className="text-base sm:text-lg font-extrabold tracking-[-0.02em] text-zinc-950 dark:text-white truncate">
+                Despacho · {branchCleanName}
               </h1>
-              <p className="text-[11px] text-zinc-400 truncate mt-0.5">{branchCleanName}</p>
+              <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                Ordenado por cercanía entre paradas · GPS exacto
+              </p>
             </div>
-          </div>
 
-          <div className="px-3 py-1.5 rounded-2xl bg-white/10 border border-white/10 text-right shrink-0">
-            <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Hoy</p>
-            <p className="text-sm font-black text-emerald-400 tabular-nums leading-tight">
-              {myDeliveredToday.length} entregas
-            </p>
-          </div>
-        </div>
-
-        {/* Widget moderno y compacto: Disponible / Descansando / Salida */}
-        <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-white/10 border border-white/10">
-          <button
-            type="button"
-            onClick={() => handleToggleStatus('disponible')}
-            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
-              driverStatus === 'disponible'
-                ? 'bg-emerald-500 text-zinc-950 shadow-md shadow-emerald-500/25'
-                : 'text-zinc-300 hover:bg-white/10'
-            }`}
-          >
-            <Bike className="w-3.5 h-3.5 shrink-0" />
-            <span>Disponible</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleToggleStatus('descanso')}
-            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
-              driverStatus === 'descanso'
-                ? 'bg-amber-400 text-zinc-950 shadow-md shadow-amber-400/25'
-                : 'text-zinc-300 hover:bg-white/10'
-            }`}
-          >
-            <Coffee className="w-3.5 h-3.5 shrink-0" />
-            <span>Descansando</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleToggleStatus('offline')}
-            className={`min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.97] cursor-pointer ${
-              driverStatus === 'offline'
-                ? 'bg-rose-500 text-white shadow-md shadow-rose-500/25'
-                : 'text-zinc-300 hover:bg-white/10'
-            }`}
-          >
-            <LogOut className="w-3.5 h-3.5 shrink-0" />
-            <span>Salida</span>
-          </button>
-        </div>
-
-        {/* Cronómetro en vivo cuando está descansando */}
-        {driverStatus === 'descanso' && (
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-200 text-xs font-bold">
-            <span className="inline-flex items-center gap-2">
-              <Coffee className="w-4 h-4 text-amber-300" />
-              Descanso activo ·{' '}
-              <span className="font-mono tabular-nums text-white">
-                {formatDurationCompact(currentBreakElapsedSec)}
+            <button
+              type="button"
+              onClick={() => void handleManualSync()}
+              disabled={isManualSyncing}
+              className={`carta-m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-bold cursor-pointer shrink-0 ${
+                realtimeStatus.mode === 'offline'
+                  ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                  : realtimeStatus.mode === 'connecting'
+                    ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+              }`}
+              title="Tocar para sincronizar pedidos ahora"
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  realtimeStatus.mode === 'offline'
+                    ? 'bg-rose-500'
+                    : realtimeStatus.mode === 'connecting'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+              />
+              <span>
+                {isManualSyncing
+                  ? 'Sincronizando...'
+                  : realtimeStatus.mode === 'sse'
+                    ? 'En vivo'
+                    : realtimeStatus.mode === 'polling'
+                      ? 'Sincronizado'
+                      : realtimeStatus.mode === 'connecting'
+                        ? 'Conectando...'
+                        : 'Sin conexión'}
               </span>
-            </span>
+              <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          {/* M3 Segmented Pill Bar: Disponible / Descanso / Salida */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[#ECEFF5] dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
             <button
               type="button"
               onClick={() => handleToggleStatus('disponible')}
-              className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 text-[11px] font-extrabold whitespace-nowrap active:scale-[0.97] cursor-pointer"
+              className={`carta-m3-press min-h-[40px] px-2.5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                driverStatus === 'disponible'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-zinc-600 dark:text-zinc-300'
+              }`}
             >
-              Reanudar
+              <Bike className="w-3.5 h-3.5 shrink-0" />
+              <span>Disponible</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleToggleStatus('descanso')}
+              className={`carta-m3-press min-h-[40px] px-2.5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                driverStatus === 'descanso'
+                  ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                  : 'text-zinc-600 dark:text-zinc-300'
+              }`}
+            >
+              <Coffee className="w-3.5 h-3.5 shrink-0" />
+              <span>Descanso</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleToggleStatus('offline')}
+              className={`carta-m3-press min-h-[40px] px-2.5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                driverStatus === 'offline'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'text-zinc-600 dark:text-zinc-300'
+              }`}
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Salida</span>
             </button>
           </div>
-        )}
 
-        {/* 2 Tarjetas rápidas de resumen estilo Imagen 3 */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setHomeTab('listos')}
-            className="p-3 rounded-2xl bg-white text-zinc-950 flex items-center gap-2.5 text-left shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
-          >
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0">
-              <PackageCheck className="w-4 h-4" />
+          {/* Cronómetro en vivo cuando está descansando */}
+          {driverStatus === 'descanso' && (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold">
+              <span className="inline-flex items-center gap-2">
+                <Coffee className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+                Descanso activo ·{' '}
+                <span className="font-mono tabular-nums">
+                  {formatDurationCompact(currentBreakElapsedSec)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => handleToggleStatus('disponible')}
+                className="carta-m3-press px-3 py-1 rounded-full bg-amber-400 text-zinc-950 text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
+              >
+                Reanudar
+              </button>
             </div>
-            <div className="min-w-0">
-              <p className="text-lg font-black tabular-nums leading-none">{readyOrders.length}</p>
-              <p className="text-[11px] font-semibold text-zinc-500 truncate mt-0.5">Listos ahora</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setHomeTab('cocina')}
-            className="p-3 rounded-2xl bg-white text-zinc-950 flex items-center gap-2.5 text-left shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
-          >
-            <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0">
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-lg font-black tabular-nums leading-none">{kitchenOrders.length}</p>
-              <p className="text-[11px] font-semibold text-zinc-500 truncate mt-0.5">En cocina</p>
-            </div>
-          </button>
+          )}
         </div>
-      </div>
+      </header>
 
-      {/* Barra persistente cuando el motorizado ya lleva pedidos en ruta y entró a recoger otro */}
+      {/* Barra sticky de chips M3 de filtro */}
+      <nav
+        aria-label="Filtros de pedidos"
+        className="sticky top-0 z-20 shrink-0 bg-[#F3F5F9] dark:bg-[#0D0E12] border-b border-zinc-200/70 dark:border-zinc-800/70 px-4 py-2.5"
+      >
+        <div className="max-w-5xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'activos', label: 'Todos', count: activeAllOrders.length },
+              { id: 'listos', label: 'Listos', count: readyOrders.length },
+              { id: 'cocina', label: 'Cocina', count: kitchenOrders.length },
+              { id: 'entregados', label: 'Entregados', count: myDeliveredToday.length },
+            ] as const
+          ).map((t) => {
+            const active = homeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setHomeTab(t.id)}
+                className={`carta-m3-press h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border cursor-pointer ${
+                  active
+                    ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 border-zinc-950 dark:border-white shadow-sm'
+                    : 'bg-white dark:bg-[#181A20] text-zinc-700 dark:text-zinc-300 border-zinc-200/80 dark:border-zinc-800'
+                }`}
+              >
+                <span>{t.label}</span>
+                <span
+                  className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black tabular-nums inline-flex items-center justify-center ${
+                    active
+                      ? 'bg-white/20 dark:bg-zinc-900/15 text-current'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Barra persistente cuando el motorizado ya lleva pedidos en ruta y entró a aceptar otro */}
       {myActiveOrders.length > 0 && (
-        <div className="mx-4 mt-3">
+        <div className="max-w-5xl w-full mx-auto px-4 pt-3">
           <button
             type="button"
             onClick={() => setShowPickupBoard(false)}
-            className="w-full px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/25 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
+            className="carta-m3-press w-full px-4 py-3 rounded-[22px] bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 flex items-center justify-between gap-3 cursor-pointer"
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
                 <Bike className="w-4 h-4" />
               </span>
               <span className="text-left min-w-0">
@@ -1755,7 +1967,7 @@ export const DriverModeView: React.FC = () => {
                 </span>
               </span>
             </span>
-            <span className="px-2.5 py-1 rounded-xl bg-white text-emerald-700 text-xs font-black whitespace-nowrap shrink-0">
+            <span className="px-3 py-1.5 rounded-full bg-white text-emerald-700 text-xs font-black whitespace-nowrap shrink-0">
               Ver Ruta
             </span>
           </button>
@@ -1764,321 +1976,245 @@ export const DriverModeView: React.FC = () => {
 
       {/* Alerta flotante cuando un pedido pasa a 'listo' */}
       {incomingOfferOrder && (
-        <div className="mx-4 mt-4 rounded-3xl bg-zinc-950 text-white border border-emerald-500/50 shadow-xl p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-zinc-950 flex items-center justify-center shrink-0">
-                <BellRing className="w-5 h-5" />
+        <div className="max-w-5xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-[24px] bg-zinc-950 text-white border border-emerald-500/50 shadow-lg p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-emerald-500 text-zinc-950 flex items-center justify-center shrink-0">
+                  <BellRing className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                    ¡Listo para recoger! · {formatOrderCode(incomingOfferOrder.orderNumber)}
+                  </p>
+                  <p className="text-sm font-black text-white truncate">{incomingOfferOrder.customerName}</p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
-                  ¡Listo para recoger! · {formatOrderCode(incomingOfferOrder.orderNumber)}
-                </p>
-                <p className="text-sm font-black text-white truncate">{incomingOfferOrder.customerName}</p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setIncomingOfferOrder(null)}
+                className="p-1.5 rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setIncomingOfferOrder(null)}
-              className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIncomingOfferOrder(null)}
-              className="px-4 min-h-[44px] rounded-2xl bg-zinc-800 text-zinc-200 text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.97] cursor-pointer"
-            >
-              Omitir
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const ord = incomingOfferOrder;
-                setIncomingOfferOrder(null);
-                handleTakeOrder(ord);
-              }}
-              className="flex-1 min-h-[44px] px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-black whitespace-nowrap flex items-center justify-center gap-2 active:scale-[0.97] cursor-pointer"
-            >
-              <PackageCheck className="w-4 h-4" />
-              Recoger Pedido
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIncomingOfferOrder(null)}
+                className="carta-m3-press px-4 min-h-[44px] rounded-full bg-zinc-800 text-zinc-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Omitir
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ord = incomingOfferOrder;
+                  setIncomingOfferOrder(null);
+                  handleTakeOrder(ord);
+                }}
+                className="carta-m3-press flex-1 min-h-[44px] px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-black whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <PackageCheck className="w-4 h-4" />
+                Aceptar y Recoger
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Cuerpo principal: Filtros + Cards de Delivery en tiempo real */}
-      <div className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] space-y-3 max-w-2xl w-full mx-auto">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-black tracking-[-0.01em] text-zinc-900 dark:text-white">
-            Pedidos de delivery
-          </h2>
-          <button
-            type="button"
-            onClick={() => void handleManualSync()}
-            disabled={isManualSyncing}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer active:scale-[0.97] ${
-              realtimeStatus.mode === 'offline'
-                ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
-                : realtimeStatus.mode === 'connecting'
-                  ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
-                  : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-            }`}
-            title="Tocar para sincronizar pedidos ahora"
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                realtimeStatus.mode === 'offline'
-                  ? 'bg-rose-500'
-                  : realtimeStatus.mode === 'connecting'
-                    ? 'bg-amber-500 animate-pulse'
-                    : 'bg-emerald-500 animate-pulse'
-              }`}
-            />
-            <span>
-              {isManualSyncing
-                ? 'Sincronizando...'
-                : realtimeStatus.mode === 'sse'
-                  ? 'En vivo'
-                  : realtimeStatus.mode === 'polling'
-                    ? 'Sincronizado'
-                    : realtimeStatus.mode === 'connecting'
-                      ? 'Conectando...'
-                      : 'Sin conexión'}
-            </span>
-            <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-
-        {/* Pestañas compactas */}
-        <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'activos', label: `Todos (${activeAllOrders.length})` },
-              { id: 'listos', label: `Listos (${readyOrders.length})` },
-              { id: 'cocina', label: `Cocina (${kitchenOrders.length})` },
-              { id: 'entregados', label: `Hoy (${myDeliveredToday.length})` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setHomeTab(t.id)}
-              className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                homeTab === t.id
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-sm'
-                  : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Lista de Cards estilo Imagen 3 */}
-        {visibleHomeOrders.length === 0 ? (
-          <div className="py-12 px-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 text-center space-y-1.5">
-            <ShoppingBag className="w-7 h-7 mx-auto text-zinc-300 dark:text-zinc-700" />
-            <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+      {/* Grid responsivo M3 de Tarjetas de Mapa + Coordenadas ordenadas por cercanía */}
+      <main className="flex-1 px-4 pt-3.5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] max-w-5xl w-full mx-auto">
+        {visibleHomeOrdersRouted.length === 0 ? (
+          <div className="py-12 px-5 rounded-[24px] bg-white dark:bg-[#181A20] border border-zinc-200/80 dark:border-zinc-800 text-center space-y-2">
+            <ShoppingBag className="w-8 h-8 mx-auto text-zinc-300 dark:text-zinc-700" />
+            <p className="text-sm font-bold text-zinc-700 dark:text-zinc-300">
               {homeTab === 'entregados'
-                ? 'Aún no tienes entregas completadas hoy.'
-                : 'No hay pedidos en esta sección por el momento.'}
+                ? 'Aún no tienes entregas completadas'
+                : 'No hay pedidos en esta sección'}
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Los pedidos nuevos aprobados y en cocina aparecerán aquí automáticamente.
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {visibleHomeOrders.map((order) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {visibleHomeOrdersRouted.map((routed) => {
+              const { order, exactCoords, stopNumber, distanceBadge } = routed;
               const pay = formatPaymentBadge(order.paymentMethod);
               const PayIcon = pay.icon;
               const takeaway = isOrderTakeaway(order);
               const statusMeta = getStatusLabel(order.status);
-              const progressIdx = getStatusProgressIndex(order.status);
               const isReadyToPick =
                 order.status === 'listo' || (order.status === 'en_ruta' && !order.assignedDriverId);
+              const isInKitchen =
+                order.status === 'recibido' ||
+                order.status === 'en_cocina' ||
+                order.status === 'en_horno';
+              const isMineInRoute =
+                order.status === 'en_ruta' && order.assignedDriverId === currentUser.id;
+              const isOtherInRoute =
+                order.status === 'en_ruta' &&
+                Boolean(order.assignedDriverId) &&
+                order.assignedDriverId !== currentUser.id;
               const orderBranch =
                 tenants.find((t) => t.id === order.tenantId)?.name.replace('Gastro - ', '') ||
                 branchCleanName;
               const elapsedLabel = formatElapsedCompact(order.createdAt, nowMs);
+              const itemsCount = order.items.reduce((sum, it) => sum + (it.quantity || 1), 0);
 
               return (
-                <div
+                <article
                   key={order.id}
-                  className="p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm space-y-3"
+                  className="carta-card-deferred overflow-hidden rounded-[24px] bg-white dark:bg-[#181A20] border border-zinc-200/80 dark:border-zinc-800 shadow-[0_1px_4px_rgba(15,23,42,0.06)] flex flex-col"
                 >
-                  {/* Fila superior: ID + Tipo + Estado + Precio */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-black text-zinc-950 dark:text-white tabular-nums">
-                          {formatOrderCode(order.orderNumber)}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            takeaway
-                              ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
-                              : 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
-                          }`}
+                  {/* Mapa liviano con pin exacto, parada #N, distancia al pedido anterior y coordenadas copiables */}
+                  <OrderMiniMapPreview
+                    coords={exactCoords}
+                    stopNumber={stopNumber}
+                    distanceBadge={distanceBadge}
+                    statusLabel={statusMeta.text}
+                    statusPillClass={statusMeta.pillClass}
+                    onCopyCoords={handleCopyCoords}
+                    onOpenGoogleMaps={() => handleOpenExternalNav('google', order)}
+                    onOpenWaze={() => handleOpenExternalNav('waze', order)}
+                    darkMap={isDarkResolved}
+                  />
+
+                  {/* Contenido M3 de la tarjeta */}
+                  <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      {/* Fila 1: Código + Cliente + Total/Pago */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-black text-zinc-950 dark:text-white tabular-nums">
+                              {formatOrderCode(order.orderNumber)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+                              ·
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              {elapsedLabel}
+                            </span>
+                            {branchScope === 'consolidated' && (
+                              <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-600 dark:text-zinc-300 truncate max-w-[110px]">
+                                {orderBranch}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-[15px] font-extrabold text-zinc-950 dark:text-white truncate mt-0.5">
+                            {order.customerName}
+                          </h3>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <p className="text-[15px] font-black text-zinc-950 dark:text-white tabular-nums leading-tight">
+                            S/ {order.total.toFixed(2)}
+                          </p>
+                          <span
+                            className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${pay.cls}`}
+                          >
+                            <PayIcon className="w-3 h-3 shrink-0" />
+                            {pay.label}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Dirección escrita + referencia */}
+                      <div className="px-3 py-2 rounded-2xl bg-[#F3F5F9] dark:bg-zinc-900/80 space-y-0.5">
+                        <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 leading-snug line-clamp-2 flex items-start gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                          <span>
+                            {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
+                          </span>
+                        </p>
+                        {order.deliveryReference && (
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate pl-5">
+                            Ref: {order.deliveryReference}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Resumen compacto de productos */}
+                      <p className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 truncate">
+                        <strong className="font-bold text-zinc-800 dark:text-zinc-200">
+                          {itemsCount} {itemsCount === 1 ? 'ítem' : 'ítems'}:
+                        </strong>{' '}
+                        {order.items.map((it) => `${it.quantity}x ${it.productName}`).join(' · ')}
+                      </p>
+                    </div>
+
+                    {/* Botón de acción M3 (el motorizado puede aceptar pedidos desde Cocina o Listos) */}
+                    {order.status !== 'entregado' && (
+                      isReadyToPick ? (
+                        <button
+                          type="button"
+                          onClick={() => handleTakeOrder(order)}
+                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
                         >
-                          {takeaway ? 'Para llevar' : 'Delivery'}
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusMeta.pillClass}`}>
-                          {statusMeta.text}
-                        </span>
-                      </div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white truncate mt-1">
-                        {order.customerName}
-                      </h3>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate flex items-center gap-1 mt-0.5">
-                        <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-                        <span className="truncate">
-                          {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
-                        </span>
-                      </p>
-                    </div>
+                          <PackageCheck className="w-4 h-4 shrink-0" />
+                          <span>Aceptar y Recoger</span>
+                        </button>
+                      ) : isInKitchen ? (
+                        <button
+                          type="button"
+                          onClick={() => handleTakeOrder(order)}
+                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+                        >
+                          <PackageCheck className="w-4 h-4 shrink-0" />
+                          <span>Aceptar Pedido ({statusMeta.text})</span>
+                        </button>
+                      ) : isMineInRoute ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedActiveOrderId(order.id);
+                            setShowPickupBoard(false);
+                          }}
+                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+                        >
+                          <Bike className="w-4 h-4 shrink-0" />
+                          <span>En tu ruta · Ver mapa</span>
+                        </button>
+                      ) : isOtherInRoute ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full min-h-[46px] px-4 rounded-full bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                        >
+                          <Bike className="w-4 h-4 shrink-0" />
+                          <span className="truncate">
+                            En ruta · {order.assignedDriverName || 'Otro motorizado'}
+                          </span>
+                        </button>
+                      ) : null
+                    )}
 
-                    <div className="text-right shrink-0">
-                      <p className="text-sm font-black text-zinc-950 dark:text-white tabular-nums">
-                        S/ {order.total.toFixed(2)}
-                      </p>
-                      <span
-                        className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${pay.cls}`}
+                    {order.status === 'entregado' && order.deliveryProofPhoto && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxState({
+                            isOpen: true,
+                            imageUrl: order.deliveryProofPhoto!,
+                            title: `Entrega ${formatOrderCode(order.orderNumber)}`,
+                            subtitle: order.customerName,
+                          })
+                        }
+                        className="carta-m3-press w-full min-h-[42px] rounded-full bg-[#ECEFF5] dark:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 cursor-pointer"
                       >
-                        <PayIcon className="w-3 h-3" />
-                        {pay.label}
-                      </span>
-                    </div>
+                        Ver evidencia fotográfica
+                      </button>
+                    )}
                   </div>
-
-                  {/* Barra visual de progreso en tiempo real (estilo Imagen 3) */}
-                  {order.status !== 'entregado' && (
-                    <div className="pt-1">
-                      <div className="flex items-center justify-between gap-1">
-                        {(['Recibido', 'Cocina', 'Horno', 'Listo'] as const).map((stepLabel, idx) => {
-                          const completed = idx < progressIdx;
-                          const current = idx === progressIdx;
-                          return (
-                            <React.Fragment key={stepLabel}>
-                              <div className="flex flex-col items-center gap-1 shrink-0">
-                                <div
-                                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors ${
-                                    completed
-                                      ? 'bg-emerald-500 text-white'
-                                      : current
-                                        ? isReadyToPick
-                                          ? 'bg-emerald-500 text-white ring-4 ring-emerald-500/20'
-                                          : 'bg-orange-500 text-white ring-4 ring-orange-500/20'
-                                        : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400'
-                                  }`}
-                                >
-                                  {completed || (current && isReadyToPick) ? (
-                                    <Check className="w-3 h-3" />
-                                  ) : (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                                  )}
-                                </div>
-                                <span
-                                  className={`text-[10px] font-semibold ${
-                                    current
-                                      ? 'text-zinc-900 dark:text-white'
-                                      : 'text-zinc-400 dark:text-zinc-500'
-                                  }`}
-                                >
-                                  {stepLabel}
-                                </span>
-                              </div>
-                              {idx < 3 && (
-                                <div
-                                  className={`flex-1 h-[2px] -mt-4 rounded-full ${
-                                    idx < progressIdx
-                                      ? 'bg-emerald-500'
-                                      : 'bg-zinc-200 dark:bg-zinc-800'
-                                  }`}
-                                />
-                              )}
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Pie de tarjeta: sucursal + tiempo + botón Recoger Pedido si está listo */}
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800/80 text-[11px] text-zinc-500">
-                    <span className="truncate">{orderBranch}</span>
-                    <span className="inline-flex items-center gap-1 font-semibold tabular-nums shrink-0">
-                      <Clock className="w-3 h-3" /> {elapsedLabel}
-                    </span>
-                  </div>
-
-                  {order.status !== 'entregado' && (
-                    isReadyToPick ? (
-                      <button
-                        type="button"
-                        onClick={() => handleTakeOrder(order)}
-                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
-                      >
-                        <PackageCheck className="w-4 h-4 shrink-0" />
-                        <span>Recoger Pedido</span>
-                      </button>
-                    ) : order.status === 'en_ruta' && order.assignedDriverId === currentUser.id ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedActiveOrderId(order.id);
-                          setShowPickupBoard(false);
-                        }}
-                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 active:scale-[0.97] transition-transform cursor-pointer whitespace-nowrap"
-                      >
-                        <Bike className="w-4 h-4 shrink-0" />
-                        <span>En tu ruta · Ver mapa</span>
-                      </button>
-                    ) : order.status === 'en_ruta' && order.assignedDriverId ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
-                      >
-                        <Bike className="w-4 h-4 shrink-0" />
-                        <span className="truncate">
-                          En ruta · {order.assignedDriverName || 'Otro motorizado'}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled
-                        className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
-                      >
-                        <Clock className="w-4 h-4 shrink-0" />
-                        <span>Recoger Pedido · Esperando listo</span>
-                      </button>
-                    )
-                  )}
-
-                  {order.status === 'entregado' && order.deliveryProofPhoto && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLightboxState({
-                          isOpen: true,
-                          imageUrl: order.deliveryProofPhoto!,
-                          title: `Entrega ${formatOrderCode(order.orderNumber)}`,
-                          subtitle: order.customerName,
-                        })
-                      }
-                      className="w-full py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 active:scale-[0.98] transition-transform cursor-pointer"
-                    >
-                      Ver evidencia fotográfica
-                    </button>
-                  )}
-                </div>
+                </article>
               );
             })}
           </div>
         )}
-      </div>
+      </main>
 
       {/* Proof Photo Capture Modal */}
       {photoModalState.order && (

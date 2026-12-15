@@ -1,8 +1,8 @@
 {
-  "buildId": "20261212082846",
-  "builtAt": "2026-12-12T08:28:46.824Z",
-  "commitSha": "bf38e97f",
-  "message": "fix(carta): fijar solo barra de categorias al hacer scroll con fondo solido opaco (release 20261212081416)",
+  "buildId": "20261215023543",
+  "builtAt": "2026-12-15T02:35:43.558Z",
+  "commitSha": "83a8fae4",
+  "message": "feat(ticket): rediseño moderno de ticket termico con tipografia sans-serif y datos reales de empresa (release 20261212082846)",
   "totalFiles": 161,
-  "manifestSha256": "cbe8e5def80bbc9dcb07161259fb09f3c75ad0ac4bd223a68f3e85b2bc608f82"
+  "manifestSha256": "3851110b8c31de5a6fee6be12024385f6f2cc192bb4ae5fc23c2a0f32324e068"
 }

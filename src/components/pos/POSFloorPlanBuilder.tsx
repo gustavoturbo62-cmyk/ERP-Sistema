@@ -7,7 +7,7 @@ import {
   PublicReservation,
 } from '../../types/catalog';
 import { NoticeModalOptions } from '../../types/settings';
-import { isInitialReconcileCompleted } from '../../utils/diskPersistence';
+import { getServerToken, isKeyHydratedFromServer } from '../../utils/diskPersistence';
 import {
   LayoutGrid,
   Map as MapIcon,
@@ -404,34 +404,41 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
     });
   };
 
-  // Seed default architectural fixtures ONLY AFTER server hydration completes and ONLY ONCE per (tenantId + zone)
-  const [serverReconciled, setServerReconciled] = useState<boolean>(() => isInitialReconcileCompleted());
+  // Seed default architectural fixtures ONLY AFTER both `kh_floor_plan_fixtures_v1` and `kh_floor_zones_v1`
+  // have been hydrated from MySQL in an authenticated session, and ONLY ONCE per (tenantId + zone).
+  const [floorPlanHydrated, setFloorPlanHydrated] = useState<boolean>(
+    () =>
+      isKeyHydratedFromServer(FIXTURES_STORAGE_KEY) &&
+      isKeyHydratedFromServer(FLOOR_ZONES_STORAGE_KEY)
+  );
   useEffect(() => {
-    if (serverReconciled) return;
-    const onDone = () => {
-      try {
-        const raw = localStorage.getItem(FIXTURES_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) setAllFixtures(parsed);
-        }
-      } catch {
-        // ignore
+    if (floorPlanHydrated) return;
+    const checkHydrated = () => {
+      if (
+        isKeyHydratedFromServer(FIXTURES_STORAGE_KEY) &&
+        isKeyHydratedFromServer(FLOOR_ZONES_STORAGE_KEY)
+      ) {
+        setAllFixtures(loadAllFixtures());
+        setFloorPlanHydrated(true);
       }
-      setServerReconciled(true);
     };
-    window.addEventListener('kh:initial-reconcile-complete', onDone);
-    if (isInitialReconcileCompleted()) onDone();
-    return () => window.removeEventListener('kh:initial-reconcile-complete', onDone);
-  }, [serverReconciled]);
+    window.addEventListener('kh:keys-hydrated', checkHydrated);
+    window.addEventListener('kh:initial-reconcile-complete', checkHydrated);
+    checkHydrated();
+    return () => {
+      window.removeEventListener('kh:keys-hydrated', checkHydrated);
+      window.removeEventListener('kh:initial-reconcile-complete', checkHydrated);
+    };
+  }, [floorPlanHydrated]);
 
   useEffect(() => {
-    if (!serverReconciled) return;
+    if (!floorPlanHydrated || !getServerToken()) return;
     const record = loadBranchFloorZonesRecord();
     const seedKey = `${tenantId}::${effectiveZone}`;
     if (record.seededZones[seedKey]) return;
 
-    const alreadyHasFixtures = allFixtures.some(
+    const latestFixtures = loadAllFixtures();
+    const alreadyHasFixtures = latestFixtures.some(
       (f) => f.tenantId === tenantId && f.zone === effectiveZone
     );
     record.seededZones[seedKey] = true;
@@ -440,12 +447,13 @@ export const POSFloorPlanBuilder: React.FC<POSFloorPlanBuilderProps> = ({
     if (!alreadyHasFixtures) {
       const seeded = buildDefaultFixturesForZone(tenantId, effectiveZone);
       persistFixtures((prev) => {
-        if (prev.some((f) => f.tenantId === tenantId && f.zone === effectiveZone)) return prev;
-        return [...prev, ...seeded];
+        const base = prev.length > 0 ? prev : latestFixtures;
+        if (base.some((f) => f.tenantId === tenantId && f.zone === effectiveZone)) return base;
+        return [...base, ...seeded];
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, effectiveZone, serverReconciled]);
+  }, [tenantId, effectiveZone, floorPlanHydrated]);
 
   const zoneFixtures = useMemo(() => {
     return allFixtures.filter((f) => f.tenantId === tenantId && f.zone === effectiveZone);

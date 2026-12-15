@@ -5,7 +5,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
 import { useRBAC } from '../../context/RBACContext';
 import { ThermalTicketBuilderModal } from '../pos/ThermalTicketBuilderModal';
-import { printThermalTicket } from '../../utils/thermalPrinter';
+import { buildLiveBusinessProfile, printThermalTicket } from '../../utils/thermalPrinter';
 import { OrderDeleteTotpModal } from './OrderDeleteTotpModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
@@ -126,6 +126,7 @@ export const OrdersManagementView: React.FC = () => {
     branchScope,
     tenants,
     switchTenant,
+    companyInfo,
     customization,
     openNoticeModal,
     dispatchToast,
@@ -1868,7 +1869,20 @@ export const OrdersManagementView: React.FC = () => {
                 <div className="inline-flex items-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 overflow-hidden divide-x divide-zinc-200 dark:divide-zinc-700">
                   <button
                     type="button"
-                    onClick={() => printThermalTicket('receipt', inspectedOrder)}
+                    onClick={() =>
+                      printThermalTicket(
+                        'receipt',
+                        inspectedOrder,
+                        undefined,
+                        buildLiveBusinessProfile({
+                          companyInfo,
+                          customization,
+                          tenants,
+                          activeTenantId: activeTenant.id,
+                          orderTenantId: inspectedOrder.tenantId,
+                        })
+                      )
+                    }
                     className="h-9 px-3 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
                   >
                     <Printer className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />

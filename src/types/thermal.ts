@@ -43,6 +43,7 @@ export interface ThermalComandaSettings {
 }
 
 export interface ThermalPrintConfig {
+  schemaVersion?: number;
   paperWidth: ThermalPaperWidth;
   density: ThermalDensity;
   fontFamily: ThermalFontFamily;
@@ -51,6 +52,7 @@ export interface ThermalPrintConfig {
 }
 
 export const DEFAULT_THERMAL_CONFIG: ThermalPrintConfig = {
+  schemaVersion: 2,
   paperWidth: '80mm',
   density: 'normal',
   fontFamily: 'sans-serif',

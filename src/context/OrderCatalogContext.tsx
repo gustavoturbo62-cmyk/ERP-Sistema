@@ -11,9 +11,13 @@ import {
   PaymentMethod,
 } from '../types/catalog';
 import { useSettings } from './SettingsContext';
-import { isInitialReconcileCompleted } from '../utils/diskPersistence';
+import {
+  getAuthHeaders,
+  getServerToken,
+  isKeyHydratedFromServer,
+  syncPendingOfflineQueue,
+} from '../utils/diskPersistence';
 import { soundSynth } from '../utils/audio';
-import { getAuthHeaders, syncPendingOfflineQueue } from '../utils/diskPersistence';
 import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
 import { notifyOrderStatusViaWhatsApp } from '../utils/whatsappService';
 import { getAdminEntryUrl, matchesConfiguredAdminLocation } from '../utils/adminRoute';
@@ -794,19 +798,30 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const deliveryFee = 5.0;
 
-  // Ensure every configured sucursal has floor tables ONLY AFTER server hydration completes
-  // (prevents overwriting custom POS floor plans with default seed tables on system updates / reloads)
-  const [serverReconciled, setServerReconciled] = useState<boolean>(() => isInitialReconcileCompleted());
+  // Ensure every configured sucursal has floor tables ONLY AFTER `kh_floor_tables_v1` itself
+  // has been hydrated from MySQL in an authenticated ERP session
+  // (prevents scoped boots like login/kds/carta/catalog from overwriting custom floor plans with default seeds)
+  const [tablesHydrated, setTablesHydrated] = useState<boolean>(() =>
+    isKeyHydratedFromServer(STORAGE_KEYS.tables)
+  );
   useEffect(() => {
-    if (serverReconciled) return;
-    const onDone = () => setServerReconciled(true);
-    window.addEventListener('kh:initial-reconcile-complete', onDone);
-    if (isInitialReconcileCompleted()) setServerReconciled(true);
-    return () => window.removeEventListener('kh:initial-reconcile-complete', onDone);
-  }, [serverReconciled]);
+    if (tablesHydrated) return;
+    const checkHydrated = () => {
+      if (isKeyHydratedFromServer(STORAGE_KEYS.tables)) {
+        setTablesHydrated(true);
+      }
+    };
+    window.addEventListener('kh:keys-hydrated', checkHydrated);
+    window.addEventListener('kh:initial-reconcile-complete', checkHydrated);
+    checkHydrated();
+    return () => {
+      window.removeEventListener('kh:keys-hydrated', checkHydrated);
+      window.removeEventListener('kh:initial-reconcile-complete', checkHydrated);
+    };
+  }, [tablesHydrated]);
 
   useEffect(() => {
-    if (!serverReconciled) return;
+    if (!tablesHydrated || !getServerToken()) return;
     const allTenantIds = Array.from(new Set([activeTenant.id, ...tenants.map((t) => t.id)]));
     setTables((prev) => {
       // Re-read authoritative storage first in case hydration just populated it
@@ -822,7 +837,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       } catch {
         // ignore
       }
-      let changed = base !== prev;
+      let changed = false;
       let next = [...base];
       for (const tid of allTenantIds) {
         if (tid && !next.some((tb) => tb.tenantId === tid)) {
@@ -838,9 +853,9 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         }
         return next;
       }
-      return prev;
+      return base !== prev ? base : prev;
     });
-  }, [activeTenant.id, tenants, serverReconciled]);
+  }, [activeTenant.id, tenants, tablesHydrated]);
 
   const emitRealtimeSync = useCallback(
     (

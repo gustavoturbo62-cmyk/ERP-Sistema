@@ -2250,7 +2250,9 @@ export async function sendAgentWhatsAppReply(params: {
   const creds = resolveActiveCredentials(params.config, params.branchId);
   const social = params.config.metaSocialChannels;
   const cleanRecipient = isSocial ? String(params.toPhone || '').trim() : normalizeWhatsAppPhone(params.toPhone);
-  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/send-message');
+  const serverBase = String(params.config.realtimeServerUrl || '').trim() || '/realtime';
+  const endpoint = buildWhatsAppEndpoint(serverBase, '/api/whatsapp/send-message');
+  const hasLocalWaCreds = hasActiveWhatsAppCredentials(creds);
 
   const effectiveOctuviaKey = String(
     social?.octuviaApiKeyOverride ||
@@ -2282,17 +2284,18 @@ export async function sendAgentWhatsAppReply(params: {
           )
         : false;
 
-  if (isSocial ? !hasSocialCreds : !hasActiveWhatsAppCredentials(creds)) {
+  // Para redes sociales sin credenciales locales, mantener fallback simulado;
+  // para WhatsApp, SIEMPRE delegar al servidor realtime porque el servidor guarda
+  // las credenciales activas incluso si el dispositivo del motorizado/cajero no las tiene en localStorage.
+  if (isSocial && !hasSocialCreds) {
     appendWhatsAppLog({
       direction: 'outbound',
       channelType: 'agent_reply',
       branchId: params.branchId,
       toPhone: cleanRecipient || params.toPhone,
-      summary: `${isSocial ? `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ` : ''}${params.text || params.mediaFilename || params.mediaType || ''}`.slice(0, 120),
+      summary: `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ${params.text || params.mediaFilename || params.mediaType || ''}`.slice(0, 120),
       status: 'simulated',
-      errorMessage: isSocial
-        ? `Modo simulación (credenciales de ${channel === 'instagram' ? 'Instagram DM' : 'Facebook Messenger'} inactivas)`
-        : 'Modo simulación (credenciales WhatsApp API inactivas)',
+      errorMessage: `Modo simulación (credenciales de ${channel === 'instagram' ? 'Instagram DM' : 'Facebook Messenger'} inactivas)`,
     });
     return { ok: true, simulated: true };
   }
@@ -2314,8 +2317,10 @@ export async function sendAgentWhatsAppReply(params: {
         ...(params.ctaUrl ? { ctaUrl: params.ctaUrl } : {}),
         ...(params.replyToMessageId ? { replyToMessageId: params.replyToMessageId } : {}),
         ...(isSocial
-          ? { socialCredentialsOverride: social, credentialsOverride: creds }
-          : { credentialsOverride: creds }),
+          ? { socialCredentialsOverride: social, ...(hasLocalWaCreds ? { credentialsOverride: creds } : {}) }
+          : hasLocalWaCreds
+            ? { credentialsOverride: creds }
+            : {}),
       }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -2325,15 +2330,15 @@ export async function sendAgentWhatsAppReply(params: {
       branchId: params.branchId,
       toPhone: cleanRecipient,
       summary: `${isSocial ? `[${channel === 'instagram' ? 'Instagram' : 'Messenger'}] ` : ''}${params.text || params.mediaFilename || params.mediaType || ''}`.slice(0, 120),
-      status: data?.ok ? 'sent' : data?.simulated ? 'simulated' : 'failed',
-      errorMessage: data?.ok ? undefined : data?.error,
+      status: data?.ok && !data?.simulated ? 'sent' : data?.simulated ? 'simulated' : 'failed',
+      errorMessage: data?.ok && !data?.simulated ? undefined : data?.error || (data?.simulated ? 'Servidor sin credenciales WhatsApp activas' : undefined),
     });
     return {
       ok: Boolean(data?.ok),
       simulated: Boolean(data?.simulated),
       messageId: typeof data?.messageId === 'string' && data.messageId.trim() ? data.messageId.trim() : undefined,
       mediaUrl: typeof data?.mediaUrl === 'string' && data.mediaUrl.trim() ? data.mediaUrl.trim() : undefined,
-      error: data?.error,
+      error: data?.error || (!resp.ok ? `Error HTTP ${resp.status}` : undefined),
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Error al enviar mensaje';

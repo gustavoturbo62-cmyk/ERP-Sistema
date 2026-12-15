@@ -38,6 +38,71 @@ export interface LiveBusinessTicketProfile {
   };
 }
 
+export interface LiveBusinessProfileSource {
+  companyInfo?: Record<string, any>;
+  customization?: Record<string, any>;
+  tenants?: Array<Record<string, any>>;
+  activeTenantId?: string;
+  orderTenantId?: string;
+}
+
+export function buildLiveBusinessProfile(
+  source: LiveBusinessProfileSource
+): LiveBusinessTicketProfile {
+  const company = source.companyInfo || {};
+  const cust = source.customization || {};
+  const tenants: Array<Record<string, any>> = Array.isArray(source.tenants) ? source.tenants : [];
+  const targetTenantId = source.orderTenantId || source.activeTenantId || tenants[0]?.id;
+  const tenant = tenants.find((t) => t?.id === targetTenantId) || tenants[0] || {};
+  const ops = tenant?.operations || {};
+
+  const wallets: Array<Record<string, any>> = Array.isArray(company.wallets) ? company.wallets : [];
+  const matchedWallet =
+    wallets.find((w) => w && (!w.branchId || w.branchId === targetTenantId)) || wallets[0];
+
+  const brandName = String(
+    company.commercialName || cust.appName || company.legalName || ''
+  ).trim();
+  const legalName = String(company.legalName || '').trim();
+  const logoUrl = String(
+    cust.logoLight || cust.storeHeaderLogo || cust.logoDark || cust.favicon || ''
+  ).trim();
+  const rawRuc = String(company.taxId || company.ruc || '').trim();
+  const ruc = rawRuc ? (rawRuc.toUpperCase().startsWith('RUC') ? rawRuc : `RUC ${rawRuc}`) : '';
+  const branchName = String(tenant.name || '').trim();
+  const address = String(ops.address || company.address || company.fiscalAddress || '').trim();
+  const phoneParts = [
+    ops.phone ? `Tel: ${String(ops.phone).trim()}` : '',
+    company.phone && String(company.phone).trim() !== String(ops.phone || '').trim()
+      ? `Central: ${String(company.phone).trim()}`
+      : '',
+  ].filter(Boolean);
+  const phone = phoneParts.join(' · ');
+  const rawCanonical = String(cust.seo?.canonicalUrl || '').trim();
+  const website = String(
+    company.website || (rawCanonical && !/gastroerp\.com/i.test(rawCanonical) ? rawCanonical : '')
+  ).trim();
+
+  return {
+    brandName,
+    legalName,
+    logoUrl,
+    ruc,
+    branchName,
+    address,
+    phone,
+    website,
+    wallet: matchedWallet
+      ? {
+          provider: String(matchedWallet.provider || 'Yape / Plin'),
+          phone: String(matchedWallet.phone || ''),
+          holderName: String(matchedWallet.holderName || ''),
+          qrImageUrl: matchedWallet.qrImageUrl ? String(matchedWallet.qrImageUrl) : undefined,
+        }
+      : undefined,
+  };
+}
+
 export function resolveLiveBusinessProfile(orderTenantId?: string): LiveBusinessTicketProfile {
   const fallback: LiveBusinessTicketProfile = {
     brandName: '',
@@ -54,55 +119,13 @@ export function resolveLiveBusinessProfile(orderTenantId?: string): LiveBusiness
     const raw = localStorage.getItem('gastro_erp_settings_v3');
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Record<string, any>;
-    const company = parsed?.companyInfo || {};
-    const cust = parsed?.customization || {};
-    const tenants: Array<Record<string, any>> = Array.isArray(parsed?.tenants) ? parsed.tenants : [];
-    const targetTenantId = orderTenantId || parsed?.activeTenantId || tenants[0]?.id;
-    const tenant = tenants.find((t) => t?.id === targetTenantId) || tenants[0] || {};
-    const ops = tenant?.operations || {};
-
-    const wallets: Array<Record<string, any>> = Array.isArray(company.wallets) ? company.wallets : [];
-    const matchedWallet =
-      wallets.find((w) => w && (!w.branchId || w.branchId === targetTenantId)) || wallets[0];
-
-    const brandName = String(
-      company.commercialName || cust.appName || company.legalName || ''
-    ).trim();
-    const legalName = String(company.legalName || '').trim();
-    const logoUrl = String(
-      cust.storeHeaderLogo || cust.logoLight || cust.logoDark || cust.favicon || ''
-    ).trim();
-    const rawRuc = String(company.ruc || '').trim();
-    const ruc = rawRuc ? (rawRuc.toUpperCase().startsWith('RUC') ? rawRuc : `RUC ${rawRuc}`) : '';
-    const branchName = String(tenant.name || '').trim();
-    const address = String(ops.address || company.fiscalAddress || '').trim();
-    const phoneParts = [
-      ops.phone ? `Tel: ${String(ops.phone).trim()}` : '',
-      company.phone && String(company.phone).trim() !== String(ops.phone || '').trim()
-        ? `Central: ${String(company.phone).trim()}`
-        : '',
-    ].filter(Boolean);
-    const phone = phoneParts.join(' · ');
-    const website = String(company.website || '').trim();
-
-    return {
-      brandName,
-      legalName,
-      logoUrl,
-      ruc,
-      branchName,
-      address,
-      phone,
-      website,
-      wallet: matchedWallet
-        ? {
-            provider: String(matchedWallet.provider || 'Yape / Plin'),
-            phone: String(matchedWallet.phone || ''),
-            holderName: String(matchedWallet.holderName || ''),
-            qrImageUrl: matchedWallet.qrImageUrl ? String(matchedWallet.qrImageUrl) : undefined,
-          }
-        : undefined,
-    };
+    return buildLiveBusinessProfile({
+      companyInfo: parsed?.companyInfo,
+      customization: parsed?.customization,
+      tenants: parsed?.tenants,
+      activeTenantId: parsed?.activeTenantId,
+      orderTenantId,
+    });
   } catch {
     return fallback;
   }
@@ -121,12 +144,39 @@ export function getThermalConfig(): ThermalPrintConfig {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return {
+      const merged: ThermalPrintConfig = {
         ...DEFAULT_THERMAL_CONFIG,
         ...parsed,
         receipt: { ...DEFAULT_THERMAL_CONFIG.receipt, ...(parsed.receipt || {}) },
         comanda: { ...DEFAULT_THERMAL_CONFIG.comanda, ...(parsed.comanda || {}) },
       };
+
+      // Auto-migrate legacy v1 configs (monospace + hardcoded GASTROERP placeholders) to modern v2 design
+      if (!parsed.schemaVersion || Number(parsed.schemaVersion) < 2) {
+        merged.schemaVersion = 2;
+        merged.fontFamily = 'sans-serif';
+        if (isLegacyPlaceholder(merged.receipt.businessName, LEGACY_PLACEHOLDERS.businessName)) {
+          merged.receipt.businessName = '';
+        }
+        if (isLegacyPlaceholder(merged.receipt.slogan, LEGACY_PLACEHOLDERS.slogan)) {
+          merged.receipt.slogan = '';
+        }
+        if (isLegacyPlaceholder(merged.receipt.ruc, LEGACY_PLACEHOLDERS.ruc)) {
+          merged.receipt.ruc = '';
+        }
+        if (isLegacyPlaceholder(merged.receipt.address, LEGACY_PLACEHOLDERS.address)) {
+          merged.receipt.address = '';
+        }
+        if (isLegacyPlaceholder(merged.receipt.phone, LEGACY_PLACEHOLDERS.phone)) {
+          merged.receipt.phone = '';
+        }
+        if (isLegacyPlaceholder(merged.receipt.wifiInfo, LEGACY_PLACEHOLDERS.wifiInfo)) {
+          merged.receipt.wifiInfo = '';
+        }
+        saveThermalConfig(merged);
+      }
+
+      return merged;
     }
   } catch (e) {
     console.error('Error reading thermal print config', e);
@@ -154,10 +204,11 @@ export function stripEmojis(str: string): string {
 export function printThermalTicket(
   type: 'receipt' | 'comanda',
   order: Partial<Order> & { items: OrderItem[]; total: number },
-  customConfig?: ThermalPrintConfig
+  customConfig?: ThermalPrintConfig,
+  liveProfileOverride?: LiveBusinessTicketProfile
 ): void {
   const config = customConfig || getThermalConfig();
-  const live = resolveLiveBusinessProfile(order.tenantId);
+  const live = liveProfileOverride || resolveLiveBusinessProfile(order.tenantId);
   const widthMm = config.paperWidth === '58mm' ? '54mm' : '76mm';
   const fontSize =
     config.density === 'compact' ? '11px' : config.density === 'expanded' ? '13.5px' : '12px';
@@ -215,6 +266,28 @@ export function printThermalTicket(
       ? r.wifiInfo.trim()
       : '';
 
+    const paymentMethodLabels: Record<string, string> = {
+      yape: 'Yape',
+      plin: 'Plin',
+      tarjeta: 'Tarjeta',
+      culqi_card: 'Tarjeta Culqi',
+      culqi_yape: 'Yape Culqi',
+      efectivo: 'Efectivo',
+      transferencia: 'Transferencia',
+      mixto: 'Mixto',
+    };
+    const paymentMethodText = order.paymentMethod
+      ? paymentMethodLabels[order.paymentMethod] || String(order.paymentMethod).replace(/_/g, ' ')
+      : '';
+    const paymentStatusText =
+      order.paymentStatus === 'pagado'
+        ? 'Pagado'
+        : order.paymentStatus === 'pendiente'
+        ? 'Pendiente'
+        : order.paymentStatus === 'reembolsado'
+        ? 'Reembolsado'
+        : '';
+
     const subtotal = order.subtotal ?? Math.max(0, order.total - (order.deliveryFee || 0));
     const opGravada = order.total / 1.18;
     const igvAmount = order.total - opGravada;
@@ -269,7 +342,11 @@ export function printThermalTicket(
         </div>
         ${r.showDateTime ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Fecha</span><span style="font-weight: 700; font-variant-numeric: tabular-nums;">${escapeHtml(dateStr)}</span></div>` : ''}
         ${r.showCustomer && order.customerName ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Cliente</span><span style="font-weight: 700; text-align: right;">${escapeHtml(order.customerName)}${order.customerDni ? ` · ${escapeHtml(order.customerDni)}` : ''}</span></div>` : ''}
+        ${r.showCustomer && order.customerPhone ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Teléfono</span><span style="font-weight: 700; font-variant-numeric: tabular-nums;">${escapeHtml(order.customerPhone)}</span></div>` : ''}
+        ${paymentMethodText ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Pago</span><span style="font-weight: 700; text-align: right;">${escapeHtml(paymentMethodText)}${paymentStatusText ? ` · ${escapeHtml(paymentStatusText)}` : ''}</span></div>` : ''}
+        ${order.culqiReference ? `<div style="margin-top: 2px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref. pago:</span> ${escapeHtml(order.culqiReference)}</div>` : ''}
         ${order.deliveryAddress ? `<div style="margin-top: 3px; font-size: 10px;"><span style="color: #444; font-weight: 600;">Dirección:</span> <span style="font-weight: 600;">${escapeHtml(order.deliveryAddress)}</span></div>` : ''}
+        ${order.deliveryReference ? `<div style="margin-top: 1px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref.:</span> ${escapeHtml(order.deliveryReference)}</div>` : ''}
       </div>
 
       <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11px;">

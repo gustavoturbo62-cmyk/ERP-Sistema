@@ -78,12 +78,12 @@ const KH_PUBLIC_READ_KEYS = [
 ];
 
 // Claves operativas que tienda, KDS, Delivery, Reservas y Libro de Reclamaciones pueden actualizar sin bloqueo 401
+// Nota: el plano de mesas (kh_floor_tables_v1, kh_floor_plan_fixtures_v1, kh_floor_zones_v1) es solo lectura pública
+// y requiere sesión ERP autenticada para escritura, evitando que un navegador sin sesión o tras recarga/actualización
+// sobrescriba el plano con datos semilla por defecto.
 const KH_PUBLIC_WRITE_KEYS = [
     'kh_orders_list',
     'kh_customers_crm_v1',
-    'kh_floor_tables_v1',
-    'kh_floor_plan_fixtures_v1',
-    'kh_floor_zones_v1',
     'kh_public_reservations_v1',
     'gastro_erp_complaints_v1',
     'gastro_erp_hr_v1',

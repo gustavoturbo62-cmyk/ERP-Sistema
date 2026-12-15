@@ -122,13 +122,12 @@ const SERVER_SYNC_KEYS = [
 
 const SERVER_SYNC_SET = new Set<string>(SERVER_SYNC_KEYS);
 
-// Claves operativas de escritura libre (pedidos, clientes CRM en checkout, salón, reservas públicas, postulaciones y libro de reclamaciones)
+// Claves operativas de escritura libre (pedidos, clientes CRM en checkout, reservas públicas, postulaciones y libro de reclamaciones)
+// Nota: el plano de mesas (kh_floor_tables_v1, kh_floor_plan_fixtures_v1, kh_floor_zones_v1) requiere sesión ERP
+// para evitar que un navegador sin autenticar o recién recargado sobrescriba el plano con datos semilla.
 const PUBLIC_WRITABLE_KEYS = new Set<string>([
   'kh_orders_list',
   'kh_customers_crm_v1',
-  'kh_floor_tables_v1',
-  'kh_floor_plan_fixtures_v1',
-  'kh_floor_zones_v1',
   'kh_public_reservations_v1',
   'gastro_erp_complaints_v1',
   'gastro_erp_hr_v1',
@@ -166,6 +165,9 @@ const PRIORITY_HYDRATE_KEYS = new Set<string>([
   'kh_catalog_products',
   'kh_product_categories_v1',
   'kh_store_builder_v2',
+  'kh_floor_tables_v1',
+  'kh_floor_plan_fixtures_v1',
+  'kh_floor_zones_v1',
 ]);
 
 function yieldToMainThread(): Promise<void> {
@@ -291,6 +293,33 @@ const POS_SCOPE_KEYS = new Set<string>([
 ]);
 
 type StorageSyncScope = 'carta' | 'catalog' | 'login' | 'kds' | 'pos' | null;
+
+const LOGIN_SCOPE_KEYS: readonly string[] = ['gastro_erp_settings_v3'];
+const CARTA_SCOPE_KEYS: readonly string[] = [
+  'gastro_erp_settings_v3',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+  'kh_product_option_templates_v1',
+  'kh_erp_benefits_v1',
+];
+const CATALOG_SCOPE_KEYS: readonly string[] = [
+  'gastro_erp_settings_v3',
+  'kh_store_builder_v2',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+  'kh_product_option_templates_v1',
+  'kh_erp_benefits_v1',
+  'kh_reservation_settings_v1',
+];
+
+function getScopeKeys(scope: StorageSyncScope): readonly string[] {
+  if (scope === 'login') return LOGIN_SCOPE_KEYS;
+  if (scope === 'carta') return CARTA_SCOPE_KEYS;
+  if (scope === 'catalog') return CATALOG_SCOPE_KEYS;
+  if (scope === 'kds') return Array.from(KDS_SCOPE_KEYS);
+  if (scope === 'pos') return Array.from(POS_SCOPE_KEYS);
+  return SERVER_SYNC_KEYS;
+}
 
 let lastAppliedStorageScope: StorageSyncScope = null;
 
@@ -575,25 +604,38 @@ export async function authenticateAndHydrateServer(
       const entries = Object.entries(records).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string' && isSharedKey(entry[0])
       );
-      // Aplicar primero claves críticas de autenticación/RRHH de forma síncrona antes de retornar
+      // Aplicar primero claves críticas de autenticación/RRHH/salón de forma síncrona antes de retornar
       const deferredEntries: [string, string][] = [];
+      const deferredKeySet = new Set<string>();
       for (const [key, rawValue] of entries) {
         if (PRIORITY_HYDRATE_KEYS.has(key)) {
           applyRemoteUpdate(key, rawValue, true);
         } else {
           deferredEntries.push([key, rawValue]);
+          deferredKeySet.add(key);
         }
       }
+      const immediateKeys = getScopeKeys(loginScope).filter((k) => !deferredKeySet.has(k));
+      markKeysHydrated(immediateKeys);
       initialReconcileCompleted = true;
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('kh:initial-reconcile-complete'));
+      }
       // Aplicar el resto de claves en pequeños lotes cediendo el hilo principal para no congelar PCs Celeron
       if (deferredEntries.length > 0) {
         void (async () => {
+          const batchDone: string[] = [];
           for (let i = 0; i < deferredEntries.length; i += 1) {
             const [key, rawValue] = deferredEntries[i];
             applyRemoteUpdate(key, rawValue, true);
+            batchDone.push(key);
             if ((i + 1) % 5 === 0) {
+              markKeysHydrated(batchDone.splice(0));
               await yieldToMainThread();
             }
+          }
+          if (batchDone.length > 0) {
+            markKeysHydrated(batchDone);
           }
         })();
       }
@@ -630,6 +672,7 @@ let originalRemoveItemFn: ((key: string) => void) | null = null;
 
 const memoryMirror = new Map<string, string>();
 const serverRevisions = new Map<string, number>();
+const hydratedScopeKeys = new Set<string>();
 const inFlightWrites = new Map<string, number>();
 const lastLocalWriteAt = new Map<string, number>();
 const failedSyncValues = new Map<string, { action: 'set'; value: string } | { action: 'remove' }>();
@@ -638,6 +681,23 @@ const pendingDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function isInitialReconcileCompleted(): boolean {
   return initialReconcileCompleted;
+}
+
+export function isKeyHydratedFromServer(key: string): boolean {
+  return hydratedScopeKeys.has(key);
+}
+
+function markKeysHydrated(keys: readonly string[]): void {
+  let added = false;
+  for (const k of keys) {
+    if (!hydratedScopeKeys.has(k)) {
+      hydratedScopeKeys.add(k);
+      added = true;
+    }
+  }
+  if (added && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kh:keys-hydrated', { detail: { keys } }));
+  }
 }
 
 function recordServerRevs(rawRevs: unknown): void {
@@ -1052,7 +1112,10 @@ function enqueueServerSync(
 
             // Si el operador autenticado del ERP acaba de editar cualquier clave y solo tenía un baseRev desfasado,
             // reintentar UNA vez con el rev vigente para no perder su edición ni generar errores 409 en consola.
+            // Si el servidor marcó `protected: true` (ej. protegiendo el plano de mesas contra un payload semilla),
+            // jamás reintentar: restaurar de inmediato la versión vigente del servidor.
             if (
+              !conflictJson?.protected &&
               freshRev !== undefined &&
               (isErpAdminSurface() || isPublicWritable) &&
               (Boolean(getServerToken()) || isPublicWritable) &&
@@ -1221,6 +1284,15 @@ export function installStorageInterceptor(): void {
       // NUNCA sobreescribir el servidor antes de completar la hidratación inicial desde MySQL,
       // salvo claves públicas fusionables en servidor (pedidos, cuentas de cliente, CRM) para no perder registros rápidos.
       if (!initialReconcileCompleted && !PUBLIC_WRITABLE_KEYS.has(key)) {
+        return;
+      }
+      // Si el servidor respondió con un scope parcial (login, carta, catalog, kds) que aún no incluyó esta clave,
+      // jamás subir cachés locales o valores semilla hasta que la clave haya sido hidratada desde MySQL.
+      if (
+        !PUBLIC_WRITABLE_KEYS.has(key) &&
+        realtimeStatus.lastOk &&
+        !hydratedScopeKeys.has(key)
+      ) {
         return;
       }
       // Jamás sobrescribir gastro_erp_settings_v3 en el servidor mientras falten los campos sensibles (users) por hidratar
@@ -1585,9 +1657,13 @@ export async function initDiskPersistence(): Promise<void> {
           }
         }
 
-        // Si ya había token al iniciar y una clave local aún no existe en el servidor, subirla automáticamente
+        const requestedKeys = getScopeKeys(activeScope);
+        markKeysHydrated(requestedKeys);
+
+        // Si ya había token al iniciar y una clave solicitada en este scope aún no existe en el servidor, subirla automáticamente.
+        // IMPORTANTE: solo evaluar claves incluidas en `requestedKeys` (jamás subir claves excluidas por un scope parcial como kds/login).
         if (!initialReconcileCompleted && getServerToken() && isErpAdminSurface()) {
-          for (const key of SERVER_SYNC_KEYS) {
+          for (const key of requestedKeys) {
             if (key === 'kh_orders_list') continue;
             if (key === SETTINGS_KEY && settingsHasUnhydratedSensitiveFields) continue;
             if (records[key] === undefined) {

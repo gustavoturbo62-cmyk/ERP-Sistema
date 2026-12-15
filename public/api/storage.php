@@ -775,6 +775,41 @@ if ($method === 'POST' || $method === 'DELETE') {
         }
     }
 
+    // Protección del plano de mesas (`kh_floor_tables_v1`): jamás permitir que un cliente sin hidratar
+    // sobrescriba un plano personalizado con coordenadas (x/y) usando mesas semilla sin posicionar.
+    if ($key === 'kh_floor_tables_v1' && !$forceWrite) {
+        $existingTablesRaw = kvGet($pdo, 'kh_floor_tables_v1');
+        $existingTables = $existingTablesRaw ? json_decode($existingTablesRaw, true) : null;
+        $incomingTables = is_array($input['data']) ? $input['data'] : json_decode($data, true);
+        if (is_array($existingTables) && count($existingTables) > 0 && is_array($incomingTables)) {
+            $existingHasCoords = false;
+            foreach ($existingTables as $t) {
+                if (is_array($t) && (isset($t['x']) || isset($t['y']))) {
+                    $existingHasCoords = true;
+                    break;
+                }
+            }
+            $incomingHasCoords = false;
+            foreach ($incomingTables as $t) {
+                if (is_array($t) && (isset($t['x']) || isset($t['y']))) {
+                    $incomingHasCoords = true;
+                    break;
+                }
+            }
+            if ($existingHasCoords && !$incomingHasCoords) {
+                $existingMeta = kvGetMeta($pdo, 'kh_floor_tables_v1');
+                sendResponse([
+                    'success'   => false,
+                    'conflict'  => true,
+                    'protected' => true,
+                    'rev'       => (int)($existingMeta['rev'] ?? 1),
+                    'data'      => valueFor($key, (string)$existingTablesRaw, $admin !== null),
+                    'error'     => 'Se protegió el plano de mesas vigente en el servidor contra un payload sin coordenadas.',
+                ], 409);
+            }
+        }
+    }
+
     $data = ($key === 'kh_orders_list') ? sanitizeOrdersJson($data) : externalizeJson($data);
     $newRev = kvSet($pdo, $key, $data);
 

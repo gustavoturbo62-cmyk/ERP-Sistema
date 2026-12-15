@@ -7,6 +7,7 @@ import {
   authenticateServer,
   forcePersistKeyToServer,
   hasUnhydratedSettingsUsers,
+  isKeyHydratedFromServer,
 } from '../../utils/diskPersistence';
 import {
   GitBranch,
@@ -203,6 +204,15 @@ export const SystemUpdateTab: React.FC = () => {
       if (localRbac) {
         await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
       }
+      // Garantizar que el plano de mesas, detalles arquitectónicos y pisos/zonas estén persistidos en MySQL antes del respaldo y recarga
+      for (const floorKey of ['kh_floor_tables_v1', 'kh_floor_plan_fixtures_v1', 'kh_floor_zones_v1']) {
+        if (isKeyHydratedFromServer(floorKey)) {
+          const localVal = localStorage.getItem(floorKey);
+          if (localVal) {
+            await forcePersistKeyToServer(floorKey, localVal, pinToSend);
+          }
+        }
+      }
 
       log('📦 Descargando manifiesto SHA-256 desde GitHub y sincronizando deltas (/api/system-update.php)...');
       const response = await fetch('/api/system-update.php?action=deploy', {
@@ -283,6 +293,15 @@ export const SystemUpdateTab: React.FC = () => {
       const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
       if (localRbac) {
         await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
+      }
+      // Garantizar que el plano de mesas, detalles arquitectónicos y pisos/zonas estén persistidos en MySQL antes del respaldo y recarga
+      for (const floorKey of ['kh_floor_tables_v1', 'kh_floor_plan_fixtures_v1', 'kh_floor_zones_v1']) {
+        if (isKeyHydratedFromServer(floorKey)) {
+          const localVal = localStorage.getItem(floorKey);
+          if (localVal) {
+            await forcePersistKeyToServer(floorKey, localVal, pinToSend);
+          }
+        }
       }
       log('💾 Creando respaldo completo de kv_storage en MySQL...');
       const res = await fetch('/api/system-update.php?action=backup', {

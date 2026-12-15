@@ -4,7 +4,7 @@ import {
   getThermalConfig,
   saveThermalConfig,
   printThermalTicket,
-  resolveLiveBusinessProfile,
+  buildLiveBusinessProfile,
 } from '../../utils/thermalPrinter';
 import { DEFAULT_THERMAL_CONFIG } from '../../types/thermal';
 import { useSettings } from '../../context/SettingsContext';
@@ -94,7 +94,7 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const { activeTenant, dispatchToast } = useSettings();
+  const { activeTenant, companyInfo, customization, tenants, dispatchToast } = useSettings();
 
   const [activeTab, setActiveTab] = useState<'receipt' | 'comanda'>('receipt');
   const [mobileViewMode, setMobileViewMode] = useState<'editor' | 'preview'>('editor');
@@ -178,8 +178,16 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
     ],
   };
 
+  const liveBizProfile = buildLiveBusinessProfile({
+    companyInfo,
+    customization,
+    tenants,
+    activeTenantId: activeTenant.id,
+    orderTenantId: activeTenant.id,
+  });
+
   const handleTestPrint = () => {
-    printThermalTicket(activeTab, sampleOrder, config);
+    printThermalTicket(activeTab, sampleOrder, config, liveBizProfile);
   };
 
   return (
@@ -761,7 +769,7 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
 
             {/* Paper Ticket Simulation (Diseño moderno + datos reales de empresa) */}
             {(() => {
-              const liveBiz = resolveLiveBusinessProfile();
+              const liveBiz = liveBizProfile;
               const previewBrand = config.receipt.businessName.trim() || liveBiz.brandName || 'MI RESTAURANTE';
               const previewRuc = config.receipt.ruc.trim() || liveBiz.ruc;
               const previewAddress = config.receipt.address.trim() || liveBiz.address;
@@ -842,82 +850,107 @@ export const ThermalTicketBuilderModal: React.FC<ThermalTicketBuilderModalProps>
                   </div>
 
                   {/* Items Table */}
-                  <div className="py-1 space-y-2 text-[10px]">
-                    <div className="flex justify-between font-bold border-b border-zinc-900 pb-0.5">
-                      <span>CANT. DESCRIPCIÓN</span>
-                      <span className="shrink-0 ml-2">TOTAL</span>
+                  <div className="py-1 space-y-2 text-[10.5px]">
+                    <div className="flex justify-between font-extrabold text-[9.5px] tracking-wider uppercase border-b-[1.5px] border-zinc-900 pb-1">
+                      <span>Detalle</span>
+                      <span className="shrink-0 ml-2">Importe</span>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div>
+                    <div className="divide-y divide-dashed divide-zinc-300">
+                      <div className="py-1.5">
                         <div className="flex items-start justify-between font-bold gap-2">
-                          <span className="min-w-0 break-words">1x Pizza Americana</span>
-                          <span className="shrink-0 text-right font-mono">S/ 51.00</span>
+                          <span className="min-w-0 break-words">
+                            <span className="font-black mr-1 tabular-nums">1x</span>Pizza Americana
+                            {config.receipt.showItemSizes && (
+                              <span className="text-[9.5px] font-semibold text-zinc-600"> (08 Tajadas Familiar)</span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-right font-extrabold tabular-nums">S/ 51.00</span>
                         </div>
-                        {config.receipt.showItemSizes && (
-                          <div className="text-[9px] text-zinc-600 pl-2">· 08 Tajadas Familiar</div>
-                        )}
                         {config.receipt.showItemModifiers && (
-                          <div className="text-[9px] text-zinc-600 pl-2 leading-tight">
-                            • Tipo de Masa: Masa Clásica<br />
-                            • Salsa: Pizzera Tradicional<br />
-                            + Queso Mozzarella Extra (+S/ 6.00)
+                          <div className="text-[9px] text-zinc-700 pl-2 mt-0.5 leading-snug space-y-0.5">
+                            <div><strong>Tipo de Masa:</strong> Masa Clásica</div>
+                            <div><strong>Salsa:</strong> Pizzera Tradicional</div>
+                            <div className="font-extrabold text-zinc-900">+ Adicionales:</div>
+                            <div className="pl-1">· Queso Mozzarella Extra (+S/ 6.00)</div>
                           </div>
                         )}
                         {config.receipt.showItemNotes && (
-                          <div className="text-[9px] italic text-zinc-500 pl-2">Nota: Bien doradita por favor</div>
+                          <div className="text-[9px] italic text-zinc-600 pl-2 mt-0.5">Nota: Bien doradita por favor</div>
                         )}
                       </div>
 
-                      <div>
+                      <div className="py-1.5">
                         <div className="flex items-start justify-between font-bold gap-2">
-                          <span className="min-w-0 break-words">2x Gaseosa Inka Cola 1.5L</span>
-                          <span className="shrink-0 text-right font-mono">S/ 23.00</span>
+                          <span className="min-w-0 break-words">
+                            <span className="font-black mr-1 tabular-nums">2x</span>Gaseosa Inka Cola 1.5L
+                          </span>
+                          <span className="shrink-0 text-right font-extrabold tabular-nums">S/ 23.00</span>
                         </div>
                         {config.receipt.showUnitPrice && (
-                          <div className="text-[9px] text-zinc-600 pl-2 font-mono">S/ 11.50 c/u</div>
+                          <div className="text-[9px] text-zinc-600 pl-2 tabular-nums">S/ 11.50 c/u</div>
                         )}
                       </div>
                     </div>
                   </div>
 
                   {/* Totals */}
-                  <div className="border-t border-dashed border-zinc-900 pt-1.5 mt-2 space-y-0.5 text-[10px]">
+                  <div className="pt-1 mt-1.5 space-y-0.5 text-[10px] tabular-nums">
                     {config.receipt.showSubtotal && (
                       <div className="flex justify-between">
-                        <span>SUBTOTAL:</span>
-                        <span className="font-mono">S/ 74.00</span>
+                        <span className="text-zinc-600">Subtotal</span>
+                        <span className="font-bold">S/ 74.00</span>
                       </div>
                     )}
                     {config.receipt.showIgvBreakdown && (
-                      <div className="flex justify-between text-zinc-600">
-                        <span>OP. GRAVADA / IGV (18%):</span>
-                        <span className="font-mono">S/ 11.29</span>
-                      </div>
+                      <>
+                        <div className="flex justify-between text-[9.5px] text-zinc-600">
+                          <span>Op. Gravada</span>
+                          <span>S/ 58.47</span>
+                        </div>
+                        <div className="flex justify-between text-[9.5px] text-zinc-600">
+                          <span>IGV (18%)</span>
+                          <span>S/ 10.53</span>
+                        </div>
+                      </>
                     )}
                     {config.receipt.showDiscount && (
-                      <div className="flex justify-between text-zinc-600">
-                        <span>DESCUENTO:</span>
-                        <span className="font-mono">- S/ 5.00</span>
+                      <div className="flex justify-between">
+                        <span className="text-zinc-600">Descuento</span>
+                        <span className="font-bold">- S/ 5.00</span>
                       </div>
                     )}
-                    <div className="flex justify-between font-black text-xs border-t border-zinc-900 pt-1 mt-1">
-                      <span>TOTAL A PAGAR:</span>
-                      <span className="font-mono">S/ 69.00</span>
+                    <div className="flex justify-between items-center bg-zinc-900 text-white rounded-md px-2.5 py-1.5 mt-1.5 font-black text-xs">
+                      <span>TOTAL A PAGAR</span>
+                      <span>S/ 69.00</span>
                     </div>
                   </div>
 
                   {/* Footer Message & QR */}
-                  <div className="border-t border-dashed border-zinc-900 pt-2 mt-2 text-center text-[9px] space-y-1">
-                    {config.receipt.wifiInfo && <div className="break-words">{config.receipt.wifiInfo}</div>}
+                  <div className="border-t border-dashed border-zinc-400 pt-2 mt-2.5 text-center text-[9.5px] space-y-1">
+                    {config.receipt.wifiInfo && <div className="break-words text-zinc-700">{config.receipt.wifiInfo}</div>}
                     {config.receipt.footerMessage && (
-                      <div className="font-bold break-words">{config.receipt.footerMessage}</div>
+                      <div className="font-bold break-words text-zinc-900">{config.receipt.footerMessage}</div>
                     )}
-                    {config.receipt.showQrCode && (
-                      <div className="mt-2 p-2 border border-zinc-900 inline-block font-mono text-[8px] font-bold">
-                        [ CÓDIGO QR SUNAT / YAPE ]<br />
-                        KH-PAGOS-1028
+                    {config.receipt.showQrCode && liveBiz.wallet && (
+                      <div className="mt-1.5 px-2.5 py-1.5 border-[1.5px] border-zinc-900 rounded-lg inline-block">
+                        {liveBiz.wallet.qrImageUrl && (
+                          <img
+                            src={liveBiz.wallet.qrImageUrl}
+                            alt={`QR ${liveBiz.wallet.provider}`}
+                            className="w-20 h-20 object-contain mx-auto mb-1"
+                          />
+                        )}
+                        <div className="text-[9px] font-black uppercase">
+                          {liveBiz.wallet.provider}: {liveBiz.wallet.phone}
+                        </div>
+                        {liveBiz.wallet.holderName && (
+                          <div className="text-[8.5px] text-zinc-700">{liveBiz.wallet.holderName}</div>
+                        )}
                       </div>
+                    )}
+                    {liveBiz.website && (
+                      <div className="text-[8.5px] text-zinc-500 pt-0.5">{liveBiz.website}</div>
                     )}
                   </div>
                 </div>

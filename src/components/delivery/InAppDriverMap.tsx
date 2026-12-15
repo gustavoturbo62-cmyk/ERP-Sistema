@@ -32,14 +32,66 @@ const STATUS_COLOR: Record<string, string> = {
   offline: '#71717a',
 };
 
+/**
+ * Extrae las coordenadas GPS EXACTAS del pedido (nunca inventa ni desplaza coordenadas).
+ * 1) `deliveryLat` / `deliveryLng` numéricos válidos.
+ * 2) Enlaces de Google Maps / Waze o pares `lat, lng` presentes en `deliveryReference` o `deliveryAddress`.
+ */
+export function extractExactOrderCoords(order: Order | null | undefined): [number, number] | null {
+  if (!order) return null;
+
+  const isValidLatLng = (lat: number, lng: number): boolean =>
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lng) <= 180 &&
+    (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001);
+
+  if (
+    typeof order.deliveryLat === 'number' &&
+    typeof order.deliveryLng === 'number' &&
+    isValidLatLng(order.deliveryLat, order.deliveryLng)
+  ) {
+    return [order.deliveryLat, order.deliveryLng];
+  }
+
+  const haystacks = [order.deliveryReference, order.deliveryAddress].filter(
+    (s): s is string => typeof s === 'string' && s.trim().length > 0
+  );
+
+  const patterns = [
+    /[?&](?:q|ll|destination|center|query)=(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/i,
+    /@(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/,
+    /(?:^|[\s:(])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})(?:$|[\s),])/,
+  ];
+
+  for (const text of haystacks) {
+    for (const re of patterns) {
+      const m = text.match(re);
+      if (m) {
+        const lat = Number(m[1]);
+        const lng = Number(m[2]);
+        if (isValidLatLng(lat, lng)) {
+          return [lat, lng];
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export function formatExactCoords(coords: [number, number]): string {
+  return `${coords[0].toFixed(6)}, ${coords[1].toFixed(6)}`;
+}
+
 export function getOrderApproxCoords(
   order: Order,
   fallbackCenter: [number, number]
 ): [number, number] {
-  if (typeof order.deliveryLat === 'number' && typeof order.deliveryLng === 'number') {
-    return [order.deliveryLat, order.deliveryLng];
-  }
-  // Deterministic offset around branch center when order lacks exact geocoded coords
+  const exact = extractExactOrderCoords(order);
+  if (exact) return exact;
+  // Deterministic offset around branch center ONLY for legacy overview fallback
   let hash = 0;
   const seed = order.id || order.orderNumber || 'order';
   for (let i = 0; i < seed.length; i++) {
@@ -198,10 +250,11 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
       }).addTo(group);
     }
 
-    // 4. Available ready orders (InDriver radar pins)
+    // 4. Available ready orders (solo pins con coordenadas GPS exactas para evitar desvíos)
     availableOrders.forEach((order) => {
       if (activeOrder && order.id === activeOrder.id) return;
-      const coords = getOrderApproxCoords(order, center);
+      const coords = extractExactOrderCoords(order);
+      if (!coords) return;
       const ordCode = order.orderNumber.startsWith('#') ? order.orderNumber : `#${order.orderNumber}`;
       const pinIcon = L.divIcon({
         className: 'kh-map-order-pin',
@@ -215,31 +268,33 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
       }
     });
 
-    // 5. Active order destination + 70m arrival geofence
+    // 5. Active order destination + 70m arrival geofence (solo si tiene GPS exacto)
     if (activeOrder) {
-      const destCoords = getOrderApproxCoords(activeOrder, center);
-      L.circle(destCoords, {
-        radius: 70,
-        color: '#ef4444',
-        weight: 1.5,
-        fillColor: '#ef4444',
-        fillOpacity: 0.1,
-        dashArray: '4 4',
-      }).addTo(group);
+      const destCoords = extractExactOrderCoords(activeOrder);
+      if (destCoords) {
+        L.circle(destCoords, {
+          radius: 70,
+          color: '#ef4444',
+          weight: 1.5,
+          fillColor: '#ef4444',
+          fillOpacity: 0.1,
+          dashArray: '4 4',
+        }).addTo(group);
 
-      const activeCode = activeOrder.orderNumber.startsWith('#')
-        ? activeOrder.orderNumber
-        : `#${activeOrder.orderNumber}`;
-      const destIcon = L.divIcon({
-        className: 'kh-map-dest-pin',
-        html: `<div style="display:flex;flex-direction:column;align-items:center;">
-          <div style="padding:4px 9px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 6px 16px rgba(239,68,68,0.4);white-space:nowrap;">${activeOrder.customerName.split(' ')[0]} · ${activeCode}</div>
-          <div style="width:10px;height:10px;border-radius:9999px;background:#ef4444;border:2px solid #fff;margin-top:2px;"></div>
-        </div>`,
-        iconSize: [120, 42],
-        iconAnchor: [60, 38],
-      });
-      L.marker(destCoords, { icon: destIcon }).addTo(group);
+        const activeCode = activeOrder.orderNumber.startsWith('#')
+          ? activeOrder.orderNumber
+          : `#${activeOrder.orderNumber}`;
+        const destIcon = L.divIcon({
+          className: 'kh-map-dest-pin',
+          html: `<div style="display:flex;flex-direction:column;align-items:center;">
+            <div style="padding:4px 9px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 6px 16px rgba(239,68,68,0.4);white-space:nowrap;">${activeOrder.customerName.split(' ')[0]} · ${activeCode}</div>
+            <div style="width:10px;height:10px;border-radius:9999px;background:#ef4444;border:2px solid #fff;margin-top:2px;"></div>
+          </div>`,
+          iconSize: [120, 42],
+          iconAnchor: [60, 38],
+        });
+        L.marker(destCoords, { icon: destIcon }).addTo(group);
+      }
     }
 
     // 6. Fleet drivers (for Control Tower)

@@ -1,0 +1,207 @@
+import React, { memo, useMemo } from 'react';
+import { Copy, ExternalLink, MapPin, Navigation } from 'lucide-react';
+import { formatExactCoords } from './InAppDriverMap';
+
+interface OrderMiniMapPreviewProps {
+  coords: [number, number] | null;
+  stopNumber?: number | null;
+  distanceBadge?: string | null;
+  statusLabel?: string;
+  statusPillClass?: string;
+  onCopyCoords?: (coordsText: string) => void;
+  onOpenGoogleMaps: () => void;
+  onOpenWaze: () => void;
+  darkMap?: boolean;
+}
+
+const TILE_SIZE = 256;
+const ZOOM = 16;
+
+function computeSlippyTiles(lat: number, lng: number) {
+  const n = Math.pow(2, ZOOM);
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = (clampedLat * Math.PI) / 180;
+  const xFloat = ((lng + 180) / 360) * n;
+  const yFloat = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+
+  const tileX = Math.floor(xFloat);
+  const tileY = Math.floor(yFloat);
+  const fracX = (xFloat - tileX) * TILE_SIZE;
+  const fracY = (yFloat - tileY) * TILE_SIZE;
+
+  // 3 columnas (tileX-1..tileX+1) x 2 filas cubriendo fracY sin bordes vacíos
+  const startY = fracY < TILE_SIZE / 2 ? tileY - 1 : tileY;
+  const yRowOffset = tileY - startY; // 1 si startY = tileY - 1, 0 si startY = tileY
+
+  const tiles: Array<{ key: string; url: string; col: number; row: number }> = [];
+  for (let row = 0; row < 2; row++) {
+    const ty = startY + row;
+    if (ty < 0 || ty >= n) continue;
+    for (let col = 0; col < 3; col++) {
+      const tx = ((tileX - 1 + col) % n + n) % n;
+      tiles.push({
+        key: `${ZOOM}_${tx}_${ty}`,
+        url: `https://tile.openstreetmap.org/${ZOOM}/${tx}/${ty}.png`,
+        col,
+        row,
+      });
+    }
+  }
+
+  const offsetX = -(TILE_SIZE + fracX);
+  const offsetY = -(yRowOffset * TILE_SIZE + fracY);
+
+  return { tiles, offsetX, offsetY };
+}
+
+export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
+  ({
+    coords,
+    stopNumber,
+    distanceBadge,
+    statusLabel,
+    statusPillClass,
+    onCopyCoords,
+    onOpenGoogleMaps,
+    onOpenWaze,
+    darkMap = false,
+  }) => {
+    const slippy = useMemo(() => {
+      if (!coords) return null;
+      return computeSlippyTiles(coords[0], coords[1]);
+    }, [coords]);
+
+    const coordsText = coords ? formatExactCoords(coords) : null;
+
+    return (
+      <div className="relative h-[148px] sm:h-[160px] w-full overflow-hidden bg-slate-200 dark:bg-zinc-900 select-none">
+        {slippy && coords ? (
+          <>
+            {/* Rejilla liviana de tiles OSM centrada al píxel exacto de la coordenada (cero Leaflet) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 w-[768px] h-[512px]"
+              style={{
+                transform: `translate3d(${slippy.offsetX.toFixed(1)}px, ${slippy.offsetY.toFixed(1)}px, 0)`,
+                filter: darkMap
+                  ? 'invert(100%) hue-rotate(180deg) brightness(90%) contrast(94%)'
+                  : 'contrast(104%) saturate(106%)',
+              }}
+            >
+              {slippy.tiles.map((t) => (
+                <img
+                  key={t.key}
+                  src={t.url}
+                  alt=""
+                  width={TILE_SIZE}
+                  height={TILE_SIZE}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  style={{
+                    position: 'absolute',
+                    left: `${t.col * TILE_SIZE}px`,
+                    top: `${t.row * TILE_SIZE}px`,
+                    width: `${TILE_SIZE}px`,
+                    height: `${TILE_SIZE}px`,
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Gradiente sutil superior e inferior para contraste de badges sin blur pesado */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 via-black/30 to-transparent" />
+
+            {/* Pin exacto en el centro (50%, 50%) */}
+            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center">
+              <div className="w-8 h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-lg flex items-center justify-center">
+                <MapPin className="w-4 h-4 fill-white/25" />
+              </div>
+              <div className="w-2.5 h-2.5 -mt-1 rounded-full bg-rose-600/35 ring-2 ring-rose-600/60" />
+            </div>
+          </>
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-4 text-center bg-gradient-to-br from-slate-100 to-slate-200 dark:from-zinc-900 dark:to-zinc-800">
+            <div className="w-9 h-9 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <MapPin className="w-4 h-4" />
+            </div>
+            <p className="text-xs font-bold text-zinc-700 dark:text-zinc-200">
+              Sin coordenadas GPS exactas
+            </p>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Se abrirá navegación por dirección escrita
+            </p>
+          </div>
+        )}
+
+        {/* Overlay superior: Parada + Distancia entre pedidos (izquierda) y Estado cocina/delivery (derecha) */}
+        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {typeof stopNumber === 'number' && (
+              <span className="h-6 min-w-[24px] px-2 rounded-full bg-zinc-950/90 text-white text-[11px] font-black tabular-nums inline-flex items-center justify-center shadow-sm">
+                #{stopNumber}
+              </span>
+            )}
+            {distanceBadge && (
+              <span className="h-6 px-2.5 rounded-full bg-white/95 dark:bg-zinc-900/95 text-zinc-900 dark:text-zinc-100 text-[11px] font-bold tabular-nums inline-flex items-center gap-1 shadow-sm truncate">
+                <Navigation className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="truncate">{distanceBadge}</span>
+              </span>
+            )}
+          </div>
+
+          {statusLabel && (
+            <span
+              className={`h-6 px-2.5 rounded-full text-[10px] font-extrabold inline-flex items-center shrink-0 shadow-sm bg-white/95 dark:bg-zinc-900/95 ${
+                statusPillClass || 'text-zinc-800 dark:text-zinc-100'
+              }`}
+            >
+              {statusLabel}
+            </span>
+          )}
+        </div>
+
+        {/* Overlay inferior: Coordenadas exactas copiables + accesos rápidos Maps / Waze */}
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+          {coordsText ? (
+            <button
+              type="button"
+              onClick={() => onCopyCoords?.(coordsText)}
+              title="Copiar coordenadas exactas"
+              className="carta-m3-press h-7 max-w-[62%] px-2.5 rounded-full bg-zinc-950/85 hover:bg-zinc-950 text-white text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              <span className="truncate">{coordsText}</span>
+              <Copy className="w-3 h-3 text-zinc-300 shrink-0" />
+            </button>
+          ) : (
+            <span className="h-7 px-2.5 rounded-full bg-amber-500/90 text-zinc-950 text-[10px] font-extrabold inline-flex items-center">
+              Sin pin GPS
+            </span>
+          )}
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenGoogleMaps}
+              className="carta-m3-press h-7 px-2.5 rounded-full bg-white text-zinc-950 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <span>Maps</span>
+              <ExternalLink className="w-3 h-3 text-blue-600" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenWaze}
+              className="carta-m3-press h-7 px-2.5 rounded-full bg-sky-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <span>Waze</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+
+OrderMiniMapPreview.displayName = 'OrderMiniMapPreview';
