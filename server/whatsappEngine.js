@@ -2624,15 +2624,67 @@ function buildBotReply(conv, userInput, buttonId) {
   // Helper: avanzar asistente de personalización de producto (tamaños → sub-opciones con lógica condicional y anidadas → extras)
   const formatCartItemLine = (i) => {
     const sz = i.size?.name ? ` (${i.size.name})` : '';
-    const subs =
-      Array.isArray(i.subOptions) && i.subOptions.length > 0
-        ? ` [${i.subOptions.map((s) => s.choiceName).join(', ')}]`
-        : '';
-    const exts =
-      Array.isArray(i.extras) && i.extras.length > 0
-        ? ` + ${i.extras.map((e) => e.name).join(', ')}`
-        : '';
-    return `• ${i.quantity}x ${i.productName}${sz}${subs}${exts} (S/ ${(i.unitPrice * i.quantity).toFixed(2)})`;
+    const header = `• *${i.quantity}x ${i.productName}*${sz} — *S/ ${(Number(i.unitPrice || 0) * Number(i.quantity || 1)).toFixed(2)}*`;
+    const groupedMap = new Map();
+    const includedList = [];
+    const additionalList = [];
+    if (Array.isArray(i.subOptions)) {
+      for (const so of i.subOptions) {
+        const qty = Math.max(1, Number(so.quantity) || 1);
+        const priceDelta = Number(so.priceDelta || 0);
+        const baseName = String(so.baseChoiceName || so.choiceName || '')
+          .replace(/\s*\(x\d+\)\s*/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (so.isIncluded) {
+          const incQty = Math.max(1, Number(so.includedQuantity) || (priceDelta === 0 ? qty : 1));
+          includedList.push(incQty > 1 ? `${incQty}x ${baseName}` : baseName);
+          const extraQty = Math.max(0, qty - incQty);
+          if (extraQty > 0) additionalList.push({ label: baseName, quantity: extraQty, price: priceDelta });
+          else if (priceDelta > 0) additionalList.push({ label: baseName, quantity: 1, price: priceDelta });
+          continue;
+        }
+        if (!so.isRequiredGroup && priceDelta > 0) {
+          additionalList.push({ label: baseName, quantity: qty, price: priceDelta });
+          continue;
+        }
+        const groupName = String(so.groupName || 'Opción').replace(/:+\s*$/, '').trim() || 'Opción';
+        const gKey = groupName.toLowerCase();
+        if (!groupedMap.has(gKey)) groupedMap.set(gKey, { groupName, items: [] });
+        groupedMap.get(gKey).items.push({ label: String(so.choiceName || '').trim(), priceDelta });
+      }
+    }
+    if (Array.isArray(i.extras)) {
+      for (const ex of i.extras) {
+        const qty = Math.max(1, Number(ex.quantity) || 1);
+        const unitPrice = Number(ex.price ?? ex.unitPrice ?? 0);
+        if (ex.isIncluded) {
+          const incQty = Math.max(1, Number(ex.includedQuantity) || 1);
+          includedList.push(incQty > 1 ? `${incQty}x ${ex.name}` : ex.name);
+          const extraQty = Math.max(0, qty - incQty);
+          if (extraQty > 0) additionalList.push({ label: ex.name, quantity: extraQty, price: unitPrice * extraQty });
+          continue;
+        }
+        additionalList.push({ label: ex.name, quantity: qty, price: unitPrice * qty });
+      }
+    }
+    const detailLines = [];
+    for (const g of groupedMap.values()) {
+      const vals = g.items
+        .map((x) => (x.priceDelta > 0 ? `${x.label} (+S/ ${x.priceDelta.toFixed(2)})` : x.label))
+        .join(' · ');
+      detailLines.push(`   ${g.groupName}: ${vals}`);
+    }
+    if (includedList.length > 0) detailLines.push(`   Incluye: ${includedList.join(' + ')}`);
+    if (additionalList.length > 0) {
+      detailLines.push('   Adicionales:');
+      for (const add of additionalList) {
+        const qPref = add.quantity > 1 ? `${add.quantity}x ` : '';
+        const pSuf = add.price > 0 ? ` (+S/ ${add.price.toFixed(2)})` : '';
+        detailLines.push(`   + ${qPref}${add.label}${pSuf}`);
+      }
+    }
+    return detailLines.length > 0 ? `${header}\n${detailLines.join('\n')}` : header;
   };
 
   const advanceProductCustomization = (prod) => {

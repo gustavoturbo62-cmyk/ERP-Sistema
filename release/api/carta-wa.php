@@ -165,6 +165,124 @@ function cwPaymentLabel(array $o): string {
     }
 }
 
+function cwExtractBaseChoiceName(array $so): string {
+    $base = trim((string)($so['baseChoiceName'] ?? ''));
+    if ($base !== '') return $base;
+    $raw = (string)($so['choiceName'] ?? '');
+    $clean = preg_replace('/\s*\(x\d+\)\s*/i', ' ', $raw);
+    $clean = preg_replace('/\s+/', ' ', (string)$clean);
+    return trim((string)$clean);
+}
+
+function cwFormatSelectionLabel(array $so, int $qty): string {
+    $raw = trim((string)($so['choiceName'] ?? ''));
+    if ($qty <= 1) return $raw;
+    if (preg_match('/(\(x' . $qty . '\)|\bx' . $qty . '\b)/i', $raw)) {
+        return $raw;
+    }
+    return $raw . " x{$qty}";
+}
+
+/**
+ * Replica exacta de formatOrderItemBreakdownLines() (src/utils/orderItemSummary.ts):
+ * 1. Agrupa selecciones base por groupName sin repetir el prefijo (ej. Quiero el sabor de: A · B)
+ * 2. Separa ítems incluidos en la promo (Incluye: ...)
+ * 3. Separa adicionales con costo o extras (+ Adicionales: / + ...)
+ */
+function cwFormatOrderItemBreakdownLines(array $it, string $indent = '   '): array {
+    $subOptions = is_array($it['subOptions'] ?? null) ? $it['subOptions'] : [];
+    $extras = is_array($it['extras'] ?? null) ? $it['extras'] : [];
+
+    $grouped = [];
+    $included = [];
+    $additionals = [];
+
+    foreach ($subOptions as $so) {
+        if (!is_array($so)) continue;
+        $qty = max(1, (int)($so['quantity'] ?? 1));
+        $priceDelta = (float)($so['priceDelta'] ?? 0);
+        $baseName = cwExtractBaseChoiceName($so);
+        $isIncluded = !empty($so['isIncluded']);
+        $isRequired = !empty($so['isRequiredGroup']);
+
+        if ($isIncluded) {
+            $incQty = max(1, (int)($so['includedQuantity'] ?? ($priceDelta == 0.0 ? $qty : 1)));
+            $included[] = $incQty > 1 ? "{$incQty}x {$baseName}" : $baseName;
+            $extraQty = max(0, $qty - $incQty);
+            if ($extraQty > 0) {
+                $additionals[] = ['label' => $baseName, 'quantity' => $extraQty, 'price' => $priceDelta];
+            } elseif ($priceDelta > 0) {
+                $additionals[] = ['label' => $baseName, 'quantity' => 1, 'price' => $priceDelta];
+            }
+            continue;
+        }
+
+        if (!$isRequired && $priceDelta > 0) {
+            $additionals[] = ['label' => $baseName, 'quantity' => $qty, 'price' => $priceDelta];
+            continue;
+        }
+
+        $groupName = trim((string)preg_replace('/:+\s*$/', '', (string)($so['groupName'] ?? 'Opción')));
+        if ($groupName === '') $groupName = 'Opción';
+        $key = function_exists('mb_strtolower') ? mb_strtolower($groupName, 'UTF-8') : strtolower($groupName);
+        if (!isset($grouped[$key])) {
+            $grouped[$key] = ['groupName' => $groupName, 'items' => []];
+        }
+        $grouped[$key]['items'][] = [
+            'label' => cwFormatSelectionLabel($so, $qty),
+            'priceDelta' => $priceDelta,
+        ];
+    }
+
+    foreach ($extras as $ext) {
+        if (!is_array($ext)) continue;
+        $qty = max(1, (int)($ext['quantity'] ?? 1));
+        $unitPrice = (float)($ext['price'] ?? 0);
+        $extName = trim((string)($ext['name'] ?? ''));
+        if ($extName === '') continue;
+
+        if (!empty($ext['isIncluded'])) {
+            $incQty = max(1, (int)($ext['includedQuantity'] ?? 1));
+            $included[] = $incQty > 1 ? "{$incQty}x {$extName}" : $extName;
+            $extraQty = max(0, $qty - $incQty);
+            if ($extraQty > 0) {
+                $additionals[] = ['label' => $extName, 'quantity' => $extraQty, 'price' => $unitPrice * $extraQty];
+            }
+            continue;
+        }
+
+        $additionals[] = ['label' => $extName, 'quantity' => $qty, 'price' => $unitPrice * $qty];
+    }
+
+    $lines = [];
+    foreach ($grouped as $g) {
+        $parts = [];
+        foreach ($g['items'] as $entry) {
+            $lbl = $entry['label'];
+            if ($entry['priceDelta'] > 0) {
+                $lbl .= ' (+' . cwMoney($entry['priceDelta']) . ')';
+            }
+            $parts[] = $lbl;
+        }
+        $lines[] = $indent . $g['groupName'] . ': ' . implode(' · ', $parts);
+    }
+
+    if (!empty($included)) {
+        $lines[] = $indent . 'Incluye: ' . implode(' + ', $included);
+    }
+
+    if (!empty($additionals)) {
+        $lines[] = $indent . 'Adicionales:';
+        foreach ($additionals as $add) {
+            $qtyPrefix = $add['quantity'] > 1 ? "{$add['quantity']}x " : '';
+            $priceSuffix = $add['price'] > 0 ? ' (+' . cwMoney($add['price']) . ')' : '';
+            $lines[] = $indent . '+ ' . $qtyPrefix . $add['label'] . $priceSuffix;
+        }
+    }
+
+    return $lines;
+}
+
 function cwBuildOrderMessage(array $o, string $branchName): string {
     $num = ltrim((string)($o['orderNumber'] ?? ''), '#');
     $name = cwCleanName($o['customerName'] ?? '');
@@ -189,24 +307,8 @@ function cwBuildOrderMessage(array $o, string $branchName): string {
         if (!empty($it['halfAndHalf']['firstHalfName']) && !empty($it['halfAndHalf']['secondHalfName'])) {
             $L[] = '   • Mitades: ' . $it['halfAndHalf']['firstHalfName'] . ' / ' . $it['halfAndHalf']['secondHalfName'];
         }
-        if (!empty($it['subOptions']) && is_array($it['subOptions'])) {
-            foreach ($it['subOptions'] as $so) {
-                if (!is_array($so)) continue;
-                $q = (int)($so['quantity'] ?? 1);
-                $g = rtrim((string)($so['groupName'] ?? ''), ':');
-                $cn = (string)($so['choiceName'] ?? '');
-                $hasQtyInName = $q > 1 && stripos($cn, "x{$q}") !== false;
-                $L[] = '   • ' . ($g !== '' ? $g . ': ' : '') . $cn . ($q > 1 && !$hasQtyInName ? " x{$q}" : '');
-            }
-        }
-        if (!empty($it['extras']) && is_array($it['extras'])) {
-            $ex = [];
-            foreach ($it['extras'] as $e) {
-                if (!is_array($e)) continue;
-                $eq = (int)($e['quantity'] ?? 1);
-                $ex[] = (string)($e['name'] ?? '') . ($eq > 1 ? " x{$eq}" : '');
-            }
-            if ($ex) $L[] = '   • Adicionales: ' . implode(', ', $ex);
+        foreach (cwFormatOrderItemBreakdownLines($it, '   ') as $bLine) {
+            $L[] = $bLine;
         }
         if (!empty($it['notes'])) $L[] = '   • Nota: ' . trim((string)$it['notes']);
     }

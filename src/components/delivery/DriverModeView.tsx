@@ -10,6 +10,7 @@ import { InAppDriverMap, extractExactOrderCoords, formatExactCoords } from './In
 import { OrderMiniMapPreview } from './OrderMiniMapPreview';
 import { ProofPhotoCaptureModal } from './ProofPhotoCaptureModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
+import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { getMapboxSettings } from '../../utils/mapboxConfig';
 import { soundSynth } from '../../utils/audio';
 import {
@@ -1429,16 +1430,23 @@ export const DriverModeView: React.FC = () => {
             </div>
 
             {/* Resumen de productos */}
-            <div className="px-3 py-2 rounded-2xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/60 dark:border-zinc-800/80 space-y-1">
+            <div className="px-3 py-2 rounded-2xl bg-zinc-50 dark:bg-zinc-950/50 border border-zinc-200/60 dark:border-zinc-800/80 space-y-1.5">
               {myActiveOrder.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between gap-2 text-xs text-zinc-700 dark:text-zinc-300"
-                >
-                  <span className="truncate">
-                    <strong className="font-bold text-zinc-900 dark:text-white">{item.quantity}x</strong>{' '}
-                    {item.productName}
-                  </span>
+                <div key={idx} className="text-xs text-zinc-700 dark:text-zinc-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      <strong className="font-bold text-zinc-900 dark:text-white">{item.quantity}x</strong>{' '}
+                      {item.productName}
+                      {item.size?.name ? ` (${item.size.name})` : ''}
+                    </span>
+                  </div>
+                  <OrderItemBreakdown
+                    subOptions={item.subOptions}
+                    extras={item.extras}
+                    variant="compact"
+                    showPrices={false}
+                    className="mt-0.5 pl-2"
+                  />
                 </div>
               ))}
             </div>

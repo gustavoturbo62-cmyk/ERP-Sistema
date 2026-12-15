@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { showBrowserNotification } from '../../utils/pwaManager';
 import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
+import { formatOrderItemBreakdownLines } from '../../utils/orderItemSummary';
 import {
   ArrowLeft,
   Eye,
@@ -5012,37 +5013,40 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                   • Mitades: {it.halfAndHalf.first} / {it.halfAndHalf.second}
                                 </div>
                               )}
-                              {Array.isArray(it.subOptions) && it.subOptions.length > 0 && (
-                                <div className="space-y-0.5 pl-1">
-                                  {it.subOptions.map((so, sIdx) => (
-                                    <div key={sIdx} className="text-[10px] text-zinc-600 dark:text-zinc-400">
-                                      <div>
-                                        • <span className="font-medium">{so.groupName}:</span> {so.choiceName}
-                                        {so.quantity > 1 ? ` x${so.quantity}` : ''}
-                                        {so.priceDelta > 0 ? ` (+S/ ${so.priceDelta.toFixed(2)})` : ''}
-                                      </div>
-                                      {Array.isArray(so.subExtras) && so.subExtras.length > 0 && (
-                                        <div className="pl-2.5 text-emerald-700 dark:text-emerald-400">
-                                          ↳ Sub-extras:{' '}
-                                          {so.subExtras
+                              {((Array.isArray(it.subOptions) && it.subOptions.length > 0) ||
+                                (Array.isArray(it.extras) && it.extras.length > 0)) && (
+                                <OrderItemBreakdown
+                                  subOptions={(it.subOptions || []).map((so, sIdx) => ({
+                                    groupId: (so as any).groupId || `grp-${sIdx}`,
+                                    groupName: so.groupName,
+                                    choiceId: (so as any).choiceId || `ch-${sIdx}`,
+                                    choiceName:
+                                      Array.isArray(so.subExtras) && so.subExtras.length > 0
+                                        ? `${so.choiceName} (${so.subExtras
                                             .map(
                                               (se) =>
-                                                `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${se.priceDelta > 0 ? ` (+S/ ${se.priceDelta.toFixed(2)})` : ''}`
+                                                `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${se.priceDelta > 0 ? ` +S/ ${se.priceDelta.toFixed(2)}` : ''}`
                                             )
-                                            .join(', ')}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                              {Array.isArray(it.extras) && it.extras.length > 0 && (
-                                <div className="text-[10px] text-orange-700 dark:text-orange-300 pl-1">
-                                  + Extras:{' '}
-                                  {it.extras
-                                    .map((ex) => `${ex.name}${ex.quantity > 1 ? ` x${ex.quantity}` : ''}`)
-                                    .join(', ')}
-                                </div>
+                                            .join(', ')})`
+                                        : so.choiceName,
+                                    baseChoiceName: (so as any).baseChoiceName,
+                                    priceDelta: Number(so.priceDelta || 0),
+                                    quantity: so.quantity,
+                                    isIncluded: (so as any).isIncluded,
+                                    includedQuantity: (so as any).includedQuantity,
+                                    isRequiredGroup: (so as any).isRequiredGroup,
+                                  }))}
+                                  extras={(it.extras || []).map((ex, eIdx) => ({
+                                    id: (ex as any).id || `ext-${eIdx}`,
+                                    name: ex.name,
+                                    price: Number((ex as any).price ?? (ex as any).unitPrice ?? 0),
+                                    quantity: Number(ex.quantity || 1),
+                                    isIncluded: (ex as any).isIncluded,
+                                    includedQuantity: (ex as any).includedQuantity,
+                                  }))}
+                                  variant="compact"
+                                  className="pl-1 mt-0.5"
+                                />
                               )}
                               {it.notes && (
                                 <div className="text-[10px] italic text-zinc-500 pl-1">
@@ -5656,13 +5660,16 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             const storeUrl = (config.storefrontBaseUrl || window.location.origin).replace(/\/+$/, '');
             const payLink = `${storeUrl}/pagar/${encodeURIComponent(ord.id)}`;
             const summary = ord.items
-              .map((i) => {
+              .map((i, idx) => {
                 const sz = i.size?.name ? ` (${i.size.name})` : '';
-                const subs =
-                  i.subOptions && i.subOptions.length > 0
-                    ? ` [${i.subOptions.map((s) => s.choiceName).join(', ')}]`
-                    : '';
-                return `• ${i.quantity}x ${i.productName}${sz}${subs}`;
+                const head = `${idx + 1}. *${i.quantity}x ${i.productName}*${sz} — *S/ ${i.totalPrice.toFixed(2)}*`;
+                const detailLines = formatOrderItemBreakdownLines(i, {
+                  currencySymbol: 'S/',
+                  showPrices: true,
+                  indent: '   ',
+                  includeAdditionalsHeader: true,
+                });
+                return detailLines.length > 0 ? `${head}\n${detailLines.join('\n')}` : head;
               })
               .join('\n');
             void sendDirectAgentMessage(

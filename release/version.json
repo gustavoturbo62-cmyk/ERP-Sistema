@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215023543",
-  "builtAt": "2026-12-15T02:35:43.558Z",
-  "commitSha": "83a8fae4",
-  "message": "feat(ticket): rediseño moderno de ticket termico con tipografia sans-serif y datos reales de empresa (release 20261212082846)",
+  "buildId": "20261215024350",
+  "builtAt": "2026-12-15T02:43:50.876Z",
+  "commitSha": "b1249703",
+  "message": "feat(ticket,orders): diseño moderno de recibo desde detalles de pedidos, perfil real de empresa y migracion v2 (release 20261215023543)",
   "totalFiles": 161,
-  "manifestSha256": "3851110b8c31de5a6fee6be12024385f6f2cc192bb4ae5fc23c2a0f32324e068"
+  "manifestSha256": "6fb743a2171c678f5628392a38ce1a79b6a5af11bc0ede6d003152368621699f"
 }

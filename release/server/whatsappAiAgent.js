@@ -437,23 +437,84 @@ function syncAndFormatVirtualComanda(conv, branches) {
       if (it.halfAndHalf?.first && it.halfAndHalf?.second) {
         lines.push(`   • Mitades: ${it.halfAndHalf.first} / ${it.halfAndHalf.second}`);
       }
+      const groupedMap = new Map();
+      const includedList = [];
+      const additionalList = [];
       if (Array.isArray(it.subOptions) && it.subOptions.length > 0) {
         for (const so of it.subOptions) {
-          const deltaStr = Number(so.priceDelta || 0) > 0 ? ` (+S/ ${Number(so.priceDelta).toFixed(2)})` : '';
-          lines.push(`   • ${so.groupName}: ${so.choiceName}${so.quantity > 1 ? ` x${so.quantity}` : ''}${deltaStr}`);
-          if (Array.isArray(so.subExtras) && so.subExtras.length > 0) {
-            const subList = so.subExtras
-              .map((se) => `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${Number(se.priceDelta || 0) > 0 ? ` (+S/ ${Number(se.priceDelta).toFixed(2)})` : ''}`)
-              .join(', ');
-            lines.push(`     ↳ Sub-extras: ${subList}`);
+          const qty = Math.max(1, Number(so.quantity) || 1);
+          const priceDelta = Number(so.priceDelta || 0);
+          const baseName = String(so.baseChoiceName || so.choiceName || '')
+            .replace(/\s*\(x\d+\)\s*/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const subExtrasStr =
+            Array.isArray(so.subExtras) && so.subExtras.length > 0
+              ? ` (${so.subExtras
+                  .map((se) => `${se.name}${se.quantity > 1 ? ` x${se.quantity}` : ''}${Number(se.priceDelta || 0) > 0 ? ` +S/ ${Number(se.priceDelta).toFixed(2)}` : ''}`)
+                  .join(', ')})`
+              : '';
+          if (so.isIncluded) {
+            const incQty = Math.max(1, Number(so.includedQuantity) || (priceDelta === 0 ? qty : 1));
+            includedList.push(incQty > 1 ? `${incQty}x ${baseName}${subExtrasStr}` : `${baseName}${subExtrasStr}`);
+            const extraQty = Math.max(0, qty - incQty);
+            if (extraQty > 0) {
+              additionalList.push({ label: `${baseName}${subExtrasStr}`, quantity: extraQty, price: priceDelta });
+            } else if (priceDelta > 0) {
+              additionalList.push({ label: `${baseName}${subExtrasStr}`, quantity: 1, price: priceDelta });
+            }
+            continue;
           }
+          if (!so.isRequiredGroup && priceDelta > 0) {
+            additionalList.push({ label: `${baseName}${subExtrasStr}`, quantity: qty, price: priceDelta });
+            continue;
+          }
+          const groupName = String(so.groupName || 'Opción').replace(/:+\s*$/, '').trim() || 'Opción';
+          const gKey = groupName.toLowerCase();
+          if (!groupedMap.has(gKey)) groupedMap.set(gKey, { groupName, items: [] });
+          const rawChoice = String(so.choiceName || '').trim();
+          const labelWithQty =
+            qty > 1 && !new RegExp(`(\\(x${qty}\\)|\\bx${qty}\\b)`, 'i').test(rawChoice)
+              ? `${rawChoice} x${qty}`
+              : rawChoice;
+          groupedMap.get(gKey).items.push({
+            label: `${labelWithQty}${subExtrasStr}`,
+            priceDelta,
+          });
         }
       }
       if (Array.isArray(it.extras) && it.extras.length > 0) {
-        const extList = it.extras
-          .map((ex) => `${ex.name}${ex.quantity > 1 ? ` x${ex.quantity}` : ''}${Number(ex.unitPrice || 0) > 0 ? ` (+S/ ${(Number(ex.unitPrice) * Number(ex.quantity || 1)).toFixed(2)})` : ''}`)
-          .join(', ');
-        lines.push(`   • Extras: ${extList}`);
+        for (const ex of it.extras) {
+          const qty = Math.max(1, Number(ex.quantity) || 1);
+          const unitPrice = Number(ex.unitPrice ?? ex.price ?? 0);
+          if (ex.isIncluded) {
+            const incQty = Math.max(1, Number(ex.includedQuantity) || 1);
+            includedList.push(incQty > 1 ? `${incQty}x ${ex.name}` : ex.name);
+            const extraQty = Math.max(0, qty - incQty);
+            if (extraQty > 0) {
+              additionalList.push({ label: ex.name, quantity: extraQty, price: unitPrice * extraQty });
+            }
+            continue;
+          }
+          additionalList.push({ label: ex.name, quantity: qty, price: unitPrice * qty });
+        }
+      }
+      for (const group of groupedMap.values()) {
+        const vals = group.items
+          .map((x) => (x.priceDelta > 0 ? `${x.label} (+S/ ${x.priceDelta.toFixed(2)})` : x.label))
+          .join(' · ');
+        lines.push(`   ${group.groupName}: ${vals}`);
+      }
+      if (includedList.length > 0) {
+        lines.push(`   Incluye: ${includedList.join(' + ')}`);
+      }
+      if (additionalList.length > 0) {
+        lines.push(`   Adicionales:`);
+        for (const add of additionalList) {
+          const qtyPrefix = add.quantity > 1 ? `${add.quantity}x ` : '';
+          const priceSuffix = add.price > 0 ? ` (+S/ ${add.price.toFixed(2)})` : '';
+          lines.push(`   + ${qtyPrefix}${add.label}${priceSuffix}`);
+        }
       }
       if (it.notes) {
         lines.push(`   • Nota: ${it.notes}`);
