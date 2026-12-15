@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215030514",
-  "builtAt": "2026-12-15T03:05:14.162Z",
-  "commitSha": "527be8fa",
-  "message": "perf(carta): carga skeleton shimmer completa, precarga LCP y optimizacion inteligente de imagenes (release 20261215025925)",
+  "buildId": "20261215030724",
+  "builtAt": "2026-12-15T03:07:24.645Z",
+  "commitSha": "a1032a09",
+  "message": "fix(inbox,whatsapp): habilitar Eliminar para todos en bandeja y corregir fallo en notificaciones de cambio de estado (release 20261215030514)",
   "totalFiles": 161,
-  "manifestSha256": "243b8a8ae1d47372dff373283ce3ff59e01f1f89581228807f1a525140f3270d"
+  "manifestSha256": "02a73dc4ceb0ac6820e645c9e4e250278a89db06ac439670e60fb63f050cdaa7"
 }

@@ -68,124 +68,10 @@ import {
   resolveBranchWhatsAppDigits,
 } from '../../utils/whatsappOrderSummary';
 import { isKeyHydratedFromServer } from '../../utils/diskPersistence';
+import { SmartImage, optimizeImageUrl } from '../common/SmartImage';
 
 const LazyAddressPinMap = React.lazy(() =>
   import('./AddressPinMap').then((m) => ({ default: m.AddressPinMap }))
-);
-
-/**
- * Optimiza URLs de CDNs conocidos (Unsplash, Pexels, Cloudinary) para tamaño móvil
- * manteniendo intactas rutas locales (/uploads/...) y data URIs.
- */
-function optimizeCartaImageUrl(rawUrl?: string, targetWidth = 420): string {
-  const url = String(rawUrl || '').trim();
-  if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url;
-  try {
-    if (url.includes('images.unsplash.com/')) {
-      const u = new URL(url);
-      u.searchParams.set('w', String(targetWidth));
-      u.searchParams.set('q', '75');
-      u.searchParams.set('auto', 'format');
-      u.searchParams.set('fit', 'crop');
-      return u.toString();
-    }
-    if (url.includes('images.pexels.com/')) {
-      const u = new URL(url);
-      u.searchParams.set('auto', 'compress');
-      u.searchParams.set('cs', 'tinysrgb');
-      u.searchParams.set('w', String(targetWidth));
-      return u.toString();
-    }
-    if (url.includes('res.cloudinary.com/') && url.includes('/upload/') && !url.includes('/upload/f_auto')) {
-      return url.replace('/upload/', `/upload/f_auto,q_auto:good,w_${targetWidth},c_limit/`);
-    }
-  } catch {
-    // URL relativa o no parseable: devolver sin alterar
-  }
-  return url;
-}
-
-const CartaSmartImage: React.FC<{
-  src?: string;
-  alt: string;
-  width: number;
-  height: number;
-  targetWidth?: number;
-  sizes?: string;
-  loading?: 'eager' | 'lazy';
-  fetchPriority?: 'high' | 'low' | 'auto';
-  className?: string;
-  skeletonClassName?: string;
-  fallback?: React.ReactNode;
-}> = React.memo(
-  ({
-    src,
-    alt,
-    width,
-    height,
-    targetWidth = 420,
-    sizes,
-    loading = 'lazy',
-    fetchPriority = 'auto',
-    className = 'w-full h-full object-contain',
-    skeletonClassName = 'rounded-[18px]',
-    fallback,
-  }) => {
-    const optimizedSrc = useMemo(() => optimizeCartaImageUrl(src, targetWidth), [src, targetWidth]);
-    const imgRef = useRef<HTMLImageElement | null>(null);
-    const [loaded, setLoaded] = useState<boolean>(false);
-    const [errored, setErrored] = useState<boolean>(false);
-
-    useEffect(() => {
-      setErrored(false);
-      const el = imgRef.current;
-      if (el && el.complete && el.naturalWidth > 0) {
-        setLoaded(true);
-      } else {
-        setLoaded(false);
-      }
-    }, [optimizedSrc]);
-
-    if (!optimizedSrc || errored) {
-      return (
-        <>
-          {fallback || (
-            <div className="w-full h-full flex items-center justify-center text-zinc-400">
-              <ShoppingBag className="w-7 h-7 opacity-40" />
-            </div>
-          )}
-        </>
-      );
-    }
-
-    return (
-      <>
-        {!loaded && (
-          <div
-            aria-hidden="true"
-            className={`carta-skeleton absolute inset-0 ${skeletonClassName}`}
-          />
-        )}
-        <img
-          ref={imgRef}
-          src={optimizedSrc}
-          alt={alt}
-          width={width}
-          height={height}
-          sizes={sizes}
-          loading={loading}
-          decoding="async"
-          fetchPriority={fetchPriority}
-          onLoad={() => setLoaded(true)}
-          onError={() => {
-            setErrored(true);
-            setLoaded(true);
-          }}
-          className={`${className} transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-        />
-      </>
-    );
-  }
 );
 
 const CartaProductCardSkeleton: React.FC = () => (
@@ -348,7 +234,7 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
         {/* Full Uncropped Product Image (M3 inset stage + skeleton shimmer) */}
         <div className="p-2 pb-0">
           <div className="relative w-full aspect-square rounded-[18px] bg-[#F4F5F8] dark:bg-zinc-800/60 overflow-hidden flex items-center justify-center p-1.5">
-            <CartaSmartImage
+            <SmartImage
               src={product.imageUrl}
               alt={product.name}
               width={320}
@@ -357,7 +243,8 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
               sizes="(max-width: 512px) 46vw, 240px"
               loading={isAboveFold ? 'eager' : 'lazy'}
               fetchPriority={index < 2 ? 'high' : isAboveFold ? 'auto' : 'low'}
-              className="w-full h-full object-contain"
+              wrapperClassName="relative w-full h-full overflow-hidden"
+              imgClassName="w-full h-full object-contain"
               skeletonClassName="rounded-[18px]"
             />
             {discountPct >= 5 ? (
@@ -1275,7 +1162,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (typeof document === 'undefined' || filteredProducts.length === 0) return;
     const topUrls = filteredProducts
       .slice(0, 2)
-      .map((p) => optimizeCartaImageUrl(p.imageUrl, 420))
+      .map((p) => optimizeImageUrl(p.imageUrl, 420))
       .filter((u): u is string => Boolean(u && !u.startsWith('data:')));
     const createdLinks: HTMLLinkElement[] = [];
     topUrls.forEach((href) => {
@@ -2279,14 +2166,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               {cartaHeaderLogoUrl ? (
                 <div className="w-11 h-11 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-1 shadow-xs overflow-hidden shrink-0 flex items-center justify-center">
-                  <img
+                  <SmartImage
                     src={cartaHeaderLogoUrl}
                     alt={brandName}
                     width={44}
                     height={44}
-                    decoding="async"
+                    targetWidth={128}
+                    loading="eager"
                     fetchPriority="high"
-                    className="w-full h-full object-contain rounded-xl"
+                    wrapperClassName="relative w-full h-full overflow-hidden rounded-xl"
+                    imgClassName="w-full h-full object-contain rounded-xl"
+                    skeletonClassName="rounded-xl"
                   />
                 </div>
               ) : (
@@ -2423,7 +2313,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     }`}
                   >
                     {cat.image ? (
-                      <CartaSmartImage
+                      <SmartImage
                         src={cat.image}
                         alt=""
                         width={28}
@@ -2432,7 +2322,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         sizes="28px"
                         loading="eager"
                         fetchPriority="auto"
-                        className="w-full h-full object-cover"
+                        wrapperClassName="relative w-full h-full overflow-hidden rounded-full"
+                        imgClassName="w-full h-full object-cover"
                         skeletonClassName="rounded-full"
                         fallback={
                           <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
@@ -2765,10 +2656,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       {/* Info del producto a ancho completo */}
                       <div className="flex items-start gap-3.5">
                         {it.productImage ? (
-                          <img
+                          <SmartImage
                             src={it.productImage}
                             alt={it.productName}
-                            className="w-[72px] h-[72px] rounded-2xl object-cover bg-[#F4F5F8] dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 shrink-0"
+                            width={72}
+                            height={72}
+                            targetWidth={180}
+                            sizes="72px"
+                            loading="lazy"
+                            wrapperClassName="relative w-[72px] h-[72px] rounded-2xl overflow-hidden bg-[#F4F5F8] dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 shrink-0"
+                            imgClassName="w-full h-full object-cover"
+                            skeletonClassName="rounded-2xl"
                           />
                         ) : (
                           <div className="w-[72px] h-[72px] rounded-2xl bg-[#F4F5F8] dark:bg-zinc-800 border border-zinc-200/60 dark:border-zinc-700 flex items-center justify-center text-zinc-400 shrink-0">
@@ -3399,10 +3297,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           <div key={w.id} className="flex items-center justify-between gap-2.5">
                             <div className="flex items-center gap-2.5 min-w-0">
                               {w.qrImageUrl && (
-                                <img
+                                <SmartImage
                                   src={w.qrImageUrl}
                                   alt={`QR ${w.provider}`}
-                                  className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-zinc-200 shrink-0"
+                                  width={56}
+                                  height={56}
+                                  targetWidth={160}
+                                  loading="lazy"
+                                  wrapperClassName="relative w-14 h-14 rounded-xl overflow-hidden bg-white p-1 border border-zinc-200 shrink-0"
+                                  imgClassName="w-full h-full object-contain"
+                                  skeletonClassName="rounded-xl"
                                 />
                               )}
                               <div className="min-w-0 text-xs space-y-0.5">
@@ -3752,10 +3656,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   </button>
                 ) : cartaHeaderLogoUrl ? (
                   <div className="w-10 h-10 rounded-2xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 p-1 shrink-0 overflow-hidden">
-                    <img
+                    <SmartImage
                       src={cartaHeaderLogoUrl}
                       alt={brandName}
-                      className="w-full h-full object-contain rounded-xl"
+                      width={40}
+                      height={40}
+                      targetWidth={128}
+                      loading="eager"
+                      fetchPriority="high"
+                      wrapperClassName="relative w-full h-full overflow-hidden rounded-xl"
+                      imgClassName="w-full h-full object-contain rounded-xl"
+                      skeletonClassName="rounded-xl"
                     />
                   </div>
                 ) : (

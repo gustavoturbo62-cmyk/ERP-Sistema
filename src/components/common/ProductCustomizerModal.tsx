@@ -12,6 +12,7 @@ import {
 } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { SmartImage } from './SmartImage';
 import {
   resolveProductBasePrice,
   resolveSizePrice,
@@ -1355,12 +1356,15 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             {/* Sticky Full-Bleed Hero Image (z-0, covered by white sheet on scroll; sin blur-2xl pesado para fluidez en gama baja) */}
             <div className="sticky top-0 z-0 w-full h-[36vh] h-[36dvh] sm:h-[42dvh] min-h-[160px] sm:min-h-[210px] max-h-[380px] overflow-hidden bg-zinc-900 select-none">
               {productImageSrc ? (
-                <img
+                <SmartImage
                   src={productImageSrc}
                   alt={product.name}
-                  decoding="async"
+                  targetWidth={720}
+                  sizes="(max-width: 640px) 100vw, 512px"
+                  loading="eager"
                   fetchPriority="high"
-                  className="relative z-10 w-full h-full object-cover object-center"
+                  wrapperClassName="relative z-10 w-full h-full overflow-hidden"
+                  imgClassName="w-full h-full object-cover object-center"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-zinc-500 text-5xl">
@@ -1704,10 +1708,17 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                 )}
 
                                 {choice.imageUrl && (
-                                  <img
+                                  <SmartImage
                                     src={choice.imageUrl}
                                     alt={choice.name}
-                                    className="w-10 h-10 rounded-xl object-cover bg-white dark:bg-zinc-950 shrink-0 border border-zinc-200/70 dark:border-zinc-800"
+                                    width={40}
+                                    height={40}
+                                    targetWidth={120}
+                                    sizes="40px"
+                                    loading="lazy"
+                                    wrapperClassName="relative w-10 h-10 rounded-xl overflow-hidden bg-white dark:bg-zinc-950 shrink-0 border border-zinc-200/70 dark:border-zinc-800"
+                                    imgClassName="w-full h-full object-contain"
+                                    skeletonClassName="rounded-xl"
                                   />
                                 )}
 
@@ -1967,10 +1978,17 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                           >
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
                               {extra.imageUrl && (
-                                <img
+                                <SmartImage
                                   src={extra.imageUrl}
                                   alt={extra.name}
-                                  className="w-12 h-12 rounded-2xl object-cover bg-white dark:bg-zinc-800 shrink-0 border border-zinc-200/60 dark:border-zinc-700"
+                                  width={48}
+                                  height={48}
+                                  targetWidth={120}
+                                  sizes="48px"
+                                  loading="lazy"
+                                  wrapperClassName="relative w-12 h-12 rounded-2xl overflow-hidden bg-white dark:bg-zinc-800 shrink-0 border border-zinc-200/60 dark:border-zinc-700"
+                                  imgClassName="w-full h-full object-contain"
+                                  skeletonClassName="rounded-2xl"
                                 />
                               )}
                               <div className="min-w-0 flex-1">
@@ -2122,10 +2140,17 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           {/* COMPACT MOBILE HEADER (< md) */}
           <div className="md:hidden flex items-center gap-3 px-4 py-3 border-b border-erp-border bg-erp-card shrink-0">
             <div className="w-16 h-16 rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden shrink-0 flex items-center justify-center">
-              <img
+              <SmartImage
                 src={productImageSrc}
                 alt={product.name}
-                className="w-full h-full object-contain"
+                width={64}
+                height={64}
+                targetWidth={160}
+                loading="eager"
+                fetchPriority="high"
+                wrapperClassName="relative w-full h-full overflow-hidden"
+                imgClassName="w-full h-full object-contain"
+                skeletonClassName="rounded-2xl"
               />
             </div>
             <div className="min-w-0 flex-1">
@@ -2158,10 +2183,15 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             {/* DESKTOP LEFT PANEL: Product Image + Modern Live Thermal Ticket */}
             <aside className="hidden md:flex md:w-[275px] lg:w-[305px] xl:w-[335px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/55 p-4 gap-3.5 overflow-y-auto sidebar-scroll">
               <div className="relative aspect-[4/3] lg:aspect-square w-full max-h-[220px] lg:max-h-[250px] rounded-2xl bg-erp-card border border-erp-border overflow-hidden flex items-center justify-center shrink-0 p-2">
-                <img
+                <SmartImage
                   src={productImageSrc}
                   alt={product.name}
-                  className="w-full h-full object-contain"
+                  targetWidth={480}
+                  loading="eager"
+                  fetchPriority="high"
+                  wrapperClassName="relative w-full h-full overflow-hidden"
+                  imgClassName="w-full h-full object-contain"
+                  skeletonClassName="rounded-xl"
                 />
                 {product.badge && (
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-brand-500 text-brand-foreground shadow-sm">
@@ -2749,10 +2779,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                   )}
 
                                   {choice.imageUrl && (
-                                    <img
+                                    <SmartImage
                                       src={choice.imageUrl}
                                       alt={choice.name}
-                                      className="w-10 h-10 rounded-xl object-contain bg-erp-card shrink-0 border border-erp-border"
+                                      width={40}
+                                      height={40}
+                                      targetWidth={120}
+                                      loading="lazy"
+                                      wrapperClassName="relative w-10 h-10 rounded-xl overflow-hidden bg-erp-card shrink-0 border border-erp-border"
+                                      imgClassName="w-full h-full object-contain"
+                                      skeletonClassName="rounded-xl"
                                     />
                                   )}
 
@@ -2895,10 +2931,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                           >
                                             <div className="flex items-center gap-2 min-w-0 flex-1">
                                               {nest.imageUrl && (
-                                                <img
+                                                <SmartImage
                                                   src={nest.imageUrl}
                                                   alt={nest.name}
-                                                  className="w-7 h-7 rounded-lg object-contain bg-erp-subcard shrink-0"
+                                                  width={28}
+                                                  height={28}
+                                                  targetWidth={96}
+                                                  loading="lazy"
+                                                  wrapperClassName="relative w-7 h-7 rounded-lg overflow-hidden bg-erp-subcard shrink-0"
+                                                  imgClassName="w-full h-full object-contain"
+                                                  skeletonClassName="rounded-lg"
                                                 />
                                               )}
                                               <div className="min-w-0">
@@ -2962,10 +3004,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                                         >
                                           <div className="flex items-center gap-2 min-w-0">
                                             {nest.imageUrl && (
-                                              <img
+                                              <SmartImage
                                                 src={nest.imageUrl}
                                                 alt={nest.name}
-                                                className="w-6 h-6 rounded-md object-contain bg-erp-subcard shrink-0"
+                                                width={24}
+                                                height={24}
+                                                targetWidth={96}
+                                                loading="lazy"
+                                                wrapperClassName="relative w-6 h-6 rounded-md overflow-hidden bg-erp-subcard shrink-0"
+                                                imgClassName="w-full h-full object-contain"
+                                                skeletonClassName="rounded-md"
                                               />
                                             )}
                                             <span className="truncate">{nest.name}</span>
@@ -3034,10 +3082,16 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                               </div>
 
                               {extra.imageUrl && (
-                                <img
+                                <SmartImage
                                   src={extra.imageUrl}
                                   alt={extra.name}
-                                  className="w-8 h-8 rounded-lg object-contain bg-erp-card shrink-0 border border-erp-border"
+                                  width={32}
+                                  height={32}
+                                  targetWidth={96}
+                                  loading="lazy"
+                                  wrapperClassName="relative w-8 h-8 rounded-lg overflow-hidden bg-erp-card shrink-0 border border-erp-border"
+                                  imgClassName="w-full h-full object-contain"
+                                  skeletonClassName="rounded-lg"
                                 />
                               )}
 
