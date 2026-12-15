@@ -2431,22 +2431,7 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   };
   const renderedBody = interpolateTemplateText(rule.bodyText, vars);
 
-  if (!hasActiveWhatsAppCredentials(creds)) {
-    inFlightOrderStatusNotifications.delete(dedupKey);
-    appendWhatsAppLog({
-      direction: 'outbound',
-      channelType: 'order_status',
-      branchId: params.order.tenantId,
-      toPhone: primaryTo,
-      summary: renderedBody.slice(0, 120),
-      templateName: rule.useMetaTemplate ? rule.templateName : undefined,
-      orderNumber: params.order.orderNumber,
-      status: 'simulated',
-      errorMessage: 'Registrado en simulador (activa credenciales WhatsApp API para envío real)',
-    });
-    return { ok: true, simulated: true };
-  }
-
+  const hasLocalCreds = hasActiveWhatsAppCredentials(creds);
   const endpoint = buildWhatsAppEndpoint(config.realtimeServerUrl, '/api/whatsapp/send-template');
 
   const tryPhpFallback = async (): Promise<boolean> => {
@@ -2488,12 +2473,12 @@ export async function notifyOrderStatusViaWhatsApp(params: {
         bodyText: renderedBody,
         variables: [vars.cliente, vars.pedido, vars.sucursal, vars.total],
         orderNumber: params.order.orderNumber,
-        credentialsOverride: creds,
+        ...(hasLocalCreds ? { credentialsOverride: creds } : {}),
       }),
     });
     const data = await resp.json().catch(() => ({}));
-    let okSent = Boolean(data?.ok);
-    if (!okSent && !data?.simulated) {
+    let okSent = Boolean(resp.ok && data?.ok);
+    if (!okSent) {
       okSent = await tryPhpFallback();
     }
     if (okSent) {
@@ -2547,6 +2532,44 @@ export async function notifyOrderStatusViaWhatsApp(params: {
     return { ok: false, error: msg };
   } finally {
     inFlightOrderStatusNotifications.delete(dedupKey);
+  }
+}
+
+export async function deleteWhatsAppMessageForEveryone(params: {
+  branchId?: string;
+  conversationId: string;
+  customerPhone: string;
+  messageId: string;
+  forEveryone?: boolean;
+}): Promise<{ ok: boolean; remoteRevoked?: boolean; persisted?: boolean; remoteNote?: string; error?: string }> {
+  const config = loadWhatsAppConfig();
+  const creds = resolveActiveCredentials(config, params.branchId);
+  const endpoint = buildWhatsAppEndpoint(config.realtimeServerUrl, '/api/whatsapp/delete-message');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({
+        branchId: params.branchId || '',
+        conversationId: params.conversationId,
+        customerPhone: params.customerPhone,
+        messageId: params.messageId,
+        forEveryone: params.forEveryone !== false,
+        ...(hasActiveWhatsAppCredentials(creds) ? { credentialsOverride: creds } : {}),
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return { ok: false, error: data?.error || `HTTP ${resp.status}` };
+    }
+    return {
+      ok: Boolean(data?.ok),
+      remoteRevoked: Boolean(data?.remoteRevoked),
+      persisted: Boolean(data?.persisted),
+      remoteNote: typeof data?.remoteNote === 'string' ? data.remoteNote : undefined,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Error de red' };
   }
 }
 

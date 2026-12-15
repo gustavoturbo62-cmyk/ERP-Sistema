@@ -1,0 +1,1 @@
+export{t as default}from"./OmnichannelInboxView-C_4U-Jb8.js";

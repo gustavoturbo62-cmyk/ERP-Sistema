@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215025925",
-  "builtAt": "2026-12-15T02:59:25.138Z",
-  "commitSha": "63a0a2d7",
-  "message": "style(carta): usar favicon en cabeceras del modal inicial y barra superior de /carta (release 20261215025717)",
+  "buildId": "20261215030514",
+  "builtAt": "2026-12-15T03:05:14.162Z",
+  "commitSha": "527be8fa",
+  "message": "perf(carta): carga skeleton shimmer completa, precarga LCP y optimizacion inteligente de imagenes (release 20261215025925)",
   "totalFiles": 161,
-  "manifestSha256": "f3ac83ae89d7d37b8d18c5fa8301dcb4bfabb02f19a17fbdb1cffef8bbc63195"
+  "manifestSha256": "243b8a8ae1d47372dff373283ce3ff59e01f1f89581228807f1a525140f3270d"
 }

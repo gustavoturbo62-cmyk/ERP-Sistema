@@ -7511,14 +7511,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       persistState();
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          ...result,
-          ...(persistedMediaUrl && !String(persistedMediaUrl).startsWith('data:')
-            ? { mediaUrl: persistedMediaUrl }
-            : {}),
-        })
-      );
+      res.end(JSON.stringify(result));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -7749,14 +7742,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       persistState();
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          ...result,
-          ...(persistedMediaUrl && !String(persistedMediaUrl).startsWith('data:')
-            ? { mediaUrl: persistedMediaUrl }
-            : {}),
-        })
-      );
+      res.end(JSON.stringify(result));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -8636,6 +8622,139 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, reactions: data?.reactions || [] }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 6B-7. Eliminar mensaje para todos (intenta revocar en Octuvia/WhatsApp y persiste borrado en bandeja + SSE)
+  if (pathname === '/api/whatsapp/delete-message' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const {
+        branchId = '',
+        conversationId = '',
+        customerPhone = '',
+        messageId = '',
+        forEveryone = true,
+        credentialsOverride = null,
+      } = JSON.parse(rawBuf.toString('utf8') || '{}');
+
+      const cleanMsgId = String(messageId || '').trim();
+      if (!cleanMsgId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Falta messageId' }));
+        return true;
+      }
+
+      const resolved = resolveCredentials(branchId, null);
+      const creds = credentialsOverride || (resolved ? resolved.creds : null);
+      const effectiveOctuviaKey = String(
+        (isOctuvia(creds) ? creds.octuviaApiKey : '') || resolveOctuviaApiKeyForSocial() || ''
+      ).trim();
+
+      let remoteRevoked = false;
+      let remoteError = '';
+
+      if (forEveryone && effectiveOctuviaKey && cleanMsgId.startsWith('msg_')) {
+        const endpoints = [
+          { method: 'DELETE', url: `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}` },
+          { method: 'POST', url: `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}/revoke` },
+        ];
+        for (const ep of endpoints) {
+          try {
+            const resp = await fetchOctuvia(
+              ep.url,
+              {
+                method: ep.method,
+                headers: {
+                  Authorization: `Bearer ${effectiveOctuviaKey}`,
+                  ...(ep.method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+                },
+                ...(ep.method === 'POST' ? { body: JSON.stringify({ for_everyone: true }) } : {}),
+              },
+              10000
+            );
+            if (resp.ok) {
+              remoteRevoked = true;
+              remoteError = '';
+              break;
+            }
+            const errData = await resp.json().catch(() => ({}));
+            remoteError = errData?.error?.message || errData?.message || `HTTP ${resp.status}`;
+            if (resp.status !== 404 && resp.status !== 405) {
+              break;
+            }
+          } catch (e) {
+            remoteError = e instanceof Error ? e.message : 'Error de conexión con Octuvia';
+          }
+        }
+      }
+
+      const cleanConvId = String(conversationId || '').trim();
+      const cleanPhone = normalizePhone(customerPhone);
+      let updatedConv = null;
+
+      for (const conv of Object.values(state.conversations)) {
+        if (!conv || !Array.isArray(conv.messages)) continue;
+        if (
+          cleanConvId &&
+          conv.id !== cleanConvId &&
+          (!cleanPhone || normalizePhone(conv.customerPhone) !== cleanPhone)
+        ) {
+          continue;
+        }
+        const found = conv.messages.find((m) => m && m.id === cleanMsgId);
+        if (found) {
+          found.isDeleted = true;
+          found.text = 'Este mensaje fue eliminado';
+          delete found.mediaUrl;
+          delete found.mediaType;
+          delete found.mediaFilename;
+          updatedConv = conv;
+          break;
+        }
+      }
+
+      // Fallback: buscar por messageId en todas las conversaciones si no coincidió conversationId
+      if (!updatedConv) {
+        for (const conv of Object.values(state.conversations)) {
+          if (!conv || !Array.isArray(conv.messages)) continue;
+          const found = conv.messages.find((m) => m && m.id === cleanMsgId);
+          if (found) {
+            found.isDeleted = true;
+            found.text = 'Este mensaje fue eliminado';
+            delete found.mediaUrl;
+            delete found.mediaType;
+            delete found.mediaFilename;
+            updatedConv = conv;
+            break;
+          }
+        }
+      }
+
+      if (updatedConv) {
+        persistState();
+        if (typeof broadcastSseEvent === 'function') {
+          broadcastSseEvent({
+            action: 'whatsapp_message',
+            branchId: state.config?.numberMode === 'per_branch' ? updatedConv.branchId || 'all' : 'all',
+            conversation: updatedConv,
+          });
+        }
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          remoteRevoked,
+          persisted: Boolean(updatedConv),
+          ...(remoteError && !remoteRevoked ? { remoteNote: remoteError } : {}),
+        })
+      );
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

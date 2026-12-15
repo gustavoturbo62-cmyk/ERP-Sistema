@@ -123,6 +123,7 @@ import {
 import {
   INBOX_NOTES_KEY,
   INBOX_QUICK_REPLIES_KEY,
+  deleteWhatsAppMessageForEveryone,
   INBOX_TAGS_KEY,
   WHATSAPP_CONFIG_KEY,
   WHATSAPP_CONVERSATIONS_KEY,
@@ -1449,21 +1450,57 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
     }
   };
 
-  const handleDeleteMessage = (msgId: string) => {
+  const handleDeleteMessage = (msgId: string, forEveryone = true) => {
     if (!activeConversation) return;
+    const convSnapshot = activeConversation;
     updateConversations((prev) =>
       prev.map((c) => {
-        if (c.id !== activeConversation.id) return c;
+        if (c.id !== convSnapshot.id) return c;
         return {
           ...c,
           messages: c.messages.map((m) =>
             m.id === msgId
-              ? { ...m, text: 'Este mensaje fue eliminado', isDeleted: true, mediaUrl: undefined, mediaType: undefined }
+              ? {
+                  ...m,
+                  text: 'Este mensaje fue eliminado',
+                  isDeleted: true,
+                  mediaUrl: undefined,
+                  mediaType: undefined,
+                }
               : m
           ),
         };
       })
     );
+    void deleteWhatsAppMessageForEveryone({
+      branchId: convSnapshot.branchId || activeTenant.id,
+      conversationId: convSnapshot.id,
+      customerPhone: convSnapshot.customerPhone,
+      messageId: msgId,
+      forEveryone,
+    }).then((res) => {
+      if (res.remoteRevoked) {
+        dispatchToast('Mensaje eliminado para todos', 'Se revocó en WhatsApp y en la bandeja.', 'success');
+      } else if (res.ok) {
+        dispatchToast(
+          'Eliminado en la bandeja',
+          'Se eliminó para todos los asesores. Nota: WhatsApp Cloud API no siempre permite revocar mensajes ya entregados al teléfono del cliente.',
+          'info'
+        );
+      }
+    });
+  };
+
+  const handleConfirmDeleteMessageForEveryone = (msg: WhatsAppChatMessage) => {
+    openNoticeModal({
+      title: 'Eliminar para todos',
+      message:
+        '¿Deseas eliminar este mensaje para todos? Se intentará revocar en WhatsApp y quedará eliminado de forma permanente para todo el equipo en la bandeja.',
+      tone: 'danger',
+      confirmLabel: 'Eliminar para todos',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => handleDeleteMessage(msg.id, true),
+    });
   };
 
   const handleStartEditMessage = (msg: WhatsAppChatMessage) => {
@@ -6004,6 +6041,18 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
             icon: <StickyNote className="w-3.5 h-3.5" />,
             onSelect: () => handleAddNoteFromMessage(targetMsg),
           },
+          ...(!targetMsg.isDeleted
+            ? [
+                {
+                  id: 'delete-everyone',
+                  label: 'Eliminar para todos',
+                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                  danger: true,
+                  dividerBefore: true,
+                  onSelect: () => handleConfirmDeleteMessageForEveryone(targetMsg),
+                },
+              ]
+            : []),
         ];
         return (
           <InboxContextMenu
