@@ -639,7 +639,35 @@ switch ($action) {
                 }
             }
 
-            // 4. Promover archivos desde staging al directorio raíz (assets y API primero, index.html al final)
+            // 4. Promover archivos desde staging al directorio raíz de forma atómica (assets y API primero, index.html al final)
+            $failedCopies = [];
+            $promoteFile = static function (string $srcFile, string $dstFile): bool {
+                $dstParent = dirname($dstFile);
+                if (!is_dir($dstParent)) {
+                    @mkdir($dstParent, 0755, true);
+                }
+                // Escritura atómica vía archivo temporal + rename para no dejar archivos .php/.js a medio escribir
+                $tmpDst = $dstFile . '.kh_new_' . mt_rand(1000, 9999);
+                if (@copy($srcFile, $tmpDst)) {
+                    if (@rename($tmpDst, $dstFile)) {
+                        @touch($dstFile);
+                        if (substr($dstFile, -4) === '.php' && function_exists('opcache_invalidate')) {
+                            @opcache_invalidate($dstFile, true);
+                        }
+                        return true;
+                    }
+                    @unlink($tmpDst);
+                }
+                if (@copy($srcFile, $dstFile)) {
+                    @touch($dstFile);
+                    if (substr($dstFile, -4) === '.php' && function_exists('opcache_invalidate')) {
+                        @opcache_invalidate($dstFile, true);
+                    }
+                    return true;
+                }
+                return false;
+            };
+
             foreach ($toDownload as $item) {
                 $relPath = $item['path'];
                 if ($relPath === 'index.html') {
@@ -648,29 +676,33 @@ switch ($action) {
                 }
                 $srcFile = $stageDir . '/' . $relPath;
                 $dstFile = $rootTarget . '/' . $relPath;
-                $dstParent = dirname($dstFile);
-                if (!is_dir($dstParent)) {
-                    @mkdir($dstParent, 0755, true);
-                }
-                if (@copy($srcFile, $dstFile)) {
-                    @touch($dstFile);
-                    if (substr($dstFile, -4) === '.php' && function_exists('opcache_invalidate')) {
-                        @opcache_invalidate($dstFile, true);
-                    }
+                if ($promoteFile($srcFile, $dstFile)) {
                     $updatedCount++;
+                } else {
+                    $failedCopies[] = $relPath;
                 }
             }
 
             foreach ($deferredEntries as $relPath) {
                 $srcFile = $stageDir . '/' . $relPath;
                 $dstFile = $rootTarget . '/' . $relPath;
-                if (@copy($srcFile, $dstFile)) {
-                    @touch($dstFile);
-                    if (substr($dstFile, -4) === '.php' && function_exists('opcache_invalidate')) {
-                        @opcache_invalidate($dstFile, true);
-                    }
+                if ($promoteFile($srcFile, $dstFile)) {
                     $updatedCount++;
+                } else {
+                    $failedCopies[] = $relPath;
                 }
+            }
+
+            if (!empty($failedCopies)) {
+                if ($stageDir) {
+                    recursiveDeleteDir($stageDir);
+                }
+                sendResponse([
+                    'success' => false,
+                    'error' => 'No se pudieron reemplazar ' . count($failedCopies) . ' archivo(s) por permisos o bloqueo: ' . implode(', ', array_slice($failedCopies, 0, 5)),
+                    'failed_files' => $failedCopies,
+                    'steps' => $steps,
+                ], 500);
             }
 
             // Actualizar manifest.json y version.json locales al final

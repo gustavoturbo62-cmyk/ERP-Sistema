@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215031018",
-  "builtAt": "2026-12-15T03:10:18.620Z",
-  "commitSha": "03e2a28a",
-  "message": "perf(carta): SmartImage con skeleton shimmer en todas las imagenes de /carta y detalle de producto (release 20261215030724)",
+  "buildId": "20261215032332",
+  "builtAt": "2026-12-15T03:23:32.163Z",
+  "commitSha": "0e747baa",
+  "message": "fix(carta): bloquear boton Ir a la carta hasta elegir ubicacion/local explicitamente y terminar GPS (release 20261215031018)",
   "totalFiles": 161,
-  "manifestSha256": "2f113a5291471d4b79f9fc2f6d215f19c41596861639cb7c2c675494ce15685a"
+  "manifestSha256": "fe2a933e5bbda36e990e3a79a6ab3bc3918c8597731897fc95dbe3b6abf9657d"
 }

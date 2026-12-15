@@ -6968,6 +6968,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           ].join('\n');
 
         let whatsappSent = false;
+        let whatsappError = '';
         const resolvedCreds = resolveCredentials(
           conv.branchId || targetBranch,
           conv.phoneNumberId || null,
@@ -6981,15 +6982,67 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             )
           : null;
         if (creds && hasValidCredentials(creds)) {
-          const sendRes = await sendInteractiveOrText(creds, conv.customerPhone, confirmText, 'text', []);
-          whatsappSent = Boolean(sendRes?.ok);
+          const sendTargets = [];
+          if (cleanChatId) sendTargets.push(cleanChatId);
+          const convPhoneNorm = normalizePhone(conv.customerPhone || '');
+          if (convPhoneNorm && !sendTargets.includes(convPhoneNorm)) sendTargets.push(convPhoneNorm);
+          if (cleanPhone && !sendTargets.includes(cleanPhone)) sendTargets.push(cleanPhone);
+
+          let lastSendRes = null;
+          for (const dest of sendTargets) {
+            lastSendRes = await sendInteractiveOrText(creds, dest, confirmText, 'text', []);
+            if (lastSendRes?.ok) {
+              whatsappSent = true;
+              break;
+            }
+            whatsappError = lastSendRes?.error || whatsappError;
+          }
+
+          // Si el texto libre falló (p. ej. cliente fuera de ventana de 24h en WhatsApp Cloud API),
+          // intentar automáticamente con plantilla aprobada 'recibido' si está configurada
+          if (!whatsappSent) {
+            const rules = Array.isArray(state.config?.orderNotifications) ? state.config.orderNotifications : [];
+            const receivedRule = rules.find((r) => r && r.status === 'recibido' && r.useMetaTemplate && r.templateName);
+            if (receivedRule) {
+              const branchObj = (state.branches || []).find((b) => b && b.id === (conv.branchId || targetBranch));
+              const tplVars = [
+                resolvedName,
+                String(finalOrder.orderNumber || '').replace(/^#+/, ''),
+                branchObj?.name || conv.branchId || targetBranch,
+                Number(finalOrder.total || subtotal).toFixed(2),
+              ];
+              for (const dest of sendTargets) {
+                const tplRes = await sendMetaGraphPayload(creds, {
+                  to: dest,
+                  type: 'template',
+                  template: {
+                    name: receivedRule.templateName,
+                    language: { code: receivedRule.templateLanguage || 'es' },
+                    components: [
+                      {
+                        type: 'body',
+                        parameters: tplVars.map((v) => ({ type: 'text', text: String(v) })),
+                      },
+                    ],
+                  },
+                });
+                if (tplRes?.ok) {
+                  lastSendRes = tplRes;
+                  whatsappSent = true;
+                  whatsappError = '';
+                  break;
+                }
+              }
+            }
+          }
+
           conv.messages.push({
-            id: sendRes?.messageId || `wv_conf_${Date.now()}`,
+            id: lastSendRes?.messageId || `wv_conf_${Date.now()}`,
             sender: 'bot',
             senderName: 'Bot Carta Express',
             text: confirmText,
             timestamp: nowIso,
-            status: sendRes?.ok ? 'sent' : 'failed',
+            status: whatsappSent ? 'sent' : 'failed',
           });
         }
 
@@ -7001,6 +7054,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           });
         }
         conv.comandaVirtual.whatsappSent = whatsappSent;
+        if (!whatsappSent && whatsappError) {
+          conv.comandaVirtual.whatsappError = whatsappError;
+        }
       }
 
       persistState();

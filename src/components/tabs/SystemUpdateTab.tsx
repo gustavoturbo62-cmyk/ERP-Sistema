@@ -257,12 +257,24 @@ export const SystemUpdateTab: React.FC = () => {
         setInstalledBuild(res.build_id);
       }
       setTimeout(() => {
-        try {
-          sessionStorage.setItem('kh_force_server_hydration', '1');
-        } catch {
-          // ignore
-        }
-        window.location.reload();
+        void (async () => {
+          try {
+            sessionStorage.setItem('kh_force_server_hydration', '1');
+            if ('caches' in window) {
+              const keys = await window.caches.keys();
+              await Promise.all(keys.map((k) => window.caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((r) => r.update().catch(() => {})));
+            }
+          } catch {
+            // ignore
+          }
+          const url = new URL(window.location.href);
+          url.searchParams.set('_upd', String(res.build_id || Date.now()));
+          window.location.replace(url.toString());
+        })();
       }, 2200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'error desconocido';

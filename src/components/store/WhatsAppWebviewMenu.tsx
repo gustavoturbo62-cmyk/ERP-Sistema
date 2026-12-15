@@ -65,6 +65,7 @@ import {
 } from '../../utils/webviewBehavior';
 import {
   buildWhatsAppOrderSummary,
+  buildWhatsAppSendUrl,
   resolveBranchWhatsAppDigits,
 } from '../../utils/whatsappOrderSummary';
 import { isKeyHydratedFromServer } from '../../utils/diskPersistence';
@@ -537,6 +538,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [paymentRefUsed, setPaymentRefUsed] = useState<string>('');
+  const [lastOrderWhatsAppSent, setLastOrderWhatsAppSent] = useState<boolean>(true);
 
   // Geolocalización GPS precisa del cliente (multi-muestra con watchPosition + maximumAge: 0)
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() =>
@@ -1972,6 +1974,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       setConfirmedOrder(finalOrder);
       setPaymentRefUsed(paymentRef);
+      setLastOrderWhatsAppSent(whatsappSent);
       setCart([]);
       setAppliedCouponCode(null);
       setCouponInput('');
@@ -1981,14 +1984,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         '¡Pedido confirmado!',
         whatsappSent
           ? `Te enviamos el detalle del pedido ${finalOrder.orderNumber} a tu WhatsApp.`
-          : `Tu pedido ${finalOrder.orderNumber} fue registrado. El restaurante te escribirá por WhatsApp.`,
+          : `Tu pedido ${finalOrder.orderNumber} fue registrado. Toca el botón verde para abrir WhatsApp y recibir tu seguimiento.`,
         'success'
       );
 
-      // 4) Cerrar la carta automáticamente (el negocio ya envió el mensaje de confirmación por API)
-      window.setTimeout(() => {
-        closeCartaAndReturnToChat(false);
-      }, 2500);
+      // 4) Solo cerrar automáticamente si el negocio SÍ pudo enviar el mensaje por API WhatsApp
+      if (whatsappSent) {
+        window.setTimeout(() => {
+          closeCartaAndReturnToChat(false);
+        }, 2500);
+      }
     } catch (err) {
       setPaymentError(err instanceof Error ? err.message : 'No se pudo completar el pago.');
     } finally {
@@ -2557,7 +2562,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         Orden #{String(confirmedOrder.orderNumber || '').replace(/^#+/, '')} confirmada
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mx-auto leading-relaxed pt-1">
-                        Ya te enviamos el detalle completo de tu pedido y método de pago directo a tu chat de WhatsApp. Puedes cerrar esta ventana.
+                        {lastOrderWhatsAppSent
+                          ? 'Ya te enviamos el detalle completo de tu pedido y método de pago directo a tu chat de WhatsApp. Puedes cerrar esta ventana.'
+                          : 'Tu pedido ya está registrado en cocina. Toca el botón verde abajo para recibir tu detalle y avisos de estado en tu WhatsApp.'}
                       </p>
                     </div>
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
@@ -3619,13 +3626,32 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 ) : (
                   <button
                     type="button"
-                    data-track-label="Cerrar Carta y Volver al Chat"
-                    onClick={() => closeCartaAndReturnToChat(true)}
+                    data-track-label={
+                      lastOrderWhatsAppSent
+                        ? 'Cerrar Carta y Volver al Chat'
+                        : 'Enviar Pedido por WhatsApp (Respaldo)'
+                    }
+                    onClick={() => {
+                      if (!lastOrderWhatsAppSent && confirmedOrder) {
+                        const waDigits = resolveBranchWhatsAppDigits(currentBranch, companyInfo);
+                        const summaryText = buildConfirmedWhatsAppText(confirmedOrder, paymentRefUsed);
+                        const sendUrl = buildWhatsAppSendUrl(waDigits, summaryText);
+                        if (sendUrl) {
+                          window.location.href = sendUrl;
+                          return;
+                        }
+                      }
+                      closeCartaAndReturnToChat(true);
+                    }}
                     className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap"
                     style={{ backgroundColor: '#25D366' }}
                   >
                     <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Cerrar carta y volver al chat</span>
+                    <span className="truncate">
+                      {lastOrderWhatsAppSent
+                        ? 'Cerrar carta y volver al chat'
+                        : 'Recibir mi pedido en WhatsApp'}
+                    </span>
                   </button>
                 )}
               </div>
