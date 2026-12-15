@@ -10,6 +10,7 @@ import { IdentityTab } from './tabs/IdentityTab';
 import { AppearanceTab } from './tabs/AppearanceTab';
 import { StoreDesignTab } from './tabs/StoreDesignTab';
 import { DialogsTab } from './tabs/DialogsTab';
+import { ChatStyleTab } from './tabs/ChatStyleTab';
 import { LoginTab } from './tabs/LoginTab';
 import { CompanyTab } from './tabs/CompanyTab';
 import { UsersTab } from './tabs/UsersTab';
@@ -39,7 +40,8 @@ import {
   Sun,
   Moon,
   ShieldAlert,
-  ArrowRightLeft
+  ArrowRightLeft,
+  MessageCircle
 } from 'lucide-react';
 
 interface TabItem {
@@ -56,6 +58,7 @@ const TABS: TabItem[] = [
   { id: 'appearance', label: 'Design System & Apariencia', category: 'Personalización', icon: Palette, requiredPermission: 'settings:manage' },
   { id: 'store-design', label: 'Diseño de Tienda', category: 'Personalización', icon: LayoutTemplate, badge: 'Plantillas', requiredPermission: 'settings:manage' },
   { id: 'dialogs', label: 'Toasts, Modales & Audio', category: 'Experiencia', icon: Bell, requiredPermission: 'settings:manage' },
+  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '3 Estilos', requiredPermission: 'settings:manage' },
   { id: 'login', label: 'Pantalla de Inicio de Sesión', category: 'Experiencia', icon: LogIn, requiredPermission: 'settings:manage' },
   { id: 'company', label: 'Datos Fiscales & Cobros', category: 'Empresa', icon: Building2, requiredPermission: 'settings:manage' },
   { id: 'users', label: 'Gestión de Usuarios & PIN', category: 'Seguridad', icon: Users, badge: 'RBAC', requiredPermission: 'settings:users' },
@@ -96,6 +99,7 @@ export const SettingsLayout: React.FC = () => {
       case 'appearance': return <AppearanceTab />;
       case 'store-design': return <StoreDesignTab />;
       case 'dialogs': return <DialogsTab />;
+      case 'chat-style': return <ChatStyleTab />;
       case 'login': return <LoginTab />;
       case 'company': return <CompanyTab />;
       case 'users': return <UsersTab />;

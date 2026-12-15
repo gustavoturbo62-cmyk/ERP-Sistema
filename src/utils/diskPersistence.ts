@@ -292,7 +292,61 @@ const POS_SCOPE_KEYS = new Set<string>([
   'kh_label_config_v1',
 ]);
 
-type StorageSyncScope = 'carta' | 'catalog' | 'login' | 'kds' | 'pos' | null;
+const DELIVERY_SCOPE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_orders_list',
+  'kh_catalog_products',
+  'kh_driver_fleet_v1',
+  'gastro_delivery_fuel_v1',
+  'gastro_mapbox_settings_v1',
+]);
+
+const INBOX_SCOPE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_orders_list',
+  'kh_catalog_products',
+  'kh_whatsapp_config_v1',
+  'kh_whatsapp_conversations_v1',
+  'kh_whatsapp_logs_v1',
+  'kh_inbox_tags_v1',
+  'kh_inbox_quick_replies_v1',
+  'kh_inbox_notes_v1',
+  'kh_inbox_ops_config_v1',
+]);
+
+const INVENTORY_SCOPE_KEYS = new Set<string>([
+  'gastro_erp_settings_v3',
+  'gastro_erp_rbac_v3',
+  'gastro_erp_hr_v1',
+  'kh_catalog_products',
+  'kh_product_categories_v1',
+  'kh_inv_audits_v1',
+  'kh_inv_items_v1',
+  'kh_inv_lots_v1',
+  'kh_inv_movements_v1',
+  'kh_inv_purchases_v1',
+  'kh_inv_recipes_v1',
+  'kh_inv_settings_v1',
+  'kh_inv_stock_v1',
+  'kh_inv_suppliers_v1',
+  'kh_inv_transfers_v1',
+  'kh_label_config_v1',
+]);
+
+type StorageSyncScope =
+  | 'carta'
+  | 'catalog'
+  | 'login'
+  | 'kds'
+  | 'pos'
+  | 'delivery'
+  | 'inbox'
+  | 'inventory'
+  | null;
 
 const LOGIN_SCOPE_KEYS: readonly string[] = ['gastro_erp_settings_v3'];
 const CARTA_SCOPE_KEYS: readonly string[] = [
@@ -318,10 +372,23 @@ function getScopeKeys(scope: StorageSyncScope): readonly string[] {
   if (scope === 'catalog') return CATALOG_SCOPE_KEYS;
   if (scope === 'kds') return Array.from(KDS_SCOPE_KEYS);
   if (scope === 'pos') return Array.from(POS_SCOPE_KEYS);
+  if (scope === 'delivery') return Array.from(DELIVERY_SCOPE_KEYS);
+  if (scope === 'inbox') return Array.from(INBOX_SCOPE_KEYS);
+  if (scope === 'inventory') return Array.from(INVENTORY_SCOPE_KEYS);
   return SERVER_SYNC_KEYS;
 }
 
 let lastAppliedStorageScope: StorageSyncScope = null;
+
+function mapModuleToLightweightScope(mod?: string | null): 'kds' | 'pos' | 'delivery' | 'inbox' | 'inventory' | null {
+  const m = String(mod || '').toLowerCase();
+  if (m === 'kitchen' || m === 'kds') return 'kds';
+  if (m === 'pos') return 'pos';
+  if (m === 'delivery') return 'delivery';
+  if (m === 'inbox' || m === 'whatsapp') return 'inbox';
+  if (m === 'inventory') return 'inventory';
+  return null;
+}
 
 function resolveStorageScope(): StorageSyncScope {
   if (isWebviewCartaSurface()) return 'carta';
@@ -332,8 +399,8 @@ function resolveStorageScope(): StorageSyncScope {
     if (!isAuth) return 'login';
     try {
       const mod = originalGetItemFn?.('kh_active_main_module') || localStorage.getItem('kh_active_main_module');
-      if (mod === 'kitchen') return 'kds';
-      if (mod === 'pos') return 'pos';
+      const mapped = mapModuleToLightweightScope(mod);
+      if (mapped) return mapped;
     } catch {
       // ignore
     }
@@ -343,14 +410,24 @@ function resolveStorageScope(): StorageSyncScope {
   return hasActiveDeviceOrders() ? null : 'catalog';
 }
 
-function resolveLoginHydrationScope(roleId?: string): 'kds' | 'pos' | null {
+function resolveLoginHydrationScope(
+  roleId?: string,
+  defaultModule?: string
+): 'kds' | 'pos' | 'delivery' | 'inbox' | 'inventory' | null {
+  const fromDefault = mapModuleToLightweightScope(defaultModule);
+  if (fromDefault) return fromDefault;
+
   const lower = String(roleId || '').toLowerCase();
-  if (lower === 'role-kitchen' || lower === 'kitchen' || lower === 'cocina') return 'kds';
-  if (lower === 'role-cashier' || lower === 'cashier' || lower === 'pos' || lower === 'cajero') return 'pos';
+  if (lower === 'role-kitchen' || lower === 'kitchen' || lower === 'cocina' || lower.includes('cocin')) return 'kds';
+  if (lower === 'role-cashier' || lower === 'cashier' || lower === 'pos' || lower === 'cajero' || lower.includes('caj')) return 'pos';
+  if (lower === 'role-delivery' || lower === 'delivery' || lower === 'driver' || lower.includes('motoriz') || lower.includes('repart')) return 'delivery';
+  if (lower === 'role-inbox' || lower === 'inbox' || lower.includes('bandeja') || lower.includes('whatsapp')) return 'inbox';
+  if (lower === 'role-inventory' || lower === 'inventory' || lower.includes('almacen') || lower.includes('invent')) return 'inventory';
+
   try {
     const mod = originalGetItemFn?.('kh_active_main_module') || localStorage.getItem('kh_active_main_module');
-    if (mod === 'kitchen') return 'kds';
-    if (mod === 'pos') return 'pos';
+    const mapped = mapModuleToLightweightScope(mod);
+    if (mapped) return mapped;
   } catch {
     // ignore
   }
@@ -588,9 +665,21 @@ export async function authenticateAndHydrateServer(
     rejectedPins.delete(cleanPin);
     localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: body.token, expires: body.expires }));
 
-    // Hidratar inmediatamente claves protegidas desde /api/storage con scope mínimo si es terminal KDS/POS
-    const loginScope = resolveLoginHydrationScope(body.user?.roleId);
+    // Hidratar inmediatamente claves protegidas desde /api/storage con scope mínimo por rol/apartado
+    const loginScope = resolveLoginHydrationScope(body.user?.roleId, body.user?.defaultModule);
     lastAppliedStorageScope = loginScope;
+    // Disparar precarga paralela del chunk JS de MainLayout + módulo destino mientras hidrata /api/storage
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('kh:auth-user-resolved', {
+          detail: {
+            roleId: body.user?.roleId || '',
+            defaultModule: body.user?.defaultModule || '',
+            scope: loginScope,
+          },
+        })
+      );
+    }
     const storageUrl = loginScope ? `/api/storage?scope=${loginScope}` : '/api/storage';
     const storageRes = await fetch(storageUrl, {
       cache: 'no-store',
@@ -2031,14 +2120,19 @@ export async function initDiskPersistence(): Promise<void> {
       // Con SSE activo, un latido de respaldo cada 20s es suficiente; sin SSE, 5s.
       return realtimeStatus.mode === 'sse' ? 20_000 : 5_000;
     }
+    // En Tienda pública y /carta sin pedidos activos: cero polling periódico para no saturar PHP/MySQL.
     if (isWebviewCartaSurface()) {
-      return 120_000; // /carta no necesita refrescar catálogo cada 3.5s
+      return hasActiveDeviceOrders() ? 20_000 : Number.POSITIVE_INFINITY;
     }
-    return hasActiveDeviceOrders() ? 15_000 : 60_000;
+    return hasActiveDeviceOrders() ? 15_000 : Number.POSITIVE_INFINITY;
   };
 
   const maybeReconcileOnForeground = () => {
-    const minGapMs = isOperationalRealtimeSurface() ? 2_500 : 15_000;
+    const minGapMs = isOperationalRealtimeSurface()
+      ? 2_500
+      : hasActiveDeviceOrders()
+      ? 15_000
+      : 300_000; // Tienda/Carta sin pedido activo: solo revalidar si volvió tras >5 min
     if (Date.now() - lastReconcileAt < minGapMs) return;
     void reconcileFromServer(true);
   };
@@ -2068,4 +2162,56 @@ export async function initDiskPersistence(): Promise<void> {
     if (Date.now() - lastReconcileAt < getDesiredPollIntervalMs()) return;
     void reconcileFromServer(true);
   }, 5000);
+}
+
+export interface ArchiveOrdersResult {
+  success: boolean;
+  archivedCount: number;
+  remainingCount: number;
+  error?: string;
+}
+
+/**
+ * Archiva pedidos cerrados/cancelados con más de `retentionDays` días desde `kh_orders_list`
+ * hacia las tablas relacionales `orders` + `order_items` en MySQL para mantener ligero `kv_storage`.
+ */
+export async function archiveOldOrdersOnServer(
+  retentionDays = 45,
+  maxClosedKeep = 500
+): Promise<ArchiveOrdersResult> {
+  try {
+    const res = await fetch('/api/storage?action=archive_orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ retentionDays, maxClosedKeep }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body?.success) {
+      return {
+        success: false,
+        archivedCount: 0,
+        remainingCount: 0,
+        error: typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`,
+      };
+    }
+    if (body.archivedCount > 0 && reconcileNowHandler) {
+      void reconcileNowHandler(true);
+    }
+    return {
+      success: true,
+      archivedCount: Number(body.archivedCount || 0),
+      remainingCount: Number(body.remainingCount || 0),
+    };
+  } catch (err) {
+    return {
+      success: false,
+      archivedCount: 0,
+      remainingCount: 0,
+      error: err instanceof Error ? err.message : 'Error de red',
+    };
+  }
 }

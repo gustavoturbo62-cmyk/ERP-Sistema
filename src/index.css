@@ -1,3 +1,4 @@
+@import './styles/pos-m3.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -2376,4 +2377,60 @@ details.kh-details-smooth[open]::details-content {
   .kh-order-progress-bar {
     transition: none !important;
   }
+}
+
+/* ============================================================================
+   MODO EQUIPO LIGERO (CPU lenta, <=4 GB RAM, GPUs antiguas, ahorro de datos)
+   Activado automáticamente por devicePerformance.ts o manualmente en Configuración
+   ============================================================================ */
+:root[data-perf="light"] *,
+:root[data-perf="light"] *::before,
+:root[data-perf="light"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-perf="light"] .animate-pulse,
+:root[data-perf="light"] .animate-bounce,
+:root[data-perf="light"] .animate-ping {
+  animation: none !important;
+}
+
+:root[data-perf="light"] .saas-card,
+:root[data-perf="light"] .saas-subcard {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+
+:root[data-perf="light"] [class*="shadow-2xl"],
+:root[data-perf="light"] [class*="shadow-xl"] {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12) !important;
+}
+
+/* Ahorra layout/paint en listas largas de tarjetas en equipos con poca RAM */
+:root[data-perf="light"] .kh-perf-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+/* ============================================================================
+   MODO DENSIDAD COMPACTA (Monitores antiguos 1024x768, 1280x720, 1366x768)
+   ============================================================================ */
+:root[data-density="compact"] {
+  --erp-radius-card: 0.75rem;
+  --erp-radius-subcard: 0.5rem;
+  --erp-radius-control: 0.5rem;
+}
+
+:root[data-density="compact"] .saas-card {
+  padding: 0.875rem;
+}
+
+:root[data-density="compact"] .saas-subcard {
+  padding: 0.625rem;
+}
+
+/* Fallback seguro de altura completa para navegadores antiguos sin soporte dvh */
+.min-h-dvh-safe {
+  min-height: 100vh;
+  min-height: 100dvh;
 }

@@ -1794,9 +1794,9 @@ export const POSView: React.FC<POSViewProps> = ({
         : null;
 
     return (
-    <div className="flex flex-col h-full space-y-3">
-      {/* Tactile Channel Switcher (Salón / Llevar / Delivery) */}
-      <div className="grid grid-cols-3 gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-2xl border border-zinc-200 dark:border-zinc-700/80 w-full shrink-0">
+    <div className="flex flex-col h-full min-h-0 gap-3">
+      {/* M3 Segmented Channel Switcher (Salón / Llevar / Delivery) */}
+      <div className="grid grid-cols-3 gap-1 m3-segmented w-full shrink-0" role="tablist" aria-label="Canal de atención">
         {[
           { id: 'pos-salon' as const, label: 'Salón', icon: UtensilsCrossed },
           { id: 'pos-takeaway' as const, label: 'Llevar', icon: ShoppingBag },
@@ -1808,33 +1808,34 @@ export const POSView: React.FC<POSViewProps> = ({
             <button
               key={ch.id}
               type="button"
+              role="tab"
+              aria-selected={active}
+              data-active={active}
               onClick={() => {
                 setChannel(ch.id);
               }}
-              className={`min-h-[44px] sm:min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
-                active
-                  ? 'bg-brand-500 text-brand-foreground font-black shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
-              }`}
+              className="m3-segmented-btn min-h-[42px] sm:min-h-[40px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs active:scale-95 whitespace-nowrap"
             >
-              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{ch.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Comanda Header + Circular Floating Client Button */}
-      <div className="relative flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800" ref={customerPopoverRef}>
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Receipt className="w-4 h-4 text-brand-500 shrink-0" aria-hidden="true" />
-          <span className="text-xs font-black uppercase tracking-wider text-zinc-900 dark:text-white truncate">
+      {/* Comanda Header + M3 Circular Tonal Client Button */}
+      <div className="relative flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--m3-outline-variant)] shrink-0" ref={customerPopoverRef}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-7 h-7 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0">
+            <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+          </span>
+          <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--m3-on-surface)] truncate">
             {currentTableActiveOrder && ticketItems.length === 0 ? 'Mesa en Consumo' : 'Comanda Activa'}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 uppercase shrink-0">
+          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] uppercase shrink-0">
             {channel === 'pos-salon' ? 'Salón' : channel === 'pos-takeaway' ? 'Para Llevar' : 'Delivery'}
           </span>
 
@@ -1844,12 +1845,12 @@ export const POSView: React.FC<POSViewProps> = ({
               onClick={() => setIsCustomerPopoverOpen((v) => !v)}
               aria-label={selectedCustomer ? `Cliente: ${selectedCustomer.fullName}` : 'Buscar o agregar cliente'}
               title={selectedCustomer ? `Cliente: ${selectedCustomer.fullName}` : 'Buscar o vincular cliente'}
-              className={`relative h-9 w-9 rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 border ${
+              className={`relative h-9 w-9 rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 ${
                 selectedCustomer
-                  ? 'bg-brand-500 text-brand-foreground border-brand-500 shadow-xs'
+                  ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] shadow-[var(--m3-elev-1)]'
                   : isCustomerPopoverOpen
-                  ? 'bg-brand-500/15 text-brand-600 dark:text-brand-400 border-brand-500'
-                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-zinc-700 hover:border-brand-500/60 hover:text-brand-600'
+                  ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                  : 'm3-surface-high text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
               }`}
             >
               {selectedCustomer ? (
@@ -1858,18 +1859,18 @@ export const POSView: React.FC<POSViewProps> = ({
                 <UserPlus className="w-4 h-4" aria-hidden="true" />
               )}
               {selectedCustomer && (
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--m3-surface-container-lowest)]" />
               )}
             </button>
           )}
         </div>
 
-        {/* Floating Card Popover: Buscar / Vincular Cliente */}
+        {/* Floating Card Popover: Buscar / Vincular Cliente (M3 Menu Surface) */}
         {isCustomerPopoverOpen && (!currentTableActiveOrder || ticketItems.length > 0) && (
-          <div className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-40 rounded-2xl bg-erp-card border border-erp-border shadow-2xl p-3.5 space-y-2.5 animate-in fade-in zoom-in-95 duration-100">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-erp-border">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-erp-text flex items-center gap-1.5">
-                <UserIcon className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" /> Cliente (DNI / CRM)
+          <div className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] z-40 m3-menu-surface p-4 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--m3-outline-variant)]">
+              <span className="text-xs font-bold text-[var(--m3-on-surface)] flex items-center gap-1.5">
+                <UserIcon className="w-3.5 h-3.5 text-[var(--m3-primary)]" aria-hidden="true" /> Cliente (DNI / CRM)
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1878,7 +1879,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     setIsCustomerPopoverOpen(false);
                     openCustomerModal(selectedCustomer || undefined);
                   }}
-                  className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline whitespace-nowrap"
+                  className="text-[11px] font-bold text-[var(--m3-primary)] hover:underline whitespace-nowrap"
                 >
                   {selectedCustomer ? 'Editar Datos' : '+ Manual'}
                 </button>
@@ -1886,7 +1887,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   type="button"
                   aria-label="Cerrar buscador de cliente"
                   onClick={() => setIsCustomerPopoverOpen(false)}
-                  className="h-7 w-7 rounded-lg bg-erp-subcard text-erp-muted hover:text-erp-text flex items-center justify-center"
+                  className="h-7 w-7 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)] flex items-center justify-center"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -2122,7 +2123,7 @@ export const POSView: React.FC<POSViewProps> = ({
         </div>
       )}
 
-      {/* Selected Table Indicator (Salón) */}
+      {/* Selected Table Indicator (Salón) — M3 Tonal Interactive Card */}
       {channel === 'pos-salon' && (
         <button
           type="button"
@@ -2130,23 +2131,23 @@ export const POSView: React.FC<POSViewProps> = ({
             setIsMobileCartOpen(false);
             setActivePosTab('mesas');
           }}
-          className={`min-h-[46px] w-full px-3 py-2 rounded-2xl border flex items-center justify-between gap-2 text-left transition-colors active:scale-[0.99] ${
+          className={`min-h-[52px] w-full px-3.5 py-2.5 rounded-[20px] border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.99] shrink-0 ${
             selectedTable
-              ? 'bg-brand-500/10 hover:bg-brand-500/20 border-brand-500/35'
-              : 'bg-zinc-100/80 dark:bg-zinc-800/60 hover:border-brand-500/50 border-dashed border-zinc-300 dark:border-zinc-700'
+              ? 'bg-[var(--m3-primary-container)] border-[var(--m3-primary)]/30'
+              : 'm3-surface-low hover:m3-surface-container border-dashed border-[var(--m3-outline-variant)]'
           }`}
         >
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400 block">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--m3-primary)] block">
               {selectedTable ? 'Mesa Asignada' : 'Mesa (Sin asignar)'}
             </span>
-            <span className="text-xs font-black text-zinc-900 dark:text-white truncate block">
+            <span className="text-xs font-bold text-[var(--m3-on-surface)] truncate block">
               {selectedTable
                 ? `${selectedTable.name} · ${selectedTable.zone} (${selectedTable.capacity}p)`
                 : 'Toca aquí para elegir una mesa'}
             </span>
           </div>
-          <span className="text-[11px] font-bold text-brand-700 dark:text-brand-300 shrink-0 bg-brand-500/15 px-2.5 py-1 rounded-xl whitespace-nowrap">
+          <span className="text-[11px] font-bold text-[var(--m3-on-primary-container)] shrink-0 bg-[var(--m3-primary-container)] px-3 py-1.5 rounded-full whitespace-nowrap">
             {selectedTable ? 'Cambiar' : 'Elegir Mesa'}
           </span>
         </button>
@@ -2155,17 +2156,17 @@ export const POSView: React.FC<POSViewProps> = ({
       {/* Cart Items List OR Occupied Table Active Order */}
       {currentTableActiveOrder && ticketItems.length === 0 ? (
         // OCCUPIED TABLE: Shows the current active order waiting to be billed/paid
-        <div className="flex-1 min-h-[170px] max-h-[320px] lg:max-h-[340px] overflow-y-auto saas-scroll space-y-2 pr-0.5">
-          <div className="p-2 rounded-xl bg-brand-500/10 border border-brand-500/30 text-xs font-bold text-amber-800 dark:text-brand-300 flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-brand-500" />
-              <span>Cuenta Activa {currentTableActiveOrder.orderNumber}</span>
+        <div className="flex-1 min-h-[140px] overflow-y-auto saas-scroll space-y-2 pr-0.5">
+          <div className="p-2.5 rounded-2xl bg-[var(--m3-primary-container)] text-xs font-bold text-[var(--m3-on-primary-container)] flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Cuenta Activa {currentTableActiveOrder.orderNumber}</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-brand-500 text-brand-foreground">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-[var(--m3-primary)] text-[var(--m3-on-primary)] shrink-0">
               {currentTableActiveOrder.status === 'en_horno'
                 ? 'En Horno 🔥'
                 : currentTableActiveOrder.status === 'listo'
-                ? 'Listo p/ Despacho ✅'
+                ? 'Listo ✅'
                 : 'En Cocina 👨‍🍳'}
             </span>
           </div>
@@ -2174,21 +2175,21 @@ export const POSView: React.FC<POSViewProps> = ({
             {currentTableActiveOrder.items.map((item, idx) => (
               <div
                 key={idx}
-                className="p-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-1"
+                className="p-3 m3-surface-low border border-[var(--m3-outline-variant)] rounded-[18px] space-y-1"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-xs text-zinc-900 dark:text-white leading-tight">
+                      <span className="font-bold text-xs text-[var(--m3-on-surface)] leading-tight">
                         {item.quantity}x {item.productName}
                       </span>
                       {item.roundNumber && item.roundNumber > 1 && (
-                        <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-500/30">
+                        <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-300">
                           Ronda {item.roundNumber}
                         </span>
                       )}
                       {item.size && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
                           {item.size.name}
                         </span>
                       )}
@@ -2201,10 +2202,10 @@ export const POSView: React.FC<POSViewProps> = ({
                       className="mt-1"
                     />
                     {item.notes && (
-                      <div className="text-[10px] text-zinc-500 italic">"{item.notes}"</div>
+                      <div className="text-[10px] text-[var(--m3-on-surface-variant)] italic">"{item.notes}"</div>
                     )}
                   </div>
-                  <span className="font-black text-xs text-zinc-900 dark:text-white shrink-0">
+                  <span className="font-mono font-bold text-xs tabular-nums text-[var(--m3-on-surface)] shrink-0">
                     S/ {item.totalPrice.toFixed(2)}
                   </span>
                 </div>
@@ -2212,27 +2213,27 @@ export const POSView: React.FC<POSViewProps> = ({
             ))}
           </div>
 
-          <div className="p-2.5 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-center bg-zinc-50/50 dark:bg-zinc-950/50">
-            <p className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
+          <div className="p-3 rounded-[18px] border border-dashed border-[var(--m3-outline-variant)] text-center m3-surface-low">
+            <p className="text-[11px] font-semibold text-[var(--m3-on-surface-variant)]">
               ¿Desean pedir algo más a la mesa?
             </p>
-            <p className="text-[10px] text-brand-600 dark:text-brand-400 font-bold mt-0.5">
-              Toca cualquier producto de la carta para agregar adicionales a la cuenta.
+            <p className="text-[10px] text-[var(--m3-primary)] font-bold mt-0.5">
+              Toca cualquier producto de la carta para agregar adicionales.
             </p>
           </div>
         </div>
       ) : (
         // TICKET ITEMS LIST
-        <div className="flex-1 min-h-[170px] max-h-[320px] lg:max-h-[340px] overflow-y-auto saas-scroll space-y-2 pr-0.5">
+        <div className="flex-1 min-h-[140px] overflow-y-auto saas-scroll space-y-2 pr-0.5">
           {currentTableActiveOrder && ticketItems.length > 0 && (
-            <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-between text-xs">
-              <span className="font-bold text-blue-700 dark:text-blue-300">
+            <div className="p-2.5 rounded-2xl bg-blue-500/12 border border-blue-500/25 flex items-center justify-between text-xs">
+              <span className="font-bold text-blue-700 dark:text-blue-300 truncate">
                 + Adicionales p/ {selectedTable?.name} ({currentTableActiveOrder.orderNumber})
               </span>
               <button
                 type="button"
                 onClick={() => setTicketItems([])}
-                className="text-[10px] text-rose-500 underline font-bold"
+                className="text-[10px] text-rose-500 underline font-bold shrink-0 ml-2"
               >
                 Descartar
               </button>
@@ -2240,25 +2241,29 @@ export const POSView: React.FC<POSViewProps> = ({
           )}
 
           {ticketItems.length === 0 ? (
-            <div className="h-40 flex flex-col items-center justify-center text-center p-4 text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl">
-              <Receipt className="w-7 h-7 mb-1.5 opacity-40" aria-hidden="true" />
-              <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Comanda vacía</p>
-              <p className="text-[11px] text-zinc-400 mt-0.5">Toca cualquier producto para añadirlo.</p>
+            <div className="h-36 sm:h-44 flex flex-col items-center justify-center text-center p-4 rounded-[22px] m3-surface-low border border-dashed border-[var(--m3-outline-variant)]">
+              <div className="w-11 h-11 rounded-full m3-surface-container flex items-center justify-center mb-2 text-[var(--m3-on-surface-variant)]">
+                <Receipt className="w-5 h-5 opacity-70" aria-hidden="true" />
+              </div>
+              <p className="text-xs font-bold text-[var(--m3-on-surface)]">Comanda vacía</p>
+              <p className="text-[11px] text-[var(--m3-on-surface-variant)] mt-0.5">
+                Toca cualquier producto para añadirlo.
+              </p>
             </div>
           ) : (
             ticketItems.map((item) => (
               <div
                 key={item.itemId}
-                className="p-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl space-y-1.5"
+                className="p-3 m3-surface-low border border-[var(--m3-outline-variant)] rounded-[18px] space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-xs text-zinc-900 dark:text-white leading-tight">
+                      <span className="font-bold text-xs text-[var(--m3-on-surface)] leading-tight">
                         {item.productName}
                       </span>
                       {item.size && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
                           {item.size.name}
                         </span>
                       )}
@@ -2273,7 +2278,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     />
 
                     {item.notes && editingNoteItemId !== item.itemId && (
-                      <div className="text-[10px] text-brand-700 dark:text-brand-300 italic mt-0.5">
+                      <div className="text-[10px] text-[var(--m3-primary)] italic mt-0.5">
                         Nota: "{item.notes}"
                       </div>
                     )}
@@ -2289,10 +2294,10 @@ export const POSView: React.FC<POSViewProps> = ({
                           prev === item.itemId ? null : item.itemId
                         )
                       }
-                      className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors ${
+                      className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
                         item.notes || editingNoteItemId === item.itemId
-                          ? 'text-brand-600 dark:text-brand-400 bg-brand-500/15'
-                          : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                          ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                          : 'text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-high)]'
                       }`}
                     >
                       <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2301,7 +2306,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       type="button"
                       aria-label={`Quitar ${item.productName}`}
                       onClick={() => handleRemoveTicketItem(item.itemId)}
-                      className="h-7 w-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-red-600 hover:bg-red-500/10 shrink-0 transition-colors"
+                      className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:text-rose-600 hover:bg-[var(--m3-error-container)] shrink-0 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -2309,7 +2314,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 </div>
 
                 {editingNoteItemId === item.itemId && (
-                  <div className="pt-1">
+                  <div className="pt-0.5">
                     <input
                       type="text"
                       value={item.notes || ''}
@@ -2322,35 +2327,35 @@ export const POSView: React.FC<POSViewProps> = ({
                       }}
                       placeholder="Nota cocina (ej: sin cebolla, bien cocido)..."
                       autoFocus
-                      className="w-full px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-brand-500/50 text-[11px] text-zinc-900 dark:text-white focus:outline-none"
+                      className="m3-field w-full px-3 py-1.5 text-[11px]"
                     />
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-1.5 border-t border-zinc-200/80 dark:border-zinc-800">
-                  <div className="flex items-center bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-0.5">
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--m3-outline-variant)]">
+                  <div className="inline-flex items-center m3-surface-lowest border border-[var(--m3-outline-variant)] rounded-full p-0.5">
                     <button
                       type="button"
                       aria-label="Restar unidad"
                       onClick={() => handleUpdateItemQty(item.itemId, -1)}
-                      className="h-7 w-7 rounded-md flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-95 transition-transform"
+                      className="h-7 w-7 rounded-full flex items-center justify-center text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)] active:scale-95 transition-transform"
                     >
                       <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
-                    <span className="w-7 text-center font-mono font-bold text-xs tabular-nums text-zinc-900 dark:text-white">
+                    <span className="w-7 text-center font-mono font-bold text-xs tabular-nums text-[var(--m3-on-surface)]">
                       {item.quantity}
                     </span>
                     <button
                       type="button"
                       aria-label="Sumar unidad"
                       onClick={() => handleUpdateItemQty(item.itemId, 1)}
-                      className="h-7 w-7 rounded-md flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-95 transition-transform"
+                      className="h-7 w-7 rounded-full flex items-center justify-center bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] hover:brightness-95 active:scale-95 transition-transform"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
 
-                  <span className="font-mono font-bold text-xs tabular-nums text-brand-600 dark:text-brand-400">
+                  <span className="font-mono font-extrabold text-xs tabular-nums text-[var(--m3-primary)]">
                     S/ {item.totalPrice.toFixed(2)}
                   </span>
                 </div>
@@ -2360,8 +2365,8 @@ export const POSView: React.FC<POSViewProps> = ({
         </div>
       )}
 
-      {/* Acciones Rápidas de Caja: Espera & Anulación */}
-      <div className="flex items-center gap-1.5 pt-1.5 border-t border-zinc-200 dark:border-zinc-800">
+      {/* Acciones Rápidas de Caja: Espera & Anulación (M3 Pill Chips) */}
+      <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--m3-outline-variant)] shrink-0">
         {ticketItems.length > 0 && !currentTableActiveOrder && (
           <button
             type="button"
@@ -2369,27 +2374,27 @@ export const POSView: React.FC<POSViewProps> = ({
               setHoldLabelInput(selectedCustomer?.fullName || '');
               setIsHoldModalOpen(true);
             }}
-            className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-700 dark:text-brand-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-brand-500/20 transition-colors whitespace-nowrap shrink-0"
+            className="flex-1 min-h-[38px] px-3 py-1.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] text-[11px] font-bold flex items-center justify-center gap-1.5 hover:brightness-95 transition-all whitespace-nowrap shrink-0 active:scale-95"
           >
-            <PauseCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            <PauseCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>En Espera</span>
           </button>
         )}
         <button
           type="button"
           onClick={() => setIsHeldListOpen(true)}
-          className="flex-1 min-h-[34px] px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 text-[11px] font-bold flex items-center justify-center gap-1 hover:border-brand-500/50 transition-colors whitespace-nowrap shrink-0"
+          className="m3-btn-outlined flex-1 min-h-[38px] px-3 py-1.5 text-[11px] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
         >
-          <PlayCircle className="w-3.5 h-3.5 text-brand-500" aria-hidden="true" />
+          <PlayCircle className="w-3.5 h-3.5 text-[var(--m3-primary)] shrink-0" aria-hidden="true" />
           <span>Espera ({branchHeldOrders.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setIsVoidOrdersModalOpen(true)}
-          className="min-h-[34px] px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-rose-600 dark:text-rose-400 text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-rose-500/10 transition-colors whitespace-nowrap shrink-0"
+          className="min-h-[38px] px-3 py-1.5 rounded-full border border-[var(--m3-outline-variant)] hover:bg-[var(--m3-error-container)] text-rose-600 dark:text-rose-400 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 active:scale-95"
           title="Anular o devolver pedido reciente"
         >
-          <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+          <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Anular</span>
         </button>
       </div>
@@ -2658,18 +2663,18 @@ export const POSView: React.FC<POSViewProps> = ({
         );
       })()}
 
-      {/* Totals & Submit */}
-      <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+      {/* Totals & Submit (M3 Anchored Footer) */}
+      <div className="pt-2.5 border-t border-[var(--m3-outline-variant)] space-y-2 shrink-0">
         {currentTableActiveOrder && ticketItems.length === 0 ? (
           // OCCUPIED TABLE: Totals and "Cobrar Mesa" (NOT "Comandar a Cocina"!)
           <>
-            <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex justify-between text-xs text-[var(--m3-on-surface-variant)]">
               <span>Subtotal ({currentTableActiveOrder.items.reduce((s, i) => s + i.quantity, 0)} ítems)</span>
-              <span>S/ {currentTableActiveOrder.subtotal.toFixed(2)}</span>
+              <span className="font-mono tabular-nums">S/ {currentTableActiveOrder.subtotal.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between text-base font-black text-zinc-900 dark:text-white pt-1">
+            <div className="flex justify-between text-base font-extrabold text-[var(--m3-on-surface)] pt-0.5">
               <span>Total a Cobrar</span>
-              <span className="text-emerald-600 dark:text-emerald-400">
+              <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                 S/ {currentTableActiveOrder.total.toFixed(2)}
               </span>
             </div>
@@ -2678,9 +2683,9 @@ export const POSView: React.FC<POSViewProps> = ({
               <button
                 type="button"
                 onClick={() => handlePrintTableBill(currentTableActiveOrder)}
-                className="min-h-[46px] whitespace-nowrap shrink-0 py-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
+                className="m3-btn-tonal min-h-[48px] whitespace-nowrap shrink-0 py-2 px-3 text-xs flex items-center justify-center gap-1.5"
               >
-                <Printer className="w-4 h-4 text-brand-500" />
+                <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Pre-cuenta</span>
               </button>
 
@@ -2694,9 +2699,9 @@ export const POSView: React.FC<POSViewProps> = ({
                     handlePayTableOrder(currentTableActiveOrder);
                   }
                 }}
-                className="min-h-[46px] whitespace-nowrap shrink-0 py-2 px-3 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-zinc-950 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
+                className="min-h-[48px] whitespace-nowrap shrink-0 py-2 px-3 rounded-full font-extrabold text-xs bg-emerald-500 hover:bg-emerald-400 text-zinc-950 shadow-[var(--m3-elev-2)] active:scale-[0.98] transition-all flex items-center justify-center gap-1.5"
               >
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Cobrar Mesa</span>
               </button>
             </div>
@@ -2704,60 +2709,60 @@ export const POSView: React.FC<POSViewProps> = ({
         ) : currentTableActiveOrder && ticketItems.length > 0 ? (
           // OCCUPIED TABLE + NEW ITEMS: "Comandar Adicional"
           <>
-            <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex justify-between text-xs text-[var(--m3-on-surface-variant)]">
               <span>Adicional ({totalUnits} ítems)</span>
-              <span>S/ {subtotal.toFixed(2)}</span>
+              <span className="font-mono tabular-nums">S/ {subtotal.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between text-base font-black text-zinc-900 dark:text-white pt-1">
+            <div className="flex justify-between text-base font-extrabold text-[var(--m3-on-surface)] pt-0.5">
               <span>Total Adicional</span>
-              <span className="text-brand-600 dark:text-brand-400">S/ {total.toFixed(2)}</span>
+              <span className="font-mono tabular-nums text-[var(--m3-primary)]">S/ {total.toFixed(2)}</span>
             </div>
 
             <button
               type="button"
               onClick={() => handleSendAdditionalToKitchen(currentTableActiveOrder)}
-              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-black text-xs sm:text-sm bg-brand-500 hover:bg-brand-600 text-brand-foreground shadow-md shadow-amber-500/20 active:scale-[0.98] transition-all flex items-center justify-between"
+              className="m3-btn-filled w-full min-h-[52px] whitespace-nowrap shrink-0 py-3 px-5 text-xs sm:text-sm flex items-center justify-between"
             >
-              <span className="flex items-center gap-1.5">
-                <Flame className="w-4 h-4" aria-hidden="true" />
-                <span>Comandar Adicional a Cocina</span>
+              <span className="flex items-center gap-2">
+                <Flame className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Comandar Adicional</span>
               </span>
-              <span>S/ {total.toFixed(2)}</span>
+              <span className="font-mono tabular-nums">S/ {total.toFixed(2)}</span>
             </button>
           </>
         ) : (
           // STANDARD FREE TABLE / TAKEAWAY / DELIVERY: "Comandar a Cocina"
           <>
-            <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex justify-between text-xs text-[var(--m3-on-surface-variant)]">
               <span>Subtotal ({totalUnits} ítems)</span>
-              <span>S/ {subtotal.toFixed(2)}</span>
+              <span className="font-mono tabular-nums">S/ {subtotal.toFixed(2)}</span>
             </div>
             {deliveryExtra > 0 && (
-              <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <div className="flex justify-between text-xs text-[var(--m3-on-surface-variant)]">
                 <span>Envío Delivery</span>
-                <span>S/ {deliveryExtra.toFixed(2)}</span>
+                <span className="font-mono tabular-nums">S/ {deliveryExtra.toFixed(2)}</span>
               </div>
             )}
             {rewardDiscount > 0 && (
               <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400 font-bold">
                 <span>Premio Canjeado ({appliedReward?.title})</span>
-                <span>-S/ {rewardDiscount.toFixed(2)}</span>
+                <span className="font-mono tabular-nums">-S/ {rewardDiscount.toFixed(2)}</span>
               </div>
             )}
-            <div className="flex justify-between text-base font-black text-zinc-900 dark:text-white pt-1">
+            <div className="flex justify-between text-base font-extrabold text-[var(--m3-on-surface)] pt-0.5">
               <span>Total</span>
-              <span className="text-brand-600 dark:text-brand-400">S/ {total.toFixed(2)}</span>
+              <span className="font-mono tabular-nums text-[var(--m3-primary)]">S/ {total.toFixed(2)}</span>
             </div>
 
             <button
               type="button"
               onClick={handleSendToKitchen}
               disabled={ticketItems.length === 0 || (channel === 'pos-salon' && !selectedTable)}
-              className="saas-btn-primary w-full min-h-[50px] whitespace-nowrap shrink-0 py-3 px-4 rounded-xl font-bold text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between"
+              className="m3-btn-filled w-full min-h-[52px] whitespace-nowrap shrink-0 py-3 px-5 text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between"
             >
-              <span className="flex items-center gap-1.5">
-                <Flame className="w-4 h-4" aria-hidden="true" />
-                <span>
+              <span className="flex items-center gap-2 min-w-0">
+                <Flame className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
                   {channel === 'pos-salon'
                     ? !selectedTable && ticketItems.length > 0
                       ? 'Elige una mesa para comandar'
@@ -2767,7 +2772,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       : 'Elegir Destino y Comandar'}
                 </span>
               </span>
-              <span className="font-mono tabular-nums">S/ {total.toFixed(2)}</span>
+              <span className="font-mono tabular-nums shrink-0 ml-2">S/ {total.toFixed(2)}</span>
             </button>
           </>
         )}
@@ -2777,22 +2782,22 @@ export const POSView: React.FC<POSViewProps> = ({
   };
 
   return (
-    <div className="touch-surface w-full max-w-[1600px] mx-auto space-y-4 pb-24 lg:pb-4">
-      {/* Clean Unified Top Header (Hidden in dedicated Cashier Station mode to avoid double headers) */}
+    <div className="pos-m3-scope pos-m3-scroll-host touch-surface w-full max-w-[1920px] mx-auto space-y-3.5 sm:space-y-4 pb-28 lg:pb-4">
+      {/* Clean Unified M3 Top Header (Hidden in dedicated Cashier Station mode to avoid double headers) */}
       {!hideHeader && (
-        <header className="p-3 sm:px-4 sm:py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <header className="p-3 sm:px-4 sm:py-3 rounded-[24px] m3-card-elevated flex flex-wrap items-center justify-between gap-3">
           {/* Left: Branding & Branch & Cash badge */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-brand-500/15 border border-brand-500/30 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0 font-bold text-lg overflow-hidden">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0 font-bold text-lg overflow-hidden">
               {customization.favicon ? (
                 <img src={customization.favicon} alt="Favicon" className="w-7 h-7 object-contain rounded-lg" />
               ) : (
-                <UtensilsCrossed className="w-5 h-5 text-brand-500" />
+                <UtensilsCrossed className="w-5 h-5" />
               )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-bold text-zinc-950 dark:text-white leading-tight">
+                <h2 className="text-base font-bold text-[var(--m3-on-surface)] leading-tight">
                   Punto de Venta POS
                 </h2>
                 {cashSession.isOpen ? (
@@ -2800,7 +2805,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     type="button"
                     onClick={handleCloseCashRegister}
                     title="Clic para ver resumen o cerrar turno de caja"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-[var(--m3-tertiary-container)] text-[var(--m3-on-tertiary-container)] transition-colors active:scale-95"
                   >
                     <span className="w-2 h-2 rounded-full bg-emerald-500" />
                     <span className="font-mono tabular-nums">Caja S/ {cashSession.initialFloat.toFixed(2)}</span>
@@ -2809,53 +2814,47 @@ export const POSView: React.FC<POSViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsAperturaModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-500/15 hover:bg-brand-500/25 text-brand-700 dark:text-brand-300 border border-brand-500/30 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-zinc-950 transition-colors active:scale-95"
                   >
                     <Lock className="w-3 h-3" />
                     <span>Abrir Caja</span>
                   </button>
                 )}
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                Sucursal: <strong className="font-semibold text-zinc-800 dark:text-zinc-200">{activeTenant.name}</strong>
+              <p className="text-xs text-[var(--m3-on-surface-variant)] truncate mt-0.5">
+                Sucursal: <strong className="font-semibold text-[var(--m3-on-surface)]">{activeTenant.name}</strong>
               </p>
             </div>
           </div>
 
-          {/* Center: Prominent 1-Tap Workspace Switcher (Carta vs Plano de Salón 2D) */}
-          <div className="inline-flex p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80">
+          {/* Center: M3 Segmented Workspace Switcher (Carta vs Plano de Salón 2D) */}
+          <div className="inline-flex m3-segmented">
             <button
               type="button"
+              data-active={activePosTab === 'carta'}
               onClick={() => setActivePosTab('carta')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors active:scale-[0.97] ${
-                activePosTab === 'carta'
-                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
+              className="m3-segmented-btn min-h-[38px] px-4 py-1.5 text-xs flex items-center gap-2 active:scale-[0.97]"
             >
-              <UtensilsCrossed className="w-3.5 h-3.5 text-brand-500" />
+              <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
               <span>Carta</span>
-              <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+              <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-black/10 dark:bg-white/15">
                 {availableBranchProducts.length}
               </span>
             </button>
 
             <button
               type="button"
+              data-active={activePosTab === 'mesas'}
               onClick={() => setActivePosTab('mesas')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors active:scale-[0.97] ${
-                activePosTab === 'mesas'
-                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-2xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-              }`}
+              className="m3-segmented-btn min-h-[38px] px-4 py-1.5 text-xs flex items-center gap-2 active:scale-[0.97]"
             >
-              <MapIcon className="w-3.5 h-3.5 text-brand-500" />
+              <MapIcon className="w-3.5 h-3.5 shrink-0" />
               <span>Plano de Salón</span>
               <span
-                className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded font-bold ${
-                  occupiedTablesCount > 0
-                    ? 'bg-brand-500 text-brand-foreground'
-                    : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full font-bold ${
+                  occupiedTablesCount > 0 && activePosTab !== 'mesas'
+                    ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)]'
+                    : 'bg-black/10 dark:bg-white/15'
                 }`}
               >
                 {occupiedTablesCount}/{branchTables.length}
@@ -2863,42 +2862,42 @@ export const POSView: React.FC<POSViewProps> = ({
             </button>
           </div>
 
-          {/* Right: Offline Badge + User Popover (Reservas & Gasto are next to the search bar) */}
+          {/* Right: Offline Badge + User Popover */}
           <div className="flex items-center gap-2 justify-end">
             <OfflineStatusBadge />
             <div className="relative" ref={userMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsUserMenuOpen((v) => !v)}
-                className="min-h-[42px] px-3.5 py-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 hover:border-brand-500/50 bg-zinc-50 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 flex items-center gap-2.5 transition-all shadow-xs"
+                className="min-h-[42px] pl-1.5 pr-3.5 py-1 rounded-full m3-surface-high border border-[var(--m3-outline-variant)] text-[var(--m3-on-surface)] flex items-center gap-2.5 transition-all active:scale-95"
               >
-                <div className="w-7 h-7 rounded-xl bg-brand-500 text-brand-foreground font-black text-xs flex items-center justify-center">
+                <div className="w-8 h-8 rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-extrabold text-xs flex items-center justify-center">
                   {currentUser.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="text-left hidden sm:block">
                   <span className="text-xs font-bold block leading-tight truncate max-w-[120px]">
                     {currentUser.name}
                   </span>
-                  <span className="text-[10px] text-zinc-400 block leading-tight truncate">
+                  <span className="text-[10px] text-[var(--m3-on-surface-variant)] block leading-tight truncate">
                     {currentUser.roleName}
                   </span>
                 </div>
-                <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isUserMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3.5 h-3.5 text-[var(--m3-on-surface-variant)] transition-transform ${isUserMenuOpen ? 'rotate-180' : ''}`} />
               </button>
 
-              {/* Dropdown Menu */}
+              {/* M3 Menu Dropdown */}
               {isUserMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-2 z-50 space-y-1">
+                <div className="absolute right-0 mt-2 w-72 sm:w-80 m3-menu-surface p-2.5 z-50 space-y-1.5">
                   {/* User Info Header */}
-                  <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-800/80">
+                  <div className="p-3 rounded-[20px] m3-surface-container border border-[var(--m3-outline-variant)]">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-brand-500 text-brand-foreground font-black text-sm flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-extrabold text-sm flex items-center justify-center shrink-0">
                         {currentUser.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-black text-zinc-900 dark:text-white truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-zinc-400 truncate">{currentUser.email}</p>
-                        <span className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-brand-500/20 text-brand-700 dark:text-brand-400">
+                        <p className="text-xs font-extrabold text-[var(--m3-on-surface)] truncate">{currentUser.name}</p>
+                        <p className="text-[11px] text-[var(--m3-on-surface-variant)] truncate">{currentUser.email}</p>
+                        <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
                           {currentUser.roleName} · {activeTenant.name.replace('Gastro - ', '')}
                         </span>
                       </div>
@@ -3060,16 +3059,16 @@ export const POSView: React.FC<POSViewProps> = ({
 
       {/* Compact Back-to-Carta bar only when viewing Plano de Salón inside MainLayout */}
       {hideHeader && activePosTab === 'mesas' && (
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-erp-card border border-erp-border shadow-2xs">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[22px] m3-card-elevated">
           <button
             type="button"
             onClick={() => setActivePosTab('carta')}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-erp-subcard hover:border-brand-500/50 border border-erp-border text-xs font-bold text-erp-text flex items-center gap-1.5 active:scale-[0.97] transition-all"
+            className="m3-btn-tonal min-h-[40px] px-4 py-1.5 text-xs flex items-center gap-1.5"
           >
-            <ChevronLeft className="w-4 h-4 text-brand-500" />
+            <ChevronLeft className="w-4 h-4 shrink-0" />
             <span>Volver a la Carta ({availableBranchProducts.length})</span>
           </button>
-          <span className="text-xs font-bold text-erp-muted tabular-nums">
+          <span className="text-xs font-bold text-[var(--m3-on-surface-variant)] tabular-nums">
             Plano de Salón · {occupiedTablesCount}/{branchTables.length} ocupadas
           </span>
         </div>
@@ -3175,11 +3174,14 @@ export const POSView: React.FC<POSViewProps> = ({
           ) : (
             /* Dedicated Product Catalog View (Fast 1-Tap Add, Inline Sizes & Live Quantity Steppers) */
             <>
-              {/* Tactile Search & Category Filter Bar */}
-              <div className="p-2.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs space-y-2.5">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+              {/* M3 Search & Category Filter Surface */}
+              <div className="p-3 sm:p-3.5 rounded-[26px] m3-card-elevated space-y-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <div className="m3-search-bar relative flex-1 min-w-0 flex items-center">
+                    <Search
+                      className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[var(--m3-on-surface-variant)] pointer-events-none"
+                      aria-hidden="true"
+                    />
                     <input
                       ref={searchInputRef}
                       type="search"
@@ -3187,46 +3189,46 @@ export const POSView: React.FC<POSViewProps> = ({
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Buscar producto por nombre o ingrediente..."
                       aria-label="Buscar productos en el catálogo POS"
-                      className="min-h-[40px] w-full pl-10 pr-8 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-brand-500 transition-colors"
+                      className="min-h-[46px] w-full pl-11 pr-10 py-2 bg-transparent text-xs sm:text-sm text-[var(--m3-on-surface)] placeholder:text-[var(--m3-on-surface-variant)] focus:outline-none"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         aria-label="Limpiar búsqueda"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:bg-[var(--m3-surface-container-highest)] hover:text-[var(--m3-on-surface)]"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
-                  {/* Quick Actions next to Search Bar: Reservas & Gasto */}
-                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
+                  {/* Quick Actions next to Search Bar: M3 Tonal Pill Buttons */}
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
                         setReservationQuickSearch('');
                         setIsReservationsModalOpen(true);
                       }}
-                      className={`min-h-[42px] sm:min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-colors whitespace-nowrap ${
+                      className={`min-h-[46px] px-4 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.97] transition-all whitespace-nowrap ${
                         upcomingReservations.length > 0
-                          ? 'border-brand-500 bg-brand-500/12 text-brand-700 dark:text-brand-300'
-                          : 'border-erp-border bg-erp-subcard/70 text-erp-text hover:border-brand-500/50'
+                          ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] shadow-[var(--m3-elev-1)]'
+                          : 'm3-btn-tonal'
                       }`}
                     >
                       {upcomingReservations.length > 0 ? (
-                        <BellRing className="w-3.5 h-3.5 text-brand-500 animate-pulse shrink-0" />
+                        <BellRing className="w-4 h-4 animate-pulse shrink-0" aria-hidden="true" />
                       ) : (
-                        <CalendarClock className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                        <CalendarClock className="w-4 h-4 shrink-0" aria-hidden="true" />
                       )}
                       <span>Reservas</span>
                       {(upcomingReservations.length > 0 || todayActiveReservationsCount > 0) && (
                         <span
-                          className={`px-1.5 py-0.2 rounded-md text-[10px] font-black tabular-nums ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                             upcomingReservations.length > 0
                               ? 'bg-rose-500 text-white'
-                              : 'bg-erp-card border border-erp-border text-erp-text'
+                              : 'm3-surface-lowest text-[var(--m3-on-surface)]'
                           }`}
                         >
                           {upcomingReservations.length > 0
@@ -3239,16 +3241,16 @@ export const POSView: React.FC<POSViewProps> = ({
                     <button
                       type="button"
                       onClick={handleOpenExpenseModal}
-                      className="min-h-[42px] sm:min-h-[40px] px-3 py-1.5 rounded-xl border border-erp-border bg-erp-subcard/70 text-xs font-bold text-erp-text flex items-center justify-center gap-1.5 hover:border-rose-500/50 active:scale-[0.97] transition-colors whitespace-nowrap"
+                      className="min-h-[46px] px-4 py-2 rounded-full bg-[var(--m3-error-container)]/75 hover:bg-[var(--m3-error-container)] text-[var(--m3-on-error-container)] text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.97] transition-all whitespace-nowrap"
                     >
-                      <Wallet className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                      <Wallet className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>Gasto</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Clean Category Filter Strip with CategoryIconBadge & Counts */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {/* M3 Filter Chips Strip with CategoryIconBadge & Counts */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 snap-x">
                   {getStoreCategories().map((cat) => {
                     const count = productCountByCategory[cat.id] ?? 0;
                     if (cat.id !== 'todos' && count === 0) return null;
@@ -3257,22 +3259,20 @@ export const POSView: React.FC<POSViewProps> = ({
                       <button
                         key={cat.id}
                         type="button"
+                        data-selected={active}
+                        aria-pressed={active}
                         onClick={() => setActiveCategory(cat.id)}
-                        className={`min-h-[42px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.97] flex items-center gap-1.5 shrink-0 ${
-                          active
-                            ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
-                            : 'bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
-                        }`}
+                        className="m3-chip snap-start min-h-[40px] px-3.5 py-1.5 text-xs whitespace-nowrap active:scale-[0.97] flex items-center gap-2 shrink-0"
                       >
                         {cat.id !== 'todos' && (
                           <CategoryIconBadge category={cat} alt={cat.label} size="xs" />
                         )}
                         <span>{cat.id === 'todos' ? 'Todos' : cat.label}</span>
                         <span
-                          className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-md ${
+                          className={`text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full ${
                             active
-                              ? 'bg-white/15 dark:bg-zinc-900/15'
-                              : 'bg-white/80 dark:bg-zinc-900/80 text-zinc-500 dark:text-zinc-400'
+                              ? 'bg-[var(--m3-primary)] text-[var(--m3-on-primary)] font-bold'
+                              : 'm3-surface-container text-[var(--m3-on-surface-variant)]'
                           }`}
                         >
                           {count}
@@ -3283,182 +3283,181 @@ export const POSView: React.FC<POSViewProps> = ({
                 </div>
               </div>
 
-              {/* Wide Tactile Product Grid (1-Tap Add, Inline Size Buttons & Live Comanda Counter) */}
-              {filteredProducts.length === 0 ? (
-                <div className="p-10 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-center space-y-2">
-                  <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                    No se encontraron productos con "{searchQuery}"
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setActiveCategory('todos');
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl bg-brand-500 text-brand-foreground text-xs font-bold"
-                  >
-                    Ver toda la carta
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 sm:gap-3">
-                  {filteredProducts.map((p) => {
-                    const enabledSizes =
-                      p.productType !== 'apparel' && p.hasSizes
-                        ? p.sizes.filter((s) => s.enabled)
-                        : [];
-                    const basePrice =
-                      enabledSizes.length > 0
-                        ? Math.min(
-                            ...enabledSizes.map((s) => resolveSizePrice(p, s, activeTenant.id))
-                          )
-                        : resolveProductBasePrice(p, activeTenant.id);
-                    const inTicket = ticketQtyByProductId[p.id];
-                    const requiresCustomizer = productRequiresCustomizer(p);
-                    const canQuickAddSingle = enabledSizes.length <= 1 && !requiresCustomizer;
+              {/* Container-Query Adaptive M3 Product Grid (Mobile, Square, Tablet, Laptop, Ultrawide) */}
+              <div className="pos-m3-catalog-container">
+                {filteredProducts.length === 0 ? (
+                  <div className="p-10 rounded-[26px] m3-card-elevated text-center space-y-3">
+                    <p className="text-sm font-bold text-[var(--m3-on-surface)]">
+                      No se encontraron productos con "{searchQuery}"
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setActiveCategory('todos');
+                      }}
+                      className="m3-btn-filled px-5 py-2.5 text-xs"
+                    >
+                      Ver toda la carta
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pos-m3-product-grid">
+                    {filteredProducts.map((p) => {
+                      const enabledSizes =
+                        p.productType !== 'apparel' && p.hasSizes
+                          ? p.sizes.filter((s) => s.enabled)
+                          : [];
+                      const basePrice =
+                        enabledSizes.length > 0
+                          ? Math.min(
+                              ...enabledSizes.map((s) => resolveSizePrice(p, s, activeTenant.id))
+                            )
+                          : resolveProductBasePrice(p, activeTenant.id);
+                      const inTicket = ticketQtyByProductId[p.id];
+                      const requiresCustomizer = productRequiresCustomizer(p);
+                      const canQuickAddSingle = enabledSizes.length <= 1 && !requiresCustomizer;
 
-                    return (
-                      <div
-                        key={p.id}
-                        onClick={() => {
-                          if (canQuickAddSingle) {
-                            handleQuickAddProduct(p, enabledSizes[0]);
-                          } else {
-                            setSelectedProduct(p);
-                          }
-                        }}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
+                      return (
+                        <div
+                          key={p.id}
+                          data-in-ticket={Boolean(inTicket)}
+                          onClick={() => {
                             if (canQuickAddSingle) {
                               handleQuickAddProduct(p, enabledSizes[0]);
                             } else {
                               setSelectedProduct(p);
                             }
-                          }
-                        }}
-                        className={`p-2 bg-erp-card border rounded-2xl flex flex-col justify-between text-left transition-all cursor-pointer select-none group active:scale-[0.98] shadow-2xs ${
-                          inTicket
-                            ? 'border-brand-500 ring-1 ring-brand-500/35'
-                            : 'border-erp-border hover:border-erp-border-strong'
-                        }`}
-                      >
-                        <div>
-                          <div className="relative aspect-square w-full rounded-xl overflow-hidden mb-2 bg-erp-subcard border border-erp-border/60 flex items-center justify-center">
-                            <img
-                              src={p.imageUrl}
-                              alt={p.name}
-                              loading="lazy"
-                              className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-200"
-                            />
-                            {p.badge && (
-                              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-zinc-900/90 text-white">
-                                {p.badge}
-                              </span>
-                            )}
-
-                            {/* Options / Customizer trigger button (touch-friendly) */}
-                            <button
-                              type="button"
-                              title="Personalizar tamaños, mitad y mitad, extras o notas"
-                              aria-label={`Opciones de ${p.name}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (canQuickAddSingle) {
+                                handleQuickAddProduct(p, enabledSizes[0]);
+                              } else {
                                 setSelectedProduct(p);
-                              }}
-                              className="absolute top-1.5 right-1.5 min-h-[32px] min-w-[32px] px-2 rounded-lg bg-zinc-950/80 hover:bg-zinc-950 text-white text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors active:scale-95"
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                              <span className="hidden sm:inline xl:hidden 2xl:inline">Opciones</span>
-                            </button>
-
-                            {/* Active quantity badge when already in comanda (touch-friendly +/-) */}
-                            {inTicket && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="absolute bottom-1.5 left-1.5 right-1.5 px-1.5 py-1 rounded-xl bg-zinc-950/95 text-white flex items-center justify-between shadow-md"
-                              >
-                                <button
-                                  type="button"
-                                  aria-label="Restar unidad"
-                                  onClick={() => handleUpdateItemQty(inTicket.lastItemId, -1)}
-                                  className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center active:scale-95"
-                                >
-                                  <Minus className="w-3.5 h-3.5" />
-                                </button>
-                                <span className="text-xs font-mono font-bold tabular-nums text-white px-1">
-                                  {inTicket.qty}
+                              }
+                            }
+                          }}
+                          className="pos-m3-product-card p-2.5 flex flex-col justify-between text-left cursor-pointer select-none group"
+                        >
+                          <div>
+                            <div className="relative aspect-square w-full rounded-[16px] overflow-hidden mb-2.5 m3-surface-low flex items-center justify-center">
+                              <img
+                                src={p.imageUrl}
+                                alt={p.name}
+                                loading="lazy"
+                                className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-200"
+                              />
+                              {p.badge && (
+                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-900/85 backdrop-blur-xs text-white">
+                                  {p.badge}
                                 </span>
-                                <button
-                                  type="button"
-                                  aria-label="Sumar unidad"
-                                  onClick={() => handleUpdateItemQty(inTicket.lastItemId, 1)}
-                                  className="w-8 h-8 rounded-lg bg-brand-500 text-brand-foreground flex items-center justify-center active:scale-95"
-                                >
-                                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                              )}
 
-                          <h4 className="font-semibold text-xs text-erp-text line-clamp-2 leading-snug min-h-[2rem]">
-                            {p.name}
-                          </h4>
-                        </div>
+                              {/* M3 Options Chip */}
+                              <button
+                                type="button"
+                                title="Personalizar tamaños, mitad y mitad, extras o notas"
+                                aria-label={`Opciones de ${p.name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedProduct(p);
+                                }}
+                                className="absolute top-2 right-2 min-h-[32px] min-w-[32px] px-2.5 rounded-full bg-zinc-950/75 hover:bg-zinc-950/95 backdrop-blur-sm text-white text-[10px] font-bold flex items-center justify-center gap-1 transition-all active:scale-95"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span className="hidden sm:inline">Opciones</span>
+                              </button>
 
-                        {/* Bottom Action Area: Either Direct 1-Tap Size Pills (only if no options/extras) OR Single Price + Quick Add / Elegir */}
-                        {enabledSizes.length > 1 && !requiresCustomizer ? (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="mt-2 pt-2 border-t border-erp-border grid grid-cols-2 gap-1"
-                          >
-                            {enabledSizes.slice(0, 4).map((sz) => {
-                              const szPrice = resolveSizePrice(p, sz, activeTenant.id);
-                              return (
-                                <button
-                                  key={sz.id}
-                                  type="button"
-                                  onClick={() => handleQuickAddProduct(p, sz)}
-                                  className="min-h-[36px] sm:min-h-[30px] px-1.5 py-1 rounded-lg bg-erp-subcard hover:bg-brand-500 hover:text-brand-foreground text-erp-text text-[10px] font-semibold flex items-center justify-between gap-1 transition-colors active:scale-95 border border-erp-border"
-                                  title={`Agregar ${p.name} (${sz.name})`}
+                              {/* Active quantity badge when already in comanda (M3 Floating Pill Stepper) */}
+                              {inTicket && (
+                                <div
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="absolute bottom-2 left-2 right-2 p-1 rounded-full bg-zinc-950/92 backdrop-blur-md text-white flex items-center justify-between shadow-[var(--m3-elev-2)]"
                                 >
-                                  <span className="truncate">{sz.name.slice(0, 5)}.</span>
-                                  <span className="font-mono font-bold tabular-nums shrink-0">
-                                    S/{szPrice.toFixed(0)}
+                                  <button
+                                    type="button"
+                                    aria-label="Restar unidad"
+                                    onClick={() => handleUpdateItemQty(inTicket.lastItemId, -1)}
+                                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center active:scale-95"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="text-xs font-mono font-bold tabular-nums text-white px-1">
+                                    {inTicket.qty}
                                   </span>
-                                </button>
-                              );
-                            })}
+                                  <button
+                                    type="button"
+                                    aria-label="Sumar unidad"
+                                    onClick={() => handleUpdateItemQty(inTicket.lastItemId, 1)}
+                                    className="w-8 h-8 rounded-full bg-[var(--m3-primary)] text-[var(--m3-on-primary)] flex items-center justify-center active:scale-95"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <h4 className="font-bold text-xs sm:text-[13px] text-[var(--m3-on-surface)] line-clamp-2 leading-snug min-h-[2.25rem]">
+                              {p.name}
+                            </h4>
                           </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-erp-border">
-                            <span className="text-xs font-mono font-bold tabular-nums text-erp-text truncate">
-                              S/ {basePrice.toFixed(2)}
-                            </span>
-                            <span className="min-h-[34px] sm:min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-500/15 group-hover:bg-brand-500 text-brand-700 dark:text-brand-300 group-hover:text-brand-foreground text-[11px] font-bold transition-colors whitespace-nowrap shrink-0">
-                              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                              <span>{canQuickAddSingle ? 'Agregar' : 'Elegir'}</span>
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+
+                          {/* Bottom Action Area: Direct 1-Tap Size Pills OR Price + M3 Tonal Pill */}
+                          {enabledSizes.length > 1 && !requiresCustomizer ? (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2 pt-2 border-t border-[var(--m3-outline-variant)] grid grid-cols-2 gap-1.5"
+                            >
+                              {enabledSizes.slice(0, 4).map((sz) => {
+                                const szPrice = resolveSizePrice(p, sz, activeTenant.id);
+                                return (
+                                  <button
+                                    key={sz.id}
+                                    type="button"
+                                    onClick={() => handleQuickAddProduct(p, sz)}
+                                    className="min-h-[34px] px-2 py-1 rounded-full m3-surface-container hover:bg-[var(--m3-primary)] hover:text-[var(--m3-on-primary)] text-[var(--m3-on-surface)] text-[10px] font-bold flex items-center justify-between gap-1 transition-colors active:scale-95"
+                                    title={`Agregar ${p.name} (${sz.name})`}
+                                  >
+                                    <span className="truncate">{sz.name.slice(0, 5)}.</span>
+                                    <span className="font-mono font-bold tabular-nums shrink-0">
+                                      S/{szPrice.toFixed(0)}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-1.5 mt-2 pt-2 border-t border-[var(--m3-outline-variant)]">
+                              <span className="text-xs sm:text-[13px] font-mono font-extrabold tabular-nums text-[var(--m3-on-surface)] truncate">
+                                S/ {basePrice.toFixed(2)}
+                              </span>
+                              <span className="min-h-[32px] inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] group-hover:bg-[var(--m3-primary)] group-hover:text-[var(--m3-on-primary)] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0">
+                                <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+                                <span>{canQuickAddSingle ? 'Agregar' : 'Elegir'}</span>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
 
-        {/* NARROW RIGHT COMANDA SIDEBAR ON DESKTOP (320px on square/tablet-landscape, 365-385px on laptop/PC) */}
-        <aside className="hidden lg:flex lg:w-[320px] xl:w-[365px] 2xl:w-[385px] shrink-0 sticky top-4 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3.5 xl:p-4 shadow-sm flex-col">
+        {/* ADAPTIVE RIGHT COMANDA RAIL ON DESKTOP / SQUARE SCREENS (lg+) */}
+        <aside className="hidden lg:flex lg:w-[320px] xl:w-[368px] 2xl:w-[400px] shrink-0 sticky top-3 max-h-[calc(100dvh-6rem)] m3-card-elevated rounded-[28px] p-4 flex-col overflow-hidden">
           {renderComandaContent()}
         </aside>
       </div>
 
-      {/* MOBILE STICKY BOTTOM COMANDA BAR (< lg) */}
+      {/* MOBILE & COMPACT TABLET M3 DOCKED BOTTOM BAR (< lg) */}
       {(() => {
         const currentTableActiveOrder =
           channel === 'pos-salon' && selectedTable
@@ -3466,36 +3465,65 @@ export const POSView: React.FC<POSViewProps> = ({
             : null;
 
         return (
-          <div className="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 pt-2.5 safe-bottom-bar shadow-2xl">
-            <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
+          <div
+            className="fixed bottom-0 left-0 right-0 z-30 lg:hidden m3-surface-low/95 backdrop-blur-md border-t border-[var(--m3-outline-variant)] pt-2.5 px-3 shadow-[var(--m3-elev-3)]"
+            style={{
+              paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
+              paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(0.75rem, env(safe-area-inset-right, 0px))',
+            }}
+          >
+            <div className="max-w-2xl mx-auto flex items-center justify-between gap-2">
+              {/* Quick 1-Tap Carta / Salón toggle on mobile (< md) */}
+              <button
+                type="button"
+                onClick={() => setActivePosTab(activePosTab === 'carta' ? 'mesas' : 'carta')}
+                aria-label={activePosTab === 'carta' ? 'Ir al Plano de Salón' : 'Volver a la Carta'}
+                className="md:hidden m3-btn-tonal min-h-[50px] px-3.5 py-2 text-xs flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+              >
+                {activePosTab === 'carta' ? (
+                  <>
+                    <MapIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Salón</span>
+                  </>
+                ) : (
+                  <>
+                    <UtensilsCrossed className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Carta</span>
+                  </>
+                )}
+              </button>
+
               {currentTableActiveOrder && ticketItems.length === 0 ? (
                 <button
                   type="button"
                   onClick={() => setIsMobileCartOpen(true)}
-                  className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-between shadow-md active:scale-[0.98]"
+                  className="flex-1 min-h-[50px] px-5 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs sm:text-sm flex items-center justify-between shadow-[var(--m3-elev-2)] active:scale-[0.98]"
                 >
-                  <span className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                    <span>Cobrar {selectedTable?.name}</span>
+                  <span className="flex items-center gap-2 min-w-0 truncate">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Cobrar {selectedTable?.name}</span>
                   </span>
-                  <span>S/ {currentTableActiveOrder.total.toFixed(2)}</span>
+                  <span className="font-mono tabular-nums shrink-0 ml-2">
+                    S/ {currentTableActiveOrder.total.toFixed(2)}
+                  </span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setIsMobileCartOpen(true)}
-                  className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground font-black text-xs sm:text-sm flex items-center justify-between shadow-md active:scale-[0.98]"
+                  className="m3-btn-filled flex-1 min-h-[50px] px-5 py-2.5 text-xs sm:text-sm flex items-center justify-between"
                 >
-                  <span className="flex items-center gap-2">
-                    <Receipt className="w-4 h-4" aria-hidden="true" />
-                    <span>Ver Comanda ({totalUnits})</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Receipt className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Ver Comanda ({totalUnits})</span>
                     {channel === 'pos-salon' && selectedTable && (
-                      <span className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-black/15 text-[10px] font-bold shrink-0">
                         {selectedTable.name}
                       </span>
                     )}
                   </span>
-                  <span className="tabular-nums">S/ {total.toFixed(2)}</span>
+                  <span className="font-mono tabular-nums shrink-0 ml-2">S/ {total.toFixed(2)}</span>
                 </button>
               )}
             </div>
@@ -3503,48 +3531,52 @@ export const POSView: React.FC<POSViewProps> = ({
         );
       })()}
 
-      {/* MOBILE COMANDA DRAWER DIALOG */}
+      {/* MOBILE M3 MODAL BOTTOM SHEET FOR COMANDA */}
       <dialog
         ref={mobileCartDialogRef}
         aria-labelledby={mobileCartTitleId}
         onClose={() => setIsMobileCartOpen(false)}
-        className="max-w-md w-full p-0 bg-transparent border-0"
+        className="pos-m3-dialog pos-m3-bottom-sheet max-w-lg w-full p-0 bg-transparent border-0"
       >
         {isMobileCartOpen && (
-          <div className="touch-surface w-full max-h-[88dvh] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 shadow-2xl flex flex-col overflow-hidden text-zinc-900 dark:text-zinc-100">
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-zinc-200 dark:border-zinc-800">
-              <h2 id={mobileCartTitleId} className="font-black text-sm text-zinc-900 dark:text-white">
-                Comanda Móvil · {activeTenant.name}
+          <div className="pos-m3-scope touch-surface m3-dialog-surface w-full max-h-[90dvh] p-4 sm:p-5 flex flex-col overflow-hidden">
+            {/* M3 Drag Handle */}
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto mb-3 shrink-0 sm:hidden" />
+            <div className="flex items-center justify-between pb-3 mb-2 border-b border-[var(--m3-outline-variant)] shrink-0">
+              <h2 id={mobileCartTitleId} className="font-extrabold text-sm sm:text-base text-[var(--m3-on-surface)] truncate">
+                Comanda · {activeTenant.name}
               </h2>
               <button
                 type="button"
                 aria-label="Cerrar comanda móvil"
                 onClick={() => setIsMobileCartOpen(false)}
-                className="h-11 w-11 rounded-xl flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-95"
+                className="h-10 w-10 rounded-full m3-surface-high flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)] active:scale-95 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto saas-scroll">
+            <div className="flex-1 min-h-0 overflow-y-auto saas-scroll">
               {renderComandaContent()}
             </div>
           </div>
         )}
       </dialog>
 
-      {/* NATIVE <dialog>: APERTURA DE CAJA */}
+      {/* NATIVE <dialog>: APERTURA DE CAJA (M3 Dialog) */}
       <dialog
         ref={aperturaDialogRef}
         aria-labelledby={aperturaTitleId}
         onClose={() => setIsAperturaModalOpen(false)}
-        className="max-w-md w-full p-0 bg-transparent border-0"
+        className="pos-m3-dialog pos-m3-bottom-sheet max-w-md w-full p-0 bg-transparent border-0"
       >
         {isAperturaModalOpen && (
-          <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl p-6 text-zinc-900 dark:text-zinc-100 space-y-4">
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Coins className="w-5 h-5 text-brand-500" aria-hidden="true" />
-                <h2 id={aperturaTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
+          <div className="pos-m3-scope touch-surface m3-dialog-surface w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--m3-outline-variant)] pb-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0">
+                  <Coins className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <h2 id={aperturaTitleId} className="font-bold text-base text-[var(--m3-on-surface)] truncate">
                   Apertura de Caja del Turno
                 </h2>
               </div>
@@ -3552,7 +3584,7 @@ export const POSView: React.FC<POSViewProps> = ({
                 type="button"
                 aria-label="Cerrar apertura de caja"
                 onClick={() => setIsAperturaModalOpen(false)}
-                className="h-9 w-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-950 dark:hover:text-white"
+                className="h-10 w-10 rounded-full m3-surface-high flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)] shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3560,11 +3592,11 @@ export const POSView: React.FC<POSViewProps> = ({
 
             <form onSubmit={handleOpenCashRegister} className="space-y-4">
               <div>
-                <label htmlFor="pos-float-amount" className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                <label htmlFor="pos-float-amount" className="text-xs font-bold text-[var(--m3-on-surface)] block mb-1.5">
                   Monto de Fondo Inicial (Soles) *
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-zinc-500 text-sm">S/</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-[var(--m3-on-surface-variant)] text-sm">S/</span>
                   <input
                     id="pos-float-amount"
                     type="number"
@@ -3572,10 +3604,10 @@ export const POSView: React.FC<POSViewProps> = ({
                     required
                     value={inputFloatAmount}
                     onChange={(e) => setInputFloatAmount(e.target.value)}
-                    className="min-h-[44px] w-full pl-9 pr-3 py-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                    className="m3-field min-h-[48px] w-full pl-10 pr-4 py-2.5 text-base font-bold font-mono tabular-nums"
                   />
                 </div>
-                <p className="text-[11px] text-zinc-500 mt-1">
+                <p className="text-[11px] text-[var(--m3-on-surface-variant)] mt-1.5">
                   Efectivo base para vuelto durante el turno en {activeTenant.name}.
                 </p>
               </div>
@@ -3584,15 +3616,15 @@ export const POSView: React.FC<POSViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAperturaModalOpen(false)}
-                  className="whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold"
+                  className="m3-btn-outlined min-h-[44px] whitespace-nowrap shrink-0 px-5 py-2 text-xs"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold shadow-md shadow-amber-500/20"
+                  className="m3-btn-filled min-h-[44px] whitespace-nowrap shrink-0 px-6 py-2 text-xs"
                 >
-                  Confirmar Apertura de Caja
+                  Confirmar Apertura
                 </button>
               </div>
             </form>
@@ -3600,12 +3632,12 @@ export const POSView: React.FC<POSViewProps> = ({
         )}
       </dialog>
 
-      {/* NATIVE <dialog>: CIERRE DE CAJA CON RESUMEN DEL DÍA */}
+      {/* NATIVE <dialog>: CIERRE DE CAJA CON RESUMEN DEL DÍA (M3 Dialog) */}
       <dialog
         ref={cierreDialogRef}
         aria-labelledby={cierreTitleId}
         onClose={() => setIsCierreModalOpen(false)}
-        className="max-w-lg w-full p-0 bg-transparent border-0"
+        className="pos-m3-dialog pos-m3-bottom-sheet max-w-lg w-full p-0 bg-transparent border-0"
       >
         {isCierreModalOpen && (() => {
           const expectedDrawerCash = cashSession.initialFloat + closingDaySummary.expectedCashInDrawer;
@@ -3619,17 +3651,17 @@ export const POSView: React.FC<POSViewProps> = ({
           const cashDiff = hasCounted && Number.isFinite(countedVal) ? countedVal - expectedDrawerCash : null;
 
           return (
-            <div className="touch-surface w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl shadow-2xl p-6 text-zinc-900 dark:text-zinc-100 space-y-4">
-              <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-brand-500/15 text-brand-500">
+            <div className="pos-m3-scope touch-surface m3-dialog-surface w-full max-h-[90dvh] flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--m3-outline-variant)] px-6 py-4 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0">
                     <Lock className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 id={cierreTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
+                  </span>
+                  <div className="min-w-0">
+                    <h2 id={cierreTitleId} className="font-bold text-base text-[var(--m3-on-surface)] truncate">
                       Resumen y Cierre de Caja
                     </h2>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    <p className="text-[11px] text-[var(--m3-on-surface-variant)] truncate">
                       {activeTenant.name} · {currentUser.name} · {closingDaySummary.date}
                     </p>
                   </div>
@@ -3638,84 +3670,84 @@ export const POSView: React.FC<POSViewProps> = ({
                   type="button"
                   aria-label="Cerrar resumen de caja"
                   onClick={() => setIsCierreModalOpen(false)}
-                  className="h-9 w-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-950 dark:hover:text-white"
+                  className="h-10 w-10 rounded-full m3-surface-high flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)] shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleConfirmCloseCashRegister} className="space-y-4">
-                <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-2.5 text-xs">
+              <form onSubmit={handleConfirmCloseCashRegister} className="flex-1 overflow-y-auto px-6 py-4 space-y-4 sidebar-scroll">
+                <div className="rounded-[22px] m3-surface-low border border-[var(--m3-outline-variant)] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-zinc-500 dark:text-zinc-400">Fondo inicial de apertura</span>
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    <span className="text-[var(--m3-on-surface-variant)]">Fondo inicial de apertura</span>
+                    <span className="font-mono font-semibold text-[var(--m3-on-surface)] tabular-nums">
                       S/ {cashSession.initialFloat.toFixed(2)}
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
-                    <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--m3-outline-variant)]">
+                    <span className="font-bold text-[var(--m3-on-surface)]">
                       Ventas del día ({closingDaySummary.ordersCount} pedidos)
                     </span>
-                    <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                    <span className="text-sm font-mono font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
                       S/ {closingDaySummary.totalRevenue.toFixed(2)}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
-                    <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5">
-                      <span className="block text-zinc-500 dark:text-zinc-400">Efectivo</span>
-                      <span className="font-bold text-zinc-900 dark:text-white">
+                    <div className="rounded-2xl m3-surface-lowest border border-[var(--m3-outline-variant)] px-3 py-2">
+                      <span className="block text-[var(--m3-on-surface-variant)]">Efectivo</span>
+                      <span className="font-mono font-bold text-[var(--m3-on-surface)] tabular-nums">
                         S/ {closingDaySummary.cashRevenue.toFixed(2)}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5">
-                      <span className="block text-zinc-500 dark:text-zinc-400">Yape / Plin</span>
-                      <span className="font-bold text-zinc-900 dark:text-white">
+                    <div className="rounded-2xl m3-surface-lowest border border-[var(--m3-outline-variant)] px-3 py-2">
+                      <span className="block text-[var(--m3-on-surface-variant)]">Yape / Plin</span>
+                      <span className="font-mono font-bold text-[var(--m3-on-surface)] tabular-nums">
                         S/ {closingDaySummary.yapePlinRevenue.toFixed(2)}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5">
-                      <span className="block text-zinc-500 dark:text-zinc-400">Tarjeta</span>
-                      <span className="font-bold text-zinc-900 dark:text-white">
+                    <div className="rounded-2xl m3-surface-lowest border border-[var(--m3-outline-variant)] px-3 py-2">
+                      <span className="block text-[var(--m3-on-surface-variant)]">Tarjeta</span>
+                      <span className="font-mono font-bold text-[var(--m3-on-surface)] tabular-nums">
                         S/ {closingDaySummary.cardRevenue.toFixed(2)}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400 pt-1">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--m3-on-surface-variant)] pt-1">
                     <span>POS: S/ {closingDaySummary.posRevenue.toFixed(2)} ({closingDaySummary.posOrdersCount})</span>
                     <span>Tienda Online: S/ {closingDaySummary.storeRevenue.toFixed(2)} ({closingDaySummary.storeOrdersCount})</span>
                   </div>
 
                   {cashOutflows > 0 && (
-                    <div className="flex items-center justify-between text-rose-600 dark:text-rose-400 pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
+                    <div className="flex items-center justify-between text-rose-600 dark:text-rose-400 pt-1.5 border-t border-[var(--m3-outline-variant)]">
                       <span>Egresos en efectivo / ruta</span>
-                      <span className="font-bold">- S/ {cashOutflows.toFixed(2)}</span>
+                      <span className="font-mono font-bold tabular-nums">- S/ {cashOutflows.toFixed(2)}</span>
                     </div>
                   )}
 
                   {nonCashOutflows > 0 && (
-                    <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
+                    <div className="flex items-center justify-between text-[var(--m3-on-surface-variant)]">
                       <span>Otros egresos (Transf. / Tarjeta)</span>
-                      <span className="font-bold">S/ {nonCashOutflows.toFixed(2)}</span>
+                      <span className="font-mono font-bold tabular-nums">S/ {nonCashOutflows.toFixed(2)}</span>
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                    <span className="font-bold text-zinc-900 dark:text-white">Efectivo esperado en gaveta</span>
-                    <span className="text-base font-black text-brand-600 dark:text-brand-400">
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--m3-outline-variant)]">
+                    <span className="font-bold text-[var(--m3-on-surface)]">Efectivo esperado en gaveta</span>
+                    <span className="text-base font-mono font-extrabold text-[var(--m3-primary)] tabular-nums">
                       S/ {expectedDrawerCash.toFixed(2)}
                     </span>
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="pos-counted-cash" className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block mb-1">
+                  <label htmlFor="pos-counted-cash" className="text-xs font-bold text-[var(--m3-on-surface)] block mb-1.5">
                     Efectivo contado en gaveta (opcional)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-zinc-500 text-sm">S/</span>
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-[var(--m3-on-surface-variant)] text-sm">S/</span>
                     <input
                       id="pos-counted-cash"
                       type="number"
@@ -3723,12 +3755,12 @@ export const POSView: React.FC<POSViewProps> = ({
                       placeholder={expectedDrawerCash.toFixed(2)}
                       value={countedCashInput}
                       onChange={(e) => setCountedCashInput(e.target.value)}
-                      className="min-h-[42px] w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-sm font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-brand-500"
+                      className="m3-field min-h-[46px] w-full pl-10 pr-4 py-2 text-sm font-mono font-bold tabular-nums"
                     />
                   </div>
                   {cashDiff !== null && (
                     <p
-                      className={`text-[11px] font-bold mt-1 ${
+                      className={`text-[11px] font-bold mt-1.5 ${
                         Math.abs(cashDiff) < 0.01
                           ? 'text-emerald-600 dark:text-emerald-400'
                           : cashDiff > 0
@@ -3745,21 +3777,21 @@ export const POSView: React.FC<POSViewProps> = ({
                   )}
                 </div>
 
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                <p className="text-xs text-[var(--m3-on-surface-variant)]">
                   ¿Estás conforme con estos montos del día para cerrar la caja y registrar el cierre en Finanzas?
                 </p>
 
-                <div className="pt-1 flex items-center justify-end gap-2.5">
+                <div className="pt-2 flex items-center justify-end gap-2.5">
                   <button
                     type="button"
                     onClick={() => setIsCierreModalOpen(false)}
-                    className="whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="m3-btn-outlined min-h-[44px] whitespace-nowrap shrink-0 px-5 py-2 text-xs"
                   >
                     Seguir Operando
                   </button>
                   <button
                     type="submit"
-                    className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-bold shadow-md shadow-amber-500/20"
+                    className="m3-btn-filled min-h-[44px] whitespace-nowrap shrink-0 px-6 py-2 text-xs"
                   >
                     Confirmar y Cerrar Caja
                   </button>
@@ -3770,29 +3802,31 @@ export const POSView: React.FC<POSViewProps> = ({
         })()}
       </dialog>
 
-      {/* NATIVE <dialog>: REGISTRAR GASTO / EGRESO TÁCTIL EN POS */}
+      {/* NATIVE <dialog>: REGISTRAR GASTO / EGRESO TÁCTIL EN POS (M3 Dialog / Bottom Sheet) */}
       <dialog
         ref={expenseDialogRef}
         aria-labelledby={expenseTitleId}
         onClose={() => setIsExpenseModalOpen(false)}
-        className="max-w-lg w-full p-0 bg-transparent border-0"
+        className="pos-m3-dialog pos-m3-bottom-sheet max-w-lg w-full p-0 bg-transparent border-0"
       >
         {isExpenseModalOpen && (
           <form
             onSubmit={handleSavePosExpense}
-            className="touch-surface w-full max-h-[88dvh] bg-erp-card border border-erp-border rounded-3xl shadow-2xl text-erp-text flex flex-col overflow-hidden"
+            className="pos-m3-scope touch-surface m3-dialog-surface w-full max-h-[90dvh] flex flex-col overflow-hidden"
           >
+            {/* M3 Drag Handle on mobile */}
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto mt-2.5 sm:hidden shrink-0" />
             {/* Fixed Header */}
-            <div className="flex items-center justify-between border-b border-erp-border px-5 py-4 shrink-0 bg-erp-card">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-xl bg-rose-500/15 text-rose-500 shrink-0">
+            <div className="flex items-center justify-between border-b border-[var(--m3-outline-variant)] px-5 sm:px-6 py-4 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[var(--m3-error-container)] text-[var(--m3-on-error-container)] flex items-center justify-center shrink-0">
                   <Wallet className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <h2 id={expenseTitleId} className="font-bold text-base text-erp-text truncate">
+                  <h2 id={expenseTitleId} className="font-bold text-base text-[var(--m3-on-surface)] truncate">
                     Registrar Gasto / Egreso
                   </h2>
-                  <p className="text-[11px] text-erp-muted truncate">
+                  <p className="text-[11px] text-[var(--m3-on-surface-variant)] truncate">
                     {activeTenant.name} · {currentUser.name}
                   </p>
                 </div>
@@ -3801,21 +3835,21 @@ export const POSView: React.FC<POSViewProps> = ({
                 type="button"
                 aria-label="Cerrar registro de gasto"
                 onClick={() => setIsExpenseModalOpen(false)}
-                className="h-10 w-10 rounded-xl bg-erp-subcard border border-erp-border flex items-center justify-center text-erp-muted hover:text-erp-text shrink-0 active:scale-95"
+                className="h-10 w-10 rounded-full m3-surface-high flex items-center justify-center text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)] shrink-0 active:scale-95"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 sidebar-scroll">
-              {/* Monto con botones táctiles rápidos */}
-              <div className="space-y-2">
-                <label htmlFor="pos-expense-amount" className="text-xs font-bold text-erp-text block">
+            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4 sidebar-scroll">
+              {/* Monto con botones táctiles rápidos M3 */}
+              <div className="space-y-2.5">
+                <label htmlFor="pos-expense-amount" className="text-xs font-bold text-[var(--m3-on-surface)] block">
                   Monto del Gasto (S/) *
                 </label>
                 <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-erp-muted text-base">S/</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 font-extrabold text-[var(--m3-on-surface-variant)] text-base">S/</span>
                   <input
                     id="pos-expense-amount"
                     type="number"
@@ -3825,7 +3859,7 @@ export const POSView: React.FC<POSViewProps> = ({
                     placeholder="0.00"
                     value={expAmount}
                     onChange={(e) => setExpAmount(e.target.value)}
-                    className="min-h-[48px] w-full pl-11 pr-4 py-2.5 bg-erp-subcard border border-erp-border rounded-2xl text-lg font-black text-erp-text focus:outline-none focus:border-brand-500"
+                    className="m3-field min-h-[52px] w-full pl-11 pr-4 py-2.5 text-xl font-mono font-extrabold tabular-nums"
                   />
                 </div>
                 <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
@@ -3834,7 +3868,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => setExpAmount(preset.toFixed(2))}
-                      className="min-h-[40px] rounded-xl border border-erp-border bg-erp-subcard hover:border-brand-500/50 hover:bg-brand-500/10 text-xs font-bold text-erp-text transition-colors active:scale-95"
+                      className="m3-chip min-h-[38px] text-xs font-mono font-bold tabular-nums active:scale-95"
                     >
                       S/ {preset}
                     </button>
@@ -3842,22 +3876,19 @@ export const POSView: React.FC<POSViewProps> = ({
                 </div>
               </div>
 
-              {/* Categoría táctil */}
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-erp-text block">Categoría</span>
-                <div className="grid grid-cols-2 gap-2">
+              {/* Categoría táctil M3 Filter Chips */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-[var(--m3-on-surface)] block">Categoría</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[]).map((cat) => {
                     const active = expCategory === cat;
                     return (
                       <button
                         key={cat}
                         type="button"
+                        data-selected={active}
                         onClick={() => setExpCategory(cat)}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-left text-xs font-bold transition-colors active:scale-[0.98] ${
-                          active
-                            ? 'bg-brand-500/12 border-brand-500 text-brand-700 dark:text-brand-300'
-                            : 'bg-erp-subcard border-erp-border text-erp-text hover:border-brand-500/40'
-                        }`}
+                        className="m3-chip min-h-[44px] px-3.5 py-2 text-left text-xs active:scale-[0.98]"
                       >
                         {EXPENSE_CATEGORY_LABELS[cat]}
                       </button>
@@ -3866,9 +3897,9 @@ export const POSView: React.FC<POSViewProps> = ({
                 </div>
               </div>
 
-              {/* Origen del dinero */}
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-erp-text block">Medio de Pago</span>
+              {/* Origen del dinero M3 Segmented / Chips */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-[var(--m3-on-surface)] block">Medio de Pago</span>
                 <div className="grid grid-cols-3 gap-2">
                   {(Object.keys(EXPENSE_SOURCE_LABELS) as ExpensePaymentSource[]).map((src) => {
                     const active = expSource === src;
@@ -3876,12 +3907,9 @@ export const POSView: React.FC<POSViewProps> = ({
                       <button
                         key={src}
                         type="button"
+                        data-selected={active}
                         onClick={() => setExpSource(src)}
-                        className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-center text-[11px] font-bold leading-tight transition-colors active:scale-[0.98] ${
-                          active
-                            ? 'bg-brand-500/12 border-brand-500 text-brand-700 dark:text-brand-300'
-                            : 'bg-erp-subcard border-erp-border text-erp-text hover:border-brand-500/40'
-                        }`}
+                        className="m3-chip min-h-[44px] px-2.5 py-2 text-center text-[11px] leading-tight active:scale-[0.98]"
                       >
                         {EXPENSE_SOURCE_LABELS[src]}
                       </button>
@@ -3891,8 +3919,8 @@ export const POSView: React.FC<POSViewProps> = ({
               </div>
 
               {/* Motivo / Descripción */}
-              <div className="space-y-1.5">
-                <label htmlFor="pos-expense-desc" className="text-xs font-bold text-erp-text block">
+              <div className="space-y-2">
+                <label htmlFor="pos-expense-desc" className="text-xs font-bold text-[var(--m3-on-surface)] block">
                   Detalle / Motivo
                 </label>
                 <input
@@ -3901,7 +3929,7 @@ export const POSView: React.FC<POSViewProps> = ({
                   placeholder="Ej: Compra rápida de queso, hielo, gas, limpieza..."
                   value={expDescription}
                   onChange={(e) => setExpDescription(e.target.value)}
-                  className="min-h-[44px] w-full px-3.5 py-2 bg-erp-subcard border border-erp-border rounded-xl text-xs font-semibold text-erp-text focus:outline-none focus:border-brand-500"
+                  className="m3-field min-h-[46px] w-full px-4 py-2 text-xs font-semibold"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {['Compra de insumos', 'Gas / Agua', 'Limpieza', 'Hielo / Bebidas'].map((chip) => (
@@ -3909,7 +3937,7 @@ export const POSView: React.FC<POSViewProps> = ({
                       key={chip}
                       type="button"
                       onClick={() => setExpDescription(chip)}
-                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-erp-subcard border border-erp-border hover:border-brand-500/40 text-[11px] font-semibold text-erp-text"
+                      className="m3-chip min-h-[34px] px-3 py-1 rounded-full text-[11px] font-semibold"
                     >
                       {chip}
                     </button>
@@ -3918,18 +3946,18 @@ export const POSView: React.FC<POSViewProps> = ({
               </div>
             </div>
 
-            {/* Fixed Bottom Footer (always visible on mobile) */}
-            <div className="px-5 py-3.5 border-t border-erp-border bg-erp-subcard/70 grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2.5 shrink-0">
+            {/* Fixed Bottom Footer (M3 Dialog Actions, always single-line) */}
+            <div className="px-5 sm:px-6 py-4 border-t border-[var(--m3-outline-variant)] m3-surface-low grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsExpenseModalOpen(false)}
-                className="saas-btn-secondary min-h-[46px] whitespace-nowrap shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold"
+                className="m3-btn-outlined min-h-[46px] whitespace-nowrap shrink-0 px-5 py-2.5 text-xs"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="saas-btn-primary min-h-[46px] whitespace-nowrap shrink-0 px-5 py-2.5 rounded-xl text-xs font-bold active:scale-[0.98]"
+                className="m3-btn-filled min-h-[46px] whitespace-nowrap shrink-0 px-6 py-2.5 text-xs"
               >
                 Guardar Gasto
               </button>
@@ -4394,29 +4422,33 @@ export const POSView: React.FC<POSViewProps> = ({
         initialTableId={qrInitialTableId}
       />
 
-      {/* Modal: Guardar Pedido en Espera */}
+      {/* Modal: Guardar Pedido en Espera (M3 Dialog) */}
       {isHoldModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="pos-m3-scope fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
+          <div className="m3-dialog-surface w-full max-w-lg rounded-b-none sm:rounded-[28px] p-5 sm:p-6 space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-                <PauseCircle className="w-5 h-5 text-brand-500" />
+              <h3 className="text-base font-bold text-[var(--m3-on-surface)] flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0">
+                  <PauseCircle className="w-5 h-5" />
+                </span>
                 <span>Aparcar Pedido en Espera</span>
               </h3>
               <button
                 type="button"
+                aria-label="Cerrar"
                 onClick={() => setIsHoldModalOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="h-9 w-9 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block">
+              <label className="text-xs font-bold text-[var(--m3-on-surface)] block">
                 Referencia o nombre del cliente
               </label>
               <input
@@ -4425,21 +4457,21 @@ export const POSView: React.FC<POSViewProps> = ({
                 onChange={(e) => setHoldLabelInput(e.target.value)}
                 placeholder="Ej: Cliente polo rojo, Llamada WhatsApp..."
                 autoFocus
-                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white"
+                className="m3-field min-h-[46px] w-full px-4 py-2.5 text-sm"
               />
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setIsHoldModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0"
+                className="m3-btn-outlined min-h-[44px] px-5 py-2 text-xs whitespace-nowrap shrink-0"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleParkCurrentOrder}
-                className="px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black whitespace-nowrap shrink-0"
+                className="m3-btn-filled min-h-[44px] px-6 py-2 text-xs whitespace-nowrap shrink-0"
               >
                 Guardar en Espera
               </button>
@@ -4448,30 +4480,34 @@ export const POSView: React.FC<POSViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Lista de Pedidos en Espera */}
+      {/* Modal: Lista de Pedidos en Espera (M3 Dialog) */}
       {isHeldListOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="pos-m3-scope fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
+          <div className="m3-dialog-surface w-full max-w-xl rounded-b-none sm:rounded-[28px] p-5 sm:p-6 space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-                <PlayCircle className="w-5 h-5 text-brand-500" />
+              <h3 className="text-base font-bold text-[var(--m3-on-surface)] flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] flex items-center justify-center shrink-0">
+                  <PlayCircle className="w-5 h-5" />
+                </span>
                 <span>Pedidos en Espera ({branchHeldOrders.length})</span>
               </h3>
               <button
                 type="button"
+                aria-label="Cerrar"
                 onClick={() => setIsHeldListOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="h-9 w-9 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {branchHeldOrders.length === 0 ? (
-              <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl">
+              <div className="py-10 text-center text-xs text-[var(--m3-on-surface-variant)] border border-dashed border-[var(--m3-outline-variant)] rounded-[20px] m3-surface-low">
                 No hay pedidos aparcados en esta sucursal.
               </div>
             ) : (
@@ -4481,13 +4517,13 @@ export const POSView: React.FC<POSViewProps> = ({
                   return (
                     <div
                       key={held.id}
-                      className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3"
+                      className="p-3.5 rounded-[20px] m3-surface-low border border-[var(--m3-outline-variant)] flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-black text-zinc-900 dark:text-white truncate">
+                        <p className="text-sm font-bold text-[var(--m3-on-surface)] truncate">
                           {held.label}
                         </p>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <p className="text-[11px] text-[var(--m3-on-surface-variant)] font-mono tabular-nums">
                           {held.items.length} ítem(s) · S/ {heldTotal.toFixed(2)} ·{' '}
                           {new Date(held.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </p>
@@ -4496,14 +4532,14 @@ export const POSView: React.FC<POSViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDiscardHeldOrder(held)}
-                          className="px-3 py-1.5 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-500/10 whitespace-nowrap shrink-0"
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[var(--m3-error-container)]/70 hover:bg-[var(--m3-error-container)] text-[var(--m3-on-error-container)] text-xs font-bold whitespace-nowrap shrink-0"
                         >
                           Descartar
                         </button>
                         <button
                           type="button"
                           onClick={() => handleResumeHeldOrder(held)}
-                          className="px-3.5 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-brand-foreground text-xs font-black whitespace-nowrap shrink-0"
+                          className="m3-btn-filled min-h-[38px] px-4 py-1.5 text-xs whitespace-nowrap shrink-0"
                         >
                           Retomar
                         </button>
@@ -4518,7 +4554,7 @@ export const POSView: React.FC<POSViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsHeldListOpen(false)}
-                className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0"
+                className="m3-btn-outlined min-h-[42px] px-5 py-2 text-xs whitespace-nowrap shrink-0"
               >
                 Cerrar
               </button>
@@ -4527,27 +4563,31 @@ export const POSView: React.FC<POSViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Anulación / Devolución Controlada */}
+      {/* Modal: Anulación / Devolución Controlada (M3 Dialog) */}
       {isVoidOrdersModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="pos-m3-scope fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
+          <div className="m3-dialog-surface w-full max-w-2xl rounded-b-none sm:rounded-[28px] p-5 sm:p-6 space-y-4">
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto sm:hidden" />
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-                <Ban className="w-5 h-5 text-rose-500" />
+              <h3 className="text-base font-bold text-[var(--m3-on-surface)] flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-full bg-[var(--m3-error-container)] text-[var(--m3-on-error-container)] flex items-center justify-center shrink-0">
+                  <Ban className="w-5 h-5" />
+                </span>
                 <span>Anulación / Devolución Controlada</span>
               </h3>
               <button
                 type="button"
+                aria-label="Cerrar"
                 onClick={() => {
                   setIsVoidOrdersModalOpen(false);
                   setVoidTargetOrder(null);
                   setVoidReasonInput('');
                 }}
-                className="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="h-9 w-9 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4556,37 +4596,37 @@ export const POSView: React.FC<POSViewProps> = ({
             {!voidTargetOrder ? (
               <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
                 {recentVoidableOrders.length === 0 ? (
-                  <p className="text-xs text-zinc-500 text-center py-8">
+                  <p className="text-xs text-[var(--m3-on-surface-variant)] text-center py-8">
                     No hay órdenes recientes disponibles para anular en esta sede.
                   </p>
                 ) : (
                   recentVoidableOrders.map((ord) => (
                     <div
                       key={ord.id}
-                      className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3"
+                      className="p-3.5 rounded-[20px] m3-surface-low border border-[var(--m3-outline-variant)] flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-black text-zinc-900 dark:text-white">
+                          <span className="text-xs font-extrabold text-[var(--m3-on-surface)]">
                             {ord.orderNumber}
                           </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)]">
                             {ord.status}
                           </span>
                           {ord.sunatSerieNumero && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-700 dark:text-brand-300">
+                            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
                               {ord.sunatSerieNumero}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                        <p className="text-[11px] text-[var(--m3-on-surface-variant)] truncate mt-0.5">
                           {ord.customerName} · S/ {ord.total.toFixed(2)} ({ord.paymentStatus})
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setVoidTargetOrder(ord)}
-                        className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/25 whitespace-nowrap shrink-0"
+                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-[var(--m3-error-container)] text-[var(--m3-on-error-container)] text-xs font-bold whitespace-nowrap shrink-0"
                       >
                         Seleccionar
                       </button>
@@ -4596,19 +4636,19 @@ export const POSView: React.FC<POSViewProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-1">
-                  <p className="text-xs font-black text-rose-700 dark:text-rose-300">
+                <div className="p-3.5 rounded-[20px] bg-[var(--m3-error-container)]/75 text-[var(--m3-on-error-container)] space-y-1">
+                  <p className="text-xs font-extrabold">
                     Anulando {voidTargetOrder.orderNumber} — S/ {voidTargetOrder.total.toFixed(2)}
                   </p>
                   {(voidTargetOrder.status === 'en_cocina' || voidTargetOrder.status === 'en_horno') && (
-                    <p className="text-[11px] font-bold text-brand-700 dark:text-brand-300">
+                    <p className="text-[11px] font-bold">
                       ⚠️ Atención: este pedido ya entró a cocina/horno ({voidTargetOrder.status}).
                     </p>
                   )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block">
+                  <label className="text-xs font-bold text-[var(--m3-on-surface)] block">
                     Motivo obligatorio de anulación
                   </label>
                   <textarea
@@ -4616,25 +4656,25 @@ export const POSView: React.FC<POSViewProps> = ({
                     value={voidReasonInput}
                     onChange={(e) => setVoidReasonInput(e.target.value)}
                     placeholder="Ej: Error de digitación, cliente canceló antes de despacho..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
+                    className="m3-field w-full px-4 py-3 text-xs"
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex items-center justify-end gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => {
                       setVoidTargetOrder(null);
                       setVoidReasonInput('');
                     }}
-                    className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0"
+                    className="m3-btn-outlined min-h-[44px] px-5 py-2 text-xs whitespace-nowrap shrink-0"
                   >
                     Volver
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmVoidOrder}
-                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-[var(--m3-elev-1)]"
                   >
                     Confirmar Anulación
                   </button>

@@ -12,7 +12,9 @@ import { UnsavedChangesModal } from './common/UnsavedChangesModal';
 import { SystemNoticeModal } from './common/SystemNoticeModal';
 import { SeasonalOverlay } from './common/SeasonalOverlay';
 import { ModuleWorkspaceSkeleton } from './common/AppSurfaceSkeleton';
-import { MediaGalleryModal } from './media/MediaGalleryModal';
+const MediaGalleryModal = lazyWithRetry(() =>
+  import('./media/MediaGalleryModal').then((m) => ({ default: m.MediaGalleryModal }))
+);
 import { compressImageFile } from '../utils/imageCompressor';
 import {
   loadWhatsAppConversations,
@@ -42,8 +44,10 @@ const loadBenefitsModuleView = () =>
   import('./benefits/BenefitsModuleView').then(m => ({ default: m.BenefitsModuleView }));
 const loadMarketingModuleView = () =>
   import('./marketing/MarketingModuleView').then(m => ({ default: m.MarketingModuleView }));
-const loadOmnichannelInboxView = () =>
-  import('./inbox/OmnichannelInboxView').then(m => ({ default: m.OmnichannelInboxView }));
+const loadMessagesModuleView = () =>
+  import('./messages/MessagesModuleView').then(m => ({ default: m.MessagesModuleView }));
+const loadAgentFlowsModuleView = () =>
+  import('./agent/AgentFlowsModuleView').then(m => ({ default: m.AgentFlowsModuleView }));
 const loadWhatsAppModuleView = () =>
   import('./whatsapp/WhatsAppModuleView').then(m => ({ default: m.WhatsAppModuleView }));
 const loadProductCatalogView = () =>
@@ -76,7 +80,8 @@ const OrdersManagementView = lazyWithRetry(loadOrdersManagementView);
 const ClientsCRMView = lazyWithRetry(loadClientsCRMView);
 const BenefitsModuleView = lazyWithRetry(loadBenefitsModuleView);
 const MarketingModuleView = lazyWithRetry(loadMarketingModuleView);
-const OmnichannelInboxView = lazyWithRetry(loadOmnichannelInboxView);
+const MessagesModuleView = lazyWithRetry(loadMessagesModuleView);
+const AgentFlowsModuleView = lazyWithRetry(loadAgentFlowsModuleView);
 const WhatsAppModuleView = lazyWithRetry(loadWhatsAppModuleView);
 const ProductCatalogView = lazyWithRetry(loadProductCatalogView);
 const KioskSelfServiceView = lazyWithRetry(loadKioskSelfServiceView);
@@ -122,6 +127,7 @@ import {
   Megaphone,
   Inbox,
   MessageSquare,
+  Bot,
   Smartphone,
   Boxes,
   FileImage,
@@ -149,6 +155,8 @@ export type MainModuleId =
   | 'benefits'
   | 'marketing'
   | 'inbox'
+  | 'messages'
+  | 'agent'
   | 'whatsapp'
   | 'products'
   | 'media'
@@ -176,6 +184,8 @@ const MODULE_MOBILE_LABELS: Record<MainModuleId, string> = {
   benefits: 'Beneficios',
   marketing: 'Marketing',
   inbox: 'Bandeja',
+  messages: 'Mensajes',
+  agent: 'Agente',
   whatsapp: 'WhatsApp Bot',
   products: 'Catálogo',
   media: 'Galería',
@@ -200,6 +210,8 @@ const MODULE_PERMISSION_MAP: Record<MainModuleId, string[]> = {
   pages: ['pages:view'],
   marketing: ['marketing:view'],
   inbox: ['inbox:view'],
+  messages: ['messages:view'],
+  agent: ['agent:view'],
   whatsapp: ['whatsapp:view'],
   settings: ['settings:view', 'settings:users', 'settings:roles', 'settings:manage'],
   pos: ['pos:view', 'tables:view'],
@@ -214,7 +226,8 @@ const ALL_MAIN_MODULES_ORDER: MainModuleId[] = [
   'dashboard',
   'orders',
   'pos',
-  'inbox',
+  'messages',
+  'agent',
   'whatsapp',
   'kitchen',
   'kitchen_station',
@@ -485,6 +498,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   const [activeMainModule, setActiveMainModule] = useState<MainModuleId>(() => {
     try {
       const saved = localStorage.getItem('kh_active_main_module') as MainModuleId;
+      if (saved === 'inbox') {
+        return 'messages';
+      }
       if (saved && ALL_MAIN_MODULES_ORDER.includes(saved)) {
         return saved;
       }
@@ -540,8 +556,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      // Auto-compact sidebar into 68px icon rail on square POS screens & horizontal tablets (1024-1279px)
-      return window.innerWidth >= 1024 && window.innerWidth < 1280;
+      // Auto-compact sidebar into 68px icon rail on square POS screens & 1280x720 / 1024x768 displays
+      return window.innerWidth >= 1024 && window.innerWidth <= 1280;
     }
     return false;
   });
@@ -661,7 +677,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   if (isCashierRole || isKitchenRole || isDeliveryRole) {
     return (
       <div
-        className="w-full h-dvh flex flex-col erp-shell-surface text-zinc-900 dark:text-zinc-100 antialiased overflow-hidden"
+        className={`w-full h-dvh flex flex-col antialiased overflow-hidden ${
+          isCashierRole
+            ? 'pos-m3-scope m3-surface'
+            : 'erp-shell-surface text-zinc-900 dark:text-zinc-100'
+        }`}
         style={{ fontFamily: customization.fontFamily }}
       >
         <ToastContainer scope="admin" />
@@ -674,14 +694,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
           lowStockCount={liveLowStockCount}
         />
 
-        {/* Dedicated Operational Station Top Bar */}
-        <header className="h-14 sm:h-16 px-2.5 sm:px-6 border-b border-erp-border bg-erp-card flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-sm z-30">
+        {/* Dedicated Operational Station Top Bar (Material Design 3 Top App Bar for POS) */}
+        <header
+          className={
+            isCashierRole
+              ? 'min-h-[60px] sm:min-h-[68px] px-3 sm:px-5 lg:px-6 py-2 m3-surface-low border-b border-[var(--m3-outline-variant)] flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30'
+              : 'h-14 sm:h-16 px-2.5 sm:px-6 border-b border-erp-border bg-erp-card flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-sm z-30'
+          }
+          style={isCashierRole ? { paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' } : undefined}
+        >
           {/* Left: Branding & Branch Selector */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div
-              className={`h-10 w-10 rounded-xl flex items-center justify-center font-black text-lg shadow-sm shrink-0 overflow-hidden ${
+              className={`h-10 w-10 ${
+                isCashierRole ? 'rounded-2xl' : 'rounded-xl'
+              } flex items-center justify-center font-black text-lg shadow-sm shrink-0 overflow-hidden ${
                 customization.favicon
-                  ? 'bg-erp-subcard border border-erp-border'
+                  ? isCashierRole
+                    ? 'm3-surface-lowest border border-[var(--m3-outline-variant)]'
+                    : 'bg-erp-subcard border border-erp-border'
                   : 'text-white'
               }`}
               style={customization.favicon ? undefined : { backgroundColor: customization.primaryColor }}
@@ -701,7 +732,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               )}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-zinc-950 dark:text-white uppercase tracking-tight truncate">
+              <h1
+                className={
+                  isCashierRole
+                    ? 'text-sm sm:text-[15px] font-bold tracking-tight text-[var(--m3-on-surface)] truncate'
+                    : 'text-xs sm:text-sm font-black text-zinc-950 dark:text-white uppercase tracking-tight truncate'
+                }
+              >
                 {isCashierRole
                   ? 'Punto de Venta POS'
                   : isDeliveryRole
@@ -711,8 +748,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
               {/* Branch Badge (Locked in POS or when user has a single assigned branch) */}
               {isCashierRole || allowedStationTenants.length <= 1 ? (
-                <div className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 truncate max-w-[220px]">
-                  <Store className="w-3 h-3 shrink-0" />
+                <div
+                  className={`flex items-center gap-1 text-[11px] font-semibold truncate max-w-[220px] ${
+                    isCashierRole
+                      ? 'text-[var(--m3-primary)]'
+                      : 'font-bold text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span className="truncate">{activeTenant.name.replace('Gastro - ', '')}</span>
                 </div>
               ) : (
@@ -757,6 +800,33 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </div>
           </div>
 
+          {/* Center (POS only, md+): M3 Segmented Switcher for Carta / Plano de Salón */}
+          {isCashierRole && (
+            <nav
+              aria-label="Vistas del Punto de Venta"
+              className="hidden md:inline-flex items-center m3-segmented shrink-0"
+            >
+              <button
+                type="button"
+                data-active={stationPosTab === 'carta'}
+                onClick={() => setStationPosTab('carta')}
+                className="m3-segmented-btn min-h-[36px] px-4 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Carta</span>
+              </button>
+              <button
+                type="button"
+                data-active={stationPosTab === 'mesas'}
+                onClick={() => setStationPosTab('mesas')}
+                className="m3-segmented-btn min-h-[36px] px-4 py-1.5 text-xs flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <MapIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Plano de Salón</span>
+              </button>
+            </nav>
+          )}
+
           {/* Right: Cash Register Action (POS) + Operator Popover Dropdown */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0" ref={stationUserMenuRef}>
             {isCashierRole && (
@@ -764,20 +834,22 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new CustomEvent('kh:open-cash-close-modal'))}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-rose-500/15 text-emerald-700 dark:text-emerald-300 hover:text-rose-600 dark:hover:text-rose-400 border border-emerald-500/30 hover:border-rose-500/30 text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full bg-[var(--m3-tertiary-container)] text-[var(--m3-on-tertiary-container)] hover:bg-[var(--m3-error-container)] hover:text-[var(--m3-on-error-container)] text-xs font-bold transition-colors whitespace-nowrap shrink-0 active:scale-95"
                   title="Ver resumen del día y cerrar caja"
                 >
-                  <Unlock className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline">Caja: S/ {stationCashSession.initialFloat.toFixed(2)} ·</span>
+                  <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden lg:inline font-mono tabular-nums">
+                    Caja S/ {stationCashSession.initialFloat.toFixed(2)} ·
+                  </span>
                   <span>Cerrar Caja</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new CustomEvent('kh:open-cash-open-modal'))}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-sm transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-[var(--m3-elev-1)] transition-all whitespace-nowrap shrink-0 active:scale-95"
                 >
-                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Abrir Caja</span>
                 </button>
               )
@@ -786,39 +858,96 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               <button
                 type="button"
                 onClick={() => setIsStationUserMenuOpen((v) => !v)}
-                className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700/80 border border-zinc-200 dark:border-zinc-700 transition-all text-left shadow-xs"
+                aria-expanded={isStationUserMenuOpen}
+                aria-label="Menú del operador"
+                className={
+                  isCashierRole
+                    ? 'flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full m3-surface-high hover:brightness-95 dark:hover:brightness-110 border border-[var(--m3-outline-variant)] transition-all text-left active:scale-95'
+                    : 'flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700/80 border border-zinc-200 dark:border-zinc-700 transition-all text-left shadow-xs'
+                }
               >
                 <img
                   src={currentUser.avatarUrl}
                   alt={currentUser.name}
-                  className="w-8 h-8 rounded-xl object-cover ring-1 ring-zinc-300 dark:ring-zinc-600"
+                  className={
+                    isCashierRole
+                      ? 'w-8 h-8 rounded-full object-cover ring-2 ring-[var(--m3-surface-container-lowest)]'
+                      : 'w-8 h-8 rounded-xl object-cover ring-1 ring-zinc-300 dark:ring-zinc-600'
+                  }
                 />
                 <div className="hidden sm:block text-left">
-                  <span className="text-xs font-bold text-zinc-900 dark:text-white block leading-tight truncate max-w-[120px]">
+                  <span
+                    className={`text-xs font-bold block leading-tight truncate max-w-[125px] ${
+                      isCashierRole ? 'text-[var(--m3-on-surface)]' : 'text-zinc-900 dark:text-white'
+                    }`}
+                  >
                     {currentUser.name}
                   </span>
-                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block leading-tight truncate">
+                  <span
+                    className={`text-[10px] block leading-tight truncate ${
+                      isCashierRole ? 'text-[var(--m3-on-surface-variant)]' : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
                     {currentUser.roleName}
                   </span>
                 </div>
-                <ChevronsUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <ChevronsUpDown
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isCashierRole ? 'text-[var(--m3-on-surface-variant)]' : 'text-zinc-400'
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
 
-              {/* Operator Popover Menu */}
+              {/* Operator Popover Menu (M3 Menu Surface) */}
               {isStationUserMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 saas-card shadow-2xl p-2 z-50 space-y-1 animate-in fade-in zoom-in-95 duration-100">
+                <div
+                  className={
+                    isCashierRole
+                      ? 'absolute right-0 top-full mt-2 w-72 sm:w-80 m3-menu-surface p-2.5 z-50 space-y-1.5 animate-in fade-in zoom-in-95 duration-150'
+                      : 'absolute right-0 top-full mt-2 w-72 saas-card shadow-2xl p-2 z-50 space-y-1 animate-in fade-in zoom-in-95 duration-100'
+                  }
+                >
                   {/* User Profile Card */}
-                  <div className="p-3 saas-subcard">
-                    <div className="flex items-center gap-2.5">
+                  <div
+                    className={
+                      isCashierRole
+                        ? 'p-3 rounded-[20px] m3-surface-container border border-[var(--m3-outline-variant)]'
+                        : 'p-3 saas-subcard'
+                    }
+                  >
+                    <div className="flex items-center gap-3">
                       <img
                         src={currentUser.avatarUrl}
                         alt={currentUser.name}
-                        className="w-10 h-10 rounded-xl object-cover ring-1 ring-zinc-300 dark:ring-zinc-700"
+                        className={
+                          isCashierRole
+                            ? 'w-11 h-11 rounded-full object-cover ring-2 ring-[var(--m3-primary)]/30 shrink-0'
+                            : 'w-10 h-10 rounded-xl object-cover ring-1 ring-zinc-300 dark:ring-zinc-700'
+                        }
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-black text-zinc-900 dark:text-white truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-zinc-400 truncate">DNI: {currentUser.pin}</p>
-                        <span className="inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                        <p
+                          className={`text-sm font-bold truncate ${
+                            isCashierRole ? 'text-[var(--m3-on-surface)]' : 'text-xs font-black text-zinc-900 dark:text-white'
+                          }`}
+                        >
+                          {currentUser.name}
+                        </p>
+                        <p
+                          className={`text-[11px] truncate ${
+                            isCashierRole ? 'text-[var(--m3-on-surface-variant)] font-mono' : 'text-zinc-400'
+                          }`}
+                        >
+                          DNI: {currentUser.pin}
+                        </p>
+                        <span
+                          className={
+                            isCashierRole
+                              ? 'inline-block mt-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                              : 'inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400'
+                          }
+                        >
                           {currentUser.roleName}
                         </span>
                       </div>
@@ -827,25 +956,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
                   {/* POS View Switcher: Carta / Plano de Salón (For Cashiers) */}
                   {isCashierRole && (
-                    <div className="space-y-1 pb-1 border-b border-zinc-200 dark:border-zinc-800">
+                    <div className="space-y-1 py-1 border-b border-[var(--m3-outline-variant)]">
                       <button
                         type="button"
                         onClick={() => {
                           setStationPosTab('carta');
                           setIsStationUserMenuOpen(false);
                         }}
-                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
+                        className={`w-full min-h-[42px] px-3.5 py-2 rounded-full text-left text-xs font-bold flex items-center justify-between transition-colors ${
                           stationPosTab === 'carta'
-                            ? 'bg-brand-500/12 text-brand-700 dark:text-brand-300'
-                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                            ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                            : 'hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)]'
                         }`}
                       >
-                        <span className="flex items-center gap-2">
-                          <UtensilsCrossed className="w-4 h-4 text-brand-500" />
+                        <span className="flex items-center gap-2.5">
+                          <UtensilsCrossed className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>Carta de Productos</span>
                         </span>
                         {stationPosTab === 'carta' && (
-                          <span className="w-2 h-2 rounded-full bg-brand-500" />
+                          <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                         )}
                       </button>
                       <button
@@ -854,18 +983,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                           setStationPosTab('mesas');
                           setIsStationUserMenuOpen(false);
                         }}
-                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between transition-colors ${
+                        className={`w-full min-h-[42px] px-3.5 py-2 rounded-full text-left text-xs font-bold flex items-center justify-between transition-colors ${
                           stationPosTab === 'mesas'
-                            ? 'bg-brand-500/12 text-brand-700 dark:text-brand-300'
-                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                            ? 'bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]'
+                            : 'hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)]'
                         }`}
                       >
-                        <span className="flex items-center gap-2">
-                          <MapIcon className="w-4 h-4 text-brand-500" />
+                        <span className="flex items-center gap-2.5">
+                          <MapIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>Plano de Salón</span>
                         </span>
                         {stationPosTab === 'mesas' && (
-                          <span className="w-2 h-2 rounded-full bg-brand-500" />
+                          <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                         )}
                       </button>
                     </div>
@@ -883,17 +1012,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                           )
                         );
                       }}
-                      className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-full text-left hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)] text-xs font-bold flex items-center justify-between transition-colors"
                     >
-                      <span className="flex items-center gap-2">
+                      <span className="flex items-center gap-2.5">
                         {stationCashSession.isOpen ? (
-                          <Lock className="w-4 h-4 text-rose-500" />
+                          <Lock className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
                         ) : (
-                          <Unlock className="w-4 h-4 text-emerald-500" />
+                          <Unlock className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
                         )}
                         <span>{stationCashSession.isOpen ? 'Cerrar Caja del Día' : 'Aperturar Caja'}</span>
                       </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)]">
                         {stationCashSession.isOpen ? 'Abierta' : 'Cerrada'}
                       </span>
                     </button>
@@ -905,22 +1034,26 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     onClick={() => {
                       updateCustomization({ themePreference: isDarkResolved ? 'light' : 'dark' });
                     }}
-                    className="w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors"
+                    className={
+                      isCashierRole
+                        ? 'w-full min-h-[42px] px-3.5 py-2 rounded-full text-left hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)] text-xs font-bold flex items-center justify-between transition-colors'
+                        : 'w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors'
+                    }
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-2.5">
                       {isDarkResolved ? (
-                        <Sun className="w-4 h-4 text-amber-400" />
+                        <Sun className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
                       ) : (
-                        <Moon className="w-4 h-4 text-indigo-500" />
+                        <Moon className="w-4 h-4 text-indigo-500 shrink-0" aria-hidden="true" />
                       )}
                       <span>Modo {isDarkResolved ? 'Claro' : 'Oscuro'}</span>
                     </span>
-                    <span className="text-[10px] font-bold text-zinc-400">
-                      {isDarkResolved ? 'Día ☀️' : 'Noche 🌙'}
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)]">
+                      {isDarkResolved ? 'Día' : 'Noche'}
                     </span>
                   </button>
 
-                  <div className="border-t border-zinc-200 dark:border-zinc-800 my-1" />
+                  <div className={isCashierRole ? 'border-t border-[var(--m3-outline-variant)] my-1' : 'border-t border-zinc-200 dark:border-zinc-800 my-1'} />
 
                   {/* Cerrar Turno (bloqueado para cajero mientras la caja del día esté abierta) */}
                   {(() => {
@@ -939,22 +1072,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                           setIsStationUserMenuOpen(false);
                           logoutSession();
                         }}
-                        className={`w-full p-2.5 rounded-xl text-left text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                        className={`w-full min-h-[42px] px-3.5 py-2 ${
+                          isCashierRole ? 'rounded-full' : 'rounded-xl'
+                        } text-left text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
                           isLogoutLocked
-                            ? 'text-zinc-400 dark:text-zinc-500 bg-zinc-100/70 dark:bg-zinc-800/40 cursor-not-allowed opacity-65'
-                            : 'hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400'
+                            ? 'text-[var(--m3-on-surface-variant)] bg-[var(--m3-surface-container)] cursor-not-allowed opacity-65'
+                            : 'hover:bg-[var(--m3-error-container)] text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex items-center gap-2.5">
                           {isLogoutLocked ? (
-                            <Lock className="w-4 h-4 shrink-0" />
+                            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
                           ) : (
-                            <LogOut className="w-4 h-4 shrink-0" />
+                            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                           )}
                           <span>Cerrar Turno / Salir</span>
                         </span>
                         {isLogoutLocked && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-200/80 dark:bg-zinc-700/70 text-zinc-600 dark:text-zinc-300 whitespace-nowrap shrink-0">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] whitespace-nowrap shrink-0">
                             Cierra caja
                           </span>
                         )}
@@ -972,10 +1107,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
           className={
             isDeliveryRole
               ? 'flex-1 min-h-0 overflow-hidden p-0 erp-canvas-surface'
+              : isCashierRole
+              ? 'flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 lg:p-5 m3-surface pos-m3-scroll-host custom-scrollbar'
               : 'flex-1 overflow-y-auto p-3 sm:p-5 erp-canvas-surface custom-scrollbar'
           }
         >
-          <div className={isDeliveryRole ? 'w-full h-full' : 'max-w-[1600px] mx-auto w-full'}>
+          <div className={isDeliveryRole ? 'w-full h-full' : isCashierRole ? 'max-w-[1920px] mx-auto w-full' : 'max-w-[1600px] mx-auto w-full'}>
             <Suspense fallback={<ModuleWorkspaceSkeleton />}>
               {isCashierRole ? (
                 <POSView
@@ -1425,7 +1562,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
         {/* Navigation Modules */}
         <div className="flex-1 px-2.5 py-2 space-y-5 sidebar-scroll">
-          {(['dashboard', 'orders', 'inventory', 'clients', 'products', 'hr', 'finance', 'billing', 'media', 'pages', 'marketing', 'inbox', 'whatsapp', 'settings'] as MainModuleId[]).some(canAccessModule) && (
+          {(['dashboard', 'orders', 'inventory', 'clients', 'products', 'hr', 'finance', 'billing', 'media', 'pages', 'marketing', 'messages', 'agent', 'whatsapp', 'settings'] as MainModuleId[]).some(canAccessModule) && (
           <div className="space-y-0.5">
             {!isSidebarCompact && (
               <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
@@ -1467,27 +1604,27 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </button>
             )}
 
-            {/* Bandeja Omnicanal de Mensajes (justo debajo de Dashboard con burbuja en tiempo real) */}
-            {canAccessModule('inbox') && (
+            {/* Nuevo Módulo Mensajes (con burbuja en tiempo real) */}
+            {canAccessModule('messages') && (
             <button
               type="button"
               onClick={() => {
-                setActiveMainModule('inbox');
+                setActiveMainModule('messages');
                 setMobileMenuOpen(false);
               }}
               className={`group relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
                 isSidebarCompact ? 'justify-center' : ''
               } ${
-                activeMainModule === 'inbox'
+                activeMainModule === 'messages'
                   ? 'erp-nav-item-active rounded-lg'
                   : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
               }`}
-              title="Bandeja Omnicanal (WhatsApp, Messenger, Instagram)"
+              title="Mensajes (WhatsApp, Messenger, Instagram)"
             >
               <span className="relative shrink-0">
-                <Inbox
+                <MessageSquare
                   className="h-4 w-4 transition-colors"
-                  style={activeMainModule === 'inbox' ? { color: customization.primaryColor } : undefined}
+                  style={activeMainModule === 'messages' ? { color: customization.primaryColor } : undefined}
                 />
                 {isSidebarCompact && liveInboxUnreadCount > 0 && (
                   <span
@@ -1499,12 +1636,43 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               </span>
               {!isSidebarCompact && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">Bandeja</span>
+                  <span className="truncate">Mensajes</span>
                   {liveInboxUnreadCount > 0 && (
                     <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-brand-500 text-brand-foreground text-[10px] font-bold flex items-center justify-center tabular-nums leading-none shadow-xs">
                       {liveInboxUnreadCount > 99 ? '99+' : liveInboxUnreadCount}
                     </span>
                   )}
+                </div>
+              )}
+            </button>
+            )}
+
+            {/* Nuevo Módulo Agente (Constructor de Flujos) */}
+            {canAccessModule('agent') && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainModule('agent');
+                setMobileMenuOpen(false);
+              }}
+              className={`group relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                isSidebarCompact ? 'justify-center' : ''
+              } ${
+                activeMainModule === 'agent'
+                  ? 'erp-nav-item-active rounded-lg'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
+              }`}
+              title="Agente — Constructor de Flujos IA"
+            >
+              <span className="relative shrink-0">
+                <Bot
+                  className="h-4 w-4 transition-colors"
+                  style={activeMainModule === 'agent' ? { color: customization.primaryColor } : undefined}
+                />
+              </span>
+              {!isSidebarCompact && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Agente</span>
                 </div>
               )}
             </button>
@@ -2260,7 +2428,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       {/* 2. HEADERLESS PC INSET WORKSPACE CANVAS */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden lg:pr-2">
         {/* MOBILE-ONLY APP TOP BAR (HIDDEN ON PC / DESKTOP & IN ACTIVE INBOX CHAT) */}
-        {!(activeMainModule === 'inbox' && inboxMobilePane === 'chat') && (
+        {!((activeMainModule === 'inbox' || activeMainModule === 'messages') && inboxMobilePane === 'chat') && (
         <header className="lg:hidden sticky top-0 z-30 erp-mobile-safe-top erp-canvas-surface/95 backdrop-blur-md border-b border-zinc-200/90 dark:border-zinc-800 shrink-0">
           <div className="flex items-center justify-between h-14 px-3.5 gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -2311,7 +2479,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         {/* ELEVATED SAAS MAIN SURFACE (1600PX WORKSPACE) */}
         <main
           className={`flex-1 min-h-0 w-full min-w-0 erp-canvas-surface lg:rounded-2xl lg:border lg:border-erp-border lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] dark:lg:shadow-none flex flex-col ${
-            activeMainModule === 'inbox' || activeMainModule === 'delivery'
+            activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery'
               ? 'overflow-hidden'
               : 'overflow-hidden'
           }`}
@@ -2363,14 +2531,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
           <div
             className={`flex-1 min-h-0 w-full ${
-              activeMainModule === 'inbox' || activeMainModule === 'delivery'
+              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery'
                 ? 'overflow-hidden p-0 lg:p-3'
                 : 'saas-scroll'
             }`}
           >
           <div
             className={
-              activeMainModule === 'inbox' || activeMainModule === 'delivery'
+              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery'
                 ? 'w-full h-full'
                 : `max-w-[1600px] mx-auto w-full px-3 pt-4 sm:px-5 sm:pt-5 lg:px-5 lg:py-5 xl:px-8 xl:py-6 ${
                     activeMainModule !== 'pos'
@@ -2418,18 +2586,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <ClientsCRMView />
               ) : activeMainModule === 'benefits' ? (
                 <BenefitsModuleView />
-              ) : activeMainModule === 'marketing' || activeMainModule === 'whatsapp' ? (
+              ) : activeMainModule === 'marketing' ? (
                 <MarketingModuleView
-                  initialTab={activeMainModule === 'whatsapp' ? 'whatsapp' : marketingInitialTab}
-                  onOpenInbox={() => setActiveMainModule('inbox')}
+                  initialTab={marketingInitialTab}
+                  onOpenInbox={() => setActiveMainModule('messages')}
                 />
-              ) : activeMainModule === 'inbox' ? (
-                <OmnichannelInboxView
-                  onOpenWhatsAppBot={() => {
-                    setMarketingInitialTab('whatsapp');
-                    setActiveMainModule('marketing');
-                  }}
+              ) : activeMainModule === 'inbox' || activeMainModule === 'messages' ? (
+                <MessagesModuleView
                   onMobilePaneChange={setInboxMobilePane}
+                />
+              ) : activeMainModule === 'agent' || activeMainModule === 'whatsapp' ? (
+                <AgentFlowsModuleView
+                  onOpenMessages={() => setActiveMainModule('messages')}
                 />
               ) : activeMainModule === 'products' ? (
                 <ProductCatalogView />
@@ -2465,7 +2633,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         const canOrders = canAccessModule('orders');
         const canKitchen = canAccessModule('kitchen');
         const canDelivery = canAccessModule('delivery');
-        const canInbox = canAccessModule('inbox');
+        const canMessages = canAccessModule('messages');
 
         const navItems: {
           id: MainModuleId | 'more';
@@ -2488,13 +2656,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             ? [{ id: 'kitchen' as MainModuleId, label: 'Cocina', icon: Flame }]
             : canDelivery
             ? [{ id: 'delivery' as MainModuleId, label: 'Ruta', icon: Bike }]
-            : canInbox
-            ? [{ id: 'inbox' as MainModuleId, label: 'Bandeja', icon: Inbox }]
+            : canMessages
+            ? [{ id: 'messages' as MainModuleId, label: 'Mensajes', icon: MessageSquare }]
             : []),
           { id: 'more', label: 'Más', icon: Menu },
         ];
 
-        if (activeMainModule === 'inbox') {
+        if (activeMainModule === 'inbox' || activeMainModule === 'messages') {
           return null;
         }
 
@@ -2832,18 +3000,22 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         </div>
       )}
 
-      {/* Media Gallery Selector for User Profile */}
-      <MediaGalleryModal
-        isOpen={isProfileMediaPickerOpen}
-        title="Foto de Perfil"
-        subtitle="Selecciona una imagen para tu avatar de usuario"
-        onClose={() => setIsProfileMediaPickerOpen(false)}
-        onSelect={(url) => {
-          updateUser({ ...currentUser, avatarUrl: url });
-          setIsProfileMediaPickerOpen(false);
-          dispatchToast('Foto Actualizada', 'Tu avatar ha sido actualizado.', 'success');
-        }}
-      />
+      {/* Media Gallery Selector for User Profile (carga perezosa solo al abrir) */}
+      {isProfileMediaPickerOpen && (
+        <Suspense fallback={null}>
+          <MediaGalleryModal
+            isOpen={isProfileMediaPickerOpen}
+            title="Foto de Perfil"
+            subtitle="Selecciona una imagen para tu avatar de usuario"
+            onClose={() => setIsProfileMediaPickerOpen(false)}
+            onSelect={(url) => {
+              updateUser({ ...currentUser, avatarUrl: url });
+              setIsProfileMediaPickerOpen(false);
+              dispatchToast('Foto Actualizada', 'Tu avatar ha sido actualizado.', 'success');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

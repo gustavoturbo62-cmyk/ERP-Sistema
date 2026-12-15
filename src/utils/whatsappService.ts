@@ -2086,6 +2086,84 @@ export async function sendOctuviaMessageReaction(params: {
   }
 }
 
+export async function sendOctuviaMessagePin(params: {
+  config: WhatsAppModuleConfig;
+  branchId: string;
+  messageId: string;
+  pinned: boolean;
+}): Promise<{ ok: boolean; simulated?: boolean; error?: string }> {
+  const creds = resolveActiveCredentials(params.config, params.branchId);
+  const effectiveKey = String(
+    (creds.provider === 'octuvia' ? creds.octuviaApiKey : '') ||
+      params.config.metaSocialChannels?.octuviaApiKeyOverride ||
+      params.config.centralizedCredentials?.octuviaApiKey ||
+      ''
+  ).trim();
+  if (!effectiveKey) {
+    return { ok: false, simulated: true };
+  }
+  const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/octuvia/pin');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        branchId: params.branchId,
+        messageId: params.messageId,
+        pinned: Boolean(params.pinned),
+        credentialsOverride: creds,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), simulated: Boolean(data?.simulated), error: data?.error };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de red al fijar mensaje en Octuvia',
+    };
+  }
+}
+
+export async function resolveOctuviaStoredMedia(params: {
+  config: WhatsAppModuleConfig;
+  branchId: string;
+  convId: string;
+  msgId: string;
+  mediaType?: 'image' | 'video' | 'audio' | 'document';
+  mediaFilename?: string;
+}): Promise<{ ok: boolean; mediaUrl?: string; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(
+    params.config.realtimeServerUrl,
+    '/api/whatsapp/resolve-media'
+  );
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify({
+        branchId: params.branchId,
+        convId: params.convId,
+        msgId: params.msgId,
+        mediaType: params.mediaType,
+        mediaFilename: params.mediaFilename,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return {
+      ok: Boolean(resp.ok && data?.ok && data?.mediaUrl),
+      mediaUrl: typeof data?.mediaUrl === 'string' ? data.mediaUrl : undefined,
+      error: data?.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error al resolver archivo en Octuvia Storage',
+    };
+  }
+}
+
 export async function sendOctuviaTypingIndicator(params: {
   config: WhatsAppModuleConfig;
   branchId: string;

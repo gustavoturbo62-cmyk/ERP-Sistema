@@ -398,26 +398,27 @@ export const POSOrderConfirmModal: React.FC<POSOrderConfirmModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="pos-m3-scope fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${isDelivery ? 'max-w-4xl' : 'max-w-xl'} max-h-[92vh] rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden`}
+        className={`m3-dialog-surface w-full ${isDelivery ? 'max-w-4xl' : 'max-w-xl'} max-h-[92dvh] rounded-b-none sm:rounded-[28px] flex flex-col overflow-hidden`}
       >
+        <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto mt-2.5 sm:hidden shrink-0" />
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 bg-zinc-50/80 dark:bg-zinc-900 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-5 sm:px-6 py-4 border-b border-[var(--m3-outline-variant)] flex items-center justify-between gap-3 m3-surface-low shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <span
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-[var(--m3-elev-1)]"
               style={{ backgroundColor: primaryColor }}
             >
               {isDelivery ? <Truck className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-extrabold text-zinc-900 dark:text-white truncate">
+              <h2 className="text-sm sm:text-base font-bold text-[var(--m3-on-surface)] truncate">
                 {isDelivery ? 'Destino Delivery y Comandar' : 'Pagar y Comandar — Para Llevar'}
               </h2>
-              <p className="text-[11px] text-zinc-500 truncate">
+              <p className="text-[11px] text-[var(--m3-on-surface-variant)] truncate">
                 {activeTenant.name} · {itemsCount} {itemsCount === 1 ? 'ítem' : 'ítems'}
               </p>
             </div>
@@ -760,35 +761,35 @@ export const POSOrderConfirmModal: React.FC<POSOrderConfirmModalProps> = ({
             </div>
           </div>
 
-          {/* Footer con Totales y Botones en 1 sola línea */}
-          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          {/* Footer con Totales y Botones M3 en 1 sola línea */}
+          <div className="pt-4 border-t border-[var(--m3-outline-variant)] flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs space-y-0.5">
-              <div className="text-zinc-500">
+              <div className="text-[var(--m3-on-surface-variant)]">
                 Subtotal: S/ {subtotal.toFixed(2)}
                 {isDelivery && ` · Delivery: S/ ${deliveryFee.toFixed(2)}`}
                 {discount > 0 && ` · Desc: -S/ ${discount.toFixed(2)}`}
               </div>
-              <div className="text-base font-extrabold font-mono text-zinc-900 dark:text-white">
+              <div className="text-base font-extrabold font-mono tabular-nums text-[var(--m3-on-surface)]">
                 Total: S/ {total.toFixed(2)}
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 cursor-pointer"
+                className="m3-btn-outlined min-h-[44px] px-5 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={!canSubmit}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold text-white disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2 rounded-full text-xs font-extrabold text-white disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer shadow-[var(--m3-elev-1)] active:scale-[0.98] transition-all"
                 style={{ backgroundColor: primaryColor }}
               >
                 <Flame className="w-4 h-4 shrink-0" />
-                {isDelivery ? 'Comandar Delivery' : 'Pagar y Comandar'}
+                <span>{isDelivery ? 'Comandar Delivery' : 'Pagar y Comandar'}</span>
               </button>
             </div>
           </div>

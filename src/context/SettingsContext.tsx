@@ -83,6 +83,7 @@ export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
   storeToastPosition: 'top-center',
   toastAudioTheme: 'chime',
   modalStyle: 'halo',
+  chatStyle: 'whatsapp',
   enforceNoNativeDialogs: true,
   enableOrderBot: true,
   loginConfig: {

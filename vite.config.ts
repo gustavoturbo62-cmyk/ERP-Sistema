@@ -1497,6 +1497,18 @@ export default defineConfig({
           if (id.includes('node_modules/leaflet')) {
             return 'vendor-leaflet';
           }
+          if (id.includes('node_modules/rrweb')) {
+            return 'vendor-rrweb';
+          }
+          if (id.includes('node_modules/@xyflow')) {
+            return 'vendor-flow';
+          }
+          if (id.includes('node_modules/emoji-picker-react')) {
+            return 'vendor-emoji';
+          }
+          if (id.includes('node_modules/jsbarcode') || id.includes('node_modules/qrcode')) {
+            return 'vendor-codes';
+          }
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
             return 'vendor-react';
           }

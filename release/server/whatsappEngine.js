@@ -8685,6 +8685,64 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
+  // 6B-6c. Fijar o desfijar un mensaje en Octuvia API
+  if (pathname === '/api/whatsapp/octuvia/pin' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { branchId = '', messageId = '', pinned = true, credentialsOverride = null } = JSON.parse(
+        rawBuf.toString('utf8') || '{}'
+      );
+      const resolved = resolveCredentials(branchId, null);
+      const creds = credentialsOverride || (resolved ? resolved.creds : null);
+      const effectiveOctuviaKey = String(
+        (isOctuvia(creds) ? creds.octuviaApiKey : '') || resolveOctuviaApiKeyForSocial() || ''
+      ).trim();
+      const cleanMsgId = String(messageId || '').trim();
+      if (!effectiveOctuviaKey) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, simulated: true, error: 'Falta API Key de Octuvia' }));
+        return true;
+      }
+      if (!cleanMsgId || !cleanMsgId.startsWith('msg_')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, simulated: true, error: 'El mensaje aún no tiene ID de Octuvia (msg_…)' }));
+        return true;
+      }
+
+      const shouldPin = Boolean(pinned);
+      const resp = await fetchOctuvia(
+        `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(cleanMsgId)}/pin`,
+        {
+          method: shouldPin ? 'POST' : 'DELETE',
+          headers: {
+            ...(shouldPin ? { 'Content-Type': 'application/json' } : {}),
+            Authorization: `Bearer ${effectiveOctuviaKey}`,
+          },
+          ...(shouldPin ? { body: JSON.stringify({ pinned: true }) } : {}),
+        },
+        10000
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error: data?.error?.message || data?.message || `Octuvia HTTP ${resp.status}`,
+          })
+        );
+        return true;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, pinned: shouldPin }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
   // 6B-7. Eliminar mensaje para todos (intenta revocar en Octuvia/WhatsApp y persiste borrado en bandeja + SSE)
   if (pathname === '/api/whatsapp/delete-message' && req.method === 'POST') {
     try {

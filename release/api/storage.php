@@ -22,12 +22,24 @@ if (
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/storage-lib.php';
-
-$pdo = getDbConnection();
-kvInit($pdo);
+require_once __DIR__ . '/public-cache-lib.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 $key = isset($_GET['key']) ? urldecode((string)$_GET['key']) : null;
+$rawScopeEarly = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
+
+// Fast-path de caché estática en disco para Tienda/Carta pública: 0 consultas MySQL bajo picos de tráfico.
+if ($method === 'GET' && ($key === null || $key === '')) {
+    $hasAuthHint = !empty($_SERVER['HTTP_X_ERP_TOKEN']) || !empty($_COOKIE[KH_SESSION_COOKIE]);
+    if ($rawScopeEarly === 'carta' || ($rawScopeEarly === 'catalog' && !$hasAuthHint)) {
+        if (tryServePublicCacheSnapshot($rawScopeEarly)) {
+            exit();
+        }
+    }
+}
+
+$pdo = getDbConnection();
+kvInit($pdo);
 
 $token = requestToken();
 $admin = $token !== '' ? verifyToken($token) : null;
@@ -213,6 +225,9 @@ if ($method === 'GET') {
     $isLoginScope = ($scope === 'login' && $admin === null);
     $isKdsScope = ($scope === 'kds' && $admin !== null);
     $isPosScope = ($scope === 'pos' && $admin !== null);
+    $isDeliveryScope = ($scope === 'delivery' && $admin !== null);
+    $isInboxScope = ($scope === 'inbox' && $admin !== null);
+    $isInventoryScope = ($scope === 'inventory' && $admin !== null);
     $isLightweightPublic = $isCartaScope || $isCatalogScope || $isLoginScope;
 
     if (!$isLightweightPublic) {
@@ -262,6 +277,54 @@ if ($method === 'GET') {
                 'gastro_loyalty_v1',
                 'kh_label_config_v1',
             ];
+        } elseif ($isDeliveryScope) {
+            // Alcance liviano exclusivo para Motorizados / Despacho Delivery (8 claves en lugar de 48).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'gastro_erp_rbac_v3',
+                'gastro_erp_hr_v1',
+                'kh_orders_list',
+                'kh_catalog_products',
+                'kh_driver_fleet_v1',
+                'gastro_delivery_fuel_v1',
+                'gastro_mapbox_settings_v1',
+            ];
+        } elseif ($isInboxScope) {
+            // Alcance liviano exclusivo para Bandeja Omnicanal / WhatsApp (12 claves en lugar de 48).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'gastro_erp_rbac_v3',
+                'gastro_erp_hr_v1',
+                'kh_orders_list',
+                'kh_catalog_products',
+                'kh_whatsapp_config_v1',
+                'kh_whatsapp_conversations_v1',
+                'kh_whatsapp_logs_v1',
+                'kh_inbox_tags_v1',
+                'kh_inbox_quick_replies_v1',
+                'kh_inbox_notes_v1',
+                'kh_inbox_ops_config_v1',
+            ];
+        } elseif ($isInventoryScope) {
+            // Alcance liviano exclusivo para Almacén / Inventario (15 claves en lugar de 48).
+            $readable = [
+                'gastro_erp_settings_v3',
+                'gastro_erp_rbac_v3',
+                'gastro_erp_hr_v1',
+                'kh_catalog_products',
+                'kh_product_categories_v1',
+                'kh_inv_audits_v1',
+                'kh_inv_items_v1',
+                'kh_inv_lots_v1',
+                'kh_inv_movements_v1',
+                'kh_inv_purchases_v1',
+                'kh_inv_recipes_v1',
+                'kh_inv_settings_v1',
+                'kh_inv_stock_v1',
+                'kh_inv_suppliers_v1',
+                'kh_inv_transfers_v1',
+                'kh_label_config_v1',
+            ];
         } elseif ($isCartaScope) {
             // Alcance ultra-liviano exclusivo para /carta y /wa-menu:
             // excluye kh_orders_list y kh_store_builder_v2 (reduce 60-80% el payload inicial).
@@ -301,8 +364,18 @@ if ($method === 'GET') {
         $effectiveAuth = $isCartaScope ? false : ($admin !== null);
         $hash = kvFingerprint($pdo, $readable, $effectiveAuth);
         header('X-Content-Hash: ' . $hash);
+        header('ETag: "' . $hash . '"');
         if (isset($_GET['h']) && hash_equals($hash, (string)$_GET['h'])) {
             echo json_encode(['unchanged' => true]);
+            exit();
+        }
+        $ifNoneMatch = isset($_SERVER['HTTP_IF_NONE_MATCH']) ? trim((string)$_SERVER['HTTP_IF_NONE_MATCH']) : '';
+        $normEtag = trim($ifNoneMatch, "\"' \t\r\n");
+        if (strncmp($normEtag, 'W/', 2) === 0) {
+            $normEtag = trim(substr($normEtag, 2), "\"' ");
+        }
+        if ($normEtag !== '' && hash_equals($hash, $normEtag)) {
+            http_response_code(304);
             exit();
         }
 
@@ -343,6 +416,11 @@ if ($method === 'GET') {
         if ($body === false) {
             $body = '{}';
         }
+        if ($isCartaScope) {
+            writePublicCacheSnapshot('carta', $hash, $body);
+        } elseif ($isCatalogScope) {
+            writePublicCacheSnapshot('catalog', $hash, $body);
+        }
         echo $body;
         exit();
     }
@@ -354,6 +432,128 @@ if ($method === 'GET') {
     if ($v === null) sendResponse(['data' => null, 'rev' => 0]);
     $meta = kvGetMeta($pdo, $key);
     sendResponse(['data' => valueFor($key, $v, $admin !== null), 'rev' => (int)($meta['rev'] ?? 1)]);
+}
+
+if ($method === 'POST' && isset($_GET['action']) && $_GET['action'] === 'archive_orders') {
+    if ($admin === null) {
+        sendResponse(['error' => 'No autorizado'], 401);
+    }
+    $rawArchive = file_get_contents('php://input');
+    $archiveInput = is_string($rawArchive) && $rawArchive !== '' ? json_decode($rawArchive, true) : [];
+    $retentionDays = isset($archiveInput['retentionDays']) ? max(7, min(365, (int)$archiveInput['retentionDays'])) : 45;
+    $maxClosedKeep = isset($archiveInput['maxClosedKeep']) ? max(100, min(2000, (int)$archiveInput['maxClosedKeep'])) : 500;
+
+    $ordersRaw = kvGet($pdo, 'kh_orders_list');
+    $ordersArr = $ordersRaw ? json_decode($ordersRaw, true) : null;
+    if (!is_array($ordersArr) || count($ordersArr) === 0) {
+        sendResponse(['success' => true, 'archivedCount' => 0, 'remainingCount' => 0]);
+    }
+
+    $cutoffTs = time() - ($retentionDays * 86400);
+    $closedStatuses = ['despachado', 'entregado', 'delivered', 'cancelado', 'cancelled', 'anulado', 'completado'];
+    $toArchive = [];
+    $toKeep = [];
+    $closedKept = 0;
+
+    foreach ($ordersArr as $ord) {
+        if (!is_array($ord)) continue;
+        $statusLower = strtolower(trim((string)($ord['status'] ?? '')));
+        $isClosed = in_array($statusLower, $closedStatuses, true);
+        $createdStr = (string)($ord['createdAt'] ?? $ord['created_at'] ?? '');
+        $createdTs = $createdStr !== '' ? @strtotime($createdStr) : false;
+
+        if ($isClosed && (($createdTs !== false && $createdTs < $cutoffTs) || $closedKept >= $maxClosedKeep)) {
+            $toArchive[] = $ord;
+        } else {
+            if ($isClosed) $closedKept++;
+            $toKeep[] = $ord;
+        }
+    }
+
+    $archivedCount = 0;
+    if (!empty($toArchive)) {
+        try {
+            $insOrder = $pdo->prepare(
+                "INSERT INTO orders (id, tenant_id, order_number, channel, status, table_id, customer_id, customer_name, customer_phone, delivery_address, payment_method, payment_status, subtotal, discount, delivery_fee, total, notes, assigned_driver_id, assigned_driver_name, created_at)
+                 VALUES (:id, :tenant_id, :order_number, :channel, :status, :table_id, :customer_id, :customer_name, :customer_phone, :delivery_address, :payment_method, :payment_status, :subtotal, :discount, :delivery_fee, :total, :notes, :driver_id, :driver_name, :created_at)
+                 ON DUPLICATE KEY UPDATE status = VALUES(status), payment_status = VALUES(payment_status), total = VALUES(total)"
+            );
+            $insItem = $pdo->prepare(
+                "INSERT INTO order_items (order_id, product_id, product_name, size_label, quantity, unit_price, total_price, notes, options_json)
+                 VALUES (:order_id, :product_id, :product_name, :size_label, :quantity, :unit_price, :total_price, :notes, :options_json)"
+            );
+            $chkItems = $pdo->prepare("SELECT COUNT(*) FROM order_items WHERE order_id = :oid");
+
+            foreach ($toArchive as $o) {
+                $oid = (string)($o['id'] ?? '');
+                if ($oid === '') continue;
+                $cTs = !empty($o['createdAt']) ? @strtotime((string)$o['createdAt']) : false;
+                $createdSql = $cTs !== false ? date('Y-m-d H:i:s', $cTs) : date('Y-m-d H:i:s');
+                $insOrder->execute([
+                    ':id' => substr($oid, 0, 64),
+                    ':tenant_id' => substr((string)($o['tenantId'] ?? 'tenant-1'), 0, 64),
+                    ':order_number' => substr((string)($o['orderNumber'] ?? $oid), 0, 32),
+                    ':channel' => substr((string)($o['channel'] ?? 'salon'), 0, 32),
+                    ':status' => substr((string)($o['status'] ?? 'despachado'), 0, 32),
+                    ':table_id' => isset($o['tableId']) ? substr((string)$o['tableId'], 0, 64) : null,
+                    ':customer_id' => isset($o['customerId']) ? substr((string)$o['customerId'], 0, 64) : null,
+                    ':customer_name' => substr((string)($o['customerName'] ?? 'Cliente'), 0, 180),
+                    ':customer_phone' => substr((string)($o['customerPhone'] ?? ''), 0, 64),
+                    ':delivery_address' => isset($o['deliveryAddress']) ? (string)$o['deliveryAddress'] : null,
+                    ':payment_method' => substr((string)($o['paymentMethod'] ?? 'efectivo'), 0, 32),
+                    ':payment_status' => substr((string)($o['paymentStatus'] ?? 'pagado'), 0, 32),
+                    ':subtotal' => (float)($o['subtotal'] ?? $o['total'] ?? 0),
+                    ':discount' => (float)($o['discount'] ?? 0),
+                    ':delivery_fee' => (float)($o['deliveryFee'] ?? 0),
+                    ':total' => (float)($o['total'] ?? 0),
+                    ':notes' => isset($o['notes']) ? (string)$o['notes'] : null,
+                    ':driver_id' => isset($o['assignedDriverId']) ? substr((string)$o['assignedDriverId'], 0, 64) : null,
+                    ':driver_name' => isset($o['assignedDriverName']) ? substr((string)$o['assignedDriverName'], 0, 120) : null,
+                    ':created_at' => $createdSql,
+                ]);
+                $chkItems->execute([':oid' => substr($oid, 0, 64)]);
+                if ((int)$chkItems->fetchColumn() === 0 && !empty($o['items']) && is_array($o['items'])) {
+                    foreach ($o['items'] as $it) {
+                        if (!is_array($it)) continue;
+                        $qty = max(1, (int)($it['quantity'] ?? 1));
+                        $unit = (float)($it['unitPrice'] ?? 0);
+                        $insItem->execute([
+                            ':order_id' => substr($oid, 0, 64),
+                            ':product_id' => substr((string)($it['productId'] ?? 'unknown'), 0, 64),
+                            ':product_name' => substr((string)($it['productName'] ?? 'Producto'), 0, 180),
+                            ':size_label' => isset($it['sizeName']) ? substr((string)$it['sizeName'], 0, 50) : null,
+                            ':quantity' => $qty,
+                            ':unit_price' => $unit,
+                            ':total_price' => (float)($it['totalPrice'] ?? ($unit * $qty)),
+                            ':notes' => isset($it['notes']) ? (string)$it['notes'] : null,
+                            ':options_json' => !empty($it['selectedExtras']) ? json_encode($it['selectedExtras'], JSON_UNESCAPED_UNICODE) : null,
+                        ]);
+                    }
+                }
+                $archivedCount++;
+            }
+        } catch (Throwable $e) {
+            sendResponse(['error' => 'Error al archivar pedidos en tablas relacionales: ' . $e->getMessage()], 500);
+        }
+
+        $trimmedJson = json_encode($toKeep, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($trimmedJson !== false) {
+            $newRev = kvSet($pdo, 'kh_orders_list', $trimmedJson);
+            broadcastRealtimeEvent('kh_orders_list', 'generic');
+            sendResponse([
+                'success' => true,
+                'archivedCount' => $archivedCount,
+                'remainingCount' => count($toKeep),
+                'rev' => $newRev,
+            ]);
+        }
+    }
+
+    sendResponse([
+        'success' => true,
+        'archivedCount' => 0,
+        'remainingCount' => count($toKeep),
+    ]);
 }
 
 if ($method === 'POST' || $method === 'DELETE') {
@@ -377,6 +577,7 @@ if ($method === 'POST' || $method === 'DELETE') {
     if ($method === 'DELETE') {
         if ($admin === null) sendResponse(['error' => 'No autorizado'], 403);
         kvDelete($pdo, $key);
+        invalidatePublicCacheForKey($key);
         broadcastRealtimeEvent($key, 'remove');
         sendResponse(['success' => true]);
     }
@@ -812,6 +1013,7 @@ if ($method === 'POST' || $method === 'DELETE') {
 
     $data = ($key === 'kh_orders_list') ? sanitizeOrdersJson($data) : externalizeJson($data);
     $newRev = kvSet($pdo, $key, $data);
+    invalidatePublicCacheForKey($key);
 
     broadcastRealtimeEvent($key, $key === 'kh_orders_list' ? 'new_order' : 'generic');
 

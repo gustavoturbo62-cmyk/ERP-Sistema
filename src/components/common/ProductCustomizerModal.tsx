@@ -2127,19 +2127,44 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     );
   }
 
+  const isPosMode = mode === 'pos';
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={handleBackdropClick}
-      className="modal-pos-customizer p-0 bg-transparent border-0"
+      className={`modal-pos-customizer p-0 bg-transparent border-0 ${
+        isPosMode ? 'pos-m3-dialog pos-m3-bottom-sheet' : ''
+      }`}
     >
       {isOpen && product && (
-        <div className="touch-surface w-full max-h-[92dvh] md:max-h-[86dvh] bg-erp-card border border-erp-border rounded-3xl shadow-2xl flex flex-col overflow-hidden text-erp-text">
+        <div
+          className={`touch-surface w-full max-h-[92dvh] md:max-h-[86dvh] flex flex-col overflow-hidden ${
+            isPosMode
+              ? 'pos-m3-scope m3-dialog-surface'
+              : 'bg-erp-card border border-erp-border rounded-3xl shadow-2xl text-erp-text'
+          }`}
+        >
+          {isPosMode && (
+            <div className="w-10 h-1 rounded-full bg-[var(--m3-outline-variant)] mx-auto mt-2.5 md:hidden shrink-0" />
+          )}
           {/* COMPACT MOBILE HEADER (< md) */}
-          <div className="md:hidden flex items-center gap-3 px-4 py-3 border-b border-erp-border bg-erp-card shrink-0">
-            <div className="w-16 h-16 rounded-2xl bg-erp-subcard border border-erp-border overflow-hidden shrink-0 flex items-center justify-center">
+          <div
+            className={`md:hidden flex items-center gap-3 px-4 py-3 border-b shrink-0 ${
+              isPosMode
+                ? 'border-[var(--m3-outline-variant)] m3-surface-lowest'
+                : 'border-erp-border bg-erp-card'
+            }`}
+          >
+            <div
+              className={`w-16 h-16 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
+                isPosMode
+                  ? 'm3-surface-low border border-[var(--m3-outline-variant)]'
+                  : 'bg-erp-subcard border border-erp-border'
+              }`}
+            >
               <SmartImage
                 src={productImageSrc}
                 alt={product.name}
@@ -2156,15 +2181,20 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {product.badge && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-brand-500 text-brand-foreground">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-brand-500 text-brand-foreground">
                     {product.badge}
                   </span>
                 )}
-                <span className="text-xs font-extrabold text-brand-600 dark:text-brand-400 tabular-nums">
+                <span className="text-xs font-extrabold text-brand-600 dark:text-brand-400 font-mono tabular-nums">
                   S/ {unitPrice.toFixed(2)} c/u
                 </span>
               </div>
-              <h2 id={titleId} className="text-base font-extrabold text-erp-text leading-tight line-clamp-2 mt-0.5">
+              <h2
+                id={titleId}
+                className={`text-base font-extrabold leading-tight line-clamp-2 mt-0.5 ${
+                  isPosMode ? 'text-[var(--m3-on-surface)]' : 'text-erp-text'
+                }`}
+              >
                 {product.name}
               </h2>
             </div>
@@ -2172,7 +2202,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Cerrar personalizador de producto"
-              className="h-11 w-11 rounded-2xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text flex items-center justify-center shrink-0 active:scale-95 transition-all"
+              className={`h-11 w-11 flex items-center justify-center shrink-0 active:scale-95 transition-all ${
+                isPosMode
+                  ? 'rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
+                  : 'rounded-2xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text'
+              }`}
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -2181,7 +2215,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           {/* MAIN SPLIT BODY (Left Product Summary on Desktop + Right Scrollable Options) */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
             {/* DESKTOP LEFT PANEL: Product Image + Modern Live Thermal Ticket */}
-            <aside className="hidden md:flex md:w-[275px] lg:w-[305px] xl:w-[335px] shrink-0 flex-col border-r border-erp-border bg-erp-subcard/55 p-4 gap-3.5 overflow-y-auto sidebar-scroll">
+            <aside
+              className={`hidden md:flex md:w-[275px] lg:w-[305px] xl:w-[335px] shrink-0 flex-col border-r p-4 gap-3.5 overflow-y-auto sidebar-scroll ${
+                isPosMode
+                  ? 'border-[var(--m3-outline-variant)] m3-surface-low'
+                  : 'border-erp-border bg-erp-subcard/55'
+              }`}
+            >
               <div className="relative aspect-[4/3] lg:aspect-square w-full max-h-[220px] lg:max-h-[250px] rounded-2xl bg-erp-card border border-erp-border overflow-hidden flex items-center justify-center shrink-0 p-2">
                 <SmartImage
                   src={productImageSrc}
@@ -2335,14 +2375,22 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             </aside>
 
             {/* RIGHT PANEL: Clean Top Bar (Desktop Close) + Scrollable Options */}
-            <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-erp-card">
-              <div className="hidden md:flex items-center justify-between px-5 py-3 border-b border-erp-border shrink-0">
+            <div className={`flex-1 min-w-0 flex flex-col overflow-hidden ${isPosMode ? 'm3-surface-lowest' : 'bg-erp-card'}`}>
+              <div
+                className={`hidden md:flex items-center justify-between px-5 py-3.5 border-b shrink-0 ${
+                  isPosMode ? 'border-[var(--m3-outline-variant)]' : 'border-erp-border'
+                }`}
+              >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-bold uppercase tracking-wider text-erp-muted">
+                  <span
+                    className={`text-xs font-bold uppercase tracking-wider ${
+                      isPosMode ? 'text-[var(--m3-on-surface-variant)]' : 'text-erp-muted'
+                    }`}
+                  >
                     {isApparel ? 'Configurar prenda y variantes' : 'Personalizar pedido'}
                   </span>
                   {mode === 'pos' && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-500/12 text-brand-600 dark:text-brand-400">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)]">
                       POS Rápido
                     </span>
                   )}
@@ -2351,7 +2399,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Cerrar personalizador de producto"
-                  className="h-9 w-9 rounded-xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text flex items-center justify-center transition-colors active:scale-95"
+                  className={`h-10 w-10 flex items-center justify-center transition-colors active:scale-95 ${
+                    isPosMode
+                      ? 'rounded-full m3-surface-high text-[var(--m3-on-surface-variant)] hover:text-[var(--m3-on-surface)]'
+                      : 'h-9 w-9 rounded-xl bg-erp-subcard border border-erp-border text-erp-muted hover:text-erp-text'
+                  }`}
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -3185,23 +3237,49 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           )}
 
           {/* Footer Actions */}
-          <div className="p-3 sm:p-4 border-t border-erp-border bg-erp-subcard/60 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center bg-erp-card border border-erp-border rounded-xl p-1 shrink-0">
+          <div
+            className={`p-3.5 sm:px-5 sm:py-4 border-t flex items-center justify-between gap-2.5 sm:gap-3 shrink-0 ${
+              isPosMode
+                ? 'border-[var(--m3-outline-variant)] m3-surface-low'
+                : 'border-erp-border bg-erp-subcard/60'
+            }`}
+          >
+            <div
+              className={`flex items-center p-1 shrink-0 ${
+                isPosMode
+                  ? 'm3-surface-lowest border border-[var(--m3-outline-variant)] rounded-full'
+                  : 'bg-erp-card border border-erp-border rounded-xl'
+              }`}
+            >
               <button
                 type="button"
                 aria-label="Disminuir cantidad"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
-                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard disabled:opacity-30 active:scale-95 transition-all"
+                className={`h-10 w-10 flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all ${
+                  isPosMode
+                    ? 'rounded-full text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)]'
+                    : 'sm:h-11 sm:w-11 rounded-lg text-erp-muted hover:text-erp-text hover:bg-erp-subcard'
+                }`}
               >
                 <Minus className="w-4 h-4" aria-hidden="true" />
               </button>
-              <span className="w-7 sm:w-9 text-center font-black text-sm text-erp-text tabular-nums">{quantity}</span>
+              <span
+                className={`w-8 sm:w-9 text-center font-mono font-extrabold text-sm tabular-nums ${
+                  isPosMode ? 'text-[var(--m3-on-surface)]' : 'text-erp-text'
+                }`}
+              >
+                {quantity}
+              </span>
               <button
                 type="button"
                 aria-label="Aumentar cantidad"
                 onClick={() => setQuantity((q) => q + 1)}
-                className="h-10 w-9 sm:h-11 sm:w-11 rounded-lg flex items-center justify-center text-erp-muted hover:text-erp-text hover:bg-erp-subcard active:scale-95 transition-all"
+                className={`h-10 w-10 flex items-center justify-center active:scale-95 transition-all ${
+                  isPosMode
+                    ? 'rounded-full bg-[var(--m3-primary-container)] text-[var(--m3-on-primary-container)] hover:brightness-95'
+                    : 'sm:h-11 sm:w-11 rounded-lg text-erp-muted hover:text-erp-text hover:bg-erp-subcard'
+                }`}
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -3211,10 +3289,14 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={handleAdd}
               disabled={!selectionValidation.valid}
-              className="saas-btn-primary flex-1 min-w-0 min-h-[48px] sm:min-h-[50px] whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-xl font-bold text-xs sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-2 sm:gap-3"
+              className={
+                isPosMode
+                  ? 'm3-btn-filled flex-1 min-w-0 min-h-[50px] whitespace-nowrap shrink-0 px-5 py-3 text-xs sm:text-sm disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-between gap-2 sm:gap-3'
+                  : 'saas-btn-primary flex-1 min-w-0 min-h-[48px] sm:min-h-[50px] whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-xl font-bold text-xs sm:text-base disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all flex items-center justify-between gap-2 sm:gap-3'
+              }
             >
               <span className="truncate">{mode === 'pos' ? 'Agregar a Comanda' : 'Agregar a la Orden'}</span>
-              <span className="font-black tracking-tight tabular-nums shrink-0">
+              <span className="font-mono font-black tracking-tight tabular-nums shrink-0">
                 S/ {totalPrice.toFixed(2)}
               </span>
             </button>

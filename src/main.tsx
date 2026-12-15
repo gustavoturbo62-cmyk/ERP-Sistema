@@ -1,3 +1,11 @@
+import { installLegacyCompat } from './utils/legacyCompat'
+import { initDevicePerformanceMode } from './utils/devicePerformance'
+
+// 0a. Polyfills mínimos para navegadores antiguos (Chrome 75–89, Safari 13–14, HTTP LAN)
+installLegacyCompat()
+// 0b. Detectar hardware limitado / pantalla compacta y aplicar data-perf y data-density
+initDevicePerformanceMode()
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

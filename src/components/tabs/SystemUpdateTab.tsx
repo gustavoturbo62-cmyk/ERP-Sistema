@@ -18,6 +18,12 @@ import {
   CheckCircle,
   AlertTriangle,
   ArrowUpCircle,
+  Download,
+  Upload,
+  RotateCcw,
+  Trash2,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
 
 interface VersionMetadata {
@@ -28,8 +34,66 @@ interface VersionMetadata {
   totalFiles?: number;
 }
 
+interface ServerBackupItem {
+  id: number;
+  label: string;
+  build_id: string;
+  keys_count: number;
+  size_bytes: number;
+  created_at: string;
+}
+
+type BackupSnapshotEntry = { v: string; rev?: number; updated_at?: string } | string;
+type BackupSnapshotMap = Record<string, BackupSnapshotEntry>;
+
+const formatBytes = (bytes: number): string => {
+  if (!bytes || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const formatBackupDate = (raw: string): string => {
+  if (!raw) return 'Fecha desconocida';
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z';
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString('es-PE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const getBackupLabelBadge = (label: string): { text: string; cls: string } => {
+  switch (label) {
+    case 'pre-update':
+      return {
+        text: 'Pre-Actualización',
+        cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+      };
+    case 'pre-restore':
+      return {
+        text: 'Pre-Restauración',
+        cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
+      };
+    case 'manual':
+      return {
+        text: 'Manual',
+        cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+      };
+    default:
+      return {
+        text: label || 'Respaldo',
+        cls: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border-zinc-500/30',
+      };
+  }
+};
+
 export const SystemUpdateTab: React.FC = () => {
-  const { systemMetrics, dispatchToast, customization } = useSettings();
+  const { systemMetrics, dispatchToast, customization, openNoticeModal } = useSettings();
   const { currentUser } = useRBAC();
 
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -45,6 +109,13 @@ export const SystemUpdateTab: React.FC = () => {
   const [isUpdating, setIsUpdating] = useState(false);
   const [terminalLogs, setTerminalLogs] = useState<string[]>([]);
   const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [isLoadingBackups, setIsLoadingBackups] = useState(false);
+  const [backupsList, setBackupsList] = useState<ServerBackupItem[]>([]);
+  const [serverBackupsSupported, setServerBackupsSupported] = useState<boolean | null>(null);
+
+  const restoreFileInputRef = useRef<HTMLInputElement>(null);
   const hasCheckedOnMountRef = useRef(false);
   const isCheckingRef = useRef(false);
 
@@ -172,11 +243,84 @@ export const SystemUpdateTab: React.FC = () => {
     [dispatchToast, log, readInstalledVersion]
   );
 
+  const getAdminPin = useCallback(() => currentUser?.pin || '230825', [currentUser?.pin]);
+
+  const ensureServerAuth = useCallback(async () => {
+    const pinToSend = getAdminPin();
+    if (!getServerToken()) {
+      await authenticateServer(pinToSend, true);
+    }
+    return pinToSend;
+  }, [getAdminPin]);
+
+  const syncCriticalKeysToServer = useCallback(
+    async (pinToSend: string) => {
+      if (!hasUnhydratedSettingsUsers()) {
+        const localSettings = localStorage.getItem('gastro_erp_settings_v3');
+        if (localSettings) {
+          log('🛡️ Verificando respaldo de usuarios y ajustes en MySQL...');
+          await forcePersistKeyToServer('gastro_erp_settings_v3', localSettings, pinToSend);
+        }
+      }
+      const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
+      if (localRbac) {
+        await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
+      }
+      for (const floorKey of ['kh_floor_tables_v1', 'kh_floor_plan_fixtures_v1', 'kh_floor_zones_v1']) {
+        if (isKeyHydratedFromServer(floorKey)) {
+          const localVal = localStorage.getItem(floorKey);
+          if (localVal) {
+            await forcePersistKeyToServer(floorKey, localVal, pinToSend);
+          }
+        }
+      }
+    },
+    [log]
+  );
+
+  const fetchBackups = useCallback(
+    async (silent = false) => {
+      setIsLoadingBackups(true);
+      try {
+        const pinToSend = await ensureServerAuth();
+        const res = await fetch(`/api/system-update.php?action=list_backups&t=${Date.now()}`, {
+          method: 'GET',
+          headers: {
+            'x-erp-token': getServerToken(),
+            'x-master-pin': pinToSend,
+          },
+          cache: 'no-store',
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('json')) {
+          setServerBackupsSupported(false);
+          return;
+        }
+        const data = await res.json();
+        if (res.ok && data?.success && Array.isArray(data.backups)) {
+          setServerBackupsSupported(true);
+          setBackupsList(data.backups);
+        } else {
+          setServerBackupsSupported(false);
+          if (!silent && data?.error) {
+            dispatchToast('Respaldos', data.error, 'warning');
+          }
+        }
+      } catch {
+        setServerBackupsSupported(false);
+      } finally {
+        setIsLoadingBackups(false);
+      }
+    },
+    [dispatchToast, ensureServerAuth]
+  );
+
   useEffect(() => {
     if (hasCheckedOnMountRef.current) return;
     hasCheckedOnMountRef.current = true;
     void checkUpdatesFlow(true);
-  }, [checkUpdatesFlow]);
+    void fetchBackups(true);
+  }, [checkUpdatesFlow, fetchBackups]);
 
   const handleStartUpdate = async () => {
     setIsUpdating(true);
@@ -186,33 +330,8 @@ export const SystemUpdateTab: React.FC = () => {
     ]);
 
     try {
-      const pinToSend = currentUser?.pin || '230825';
-      if (!getServerToken()) {
-        await authenticateServer(pinToSend, true);
-      }
-
-      // Sincronizar configuración de usuarios y RBAC hacia MySQL ANTES del respaldo pre-actualización
-      // para garantizar que ningún colaborador recién creado en este navegador se pierda al recargar.
-      if (!hasUnhydratedSettingsUsers()) {
-        const localSettings = localStorage.getItem('gastro_erp_settings_v3');
-        if (localSettings) {
-          log('🛡️ Verificando respaldo de usuarios y ajustes en MySQL antes de actualizar...');
-          await forcePersistKeyToServer('gastro_erp_settings_v3', localSettings, pinToSend);
-        }
-      }
-      const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
-      if (localRbac) {
-        await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
-      }
-      // Garantizar que el plano de mesas, detalles arquitectónicos y pisos/zonas estén persistidos en MySQL antes del respaldo y recarga
-      for (const floorKey of ['kh_floor_tables_v1', 'kh_floor_plan_fixtures_v1', 'kh_floor_zones_v1']) {
-        if (isKeyHydratedFromServer(floorKey)) {
-          const localVal = localStorage.getItem(floorKey);
-          if (localVal) {
-            await forcePersistKeyToServer(floorKey, localVal, pinToSend);
-          }
-        }
-      }
+      const pinToSend = await ensureServerAuth();
+      await syncCriticalKeysToServer(pinToSend);
 
       log('📦 Descargando manifiesto SHA-256 desde GitHub y sincronizando deltas (/api/system-update.php)...');
       const response = await fetch('/api/system-update.php?action=deploy', {
@@ -288,33 +407,9 @@ export const SystemUpdateTab: React.FC = () => {
   const handleCreateBackup = async () => {
     setIsBackingUp(true);
     try {
-      const pinToSend = currentUser?.pin || '230825';
-      if (!getServerToken()) {
-        await authenticateServer(pinToSend, true);
-      }
+      const pinToSend = await ensureServerAuth();
+      await syncCriticalKeysToServer(pinToSend);
 
-      // Sincronizar configuración de usuarios y RBAC hacia MySQL ANTES del respaldo pre-actualización
-      // para garantizar que ningún colaborador recién creado en este navegador se pierda al recargar.
-      if (!hasUnhydratedSettingsUsers()) {
-        const localSettings = localStorage.getItem('gastro_erp_settings_v3');
-        if (localSettings) {
-          log('🛡️ Verificando respaldo de usuarios y ajustes en MySQL antes de actualizar...');
-          await forcePersistKeyToServer('gastro_erp_settings_v3', localSettings, pinToSend);
-        }
-      }
-      const localRbac = localStorage.getItem('gastro_erp_rbac_v3');
-      if (localRbac) {
-        await forcePersistKeyToServer('gastro_erp_rbac_v3', localRbac, pinToSend);
-      }
-      // Garantizar que el plano de mesas, detalles arquitectónicos y pisos/zonas estén persistidos en MySQL antes del respaldo y recarga
-      for (const floorKey of ['kh_floor_tables_v1', 'kh_floor_plan_fixtures_v1', 'kh_floor_zones_v1']) {
-        if (isKeyHydratedFromServer(floorKey)) {
-          const localVal = localStorage.getItem(floorKey);
-          if (localVal) {
-            await forcePersistKeyToServer(floorKey, localVal, pinToSend);
-          }
-        }
-      }
       log('💾 Creando respaldo completo de kv_storage en MySQL...');
       const res = await fetch('/api/system-update.php?action=backup', {
         method: 'POST',
@@ -332,12 +427,269 @@ export const SystemUpdateTab: React.FC = () => {
       const msg = data.message || 'Respaldo guardado correctamente en MySQL.';
       log(`✔ ${msg}`);
       dispatchToast('Copia de Seguridad Creada', msg, 'success');
+      void fetchBackups(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo crear el respaldo';
       log(`❌ Error al crear respaldo: ${msg}`);
       dispatchToast('Error de respaldo', msg, 'error');
     } finally {
       setIsBackingUp(false);
+    }
+  };
+
+  const triggerJsonDownload = (payload: unknown, filename: string) => {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const buildLocalBackupBundle = () => {
+    const snapshot: BackupSnapshotMap = {};
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (!k.startsWith('gastro_') && !k.startsWith('kh_')) continue;
+      const v = localStorage.getItem(k);
+      if (v !== null) {
+        snapshot[k] = { v, rev: 1, updated_at: new Date().toISOString() };
+      }
+    }
+    return {
+      format: 'khalessi-erp-backup-v1',
+      id: null,
+      label: 'local-browser',
+      build_id: installedBuild || '',
+      keys_count: Object.keys(snapshot).length,
+      created_at: new Date().toISOString(),
+      snapshot,
+    };
+  };
+
+  const handleDownloadBackup = async (backupId?: number) => {
+    setIsDownloadingBackup(true);
+    try {
+      const dateTag = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
+      let backupBundle: unknown = null;
+
+      try {
+        const pinToSend = await ensureServerAuth();
+        if (!backupId) {
+          await syncCriticalKeysToServer(pinToSend);
+        }
+        const url = `/api/system-update.php?action=download_backup${backupId ? `&id=${backupId}` : ''}&t=${Date.now()}`;
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'x-erp-token': getServerToken(),
+            'x-master-pin': pinToSend,
+          },
+          cache: 'no-store',
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('json')) {
+          const data = await res.json();
+          if (data?.success && data?.backup) {
+            backupBundle = data.backup;
+          }
+        }
+      } catch {
+        // Fallback a copia local si el servidor PHP no está disponible
+      }
+
+      if (!backupBundle) {
+        if (backupId) {
+          throw new Error('No se pudo descargar ese respaldo desde el servidor.');
+        }
+        backupBundle = buildLocalBackupBundle();
+      }
+
+      const filename = backupId
+        ? `khalessi-erp-backup-id${backupId}-${dateTag}.json`
+        : `khalessi-erp-backup-${dateTag}.json`;
+      triggerJsonDownload(backupBundle, filename);
+      log(`📥 Copia de seguridad descargada: ${filename}`);
+      dispatchToast('Copia Descargada', `Archivo ${filename} guardado en tu equipo.`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo descargar la copia de seguridad';
+      log(`❌ Error descargando copia: ${msg}`);
+      dispatchToast('Error al descargar', msg, 'error');
+    } finally {
+      setIsDownloadingBackup(false);
+    }
+  };
+
+  const applySnapshotToLocalAndReload = (snapshot: BackupSnapshotMap) => {
+    for (const [k, entry] of Object.entries(snapshot)) {
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(k)) continue;
+      if (typeof entry === 'string') {
+        localStorage.setItem(k, entry);
+      } else if (entry && typeof entry === 'object' && 'v' in entry && typeof entry.v === 'string') {
+        localStorage.setItem(k, entry.v);
+      }
+    }
+    sessionStorage.setItem('kh_force_server_hydration', '1');
+    setTimeout(() => {
+      window.location.reload();
+    }, 1500);
+  };
+
+  const executeServerRestore = async (payload: { backup_id?: number; snapshot?: BackupSnapshotMap }, sourceDesc: string) => {
+    setIsRestoringBackup(true);
+    log(`♻️ Iniciando restauración desde ${sourceDesc}...`);
+    try {
+      const pinToSend = await ensureServerAuth();
+      const res = await fetch('/api/system-update.php?action=restore_backup', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-erp-token': getServerToken(),
+          'x-master-pin': pinToSend,
+        },
+        body: JSON.stringify({
+          pin: pinToSend,
+          ...payload,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('json')) {
+        if (payload.snapshot) {
+          applySnapshotToLocalAndReload(payload.snapshot);
+          const keysCount = Object.keys(payload.snapshot).length;
+          log(`✔ Restauración local completada (${keysCount} claves). Recargando sistema...`);
+          dispatchToast(
+            'Copia Restaurada (Local)',
+            `${keysCount} claves restauradas en el navegador. Recargando...`,
+            'success'
+          );
+          return;
+        }
+        throw new Error(`El servidor devolvió HTTP ${res.status} al restaurar.`);
+      }
+
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'El servidor rechazó la restauración.');
+      }
+
+      log(`✔ ${data.message}`);
+      log('🔄 Recargando sistema para aplicar los datos restaurados...');
+      dispatchToast('Copia Restaurada', data.message || 'Sistema restaurado. Recargando...', 'success');
+
+      if (payload.snapshot) {
+        applySnapshotToLocalAndReload(payload.snapshot);
+      } else {
+        sessionStorage.setItem('kh_force_server_hydration', '1');
+        setTimeout(() => {
+          window.location.reload();
+        }, 1500);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo restaurar la copia de seguridad';
+      log(`❌ Error en restauración: ${msg}`);
+      dispatchToast('Error al restaurar', msg, 'error');
+    } finally {
+      setIsRestoringBackup(false);
+    }
+  };
+
+  const handleRestoreFromServer = (backup: ServerBackupItem) => {
+    openNoticeModal({
+      title: 'Restaurar Copia de Seguridad',
+      tone: 'warning',
+      message: `¿Restaurar el respaldo #${backup.id} (${formatBackupDate(backup.created_at)}, ${backup.keys_count} claves)? Se creará automáticamente un respaldo de seguridad del estado actual antes de sobrescribir los datos y el sistema se recargará.`,
+      confirmLabel: 'Restaurar Ahora',
+      cancelLabel: 'Cancelar',
+      onConfirm: async () => {
+        await executeServerRestore({ backup_id: backup.id }, `respaldo #${backup.id}`);
+      },
+    });
+  };
+
+  const handleDeleteBackup = (backup: ServerBackupItem) => {
+    openNoticeModal({
+      title: 'Eliminar Respaldo',
+      tone: 'danger',
+      message: `¿Eliminar permanentemente el respaldo #${backup.id} (${getBackupLabelBadge(backup.label).text}, ${formatBackupDate(backup.created_at)}) del servidor?`,
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: async () => {
+        try {
+          const pinToSend = await ensureServerAuth();
+          const res = await fetch('/api/system-update.php?action=delete_backup', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-erp-token': getServerToken(),
+              'x-master-pin': pinToSend,
+            },
+            body: JSON.stringify({ pin: pinToSend, backup_id: backup.id }),
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.success) {
+            throw new Error(data?.error || `HTTP ${res.status}`);
+          }
+          log(`🗑️ Respaldo #${backup.id} eliminado.`);
+          dispatchToast('Respaldo Eliminado', `Respaldo #${backup.id} eliminado.`, 'info');
+          void fetchBackups(true);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'No se pudo eliminar el respaldo';
+          dispatchToast('Error', msg, 'error');
+        }
+      },
+    });
+  };
+
+  const handleFileSelectedForRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      let snapshot: BackupSnapshotMap | null = null;
+
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (parsed.snapshot && typeof parsed.snapshot === 'object' && !Array.isArray(parsed.snapshot)) {
+          snapshot = parsed.snapshot as BackupSnapshotMap;
+        } else {
+          const directEntries = Object.entries(parsed).filter(([k]) =>
+            /^(gastro_|kh_)[A-Za-z0-9_-]{1,100}$/.test(k)
+          );
+          if (directEntries.length > 0) {
+            snapshot = Object.fromEntries(directEntries) as BackupSnapshotMap;
+          }
+        }
+      }
+
+      const keysCount = snapshot ? Object.keys(snapshot).length : 0;
+      if (!snapshot || keysCount === 0) {
+        dispatchToast(
+          'Archivo Inválido',
+          'El archivo seleccionado no contiene una copia de seguridad válida de Khalessi ERP.',
+          'error'
+        );
+        return;
+      }
+
+      openNoticeModal({
+        title: 'Restaurar desde Archivo JSON',
+        tone: 'warning',
+        message: `Se detectaron ${keysCount} claves de datos en "${file.name}". Al restaurar se guardará una copia de seguridad automática del estado actual antes de aplicar los cambios y el sistema se recargará.`,
+        confirmLabel: 'Restaurar Copia',
+        cancelLabel: 'Cancelar',
+        onConfirm: async () => {
+          await executeServerRestore({ snapshot: snapshot! }, `archivo "${file.name}"`);
+        },
+      });
+    } catch {
+      dispatchToast('Error de Lectura', 'No se pudo leer el archivo JSON seleccionado.', 'error');
     }
   };
 
@@ -458,6 +810,152 @@ export const SystemUpdateTab: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+
+        {/* Copia de Seguridad y Restauración */}
+        <div className="saas-card p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-emerald-500 shrink-0" />
+                Copia de Seguridad y Restauración
+              </h3>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                Crea respaldos completos en MySQL o descárgalos en formato JSON. Al restaurar se genera una copia de seguridad previa automática.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCreateBackup}
+                disabled={isBackingUp || isRestoringBackup}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-sm transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Database className="h-3.5 w-3.5 shrink-0" />
+                {isBackingUp ? 'Creando Copia...' : 'Realizar Copia de Seguridad'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDownloadBackup()}
+                disabled={isDownloadingBackup || isRestoringBackup}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border border-zinc-300 dark:border-zinc-700 rounded-xl shadow-sm transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5 text-sky-500 shrink-0" />
+                {isDownloadingBackup ? 'Exportando...' : 'Descargar Copia (.json)'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => restoreFileInputRef.current?.click()}
+                disabled={isRestoringBackup}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border border-zinc-300 dark:border-zinc-700 rounded-xl shadow-sm transition-colors disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <Upload className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                {isRestoringBackup ? 'Restaurando...' : 'Restaurar desde Archivo (.json)'}
+              </button>
+
+              <input
+                ref={restoreFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleFileSelectedForRestore}
+                className="hidden"
+              />
+            </div>
+          </div>
+
+          {/* Historial de copias en MySQL */}
+          <div className="border-t border-zinc-200 dark:border-zinc-800 pt-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                <Clock className="h-3.5 w-3.5 text-zinc-400" />
+                Historial de Copias en Servidor (últimas 15)
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchBackups(false)}
+                disabled={isLoadingBackups}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white bg-zinc-100 dark:bg-zinc-800/80 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`h-3 w-3 ${isLoadingBackups ? 'animate-spin' : ''}`} />
+                Actualizar lista
+              </button>
+            </div>
+
+            {backupsList.length > 0 ? (
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-zinc-50/50 dark:bg-zinc-900/40">
+                {backupsList.map((bk) => {
+                  const badge = getBackupLabelBadge(bk.label);
+                  return (
+                    <div
+                      key={bk.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 hover:bg-white dark:hover:bg-zinc-800/40 transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                        <span className="font-mono text-xs font-bold text-zinc-900 dark:text-white">
+                          #{bk.id}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-full border whitespace-nowrap ${badge.cls}`}
+                        >
+                          {badge.text}
+                        </span>
+                        <span className="text-xs text-zinc-700 dark:text-zinc-200 font-medium">
+                          {formatBackupDate(bk.created_at)}
+                        </span>
+                        <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                          {bk.keys_count} claves · {formatBytes(bk.size_bytes)}
+                          {bk.build_id ? ` · build ${bk.build_id}` : ''}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadBackup(bk.id)}
+                          disabled={isDownloadingBackup || isRestoringBackup}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-700 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                          title="Descargar esta copia en formato JSON"
+                        >
+                          <Download className="h-3 w-3 text-sky-500" />
+                          Descargar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreFromServer(bk)}
+                          disabled={isRestoringBackup}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                          title="Restaurar el sistema a esta copia de seguridad"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Restaurar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBackup(bk)}
+                          disabled={isRestoringBackup}
+                          className="inline-flex items-center justify-center p-1.5 text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                          title="Eliminar respaldo"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900/40 border border-dashed border-zinc-300 dark:border-zinc-800 rounded-xl px-4 py-3">
+                {isLoadingBackups
+                  ? 'Consultando historial de respaldos en el servidor...'
+                  : serverBackupsSupported === false
+                    ? 'El historial en servidor MySQL no está disponible en este entorno. Puedes usar "Descargar Copia (.json)" y "Restaurar desde Archivo (.json)" directamente.'
+                    : 'Aún no hay copias de seguridad guardadas en el servidor. Haz clic en "Realizar Copia de Seguridad" para crear la primera.'}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Live Terminal & Deployment Pipeline */}

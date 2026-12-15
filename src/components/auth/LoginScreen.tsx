@@ -6,6 +6,7 @@ import { AttendanceEvidence } from '../../types/hr';
 import { soundSynth } from '../../utils/audio';
 import { getAccessibleForeground } from '../../utils/themeTokens';
 import { authenticateAndHydrateServer } from '../../utils/diskPersistence';
+import { isLightPerformanceMode } from '../../utils/devicePerformance';
 import { ToastContainer } from '../common/ToastContainer';
 import { SystemNoticeModal } from '../common/SystemNoticeModal';
 import { AttendancePhotoCheckInPanel } from './AttendancePhotoCheckInPanel';
@@ -114,9 +115,35 @@ export const LoginScreen: React.FC<{ onNavigateToStore?: () => void }> = () => {
     }
   }, [panelMode, isMobileOrTouch]);
 
-  // Auto-advance editorial carousel
+  // Precargar en paralelo MainLayout + el chunk del apartado asignado en cuanto /api/auth.php valida el PIN
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleAuthResolved = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ scope?: string | null; defaultModule?: string }>).detail || {};
+      void import('../MainLayout');
+      const scope = detail.scope || '';
+      if (scope === 'kds') {
+        void import('../kitchen/KitchenKDSView');
+      } else if (scope === 'pos') {
+        void import('../pos/POSView');
+      } else if (scope === 'delivery') {
+        void import('../delivery/DeliveryView');
+      } else if (scope === 'inbox') {
+        void import('../inbox/OmnichannelInboxView');
+      } else if (scope === 'inventory') {
+        void import('../inventory/InventoryModuleView');
+      } else {
+        void import('../dashboard/DashboardView');
+      }
+    };
+    window.addEventListener('kh:auth-user-resolved', handleAuthResolved);
+    return () => window.removeEventListener('kh:auth-user-resolved', handleAuthResolved);
+  }, []);
+
+  // Auto-advance editorial carousel (desactivado en Modo Equipo Ligero o reduced-motion)
   useEffect(() => {
     if (slides.length <= 1 || isCarouselPaused) return;
+    if (isLightPerformanceMode()) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -1,0 +1,370 @@
+/* ==========================================================================
+   Material Design 3 (M3 / Material You) Design System for POS Module
+   Scoped under .pos-m3-scope so it harmonizes with the ERP brand color
+   (--brand-500-rgb) and light/dark themes without affecting other modules.
+   ========================================================================== */
+
+.pos-m3-scope {
+  /* Core M3 Tonal Surface Roles — Light Mode */
+  --m3-primary: rgb(var(--brand-600-rgb, 234 88 12));
+  --m3-on-primary: var(--brand-foreground, #ffffff);
+  --m3-primary-container: color-mix(in srgb, rgb(var(--brand-500-rgb, 249 115 22)) 16%, #ffffff);
+  --m3-on-primary-container: color-mix(in srgb, rgb(var(--brand-800-rgb, 154 52 18)) 92%, #000000);
+
+  --m3-secondary-container: color-mix(in srgb, rgb(var(--brand-500-rgb, 249 115 22)) 11%, #f1f3f8);
+  --m3-on-secondary-container: #1b1f27;
+
+  --m3-tertiary-container: #d8f5e5;
+  --m3-on-tertiary-container: #064e3b;
+
+  --m3-error: #ba1a1a;
+  --m3-on-error: #ffffff;
+  --m3-error-container: #ffdad6;
+  --m3-on-error-container: #410002;
+
+  --m3-surface: #f7f8fc;
+  --m3-surface-dim: #eceef4;
+  --m3-surface-container-lowest: #ffffff;
+  --m3-surface-container-low: #f3f5fa;
+  --m3-surface-container: #edf0f7;
+  --m3-surface-container-high: #e6eaf2;
+  --m3-surface-container-highest: #dfe4ee;
+
+  --m3-on-surface: #181c24;
+  --m3-on-surface-variant: #4c5362;
+  --m3-outline: #777e8e;
+  --m3-outline-variant: rgba(119, 126, 142, 0.24);
+
+  /* M3 Elevation Shadows (soft, diffused tonal shadows) */
+  --m3-elev-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px 1px rgba(15, 23, 42, 0.04);
+  --m3-elev-2: 0 2px 6px 2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.08);
+  --m3-elev-3: 0 4px 12px 3px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.1);
+  --m3-elev-modal: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.08);
+
+  /* M3 Motion Tokens */
+  --m3-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --m3-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+
+  color: var(--m3-on-surface);
+  background-color: var(--m3-surface);
+}
+
+:root.dark .pos-m3-scope {
+  /* Core M3 Tonal Surface Roles — Dark Mode */
+  --m3-primary: rgb(var(--brand-400-rgb, 251 146 60));
+  --m3-on-primary: #140c05;
+  --m3-primary-container: color-mix(in srgb, rgb(var(--brand-500-rgb, 249 115 22)) 24%, #181a20);
+  --m3-on-primary-container: color-mix(in srgb, rgb(var(--brand-200-rgb, 254 215 170)) 92%, #ffffff);
+
+  --m3-secondary-container: color-mix(in srgb, rgb(var(--brand-500-rgb, 249 115 22)) 16%, #242731);
+  --m3-on-secondary-container: #e8ecf5;
+
+  --m3-tertiary-container: rgba(16, 185, 129, 0.2);
+  --m3-on-tertiary-container: #a7f3d0;
+
+  --m3-error: #ffb4ab;
+  --m3-on-error: #690005;
+  --m3-error-container: rgba(244, 63, 94, 0.2);
+  --m3-on-error-container: #fecdd3;
+
+  --m3-surface: #111318;
+  --m3-surface-dim: #0d0f13;
+  --m3-surface-container-lowest: #0c0e12;
+  --m3-surface-container-low: #171a21;
+  --m3-surface-container: #1c2028;
+  --m3-surface-container-high: #242934;
+  --m3-surface-container-highest: #2e3442;
+
+  --m3-on-surface: #eceef4;
+  --m3-on-surface-variant: #a6aec0;
+  --m3-outline: #7c8496;
+  --m3-outline-variant: rgba(166, 174, 192, 0.16);
+
+  --m3-elev-1: 0 1px 3px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --m3-elev-2: 0 3px 8px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --m3-elev-3: 0 6px 16px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --m3-elev-modal: 0 24px 56px rgba(0, 0, 0, 0.62), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+/* M3 Surface Utilities */
+.m3-surface {
+  background-color: var(--m3-surface);
+  color: var(--m3-on-surface);
+}
+.m3-surface-lowest {
+  background-color: var(--m3-surface-container-lowest);
+}
+.m3-surface-low {
+  background-color: var(--m3-surface-container-low);
+}
+.m3-surface-container {
+  background-color: var(--m3-surface-container);
+}
+.m3-surface-high {
+  background-color: var(--m3-surface-container-high);
+}
+.m3-surface-highest {
+  background-color: var(--m3-surface-container-highest);
+}
+
+/* M3 Card & Elevated Sheet */
+.m3-card-elevated {
+  background-color: var(--m3-surface-container-lowest);
+  border: 1px solid var(--m3-outline-variant);
+  box-shadow: var(--m3-elev-1);
+  transition: transform 180ms var(--m3-ease-standard), box-shadow 180ms var(--m3-ease-standard), border-color 180ms var(--m3-ease-standard), background-color 180ms var(--m3-ease-standard);
+}
+.m3-card-elevated:hover {
+  box-shadow: var(--m3-elev-2);
+}
+
+.m3-card-tonal {
+  background-color: var(--m3-surface-container-low);
+  border: 1px solid var(--m3-outline-variant);
+}
+
+/* M3 Buttons (Pill shape, state layers, touch-friendly) */
+.m3-btn-filled {
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  border-radius: 9999px;
+  font-weight: 700;
+  box-shadow: var(--m3-elev-1);
+  transition: transform 140ms var(--m3-ease-standard), box-shadow 140ms var(--m3-ease-standard), filter 140ms var(--m3-ease-standard);
+}
+.m3-btn-filled:hover:not(:disabled) {
+  box-shadow: var(--m3-elev-2);
+  filter: brightness(1.04);
+}
+.m3-btn-filled:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.m3-btn-tonal {
+  background-color: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  border-radius: 9999px;
+  font-weight: 700;
+  transition: transform 140ms var(--m3-ease-standard), background-color 140ms var(--m3-ease-standard);
+}
+.m3-btn-tonal:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--m3-primary) 16%, var(--m3-secondary-container));
+}
+.m3-btn-tonal:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.m3-btn-outlined {
+  background-color: transparent;
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: transform 140ms var(--m3-ease-standard), background-color 140ms var(--m3-ease-standard), border-color 140ms var(--m3-ease-standard);
+}
+.m3-btn-outlined:hover:not(:disabled) {
+  background-color: var(--m3-surface-container-high);
+  border-color: var(--m3-outline);
+}
+.m3-btn-outlined:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* M3 Search Bar (52px pill, surface-container-high) */
+.m3-search-bar {
+  background-color: var(--m3-surface-container-high);
+  color: var(--m3-on-surface);
+  border: 1.5px solid transparent;
+  border-radius: 9999px;
+  transition: background-color 160ms var(--m3-ease-standard), border-color 160ms var(--m3-ease-standard), box-shadow 160ms var(--m3-ease-standard);
+}
+.m3-search-bar:focus-within {
+  background-color: var(--m3-surface-container-lowest);
+  border-color: var(--m3-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--m3-primary) 18%, transparent);
+}
+
+/* M3 Outlined / Filled Field */
+.m3-field {
+  background-color: var(--m3-surface-container-low);
+  color: var(--m3-on-surface);
+  border: 1.5px solid var(--m3-outline-variant);
+  border-radius: 16px;
+  transition: border-color 150ms var(--m3-ease-standard), background-color 150ms var(--m3-ease-standard), box-shadow 150ms var(--m3-ease-standard);
+}
+.m3-field:focus {
+  outline: none;
+  background-color: var(--m3-surface-container-lowest);
+  border-color: var(--m3-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--m3-primary) 16%, transparent);
+}
+
+/* M3 Segmented Control (Salón / Llevar / Delivery & Tabs) */
+.m3-segmented {
+  background-color: var(--m3-surface-container-high);
+  border-radius: 9999px;
+  padding: 4px;
+  border: 1px solid var(--m3-outline-variant);
+}
+.m3-segmented-btn {
+  border-radius: 9999px;
+  color: var(--m3-on-surface-variant);
+  font-weight: 600;
+  transition: background-color 160ms var(--m3-ease-standard), color 160ms var(--m3-ease-standard), transform 140ms var(--m3-ease-standard), box-shadow 160ms var(--m3-ease-standard);
+}
+.m3-segmented-btn[data-active="true"] {
+  background-color: var(--m3-primary);
+  color: var(--m3-on-primary);
+  font-weight: 800;
+  box-shadow: var(--m3-elev-1);
+}
+
+/* M3 Filter Chip */
+.m3-chip {
+  background-color: var(--m3-surface-container-lowest);
+  color: var(--m3-on-surface-variant);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 14px;
+  transition: background-color 150ms var(--m3-ease-standard), color 150ms var(--m3-ease-standard), border-color 150ms var(--m3-ease-standard), transform 140ms var(--m3-ease-standard);
+}
+.m3-chip:hover {
+  background-color: var(--m3-surface-container-high);
+  color: var(--m3-on-surface);
+}
+.m3-chip[data-selected="true"] {
+  background-color: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border-color: color-mix(in srgb, var(--m3-primary) 35%, transparent);
+  font-weight: 700;
+}
+
+/* M3 Dialog & Bottom Sheet Surface */
+.m3-dialog-surface {
+  background-color: var(--m3-surface-container-lowest);
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 28px;
+  box-shadow: var(--m3-elev-modal);
+}
+
+/* M3 Menu Popover */
+.m3-menu-surface {
+  background-color: var(--m3-surface-container-lowest);
+  color: var(--m3-on-surface);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 24px;
+  box-shadow: var(--m3-elev-3);
+}
+
+/* ==========================================================================
+   Container-Query Adaptive POS Product Grid
+   Adapts cleanly to phones (320px+), foldables, square POS screens (4:3 / 1:1),
+   tablets, laptops, and ultrawide monitors regardless of sidebar width.
+   ========================================================================== */
+.pos-m3-catalog-container {
+  container-name: pos-catalog;
+  container-type: inline-size;
+}
+
+.pos-m3-product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+@container pos-catalog (inline-size >= 30rem) {
+  .pos-m3-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+
+@container pos-catalog (inline-size >= 44rem) {
+  .pos-m3-product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.875rem;
+  }
+}
+
+@container pos-catalog (inline-size >= 60rem) {
+  .pos-m3-product-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.875rem;
+  }
+}
+
+@container pos-catalog (inline-size >= 76rem) {
+  .pos-m3-product-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+@container pos-catalog (inline-size >= 96rem) {
+  .pos-m3-product-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+
+/* Product Card hover/active M3 styling */
+.pos-m3-product-card {
+  background-color: var(--m3-surface-container-lowest);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 22px;
+  box-shadow: var(--m3-elev-1);
+  transition: transform 160ms var(--m3-ease-standard), box-shadow 180ms var(--m3-ease-standard), border-color 160ms var(--m3-ease-standard);
+}
+.pos-m3-product-card:hover {
+  box-shadow: var(--m3-elev-2);
+  border-color: color-mix(in srgb, var(--m3-primary) 42%, var(--m3-outline-variant));
+}
+.pos-m3-product-card:active {
+  transform: scale(0.985);
+}
+.pos-m3-product-card[data-in-ticket="true"] {
+  border-color: var(--m3-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--m3-primary) 26%, transparent), var(--m3-elev-2);
+}
+
+/* Heading balance for M3 dialogs & titles */
+.pos-m3-scope h1,
+.pos-m3-scope h2,
+.pos-m3-scope h3 {
+  text-wrap: balance;
+}
+
+/* Safe area & scroll padding when mobile bottom bar is present */
+.pos-m3-scroll-host {
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Native dialog backdrop in M3 style */
+.pos-m3-dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+}
+:root.dark .pos-m3-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.72);
+}
+
+/* Mobile bottom sheet positioning on small viewports */
+@media (max-width: 639px) {
+  .pos-m3-bottom-sheet {
+    margin: auto 0 0 0;
+    max-width: 100%;
+    width: 100%;
+  }
+  .pos-m3-bottom-sheet .m3-dialog-surface {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Ensure touch targets >= 44px on coarse pointers */
+@media (pointer: coarse) {
+  .pos-m3-scope :where(button, [role="button"], select, input:not([type="checkbox"]):not([type="radio"])) {
+    min-block-size: 44px;
+  }
+}

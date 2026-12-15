@@ -149,7 +149,7 @@ interface AppGateProps {
 
 const AppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk }) => {
   const { isAuthenticated } = useSettings();
-  const { currentUser, hasPermission } = useRBAC();
+  const { currentUser, resolvedDefaultModule, hasPermission } = useRBAC();
 
   // Antes de iniciar sesión, NO montar los 6 providers pesados (Catálogo, Inventario, Galería, CRM, Beneficios, Tienda).
   // Esto reduce drásticamente el tiempo de carga inicial en PCs Celeron.
@@ -169,6 +169,21 @@ const AppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk 
     hasPermission('store:manage') ||
     hasPermission('settings:appearance');
 
+  // Solo montar StoreCustomerProvider y BenefitsProvider si el rol usa POS, Pedidos, CRM, Beneficios, Marketing, Inbox o Tienda.
+  // Terminales dedicadas de Cocina (KDS), Motorizados (Delivery) o Almacén (Inventario) ahorran RAM y parsing JSON al entrar.
+  const needsCustomerAndBenefits =
+    needsStoreBuilder ||
+    resolvedDefaultModule === 'pos' ||
+    currentUser.roleId === 'role-cashier' ||
+    hasPermission('pos:view') ||
+    hasPermission('tables:view') ||
+    hasPermission('pos:access') ||
+    hasPermission('orders:view') ||
+    hasPermission('crm:view') ||
+    hasPermission('benefits:view') ||
+    hasPermission('marketing:view') ||
+    hasPermission('inbox:view');
+
   const mainShell = (
     <MainLayout
       onNavigateToStore={onNavigateToStore}
@@ -176,22 +191,26 @@ const AppGate: React.FC<AppGateProps> = ({ onNavigateToStore, onNavigateToKiosk 
     />
   );
 
+  const shellWithStoreBuilder = needsStoreBuilder ? (
+    <LazyStoreBuilderProvider>{mainShell}</LazyStoreBuilderProvider>
+  ) : (
+    mainShell
+  );
+
+  const shellWithHR = <LazyHRProvider>{shellWithStoreBuilder}</LazyHRProvider>;
+
+  const shellWithCommercial = needsCustomerAndBenefits ? (
+    <StoreCustomerProvider>
+      <BenefitsProvider>{shellWithHR}</BenefitsProvider>
+    </StoreCustomerProvider>
+  ) : (
+    shellWithHR
+  );
+
   return (
     <OrderCatalogProvider>
       <InventoryProvider>
-        <MediaGalleryProvider>
-          <StoreCustomerProvider>
-            <BenefitsProvider>
-              <LazyHRProvider>
-                {needsStoreBuilder ? (
-                  <LazyStoreBuilderProvider>{mainShell}</LazyStoreBuilderProvider>
-                ) : (
-                  mainShell
-                )}
-              </LazyHRProvider>
-            </BenefitsProvider>
-          </StoreCustomerProvider>
-        </MediaGalleryProvider>
+        <MediaGalleryProvider>{shellWithCommercial}</MediaGalleryProvider>
       </InventoryProvider>
     </OrderCatalogProvider>
   );

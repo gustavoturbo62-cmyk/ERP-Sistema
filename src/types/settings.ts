@@ -23,6 +23,7 @@ export type StoreToastPosition =
 export type ToastAudioTheme = 'modern' | 'chime' | 'soft' | 'silent';
 export type BorderRadiusSize = 'sm' | 'md' | 'lg' | 'full';
 export type ModalStyle = 'halo' | 'frost' | 'executive' | 'minimalist';
+export type ChatStyle = 'whatsapp' | 'ios' | 'modern';
 export type BranchViewScope = 'branch' | 'consolidated';
 
 export interface WelcomeSlide {
@@ -182,6 +183,7 @@ export interface TenantCustomization {
   storeToastPosition?: StoreToastPosition;
   toastAudioTheme: ToastAudioTheme;
   modalStyle: ModalStyle;
+  chatStyle?: ChatStyle;
   enforceNoNativeDialogs: boolean;
   loginConfig: {
     layout: 'split' | 'centered';
@@ -378,6 +380,8 @@ export type ErpModuleKey =
   | 'benefits'
   | 'marketing'
   | 'inbox'
+  | 'messages'
+  | 'agent'
   | 'whatsapp'
   | 'media'
   | 'pages'
@@ -574,6 +578,7 @@ export type TabId =
   | 'seasonal-themes'
   | 'seo'
   | 'dialogs'
+  | 'chat-style'
   | 'login'
   | 'security'
   | 'company'

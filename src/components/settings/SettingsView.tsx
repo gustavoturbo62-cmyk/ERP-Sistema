@@ -25,6 +25,9 @@ const SeoTab = lazyWithRetry(() =>
 const DialogsTab = lazyWithRetry(() =>
   import('../tabs/DialogsTab').then(m => ({ default: m.DialogsTab }))
 );
+const ChatStyleTab = lazyWithRetry(() =>
+  import('../tabs/ChatStyleTab').then(m => ({ default: m.ChatStyleTab }))
+);
 const LoginTab = lazyWithRetry(() =>
   import('../tabs/LoginTab').then(m => ({ default: m.LoginTab }))
 );
@@ -73,7 +76,8 @@ import {
   Lock,
   PartyPopper,
   Globe,
-  LayoutTemplate
+  LayoutTemplate,
+  MessageCircle
 } from 'lucide-react';
 
 export interface TabItem {
@@ -92,6 +96,7 @@ export const SETTINGS_TABS: TabItem[] = [
   { id: 'seasonal-themes', label: 'Temáticas & Campañas', category: 'Marca y Diseño', icon: PartyPopper, badge: 'Nuevo', requiredPermission: 'settings:manage' },
   { id: 'seo', label: 'SEO', category: 'Marca y Diseño', icon: Globe, badge: 'IA + OG', requiredPermission: 'settings:manage' },
   { id: 'dialogs', label: 'Toasts 3D y Modales', category: 'Experiencia', icon: Bell, requiredPermission: 'settings:manage' },
+  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '3 Estilos', requiredPermission: 'settings:manage' },
   { id: 'login', label: 'Pantalla de Login', category: 'Experiencia', icon: LogIn, requiredPermission: 'settings:manage' },
   { id: 'security', label: 'Seguridad y Acceso', category: 'Empresa, Sedes y RBAC', icon: Lock, badge: '2FA', requiredPermission: 'settings:manage' },
   { id: 'company', label: 'Datos Fiscales y QR', category: 'Empresa, Sedes y RBAC', icon: Building2, requiredPermission: 'settings:manage' },
@@ -140,6 +145,7 @@ export const SettingsView: React.FC = () => {
       case 'seasonal-themes': return <SeasonalThemesTab />;
       case 'seo': return <SeoTab />;
       case 'dialogs': return <DialogsTab />;
+      case 'chat-style': return <ChatStyleTab />;
       case 'login': return <LoginTab />;
       case 'security': return <SecurityTab />;
       case 'company': return <CompanyTab />;

@@ -465,6 +465,166 @@ switch ($action) {
         }
         break;
 
+    case 'list_backups':
+        if (!isAuthorizedForDeploy()) {
+            sendResponse([
+                'success' => false,
+                'error' => 'Autorización denegada: inicia sesión como Administrador o verifica tu PIN maestro.'
+            ], 403);
+        }
+        try {
+            $pdo = getSafeDbConnection();
+            if (!$pdo) {
+                sendResponse(['success' => false, 'error' => 'Conexión MySQL no disponible.'], 503);
+            }
+            $backups = kvListBackups($pdo, 15);
+            sendResponse([
+                'success' => true,
+                'backups' => $backups,
+            ]);
+        } catch (Throwable $e) {
+            sendResponse(['success' => false, 'error' => 'Error listando respaldos: ' . $e->getMessage()], 500);
+        }
+        break;
+
+    case 'download_backup':
+        if (!isAuthorizedForDeploy()) {
+            sendResponse([
+                'success' => false,
+                'error' => 'Autorización denegada: inicia sesión como Administrador o verifica tu PIN maestro.'
+            ], 403);
+        }
+        try {
+            $pdo = getSafeDbConnection();
+            if (!$pdo) {
+                sendResponse(['success' => false, 'error' => 'Conexión MySQL no disponible.'], 503);
+            }
+            $backupId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+            if ($backupId > 0) {
+                $found = kvGetBackupById($pdo, $backupId);
+                if (!$found) {
+                    sendResponse(['success' => false, 'error' => 'Respaldo no encontrado.'], 404);
+                }
+                sendResponse([
+                    'success' => true,
+                    'backup' => [
+                        'format'     => 'khalessi-erp-backup-v1',
+                        'id'         => $found['id'],
+                        'label'      => $found['label'],
+                        'build_id'   => $found['build_id'],
+                        'keys_count' => $found['keys_count'],
+                        'created_at' => $found['created_at'],
+                        'snapshot'   => $found['snapshot'],
+                    ],
+                ]);
+            } else {
+                $installed = readLocalVersion($rootTarget);
+                $installedBuildId = is_array($installed) && isset($installed['buildId']) ? (string)$installed['buildId'] : '';
+                $snapshot = kvExportLiveSnapshot($pdo);
+                sendResponse([
+                    'success' => true,
+                    'backup' => [
+                        'format'     => 'khalessi-erp-backup-v1',
+                        'id'         => null,
+                        'label'      => 'export-live',
+                        'build_id'   => $installedBuildId,
+                        'keys_count' => count($snapshot),
+                        'created_at' => gmdate('c'),
+                        'snapshot'   => $snapshot,
+                    ],
+                ]);
+            }
+        } catch (Throwable $e) {
+            sendResponse(['success' => false, 'error' => 'Error descargando respaldo: ' . $e->getMessage()], 500);
+        }
+        break;
+
+    case 'restore_backup':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            sendResponse(['success' => false, 'error' => 'Método POST requerido'], 405);
+        }
+        if (!isAuthorizedForDeploy()) {
+            sendResponse([
+                'success' => false,
+                'error' => 'Autorización denegada: inicia sesión como Administrador o verifica tu PIN maestro.'
+            ], 403);
+        }
+        try {
+            $pdo = getSafeDbConnection();
+            if (!$pdo) {
+                sendResponse(['success' => false, 'error' => 'Conexión MySQL no disponible para restaurar respaldo.'], 503);
+            }
+            $rawBody = file_get_contents('php://input');
+            $body = json_decode($rawBody ?: '{}', true);
+            if (!is_array($body)) {
+                sendResponse(['success' => false, 'error' => 'Cuerpo JSON inválido.'], 400);
+            }
+
+            $installed = readLocalVersion($rootTarget);
+            $installedBuildId = is_array($installed) && isset($installed['buildId']) ? (string)$installed['buildId'] : '';
+
+            $snapshotToRestore = null;
+            $sourceLabel = '';
+            $backupId = isset($body['backup_id']) ? (int)$body['backup_id'] : 0;
+
+            if ($backupId > 0) {
+                $found = kvGetBackupById($pdo, $backupId);
+                if (!$found || empty($found['snapshot'])) {
+                    sendResponse(['success' => false, 'error' => 'El respaldo seleccionado no existe o está vacío.'], 404);
+                }
+                $snapshotToRestore = $found['snapshot'];
+                $sourceLabel = "respaldo #{$backupId} ({$found['label']})";
+            } elseif (isset($body['snapshot']) && is_array($body['snapshot'])) {
+                $snapshotToRestore = $body['snapshot'];
+                $sourceLabel = 'archivo JSON subido';
+            } else {
+                sendResponse(['success' => false, 'error' => 'Debes indicar backup_id o enviar snapshot válido.'], 400);
+            }
+
+            $result = kvRestoreBackupSnapshot($pdo, $snapshotToRestore, $installedBuildId);
+            $safetyId = $result['safety_backup']['id'] ?? '';
+            sendResponse([
+                'success'       => true,
+                'restored_keys' => $result['restored_keys'],
+                'safety_backup' => $result['safety_backup'],
+                'message'       => "Restauración completada desde {$sourceLabel}: {$result['restored_keys']} claves restauradas (respaldo previo #{$safetyId} guardado).",
+            ]);
+        } catch (Throwable $e) {
+            sendResponse(['success' => false, 'error' => 'Error al restaurar respaldo: ' . $e->getMessage()], 500);
+        }
+        break;
+
+    case 'delete_backup':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            sendResponse(['success' => false, 'error' => 'Método POST requerido'], 405);
+        }
+        if (!isAuthorizedForDeploy()) {
+            sendResponse([
+                'success' => false,
+                'error' => 'Autorización denegada: inicia sesión como Administrador o verifica tu PIN maestro.'
+            ], 403);
+        }
+        try {
+            $pdo = getSafeDbConnection();
+            if (!$pdo) {
+                sendResponse(['success' => false, 'error' => 'Conexión MySQL no disponible.'], 503);
+            }
+            $rawBody = file_get_contents('php://input');
+            $body = json_decode($rawBody ?: '{}', true);
+            $backupId = is_array($body) && isset($body['backup_id']) ? (int)$body['backup_id'] : 0;
+            if ($backupId <= 0) {
+                sendResponse(['success' => false, 'error' => 'ID de respaldo inválido.'], 400);
+            }
+            $deleted = kvDeleteBackup($pdo, $backupId);
+            sendResponse([
+                'success' => $deleted,
+                'message' => $deleted ? "Respaldo #{$backupId} eliminado." : 'Respaldo no encontrado.',
+            ], $deleted ? 200 : 404);
+        } catch (Throwable $e) {
+            sendResponse(['success' => false, 'error' => 'Error eliminando respaldo: ' . $e->getMessage()], 500);
+        }
+        break;
+
     case 'deploy':
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             sendResponse(['success' => false, 'error' => 'Método POST requerido'], 405);

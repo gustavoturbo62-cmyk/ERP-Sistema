@@ -25,7 +25,8 @@ export const ERP_MODULES_CATALOG: ErpModuleMeta[] = [
   { key: 'media', label: 'Galería de Medios', shortDesc: 'Repositorio central de imágenes, fotos de pizzas y recursos web', category: 'canales' },
   { key: 'pages', label: 'Páginas & Tienda Virtual', shortDesc: 'Constructor visual de páginas públicas, landing y catálogo web', category: 'canales' },
   { key: 'marketing', label: 'Marketing, Web Push & Campañas', shortDesc: 'Notificaciones Web Push (Android/iOS/Windows), segmentos y envíos programados', category: 'canales' },
-  { key: 'inbox', label: 'Bandeja Omnicanal de Mensajes', shortDesc: 'Atención en vivo de WhatsApp, Messenger e Instagram con etiquetas, notas y atajos', category: 'canales' },
+  { key: 'messages', label: 'Mensajes', shortDesc: 'Espacio de mensajería y conversaciones con estilos visuales personalizables', category: 'canales' },
+  { key: 'agent', label: 'Agente & Flujos IA', shortDesc: 'Constructor visual de flujos conversacionales, disparadores, script y simulador para WA/FB/IG', category: 'canales' },
   { key: 'whatsapp', label: 'WhatsApp API & Chatbot', shortDesc: 'Seguimiento automático de pedidos y chatbot con flujos en WhatsApp Cloud API (Meta)', category: 'canales' },
 
   // 3. Operaciones & Ventas
@@ -118,6 +119,14 @@ export const SYSTEM_PERMISSIONS: Permission[] = [
   { id: 'inb1', code: 'inbox:view', name: 'Ver Bandeja Omnicanal', description: 'Atender chats de WhatsApp, Messenger e Instagram en vivo', module: 'inbox', action: 'view' },
   { id: 'inb2', code: 'inbox:manage', name: 'Gestionar Etiquetas y Atajos', description: 'Crear etiquetas CRM, respuestas rápidas y asignar conversaciones', module: 'inbox', action: 'edit' },
 
+  // 10D-2. Módulo Mensajes
+  { id: 'msg1', code: 'messages:view', name: 'Ver Módulo Mensajes', description: 'Acceder al módulo de mensajería y conversaciones', module: 'messages', action: 'view' },
+  { id: 'msg2', code: 'messages:manage', name: 'Gestionar Mensajes', description: 'Crear, organizar y administrar conversaciones en Mensajes', module: 'messages', action: 'edit' },
+
+  // 10D-3. Módulo Agente (Flujos)
+  { id: 'agt1', code: 'agent:view', name: 'Ver Módulo Agente', description: 'Visualizar flujos conversacionales y simulador del Agente', module: 'agent', action: 'view' },
+  { id: 'agt2', code: 'agent:manage', name: 'Editar Flujos del Agente', description: 'Crear, editar y publicar flujos automáticos para WA, FB e IG', module: 'agent', action: 'edit' },
+
   // 10E. WhatsApp Cloud API & Chatbot
   { id: 'wa1', code: 'whatsapp:view', name: 'Ver Flujos WhatsApp', description: 'Consultar flujos del chatbot y logs de WhatsApp Cloud API', module: 'whatsapp', action: 'view' },
   { id: 'wa2', code: 'whatsapp:manage', name: 'Configurar WhatsApp API y Chatbot', description: 'Editar credenciales Meta, flujos del bot y notificaciones de seguimiento', module: 'whatsapp', action: 'edit' },
@@ -185,6 +194,8 @@ export const INITIAL_ROLES: Role[] = [
       'benefits:view', 'benefits:manage',
       'marketing:view', 'marketing:manage',
       'inbox:view', 'inbox:manage',
+      'messages:view', 'messages:manage',
+      'agent:view', 'agent:manage',
       'whatsapp:view', 'whatsapp:manage',
       'finances:view', 'finances:create',
       'hr:view', 'hr:attendance', 'hr:schedules', 'hr:payroll',
@@ -351,6 +362,12 @@ function loadSavedRBAC(): { roles: Role[]; currentUser: User } {
             if (!nextPerms.some(p => p.startsWith('marketing:'))) {
               nextPerms = [...nextPerms, 'marketing:view', 'marketing:manage'];
             }
+            if (!nextPerms.some(p => p.startsWith('messages:'))) {
+              nextPerms = [...nextPerms, 'messages:view', 'messages:manage'];
+            }
+            if (!nextPerms.some(p => p.startsWith('agent:'))) {
+              nextPerms = [...nextPerms, 'agent:view', 'agent:manage'];
+            }
             return { ...r, permissions: nextPerms };
           }
           return r;
@@ -370,7 +387,8 @@ function loadSavedRBAC(): { roles: Role[]; currentUser: User } {
 export const DEFAULT_MODULE_PRIORITY: ErpModuleKey[] = [
   'dashboard',
   'pos',
-  'inbox',
+  'messages',
+  'agent',
   'delivery',
   'kds',
   'orders',
@@ -429,6 +447,8 @@ export function erpModuleToMainModuleId(moduleKey: ErpModuleKey): string {
       return 'orders';
     case 'workspace':
       return 'settings';
+    case 'inbox':
+      return 'messages';
     default:
       return moduleKey;
   }

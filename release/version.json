@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215032332",
-  "builtAt": "2026-12-15T03:23:32.163Z",
-  "commitSha": "0e747baa",
-  "message": "fix(carta): bloquear boton Ir a la carta hasta elegir ubicacion/local explicitamente y terminar GPS (release 20261215031018)",
-  "totalFiles": 161,
-  "manifestSha256": "fe2a933e5bbda36e990e3a79a6ab3bc3918c8597731897fc95dbe3b6abf9657d"
+  "buildId": "20261215182014",
+  "builtAt": "2026-12-15T18:20:14.364Z",
+  "commitSha": "f00c3de5",
+  "message": "fix(whatsapp,updater): respaldo plantilla/enlace WhatsApp fuera de ventana 24h y actualizacion atomica sin cache (release 20261215032332)",
+  "totalFiles": 166,
+  "manifestSha256": "44c4c15a4a7987f488a6742d9bb3df2277a19582d3888a349a0f172095ffe8d5"
 }

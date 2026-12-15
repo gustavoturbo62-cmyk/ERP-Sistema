@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
-import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Megaphone,
   Bell,
@@ -28,10 +27,6 @@ import {
   Globe2,
   ChevronDown,
   ChevronUp,
-  GitBranch,
-  BrainCircuit,
-  BellRing,
-  BarChart3,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
@@ -59,10 +54,6 @@ import {
   runScheduledMarketingCampaignsNow,
 } from '../../utils/webPushClient';
 import { sendGoogleWalletPromo } from '../../utils/googleWallet';
-
-const WhatsAppModuleView = lazyWithRetry(() =>
-  import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
-);
 
 export type MarketingTab =
   | 'clients'
@@ -205,15 +196,15 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
   const { pointsConfig } = useBenefits();
 
   const normalizeInitialTab = (t?: MarketingTab): MarketingTab => {
-    if (t === 'whatsapp') return 'wa_canvas';
     if (t === 'cron') return 'automations';
-    return t || 'clients';
+    if (t === 'clients' || t === 'campaigns' || t === 'automations') return t;
+    return 'clients';
   };
   const [activeTab, setActiveTab] = useState<MarketingTab>(() => normalizeInitialTab(initialTab));
 
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(normalizeInitialTab(initialTab));
     }
   }, [initialTab]);
   const [pushStats, setPushStats] = useState<WebPushStatsResponse | null>(null);
@@ -808,10 +799,6 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
           { id: 'clients', label: 'Clientes & Pizza Favorita', icon: Users },
           { id: 'campaigns', label: 'Campañas Web Push & Wallet', icon: Megaphone },
           { id: 'automations', label: 'Automatizaciones', icon: Sparkles },
-          { id: 'wa_canvas', label: 'Mapa Visual', icon: GitBranch },
-          { id: 'wa_ai', label: 'Agente IA', icon: BrainCircuit },
-          { id: 'wa_tracking', label: 'Seguimiento', icon: BellRing },
-          { id: 'wa_metrics', label: 'Métricas Carta', icon: BarChart3 },
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1502,30 +1489,6 @@ export const MarketingModuleView: React.FC<MarketingModuleViewProps> = ({
           </div>
           </div>
         </div>
-      )}
-
-      {/* TABS 4-7: WHATSAPP MAPA VISUAL, AGENTE IA, SEGUIMIENTO Y MÉTRICAS CARTA */}
-      {(activeTab === 'wa_canvas' || activeTab === 'wa_ai' || activeTab === 'wa_tracking' || activeTab === 'wa_metrics' || activeTab === 'whatsapp') && (
-        <Suspense
-          fallback={
-            <div className="saas-card p-10 text-center text-xs text-erp-muted">
-              Cargando módulo de WhatsApp &amp; Bot...
-            </div>
-          }
-        >
-          <WhatsAppModuleView
-            onOpenInbox={onOpenInbox}
-            externalSection={
-              activeTab === 'wa_ai'
-                ? 'ai'
-                : activeTab === 'wa_tracking'
-                  ? 'tracking'
-                  : activeTab === 'wa_metrics'
-                    ? 'metrics'
-                    : 'canvas'
-            }
-          />
-        </Suspense>
       )}
     </div>
   );

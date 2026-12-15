@@ -1,0 +1,2111 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSettings } from '../../context/SettingsContext';
+import {
+  CHAT_STYLE_OPTIONS,
+  WHATSAPP_PATTERN_DARK,
+  WHATSAPP_PATTERN_LIGHT,
+  resolveChatStyle,
+} from '../../utils/chatStyles';
+import {
+  fetchWhatsAppServerState,
+  loadInboxQuickReplies,
+  loadWhatsAppConfig,
+  markOctuviaConversationRead,
+  resolveActiveCredentials,
+  resolveOctuviaStoredMedia,
+  sendAgentWhatsAppReply,
+  sendOctuviaMessagePin,
+  sendOctuviaMessageReaction,
+  sendOctuviaTypingIndicator,
+  syncOctuviaConversations,
+} from '../../utils/whatsappService';
+import { resolveMediaUrl } from '../../utils/serverUrl';
+import { WhatsAppConversation } from '../../types/whatsapp';
+import {
+  MediaLocationData,
+  StandaloneAudioCard,
+  StandaloneDocumentCard,
+  StandaloneImageCard,
+  StandaloneLocationCard,
+  StandaloneStickerCard,
+  StandaloneVideoPlayerCard,
+  StickerPayload,
+} from './MessageMediaCards';
+import { MessageEmojiStickerPicker } from './MessageEmojiStickerPicker';
+import {
+  AttachmentAction,
+  MessageAttachmentMenu,
+  MessageCameraModal,
+  MessageLocationModal,
+  MessageQuickRepliesPopover,
+} from './MessageAttachmentMenu';
+import { MessageM3Composer } from './MessageM3Composer';
+import { MessageCrmPanel } from './MessageCrmPanel';
+import {
+  ArrowLeft,
+  Bot,
+  CheckCheck,
+  Hand,
+  Inbox,
+  PanelRight,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCw,
+  Reply,
+  Search,
+  SmilePlus,
+  X,
+} from 'lucide-react';
+
+type MessageChannel = 'whatsapp' | 'facebook' | 'instagram';
+type MessageChannelFilter = 'all' | MessageChannel;
+type MessageListScope = 'active' | 'unread' | 'unassigned' | 'archived';
+
+interface ReplySnippet {
+  id: string;
+  senderName: string;
+  text: string;
+}
+
+interface TestChatMessage {
+  id: string;
+  sender: 'customer' | 'agent';
+  text?: string;
+  timestamp: string;
+  mediaType?: 'image' | 'video' | 'audio' | 'document' | 'location' | 'sticker';
+  mediaUrl?: string;
+  mediaFilename?: string;
+  fileSizeLabel?: string;
+  durationSec?: number;
+  location?: MediaLocationData;
+  sticker?: StickerPayload;
+  reactions?: string[];
+  isPinned?: boolean;
+  replyTo?: ReplySnippet;
+}
+
+interface TestConversation {
+  id: string;
+  octuviaConversationId?: string;
+  channel: MessageChannel;
+  contactName: string;
+  contactPhone: string;
+  contactSubtitle: string;
+  unreadCount: number;
+  isArchived: boolean;
+  isAssigned: boolean;
+  tags?: string[];
+  botEnabled?: boolean;
+  messages: TestChatMessage[];
+}
+
+const CHANNEL_META: Record<
+  MessageChannel,
+  { label: string; short: string; color: string; bg: string }
+> = {
+  whatsapp: {
+    label: 'WhatsApp',
+    short: 'WA',
+    color: '#25D366',
+    bg: 'rgba(37, 211, 102, 0.14)',
+  },
+  facebook: {
+    label: 'Facebook',
+    short: 'FB',
+    color: '#0084FF',
+    bg: 'rgba(0, 132, 255, 0.14)',
+  },
+  instagram: {
+    label: 'Instagram',
+    short: 'IG',
+    color: '#E1306C',
+    bg: 'rgba(225, 48, 108, 0.14)',
+  },
+};
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const STORAGE_KEY = 'kh_messages_test_chats_v2';
+
+function buildInitialTestConversations(): TestConversation[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'msg-test-wa-1',
+      channel: 'whatsapp',
+      contactName: 'Camila Mendoza',
+      contactPhone: '+51987654321',
+      contactSubtitle: '+51 987 654 321 · WhatsApp',
+      unreadCount: 1,
+      isArchived: false,
+      isAssigned: true,
+      messages: [
+        {
+          id: 'wa-m1',
+          sender: 'customer',
+          text: 'Hola! Buenas tardes, quisiera pedir una pizza familiar mitad pepperoni y mitad americana.',
+          timestamp: new Date(now - 18 * 60_000).toISOString(),
+          reactions: ['👍'],
+        },
+        {
+          id: 'wa-m2',
+          sender: 'customer',
+          mediaType: 'audio',
+          mediaUrl: 'demo://audio-1',
+          durationSec: 16,
+          timestamp: new Date(now - 15 * 60_000).toISOString(),
+        },
+        {
+          id: 'wa-m3',
+          sender: 'agent',
+          text: '¡Hola Camila! Escuchamos tu nota de voz, ya la estamos preparando con masa madre.',
+          timestamp: new Date(now - 12 * 60_000).toISOString(),
+          replyTo: {
+            id: 'wa-m1',
+            senderName: 'Camila Mendoza',
+            text: 'Hola! Buenas tardes, quisiera pedir una pizza familiar mitad pepperoni y mitad americana.',
+          },
+        },
+        {
+          id: 'wa-m4',
+          sender: 'customer',
+          mediaType: 'location',
+          location: {
+            latitude: -12.1219,
+            longitude: -77.0295,
+            name: 'Entrega — Av. Larco 450',
+            address: 'Av. José Larco 450, Depto 302, Miraflores, Lima',
+          },
+          timestamp: new Date(now - 4 * 60_000).toISOString(),
+        },
+      ],
+    },
+    {
+      id: 'msg-test-fb-1',
+      channel: 'facebook',
+      contactName: 'Mateo Rojas',
+      contactPhone: 'fb_mateo_rojas',
+      contactSubtitle: 'Messenger · @mateo.rojas',
+      unreadCount: 1,
+      isArchived: false,
+      isAssigned: false,
+      messages: [
+        {
+          id: 'fb-m1',
+          sender: 'customer',
+          text: 'Hola, ¿me pueden pasar la carta de promociones en PDF para ver con mi oficina?',
+          timestamp: new Date(now - 28 * 60_000).toISOString(),
+        },
+        {
+          id: 'fb-m2',
+          sender: 'agent',
+          mediaType: 'document',
+          mediaUrl: 'demo://carta-promociones.pdf',
+          mediaFilename: 'Carta_Promociones_Corporativas_2026.pdf',
+          fileSizeLabel: '1.4 MB',
+          isPinned: true,
+          timestamp: new Date(now - 24 * 60_000).toISOString(),
+        },
+        {
+          id: 'fb-m3',
+          sender: 'customer',
+          text: 'Genial, la revisamos y te confirmamos el pedido para las 7:00 pm.',
+          timestamp: new Date(now - 9 * 60_000).toISOString(),
+          reactions: ['❤️'],
+        },
+      ],
+    },
+    {
+      id: 'msg-test-ig-1',
+      channel: 'instagram',
+      contactName: 'Valeria Paredes',
+      contactPhone: 'ig_valeria_paredes',
+      contactSubtitle: 'Instagram · @valeria.paredes',
+      unreadCount: 0,
+      isArchived: false,
+      isAssigned: true,
+      messages: [
+        {
+          id: 'ig-m1',
+          sender: 'customer',
+          text: 'Hola! Vi su reel de la pizza saliendo del horno 😍 ¿Tienen un video corto de la preparación?',
+          timestamp: new Date(now - 45 * 60_000).toISOString(),
+        },
+        {
+          id: 'ig-m2',
+          sender: 'agent',
+          mediaType: 'video',
+          mediaUrl: 'demo://horno-piedra.mp4',
+          text: 'Horneado artesanal a la piedra en 90 segundos',
+          durationSec: 22,
+          timestamp: new Date(now - 41 * 60_000).toISOString(),
+        },
+        {
+          id: 'ig-m3',
+          sender: 'customer',
+          text: '¡Qué increíble se ve! Ahora te paso mi pedido.',
+          timestamp: new Date(now - 18 * 60_000).toISOString(),
+          reactions: ['🔥'],
+        },
+      ],
+    },
+  ];
+}
+
+function loadInitialConversations(): TestConversation[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as TestConversation[];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return buildInitialTestConversations();
+}
+
+function getInitials(name: string): string {
+  const parts = name
+    .replace(/[^a-zA-ZÀ-ÿ0-9 ]/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'CH';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function formatTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 'Documento';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('No se pudo leer el archivo'));
+    reader.onerror = () => reject(new Error('Error leyendo el archivo'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function getMessagePreviewText(msg?: TestChatMessage): string {
+  if (!msg) return 'Sin mensajes';
+  if (msg.mediaType === 'audio') return '🎤 Nota de voz';
+  if (msg.mediaType === 'document') return `📄 ${msg.mediaFilename || 'Documento'}`;
+  if (msg.mediaType === 'video') return '🎬 Video';
+  if (msg.mediaType === 'location') return `📍 ${msg.location?.name || 'Ubicación'}`;
+  if (msg.mediaType === 'sticker') return `${msg.sticker?.emoji || '✨'} Sticker`;
+  if (msg.mediaType === 'image') return '🖼️ Imagen';
+  return msg.text || 'Mensaje';
+}
+
+export interface MessagesModuleViewProps {
+  onMobilePaneChange?: (pane: 'list' | 'chat') => void;
+}
+
+export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
+  onMobilePaneChange,
+}) => {
+  const { customization, activeTenant, isDarkResolved, dispatchToast } = useSettings();
+
+  const [conversations, setConversations] = useState<TestConversation[]>(loadInitialConversations);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [channelFilter, setChannelFilter] = useState<MessageChannelFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [listScope, setListScope] = useState<MessageListScope>('active');
+  const [draft, setDraft] = useState('');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Interactive chat features
+  const [replyingTo, setReplyingTo] = useState<ReplySnippet | null>(null);
+  const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ url: string; filename: string } | null>(null);
+  const [crmPanelOpen, setCrmPanelOpen] = useState(false);
+
+  // New chat modal
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newChatName, setNewChatName] = useState('');
+  const [newChatChannel, setNewChatChannel] = useState<MessageChannel>('whatsapp');
+  const [newChatMessage, setNewChatMessage] = useState('');
+
+  // File input refs
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const msgDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const lastTypingSentAtRef = useRef<number>(0);
+  const resolvingMediaIdsRef = useRef<Set<string>>(new Set());
+
+  const quickReplies = useMemo(() => loadInboxQuickReplies(), []);
+  const activeChatStyle = resolveChatStyle(customization.chatStyle);
+  const activeStyleMeta =
+    CHAT_STYLE_OPTIONS.find((item) => item.id === activeChatStyle) ?? CHAT_STYLE_OPTIONS[0];
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === selectedId) ?? null,
+    [conversations, selectedId]
+  );
+
+  const pinnedMessage = useMemo(
+    () => activeConversation?.messages.find((m) => m.isPinned) ?? null,
+    [activeConversation]
+  );
+
+  // Persist locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+    } catch {
+      // ignore quota
+    }
+  }, [conversations]);
+
+  // Mobile pane sync
+  useEffect(() => {
+    onMobilePaneChange?.(activeConversation ? 'chat' : 'list');
+  }, [activeConversation, onMobilePaneChange]);
+
+  // Esc key closes modals / popovers / active chat
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (previewDoc) {
+        setPreviewDoc(null);
+      } else if (lightboxImageUrl) {
+        setLightboxImageUrl(null);
+      } else if (cameraModalOpen) {
+        setCameraModalOpen(false);
+      } else if (locationModalOpen) {
+        setLocationModalOpen(false);
+      } else if (newChatOpen) {
+        setNewChatOpen(false);
+      } else if (reactionPickerMsgId) {
+        setReactionPickerMsgId(null);
+      } else if (emojiPickerOpen || attachMenuOpen || quickRepliesOpen) {
+        setEmojiPickerOpen(false);
+        setAttachMenuOpen(false);
+        setQuickRepliesOpen(false);
+      } else if (replyingTo) {
+        setReplyingTo(null);
+      } else if (crmPanelOpen) {
+        setCrmPanelOpen(false);
+      } else if (selectedId) {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    selectedId,
+    newChatOpen,
+    cameraModalOpen,
+    locationModalOpen,
+    lightboxImageUrl,
+    previewDoc,
+    reactionPickerMsgId,
+    emojiPickerOpen,
+    attachMenuOpen,
+    quickRepliesOpen,
+    replyingTo,
+    crmPanelOpen,
+  ]);
+
+  // Resolver automáticamente multimedia almacenada en Octuvia Storage (videos, audios, docs, imágenes)
+  const triggerResolveOctuviaMedia = async (convId: string, msg: TestChatMessage) => {
+    if (!msg.mediaType || msg.mediaType === 'location' || msg.mediaType === 'sticker') return;
+    if (!msg.id.startsWith('msg_') && !(msg.mediaUrl && /api\.octuvia\.com/i.test(msg.mediaUrl))) {
+      return;
+    }
+    if (resolvingMediaIdsRef.current.has(msg.id)) return;
+    resolvingMediaIdsRef.current.add(msg.id);
+
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const res = await resolveOctuviaStoredMedia({
+        config: waConfig,
+        branchId: activeTenant.id,
+        convId,
+        msgId: msg.id,
+        mediaType: msg.mediaType,
+        mediaFilename: msg.mediaFilename,
+      });
+      if (res.ok && res.mediaUrl) {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === msg.id ? { ...m, mediaUrl: res.mediaUrl } : m
+                  ),
+                }
+              : c
+          )
+        );
+      }
+    } finally {
+      window.setTimeout(() => {
+        resolvingMediaIdsRef.current.delete(msg.id);
+      }, 10000);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeConversation) return;
+    for (const msg of activeConversation.messages) {
+      if (
+        msg.mediaType &&
+        msg.mediaType !== 'location' &&
+        msg.mediaType !== 'sticker' &&
+        (!msg.mediaUrl || /api\.octuvia\.com/i.test(msg.mediaUrl)) &&
+        msg.id.startsWith('msg_')
+      ) {
+        void triggerResolveOctuviaMedia(activeConversation.id, msg);
+      }
+    }
+  }, [activeConversation?.id, activeConversation?.messages.length]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeConversation?.id, activeConversation?.messages.length]);
+
+  const channelCounts = useMemo(() => {
+    const activeOnly = conversations.filter((c) => !c.isArchived);
+    return {
+      all: activeOnly.length,
+      whatsapp: activeOnly.filter((c) => c.channel === 'whatsapp').length,
+      facebook: activeOnly.filter((c) => c.channel === 'facebook').length,
+      instagram: activeOnly.filter((c) => c.channel === 'instagram').length,
+    };
+  }, [conversations]);
+
+  const visibleConversations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return conversations.filter((conv) => {
+      if (listScope === 'archived') {
+        if (!conv.isArchived) return false;
+      } else {
+        if (conv.isArchived) return false;
+        if (listScope === 'unread' && conv.unreadCount <= 0) return false;
+        if (listScope === 'unassigned' && conv.isAssigned) return false;
+      }
+
+      if (channelFilter !== 'all' && conv.channel !== channelFilter) return false;
+
+      if (q) {
+        const inName = conv.contactName.toLowerCase().includes(q);
+        const inSub = conv.contactSubtitle.toLowerCase().includes(q);
+        const inMsgs = conv.messages.some(
+          (m) =>
+            (m.text || '').toLowerCase().includes(q) ||
+            (m.mediaFilename || '').toLowerCase().includes(q)
+        );
+        if (!inName && !inSub && !inMsgs) return false;
+      }
+
+      return true;
+    });
+  }, [conversations, channelFilter, searchQuery, listScope]);
+
+  const handleSelectConversation = (id: string) => {
+    const target = conversations.find((c) => c.id === id);
+    setSelectedId(id);
+    setReplyingTo(null);
+    setReactionPickerMsgId(null);
+    setEmojiPickerOpen(false);
+    setAttachMenuOpen(false);
+    setQuickRepliesOpen(false);
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
+    );
+
+    // Marcar conversación como leída en Octuvia API
+    if (target) {
+      const waConfig = loadWhatsAppConfig();
+      void markOctuviaConversationRead({
+        config: waConfig,
+        branchId: activeTenant.id,
+        conversationId: target.id,
+        octuviaConversationId: target.octuviaConversationId,
+        toPhone: target.contactPhone,
+        channel: target.channel,
+      });
+    }
+  };
+
+  const mapServerConversation = (srv: WhatsAppConversation): TestConversation => {
+    const ch: MessageChannel =
+      srv.channel === 'facebook' || srv.channel === 'instagram' ? srv.channel : 'whatsapp';
+    return {
+      id: srv.id,
+      octuviaConversationId: srv.octuviaConversationId,
+      channel: ch,
+      contactName: srv.customerName || srv.customerPhone || 'Contacto',
+      contactPhone: srv.customerPhone || srv.id,
+      contactSubtitle: `${srv.customerPhone || ''} · ${CHANNEL_META[ch].label}`.replace(/^ · /, ''),
+      unreadCount: srv.unreadCount || 0,
+      isArchived: Boolean(srv.isArchived),
+      isAssigned: Boolean(srv.assignedUserId),
+      tags: srv.tags || [],
+      botEnabled: srv.controlMode !== 'human',
+      messages: (srv.messages || []).map((m) => ({
+        id: m.id,
+        sender: m.sender === 'customer' ? 'customer' : 'agent',
+        text: m.text,
+        timestamp: m.timestamp,
+        mediaType: m.location
+          ? 'location'
+          : m.mediaType === 'image' ||
+            m.mediaType === 'video' ||
+            m.mediaType === 'audio' ||
+            m.mediaType === 'document'
+          ? m.mediaType
+          : undefined,
+        mediaUrl: m.mediaUrl,
+        mediaFilename: m.mediaFilename,
+        location: m.location
+          ? {
+              latitude: m.location.lat,
+              longitude: m.location.lng,
+              name: m.location.name,
+              address: m.location.address,
+            }
+          : undefined,
+        reactions: m.reactions,
+      })),
+    };
+  };
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const creds = resolveActiveCredentials(waConfig, activeTenant.id);
+      const octuviaApiKey = String(
+        creds.octuviaApiKey ||
+          waConfig.metaSocialChannels?.octuviaApiKeyOverride ||
+          waConfig.centralizedCredentials?.octuviaApiKey ||
+          ''
+      ).trim();
+
+      const syncRes = octuviaApiKey
+        ? await syncOctuviaConversations({
+            octuviaApiKey,
+            accountId: creds.octuviaAccountId,
+            serverBaseUrl: waConfig.realtimeServerUrl,
+          })
+        : { ok: false, error: 'Configura tu API Key de Octuvia para sincronizar chats en vivo.' };
+
+      const serverState = await fetchWhatsAppServerState(waConfig.realtimeServerUrl);
+      const serverConvs = Array.isArray(syncRes.conversations) && syncRes.conversations.length > 0
+        ? syncRes.conversations
+        : Array.isArray(serverState?.conversations)
+        ? serverState.conversations
+        : [];
+
+      if (serverConvs.length > 0) {
+        const mapped = serverConvs.map(mapServerConversation);
+        setConversations((prev) => {
+          const mapById = new Map<string, TestConversation>();
+          for (const item of mapped) mapById.set(item.id, item);
+          for (const local of prev) {
+            if (!mapById.has(local.id)) mapById.set(local.id, local);
+          }
+          return Array.from(mapById.values());
+        });
+        dispatchToast(
+          'Octuvia sincronizado',
+          `${mapped.length} conversación(es) actualizadas desde Octuvia.`,
+          'success'
+        );
+      } else if (syncRes.ok) {
+        dispatchToast('Octuvia sincronizado', 'No hay conversaciones nuevas por importar.', 'info');
+      } else {
+        dispatchToast(
+          'Octuvia en modo local',
+          syncRes.error || 'Configura tu API Key de Octuvia para sincronizar chats en vivo.',
+          'info'
+        );
+      }
+    } catch {
+      dispatchToast('Sincronización completada', 'Chats locales actualizados.', 'info');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleDraftChange = (val: string) => {
+    setDraft(val);
+    if (!activeConversation || !val.trim()) return;
+    const now = Date.now();
+    if (now - lastTypingSentAtRef.current < 4000) return;
+    lastTypingSentAtRef.current = now;
+    const waConfig = loadWhatsAppConfig();
+    void sendOctuviaTypingIndicator({
+      config: waConfig,
+      branchId: activeTenant.id,
+      conversationId: activeConversation.id,
+      octuviaConversationId: activeConversation.octuviaConversationId,
+      toPhone: activeConversation.contactPhone,
+      channel: activeConversation.channel,
+    });
+  };
+
+  const appendOutgoingMessage = async (
+    payload: Omit<TestChatMessage, 'id' | 'sender' | 'timestamp'>,
+    octuviaParams?: {
+      text: string;
+      mediaType?: 'image' | 'video' | 'audio' | 'document';
+      mediaUrl?: string;
+      mediaFilename?: string;
+      location?: MediaLocationData;
+    }
+  ) => {
+    if (!activeConversation) return;
+    const localId = `msg-out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const replySnapshot = replyingTo ? { ...replyingTo } : undefined;
+
+    const newMsg: TestChatMessage = {
+      id: localId,
+      sender: 'agent',
+      timestamp: new Date().toISOString(),
+      ...payload,
+      ...(replySnapshot ? { replyTo: replySnapshot } : {}),
+    };
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === activeConversation.id
+          ? { ...c, messages: [...c.messages, newMsg] }
+          : c
+      )
+    );
+    setReplyingTo(null);
+
+    // Sincronizar con Octuvia API (responder con replyToMessageId / media / ubicación)
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const res = await sendAgentWhatsAppReply({
+        config: waConfig,
+        channel: activeConversation.channel,
+        branchId: activeTenant.id,
+        toPhone: activeConversation.contactPhone,
+        text: octuviaParams?.text ?? payload.text ?? '',
+        mediaType: octuviaParams?.mediaType,
+        mediaUrl: octuviaParams?.mediaUrl,
+        mediaFilename: octuviaParams?.mediaFilename,
+        location: octuviaParams?.location
+          ? {
+              lat: octuviaParams.location.latitude,
+              lng: octuviaParams.location.longitude,
+              name: octuviaParams.location.name,
+              address: octuviaParams.location.address,
+            }
+          : undefined,
+        replyToMessageId: replySnapshot?.id,
+      });
+
+      if (res.ok && (res.messageId || res.mediaUrl)) {
+        // Actualizar ID y URL persistida en Octuvia Storage
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConversation.id
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === localId
+                      ? {
+                          ...m,
+                          ...(res.messageId ? { id: res.messageId } : {}),
+                          ...(res.mediaUrl ? { mediaUrl: res.mediaUrl } : {}),
+                        }
+                      : m
+                  ),
+                }
+              : c
+          )
+        );
+      }
+    } catch {
+      // Mantiene el mensaje localmente en modo prueba
+    }
+  };
+
+  const handleSendText = () => {
+    const text = draft.trim();
+    if (!text || !activeConversation) return;
+    setDraft('');
+    void appendOutgoingMessage({ text }, { text });
+  };
+
+  const handleSendAudio = async (audioUrl: string, durationSec: number) => {
+    if (!activeConversation) return;
+    let uploadUrl = audioUrl;
+    if (audioUrl.startsWith('blob:')) {
+      try {
+        const blob = await fetch(audioUrl).then((r) => r.blob());
+        uploadUrl = await blobToDataUrl(blob);
+      } catch {
+        uploadUrl = audioUrl;
+      }
+    }
+    void appendOutgoingMessage(
+      {
+        mediaType: 'audio',
+        mediaUrl: audioUrl,
+        durationSec,
+      },
+      {
+        text: '',
+        mediaType: 'audio',
+        mediaUrl: uploadUrl,
+        mediaFilename: `nota-voz-${Date.now()}.webm`,
+      }
+    );
+  };
+
+  const handleToggleReaction = async (msg: TestChatMessage, emoji: string) => {
+    if (!activeConversation) return;
+    const current = msg.reactions || [];
+    const alreadyHas = current.includes(emoji);
+    const nextReactions = alreadyHas
+      ? current.filter((r) => r !== emoji)
+      : [...current, emoji];
+
+    setReactionPickerMsgId(null);
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === activeConversation.id
+          ? {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === msg.id ? { ...m, reactions: nextReactions } : m
+              ),
+            }
+          : c
+      )
+    );
+
+    // Llamar a la API de Octuvia para reacciones
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const res = await sendOctuviaMessageReaction({
+        config: waConfig,
+        branchId: activeTenant.id,
+        messageId: msg.id,
+        emoji,
+        remove: alreadyHas,
+      });
+      if (res.ok && !res.simulated) {
+        dispatchToast(
+          alreadyHas ? 'Reacción eliminada' : `Reacción ${emoji} enviada`,
+          'Sincronizado vía API de Octuvia.',
+          'success'
+        );
+      }
+    } catch {
+      // fallback local silencioso
+    }
+  };
+
+  const handleTogglePin = async (msg: TestChatMessage) => {
+    if (!activeConversation) return;
+    const nextPinned = !msg.isPinned;
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === activeConversation.id
+          ? {
+              ...c,
+              messages: c.messages.map((m) => ({
+                ...m,
+                isPinned: m.id === msg.id ? nextPinned : false,
+              })),
+            }
+          : c
+      )
+    );
+
+    // Llamar a la API de Octuvia para fijar/desfijar
+    try {
+      const waConfig = loadWhatsAppConfig();
+      const res = await sendOctuviaMessagePin({
+        config: waConfig,
+        branchId: activeTenant.id,
+        messageId: msg.id,
+        pinned: nextPinned,
+      });
+      dispatchToast(
+        nextPinned ? 'Mensaje fijado' : 'Mensaje desfijado',
+        res.ok && !res.simulated
+          ? 'Sincronizado vía API de Octuvia.'
+          : 'Actualizado en la conversación.',
+        'info'
+      );
+    } catch {
+      dispatchToast(
+        nextPinned ? 'Mensaje fijado' : 'Mensaje desfijado',
+        'Actualizado en la conversación.',
+        'info'
+      );
+    }
+  };
+
+  const handleStartReply = (msg: TestChatMessage) => {
+    if (!activeConversation) return;
+    setReplyingTo({
+      id: msg.id,
+      senderName: msg.sender === 'agent' ? 'Tú' : activeConversation.contactName,
+      text: getMessagePreviewText(msg),
+    });
+  };
+
+  const handleAttachmentAction = (action: AttachmentAction) => {
+    if (action === 'image') {
+      imageInputRef.current?.click();
+    } else if (action === 'video') {
+      videoInputRef.current?.click();
+    } else if (action === 'document') {
+      docInputRef.current?.click();
+    } else if (action === 'location') {
+      setLocationModalOpen(true);
+    } else if (action === 'camera') {
+      setCameraModalOpen(true);
+    } else if (action === 'quick_reply') {
+      setQuickRepliesOpen(true);
+    }
+  };
+
+  const handleFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: 'image' | 'video' | 'document'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const objectUrl = URL.createObjectURL(file);
+    let uploadDataUrl = objectUrl;
+    try {
+      uploadDataUrl = await blobToDataUrl(file);
+    } catch {
+      uploadDataUrl = objectUrl;
+    }
+
+    if (kind === 'image') {
+      void appendOutgoingMessage(
+        {
+          mediaType: 'image',
+          mediaUrl: objectUrl,
+          mediaFilename: file.name,
+          text: file.name,
+        },
+        { text: '', mediaType: 'image', mediaUrl: uploadDataUrl, mediaFilename: file.name }
+      );
+    } else if (kind === 'video') {
+      void appendOutgoingMessage(
+        {
+          mediaType: 'video',
+          mediaUrl: objectUrl,
+          mediaFilename: file.name,
+          text: file.name,
+        },
+        { text: '', mediaType: 'video', mediaUrl: uploadDataUrl, mediaFilename: file.name }
+      );
+    } else {
+      void appendOutgoingMessage(
+        {
+          mediaType: 'document',
+          mediaUrl: objectUrl,
+          mediaFilename: file.name,
+          fileSizeLabel: formatFileSize(file.size),
+        },
+        { text: '', mediaType: 'document', mediaUrl: uploadDataUrl, mediaFilename: file.name }
+      );
+    }
+  };
+
+  const handleSendSticker = (sticker: StickerPayload) => {
+    void appendOutgoingMessage(
+      {
+        mediaType: 'sticker',
+        sticker,
+      },
+      { text: `${sticker.emoji} ${sticker.label}` }
+    );
+  };
+
+  const handleSendLocation = (location: MediaLocationData) => {
+    void appendOutgoingMessage(
+      {
+        mediaType: 'location',
+        location,
+      },
+      { text: location.name || 'Ubicación', location }
+    );
+  };
+
+  const handleCameraCapture = (dataUrl: string, caption?: string) => {
+    void appendOutgoingMessage(
+      {
+        mediaType: 'image',
+        mediaUrl: dataUrl,
+        text: caption || 'Foto tomada con cámara',
+      },
+      { text: caption || '', mediaType: 'image', mediaUrl: dataUrl, mediaFilename: 'camara.jpg' }
+    );
+  };
+
+  const handleUpdateConversationTags = (nextTags: string[]) => {
+    if (!activeConversation) return;
+    setConversations((prev) =>
+      prev.map((c) => (c.id === activeConversation.id ? { ...c, tags: nextTags } : c))
+    );
+  };
+
+  const handleToggleConversationBot = (enabled: boolean) => {
+    if (!activeConversation) return;
+    setConversations((prev) =>
+      prev.map((c) => (c.id === activeConversation.id ? { ...c, botEnabled: enabled } : c))
+    );
+    if (enabled) {
+      setEmojiPickerOpen(false);
+      setAttachMenuOpen(false);
+      setQuickRepliesOpen(false);
+    }
+    dispatchToast(
+      enabled ? 'Bot activado' : 'Has tomado el control',
+      enabled
+        ? 'El bot volvió a atender este chat automáticamente.'
+        : 'El bot se detuvo. Ya puedes escribir y enviar mensajes.',
+      enabled ? 'info' : 'success'
+    );
+  };
+
+  const handleCreateNewChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newChatName.trim();
+    if (!name) return;
+
+    const chMeta = CHANNEL_META[newChatChannel];
+    const firstText =
+      newChatMessage.trim() || `Hola, iniciando chat de prueba en ${chMeta.label}.`;
+    const newConv: TestConversation = {
+      id: `msg-test-${newChatChannel}-${Date.now()}`,
+      channel: newChatChannel,
+      contactName: name,
+      contactPhone: `${newChatChannel}_${Date.now()}`,
+      contactSubtitle: `${chMeta.label} · Chat de prueba`,
+      unreadCount: 0,
+      isArchived: false,
+      isAssigned: true,
+      messages: [
+        {
+          id: `m-${Date.now()}`,
+          sender: 'customer',
+          text: firstText,
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    };
+
+    setConversations((prev) => [newConv, ...prev]);
+    setSelectedId(newConv.id);
+    setNewChatName('');
+    setNewChatMessage('');
+    setNewChatOpen(false);
+    dispatchToast('Chat de prueba creado', `${name} (${chMeta.label})`, 'success');
+  };
+
+  const scrollToMessage = (msgId: string) => {
+    const el = msgDomRefs.current[msgId];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const rightPaneBgStyle: React.CSSProperties | undefined =
+    activeChatStyle === 'whatsapp'
+      ? {
+          backgroundColor: isDarkResolved ? '#0B141A' : '#EFEAE2',
+          backgroundImage: isDarkResolved ? WHATSAPP_PATTERN_DARK : WHATSAPP_PATTERN_LIGHT,
+          backgroundSize: '24px 24px',
+          backgroundPosition: '0 0, 12px 12px',
+        }
+      : undefined;
+
+  const rightPaneBgClass =
+    activeChatStyle === 'ios'
+      ? 'bg-white dark:bg-black'
+      : activeChatStyle === 'modern'
+      ? 'bg-slate-50 dark:bg-zinc-950'
+      : '';
+
+  return (
+    <div className="w-full h-full">
+      {/* Hidden file inputs */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e, 'image')}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e, 'video')}
+      />
+      <input
+        ref={docInputRef}
+        type="file"
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e, 'document')}
+      />
+
+      {/* Workspace Mensajes Full-Height */}
+      <div className="relative saas-card !rounded-none lg:!rounded-2xl !border-0 lg:!border overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-full bg-white dark:bg-zinc-950">
+        {/* COLUMNA IZQUIERDA: FILTROS + LISTA */}
+        <div
+          className={`${
+            activeConversation ? 'hidden lg:flex' : 'flex'
+          } lg:col-span-4 xl:col-span-3 border-r border-zinc-200/80 dark:border-zinc-800/80 flex-col min-h-0 h-full bg-white dark:bg-zinc-950`}
+        >
+          {/* Cabecera translúcida de la lista */}
+          <div className="shrink-0 px-3 pt-3 pb-2.5 space-y-2.5 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-800/70">
+            {/* Segmented Control de Canales (Solo PC; en móvil baja como cápsula flotante) */}
+            <div className="hidden lg:grid grid-cols-4 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800">
+              {(
+                [
+                  { id: 'all', label: 'Todos', count: channelCounts.all, color: customization.primaryColor },
+                  { id: 'whatsapp', label: 'WA', count: channelCounts.whatsapp, color: '#25D366' },
+                  { id: 'facebook', label: 'FB', count: channelCounts.facebook, color: '#0084FF' },
+                  { id: 'instagram', label: 'IG', count: channelCounts.instagram, color: '#E1306C' },
+                ] as const
+              ).map((ch) => {
+                const active = channelFilter === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => setChannelFilter(ch.id)}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all active:scale-[0.97] flex items-center justify-center gap-1 ${
+                      active
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-sm'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: ch.color, opacity: active ? 1 : 0.45 }}
+                    />
+                    <span>{ch.label}</span>
+                    <span className="text-[10px] tabular-nums opacity-65">{ch.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Buscador estilo Spotlight + Refrescar + Botón Nuevo */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar conversación..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-100/90 dark:bg-zinc-900 text-base sm:text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-colors"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={isRefreshing}
+                className="inline-flex items-center justify-center h-9 w-9 rounded-xl bg-zinc-100 dark:bg-zinc-900 text-violet-600 dark:text-violet-400 hover:bg-violet-500/15 border border-zinc-200/70 dark:border-zinc-800 active:scale-[0.96] transition-colors shrink-0 disabled:opacity-50"
+                title="Sincronizar conversaciones con Octuvia API"
+                aria-label="Sincronizar con Octuvia"
+              >
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold text-white active:scale-[0.96] transition-transform duration-100 ease-out whitespace-nowrap shrink-0 shadow-sm"
+                style={{ backgroundColor: customization.primaryColor }}
+                title="Nueva conversación de prueba"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Nuevo</span>
+              </button>
+            </div>
+
+            {/* Filtro de estado estético (Segmented Pill Strip) */}
+            <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-100/90 dark:bg-zinc-900/90 border border-zinc-200/70 dark:border-zinc-800/80 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'active', label: 'Activos' },
+                  { id: 'unread', label: 'Sin leer' },
+                  { id: 'unassigned', label: 'Sin asignar' },
+                  { id: 'archived', label: 'Archivados' },
+                ] as const
+              ).map((sc) => {
+                const isSelectedScope = listScope === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => setListScope(sc.id)}
+                    className={`flex-1 min-w-fit px-2 py-1.5 rounded-xl text-[11px] font-semibold transition-all duration-100 ease-out active:scale-[0.97] inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                      isSelectedScope
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-sm ring-1 ring-zinc-900/5 dark:ring-white/10'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{sc.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Lista de Conversaciones */}
+          <div className="flex-1 overflow-y-auto overscroll-contain pb-[calc(5rem+env(safe-area-inset-bottom,0px))] lg:pb-0 divide-y divide-zinc-100 dark:divide-zinc-900">
+            {visibleConversations.length === 0 ? (
+              <div className="p-8 text-center text-xs text-zinc-400">
+                No hay conversaciones con estos filtros.
+              </div>
+            ) : (
+              visibleConversations.map((conv) => {
+                const isSelected = activeConversation?.id === conv.id;
+                const chMeta = CHANNEL_META[conv.channel];
+                const lastMsg = conv.messages[conv.messages.length - 1];
+                const timeLabel = lastMsg ? formatTime(lastMsg.timestamp) : '';
+
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => handleSelectConversation(conv.id)}
+                    className={`w-full text-left px-3.5 py-3 transition-all active:scale-[0.99] flex items-center gap-3 ${
+                      isSelected
+                        ? 'bg-emerald-500/[0.09] dark:bg-emerald-500/15'
+                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
+                    }`}
+                  >
+                    {/* Avatar circular con badge de canal */}
+                    <div className="relative shrink-0">
+                      <div
+                        className="w-11 h-11 rounded-full flex items-center justify-center text-xs font-bold tracking-tight"
+                        style={{
+                          backgroundColor: chMeta.bg,
+                          color: chMeta.color,
+                        }}
+                      >
+                        {getInitials(conv.contactName)}
+                      </div>
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 px-1 py-[1px] rounded-full text-[8px] font-extrabold text-white ring-2 ring-white dark:ring-zinc-950 leading-none"
+                        style={{ backgroundColor: chMeta.color }}
+                      >
+                        {chMeta.short}
+                      </span>
+                    </div>
+
+                    {/* Contenido */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[13px] tracking-[-0.01em] text-zinc-950 dark:text-white truncate">
+                          {conv.contactName}
+                        </span>
+                        <span className="text-[11px] tabular-nums text-zinc-400 shrink-0">
+                          {timeLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate leading-snug">
+                          {getMessagePreviewText(lastMsg)}
+                        </p>
+                        {conv.unreadCount > 0 && (
+                          <span
+                            className="min-w-[18px] h-[18px] px-1.5 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums"
+                            style={{ backgroundColor: chMeta.color }}
+                          >
+                            {conv.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* COLUMNA DERECHA: ÁREA DE CONVERSACIÓN */}
+        <div
+          className={`${
+            activeConversation ? 'flex' : 'hidden lg:flex'
+          } ${
+            crmPanelOpen && activeConversation
+              ? 'lg:col-span-5 xl:col-span-6'
+              : 'lg:col-span-8 xl:col-span-9'
+          } flex-col min-h-0 h-full transition-colors relative ${rightPaneBgClass}`}
+          style={rightPaneBgStyle}
+        >
+          {activeConversation ? (
+            <>
+              {/* Cabecera del Chat */}
+              <div
+                className={`shrink-0 px-4 py-3 flex items-center justify-between gap-3 border-b ${
+                  activeChatStyle === 'ios'
+                    ? 'bg-zinc-50/85 dark:bg-zinc-950/85 backdrop-blur-xl border-zinc-200/70 dark:border-zinc-800/80'
+                    : activeChatStyle === 'whatsapp'
+                    ? 'bg-[#F0F2F5] dark:bg-[#202C33] border-zinc-200/80 dark:border-zinc-800'
+                    : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(null)}
+                    className="lg:hidden p-1.5 -ml-1 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+                    aria-label="Volver a la lista"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+
+                  <div className="relative shrink-0">
+                    <div
+                      className={`w-10 h-10 flex items-center justify-center text-xs font-bold ${
+                        activeChatStyle === 'modern' ? 'rounded-xl' : 'rounded-full'
+                      }`}
+                      style={{
+                        backgroundColor: CHANNEL_META[activeConversation.channel].bg,
+                        color: CHANNEL_META[activeConversation.channel].color,
+                      }}
+                    >
+                      {getInitials(activeConversation.contactName)}
+                    </div>
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 px-1 py-[1px] rounded-full text-[8px] font-extrabold text-white ring-2 ring-white dark:ring-zinc-950 leading-none"
+                      style={{
+                        backgroundColor: CHANNEL_META[activeConversation.channel].color,
+                      }}
+                    >
+                      {CHANNEL_META[activeConversation.channel].short}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-zinc-950 dark:text-white truncate leading-tight">
+                      {activeConversation.contactName}
+                    </h3>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      {activeConversation.contactSubtitle}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {/* Botón de Estado del Bot */}
+                  {(() => {
+                    const isBotActive = activeConversation.botEnabled !== false;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleConversationBot(!isBotActive)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-[0.97] whitespace-nowrap shrink-0 ${
+                          isBotActive
+                            ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                            : 'bg-zinc-100 dark:bg-zinc-800/90 border-zinc-200/80 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
+                        }`}
+                        title={
+                          isBotActive
+                            ? 'Bot activado · Clic para detener y tomar el control'
+                            : 'Bot detenido · Clic para reactivar el bot'
+                        }
+                        aria-label={isBotActive ? 'Bot activado' : 'Bot detenido'}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isBotActive ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'
+                          }`}
+                        />
+                        <Bot className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden sm:inline">
+                          {isBotActive ? 'Bot activo' : 'Bot pausado'}
+                        </span>
+                      </button>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    onClick={() => setCrmPanelOpen((o) => !o)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-[0.97] whitespace-nowrap shrink-0 ${
+                      crmPanelOpen
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-white/90 dark:bg-zinc-800/90 border-zinc-200/80 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 hover:bg-white dark:hover:bg-zinc-800'
+                    }`}
+                    style={
+                      crmPanelOpen ? { backgroundColor: customization.primaryColor } : undefined
+                    }
+                    title="Abrir panel CRM (Pedidos, Etiquetas/Notas y BOT)"
+                    aria-label="Abrir panel CRM"
+                  >
+                    <PanelRight className="w-4 h-4 shrink-0" />
+                    <span>CRM</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Barra de Mensaje Fijado */}
+              {pinnedMessage && (
+                <div className="shrink-0 px-4 py-2 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => scrollToMessage(pinnedMessage.id)}
+                    className="flex items-center gap-2.5 min-w-0 text-left flex-1 group"
+                  >
+                    <span
+                      className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: `${customization.primaryColor}18`,
+                        color: customization.primaryColor,
+                      }}
+                    >
+                      <Pin className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        Mensaje fijado
+                      </p>
+                      <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200 truncate group-hover:underline">
+                        {getMessagePreviewText(pinnedMessage)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePin(pinnedMessage)}
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+                    title="Desfijar mensaje"
+                    aria-label="Desfijar mensaje"
+                  >
+                    <PinOff className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Lista de Mensajes */}
+              <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-6 py-4 sm:py-5 space-y-3.5">
+                {activeConversation.messages.map((msg) => {
+                  const isOut = msg.sender === 'agent';
+                  const time = formatTime(msg.timestamp);
+                  const isStandaloneCard = Boolean(msg.mediaType);
+
+                  return (
+                    <div
+                      key={msg.id}
+                      ref={(el) => {
+                        msgDomRefs.current[msg.id] = el;
+                      }}
+                      className={`group/msg w-full flex flex-col ${isOut ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`relative flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 max-w-[85%] sm:max-w-[76%] min-w-0 ${
+                          isOut ? 'items-end sm:flex-row-reverse' : 'items-start sm:flex-row'
+                        }`}
+                      >
+                        {/* Contenido del Mensaje */}
+                        <div className="relative max-w-full min-w-0">
+                          {/* Quoted Reply (si responde a otro mensaje en card standalone) */}
+                          {isStandaloneCard && msg.replyTo && (
+                            <button
+                              type="button"
+                              onClick={() => scrollToMessage(msg.replyTo!.id)}
+                              className="mb-1.5 block w-full max-w-full overflow-hidden text-left px-3 py-1.5 rounded-xl bg-white/85 dark:bg-zinc-900/85 border-l-3 border-zinc-400 dark:border-zinc-500 shadow-xs text-[11px]"
+                            >
+                              <p className="font-bold text-zinc-800 dark:text-zinc-200 truncate">
+                                {msg.replyTo.senderName}
+                              </p>
+                              <p className="text-zinc-500 dark:text-zinc-400 truncate">
+                                {msg.replyTo.text}
+                              </p>
+                            </button>
+                          )}
+
+                          {/* 1. Audio Card (sin burbuja) */}
+                          {msg.mediaType === 'audio' ? (
+                            <StandaloneAudioCard
+                              audioUrl={msg.mediaUrl ? resolveMediaUrl(msg.mediaUrl) : undefined}
+                              durationSec={msg.durationSec}
+                              isOut={isOut}
+                              timeLabel={time}
+                              chatStyle={activeChatStyle}
+                              primaryColor={customization.primaryColor}
+                              onMediaError={() =>
+                                void triggerResolveOctuviaMedia(activeConversation.id, msg)
+                              }
+                            />
+                          ) : msg.mediaType === 'document' ? (
+                            /* 2. Document Card (sin mostrar la URL) */
+                            <StandaloneDocumentCard
+                              filename={msg.mediaFilename || 'Documento.pdf'}
+                              fileSizeLabel={msg.fileSizeLabel}
+                              fileUrl={msg.mediaUrl ? resolveMediaUrl(msg.mediaUrl) : undefined}
+                              isOut={isOut}
+                              timeLabel={time}
+                              onPreview={(url, filename) => setPreviewDoc({ url, filename })}
+                            />
+                          ) : msg.mediaType === 'video' ? (
+                            /* 3. Video Card con reproductor propio */
+                            <StandaloneVideoPlayerCard
+                              videoUrl={msg.mediaUrl ? resolveMediaUrl(msg.mediaUrl) : undefined}
+                              caption={msg.text}
+                              durationSec={msg.durationSec}
+                              isOut={isOut}
+                              timeLabel={time}
+                              chatStyle={activeChatStyle}
+                              primaryColor={customization.primaryColor}
+                              onMediaError={() =>
+                                void triggerResolveOctuviaMedia(activeConversation.id, msg)
+                              }
+                            />
+                          ) : msg.mediaType === 'location' && msg.location ? (
+                            /* 4. Location Card moderno (sin burbuja) */
+                            <StandaloneLocationCard
+                              location={msg.location}
+                              isOut={isOut}
+                              timeLabel={time}
+                              chatStyle={activeChatStyle}
+                              primaryColor={customization.primaryColor}
+                            />
+                          ) : msg.mediaType === 'sticker' && msg.sticker ? (
+                            /* 5. Sticker Card (sin burbuja) */
+                            <StandaloneStickerCard
+                              sticker={msg.sticker}
+                              isOut={isOut}
+                              timeLabel={time}
+                            />
+                          ) : msg.mediaType === 'image' && msg.mediaUrl ? (
+                            /* 6. Image Card (sin burbuja) */
+                            <StandaloneImageCard
+                              imageUrl={resolveMediaUrl(msg.mediaUrl)}
+                              caption={msg.text}
+                              isOut={isOut}
+                              timeLabel={time}
+                              onPreview={(url) => setLightboxImageUrl(url)}
+                              onMediaError={() =>
+                                void triggerResolveOctuviaMedia(activeConversation.id, msg)
+                              }
+                            />
+                          ) : activeChatStyle === 'ios' ? (
+                            /* Burbuja de Texto estilo iOS */
+                            <div className={`flex flex-col max-w-full min-w-0 ${isOut ? 'items-end' : 'items-start'}`}>
+                              <div
+                                className={`max-w-full overflow-hidden px-3.5 py-2 text-[13px] leading-relaxed ${
+                                  isOut
+                                    ? 'rounded-[20px] rounded-br-[6px] bg-[#007AFF] text-white'
+                                    : 'rounded-[20px] rounded-bl-[6px] bg-[#E9E9EB] dark:bg-[#262629] text-zinc-900 dark:text-zinc-100'
+                                }`}
+                              >
+                                {msg.replyTo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                    className={`mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-xl border-l-2 text-[11px] ${
+                                      isOut
+                                        ? 'bg-white/15 border-white/80 text-white/95'
+                                        : 'bg-black/5 dark:bg-white/10 border-zinc-400 text-zinc-700 dark:text-zinc-200'
+                                    }`}
+                                  >
+                                    <p className="font-bold truncate">{msg.replyTo.senderName}</p>
+                                    <p className="opacity-85 truncate">{msg.replyTo.text}</p>
+                                  </button>
+                                )}
+                                <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                              </div>
+                              <span className="text-[10px] text-zinc-400 mt-0.5 px-1.5 inline-flex items-center gap-1">
+                                {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
+                                {isOut ? `Entregado · ${time}` : time}
+                              </span>
+                            </div>
+                          ) : activeChatStyle === 'whatsapp' ? (
+                            /* Burbuja de Texto estilo WhatsApp */
+                            <div
+                              className={`max-w-full overflow-hidden px-3 py-2 text-[13px] leading-relaxed shadow-xs ${
+                                isOut
+                                  ? 'rounded-xl rounded-tr-xs bg-[#D9FDD3] dark:bg-[#005C4B] text-zinc-900 dark:text-zinc-100'
+                                  : 'rounded-xl rounded-tl-xs bg-white dark:bg-[#202C33] text-zinc-900 dark:text-zinc-100'
+                              }`}
+                            >
+                              {msg.replyTo && (
+                                <button
+                                  type="button"
+                                  onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                  className="mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-lg bg-black/5 dark:bg-black/25 border-l-3 border-emerald-500 text-[11px]"
+                                >
+                                  <p className="font-bold text-emerald-700 dark:text-emerald-400 truncate">
+                                    {msg.replyTo.senderName}
+                                  </p>
+                                  <p className="text-zinc-600 dark:text-zinc-300 truncate">
+                                    {msg.replyTo.text}
+                                  </p>
+                                </button>
+                              )}
+                              <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 dark:text-zinc-300/80 ml-2 align-bottom">
+                                {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500 mr-0.5" />}
+                                {time}
+                                {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
+                              </span>
+                            </div>
+                          ) : (
+                            /* Burbuja de Texto estilo Moderno SaaS */
+                            <div className={`flex flex-col max-w-full min-w-0 ${isOut ? 'items-end' : 'items-start'}`}>
+                              <div
+                                className={`max-w-full overflow-hidden px-3.5 py-2 text-[13px] leading-relaxed ${
+                                  isOut
+                                    ? 'rounded-2xl rounded-br-sm text-white shadow-xs'
+                                    : 'rounded-2xl rounded-bl-sm bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100'
+                                }`}
+                                style={isOut ? { backgroundColor: customization.primaryColor } : undefined}
+                              >
+                                {msg.replyTo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                    className={`mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-lg border-l-2 text-[11px] ${
+                                      isOut
+                                        ? 'bg-white/15 border-white/80 text-white'
+                                        : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-400 text-zinc-700 dark:text-zinc-300'
+                                    }`}
+                                  >
+                                    <p className="font-bold truncate">{msg.replyTo.senderName}</p>
+                                    <p className="opacity-85 truncate">{msg.replyTo.text}</p>
+                                  </button>
+                                )}
+                                <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                              </div>
+                              <span className="text-[10px] text-zinc-400 mt-0.5 px-1 inline-flex items-center gap-1">
+                                {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
+                                {time}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Badge Fijado en Cards sin burbuja */}
+                          {isStandaloneCard && msg.isPinned && (
+                            <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-sm">
+                              <Pin className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Barra de Acciones Flotante: Responder, Fijar, Reaccionar */}
+                        <div className="relative opacity-100 sm:opacity-0 sm:group-hover/msg:opacity-100 transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-700/80 shadow-sm shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReactionPickerMsgId((prev) => (prev === msg.id ? null : msg.id))
+                            }
+                            className="p-1.5 rounded-full text-zinc-500 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                            title="Reaccionar (Octuvia API)"
+                            aria-label="Reaccionar al mensaje"
+                          >
+                            <SmilePlus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStartReply(msg)}
+                            className="p-1.5 rounded-full text-zinc-500 hover:text-sky-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                            title="Responder mensaje (Octuvia API)"
+                            aria-label="Responder mensaje"
+                          >
+                            <Reply className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePin(msg)}
+                            className={`p-1.5 rounded-full transition-colors ${
+                              msg.isPinned
+                                ? 'text-amber-500 bg-amber-500/10'
+                                : 'text-zinc-500 hover:text-amber-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                            }`}
+                            title={msg.isPinned ? 'Desfijar mensaje' : 'Fijar mensaje (Octuvia API)'}
+                            aria-label={msg.isPinned ? 'Desfijar mensaje' : 'Fijar mensaje'}
+                          >
+                            <Pin className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Selector rápido de reacciones */}
+                          {reactionPickerMsgId === msg.id && (
+                            <div
+                              className={`absolute bottom-full mb-1.5 z-30 flex items-center gap-0.5 px-2 py-1 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl ${
+                                isOut ? 'right-0' : 'left-0'
+                              }`}
+                            >
+                              {QUICK_REACTIONS.map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => void handleToggleReaction(msg, emoji)}
+                                  className="w-7 h-7 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center text-base transition-transform hover:scale-125"
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Pills de Reacciones Activas */}
+                      {msg.reactions && msg.reactions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
+                          {msg.reactions.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => void handleToggleReaction(msg, emoji)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/90 shadow-xs text-xs hover:scale-105 transition-transform"
+                              title="Toca para quitar reacción"
+                            >
+                              <span>{emoji}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+
+              {/* Barra de Respuesta Activa (Reply) */}
+              {replyingTo && (
+                <div className="shrink-0 px-4 py-2 bg-white/95 dark:bg-zinc-900/95 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1 border-l-3 pl-2.5" style={{ borderColor: customization.primaryColor }}>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-zinc-900 dark:text-white truncate">
+                        Respondiendo a {replyingTo.senderName}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                        {replyingTo.text}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0"
+                    aria-label="Cancelar respuesta"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Compositor de Mensajes + Popovers (o Barra Bloqueada si el Bot está activo) */}
+              <div className="relative shrink-0">
+                {activeConversation.botEnabled !== false ? (
+                  <div className="px-3 sm:px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:py-3">
+                    <div className="w-full flex items-center justify-between gap-3 px-3.5 py-2 rounded-[28px] bg-white/95 dark:bg-zinc-900/95 border border-emerald-500/35 shadow-[0_2px_14px_rgba(16,185,129,0.12)]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Bot className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-zinc-900 dark:text-white truncate flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                            <span className="truncate">Bot activo en este chat</span>
+                          </p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                            Toma el control para detener el bot y escribir.
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleConversationBot(false)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-white shadow-sm hover:opacity-95 active:scale-95 transition-all whitespace-nowrap shrink-0"
+                        style={{ backgroundColor: customization.primaryColor }}
+                      >
+                        <Hand className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tomar el control</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {emojiPickerOpen && (
+                      <MessageEmojiStickerPicker
+                        onSelectEmoji={(emoji) => setDraft((prev) => `${prev}${emoji}`)}
+                        onSelectSticker={handleSendSticker}
+                        onClose={() => setEmojiPickerOpen(false)}
+                        primaryColor={customization.primaryColor}
+                      />
+                    )}
+
+                    {attachMenuOpen && (
+                      <MessageAttachmentMenu
+                        onSelect={handleAttachmentAction}
+                        onClose={() => setAttachMenuOpen(false)}
+                      />
+                    )}
+
+                    {quickRepliesOpen && (
+                      <MessageQuickRepliesPopover
+                        items={quickReplies}
+                        onSelect={(body) => setDraft(body)}
+                        onClose={() => setQuickRepliesOpen(false)}
+                      />
+                    )}
+
+                    <MessageM3Composer
+                      draft={draft}
+                      onDraftChange={handleDraftChange}
+                      onSendText={handleSendText}
+                      onSendAudio={handleSendAudio}
+                      placeholder={`Mensaje para ${activeConversation.contactName}...`}
+                      chatStyle={activeChatStyle}
+                      primaryColor={customization.primaryColor}
+                      emojiPickerOpen={emojiPickerOpen}
+                      attachMenuOpen={attachMenuOpen}
+                      onToggleEmojiPicker={() => {
+                        setEmojiPickerOpen((o) => !o);
+                        setAttachMenuOpen(false);
+                        setQuickRepliesOpen(false);
+                      }}
+                      onToggleAttachMenu={() => {
+                        setAttachMenuOpen((o) => !o);
+                        setEmojiPickerOpen(false);
+                        setQuickRepliesOpen(false);
+                      }}
+                      onNotify={(title, message, type) => dispatchToast(title, message, type)}
+                    />
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+              <div className="w-16 h-16 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm flex items-center justify-center mb-4">
+                <Inbox className="w-7 h-7 text-zinc-400 dark:text-zinc-500" />
+              </div>
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-zinc-900 dark:text-white">
+                Ninguna conversación abierta
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xs mt-1.5 leading-relaxed">
+                Selecciona un chat de la izquierda solo cuando quieras leerlo o responder.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white/80 dark:bg-zinc-900/80 border border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{
+                      backgroundColor:
+                        activeChatStyle === 'modern'
+                          ? customization.primaryColor
+                          : activeStyleMeta.accentHex,
+                    }}
+                  />
+                  Estilo activo: {activeStyleMeta.name}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-zinc-400 mt-6">
+                Atajo rápido: pulsa{' '}
+                <kbd className="px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-zinc-800 font-mono text-[10px] text-zinc-700 dark:text-zinc-300">
+                  Esc
+                </kbd>{' '}
+                en cualquier momento para cerrar un chat abierto.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* PANEL CRM LATERAL (3 PESTAÑAS: PEDIDOS, ETIQUETAS/NOTAS, BOT) */}
+        {crmPanelOpen && activeConversation && (
+          <>
+            <div
+              onClick={() => setCrmPanelOpen(false)}
+              className="lg:hidden fixed inset-0 bg-black/45 backdrop-blur-xs z-30"
+            />
+            <div className="fixed lg:static inset-y-0 right-0 w-[90vw] max-w-[380px] lg:w-auto lg:max-w-none lg:col-span-3 z-40 shadow-2xl lg:shadow-none min-h-0 h-full">
+              <MessageCrmPanel
+                conversation={activeConversation}
+                onClose={() => setCrmPanelOpen(false)}
+                onUpdateTags={handleUpdateConversationTags}
+                onToggleBotEnabled={handleToggleConversationBot}
+                onInsertSuggestedReply={(text) => {
+                  if (activeConversation.botEnabled !== false) {
+                    handleToggleConversationBot(false);
+                  }
+                  setDraft(text);
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setCrmPanelOpen(false);
+                  }
+                }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* CÁPSULA FLOTANTE INFERIOR DE CANALES (Solo Responsive Móvil en Lista de Mensajes) */}
+      {!activeConversation && (
+        <div
+          role="tablist"
+          aria-label="Canales de mensajería"
+          className="lg:hidden fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-sm p-1.5 rounded-full bg-white/92 dark:bg-zinc-900/92 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-700/80 shadow-[0_8px_30px_rgba(0,0,0,0.14)] grid grid-cols-4 gap-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'Todos', count: channelCounts.all, color: customization.primaryColor },
+              { id: 'whatsapp', label: 'WA', count: channelCounts.whatsapp, color: '#25D366' },
+              { id: 'facebook', label: 'FB', count: channelCounts.facebook, color: '#0084FF' },
+              { id: 'instagram', label: 'IG', count: channelCounts.instagram, color: '#E1306C' },
+            ] as const
+          ).map((ch) => {
+            const active = channelFilter === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setChannelFilter(ch.id)}
+                className={`py-2 px-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-[0.96] flex items-center justify-center gap-1 whitespace-nowrap ${
+                  active
+                    ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-sm'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: ch.color }}
+                />
+                <span>{ch.label}</span>
+                <span className="text-[10px] tabular-nums opacity-75">{ch.count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Enviar Ubicación */}
+      {locationModalOpen && (
+        <MessageLocationModal
+          primaryColor={customization.primaryColor}
+          onSend={handleSendLocation}
+          onClose={() => setLocationModalOpen(false)}
+        />
+      )}
+
+      {/* Modal Tomar Foto con Cámara */}
+      {cameraModalOpen && (
+        <MessageCameraModal
+          primaryColor={customization.primaryColor}
+          onCapture={handleCameraCapture}
+          onClose={() => setCameraModalOpen(false)}
+        />
+      )}
+
+      {/* Modal Visor de Documento (Octuvia Storage, sin mostrar URL) */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="w-full max-w-3xl h-[82vh] rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <h3 className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                {previewDoc.filename}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0"
+                aria-label="Cerrar visor"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <iframe
+              src={previewDoc.url}
+              title={previewDoc.filename}
+              className="flex-1 w-full bg-zinc-100 dark:bg-zinc-950"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Imagen */}
+      {lightboxImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxImageUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImageUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+            aria-label="Cerrar vista previa"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxImageUrl}
+            alt="Vista ampliada"
+            className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+
+      {/* Modal Nuevo Chat de Prueba */}
+      {newChatOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setNewChatOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                Nuevo chat de prueba
+              </h3>
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                aria-label="Cerrar modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateNewChat} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  Canal
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['whatsapp', 'facebook', 'instagram'] as const).map((ch) => {
+                    const meta = CHANNEL_META[ch];
+                    const selected = newChatChannel === ch;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => setNewChatChannel(ch)}
+                        className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                          selected
+                            ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-transparent shadow-xs'
+                            : 'bg-zinc-50 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  Nombre del contacto
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newChatName}
+                  onChange={(e) => setNewChatName(e.target.value)}
+                  placeholder="Ej: Diego Salazar"
+                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                  Primer mensaje (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={newChatMessage}
+                  onChange={(e) => setNewChatMessage(e.target.value)}
+                  placeholder="Hola, quiero hacer una consulta..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setNewChatOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: customization.primaryColor }}
+                >
+                  Crear Chat
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

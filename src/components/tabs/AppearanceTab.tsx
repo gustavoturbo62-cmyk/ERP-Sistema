@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { PermissionGate } from '../common/PermissionGate';
 import {
@@ -17,6 +17,9 @@ import {
   Sparkles,
   Eye,
   ShieldCheck,
+  Cpu,
+  Monitor,
+  Archive,
 } from 'lucide-react';
 import { BorderRadiusSize, ContrastLevel, SystemScaleSize } from '../../types/settings';
 import {
@@ -25,6 +28,14 @@ import {
   getWcagBadge,
   getAccessibleForeground,
 } from '../../utils/themeTokens';
+import {
+  detectHardwareProfile,
+  setPerformancePreference,
+  setDensityPreference,
+  type PerformanceModePreference,
+  type DensityModePreference,
+} from '../../utils/devicePerformance';
+import { archiveOldOrdersOnServer } from '../../utils/diskPersistence';
 
 const LIGHT_CONTRAST_PRESETS = [
   { name: 'Terracota Intenso', hex: '#ea580c' },
@@ -109,7 +120,67 @@ export const AppearanceTab: React.FC = () => {
     saveAllSettings,
     isSaving,
     isDarkResolved,
+    dispatchToast,
+    openNoticeModal,
   } = useSettings();
+
+  const [hwProfile, setHwProfile] = useState(() => detectHardwareProfile());
+  const [isArchivingOrders, setIsArchivingOrders] = useState(false);
+
+  const handlePerfChange = (pref: PerformanceModePreference) => {
+    const next = setPerformancePreference(pref);
+    setHwProfile(next);
+    dispatchToast(
+      'Modo de Rendimiento',
+      next.resolvedPerf === 'light'
+        ? 'Modo Equipo Ligero activo (sin blur ni animaciones pesadas).'
+        : 'Modo Visual Completo activo en este dispositivo.',
+      'success'
+    );
+  };
+
+  const handleDensityChange = (pref: DensityModePreference) => {
+    const next = setDensityPreference(pref);
+    setHwProfile(next);
+    dispatchToast(
+      'Densidad de Pantalla',
+      next.resolvedDensity === 'compact'
+        ? 'Densidad compacta aplicada para pantallas pequeñas o antiguas.'
+        : 'Densidad normal aplicada en este dispositivo.',
+      'success'
+    );
+  };
+
+  const handleArchiveOldOrders = () => {
+    openNoticeModal({
+      title: 'Archivar pedidos cerrados (+45 días)',
+      message:
+        'Los pedidos entregados o cancelados con más de 45 días se respaldarán en las tablas históricas MySQL (orders / order_items) y se retirarán de la lista rápida para mantener ágil el sistema en equipos con poca RAM.',
+      tone: 'warning',
+      confirmLabel: 'Archivar ahora',
+      cancelLabel: 'Cancelar',
+      onConfirm: async () => {
+        setIsArchivingOrders(true);
+        const res = await archiveOldOrdersOnServer(45, 500);
+        setIsArchivingOrders(false);
+        if (!res.success) {
+          dispatchToast(
+            'Error al archivar',
+            res.error || 'No se pudo completar el archivado en el servidor.',
+            'error'
+          );
+          return;
+        }
+        dispatchToast(
+          'Historial optimizado',
+          res.archivedCount > 0
+            ? `Se archivaron ${res.archivedCount} pedidos antiguos. Activos/recientes: ${res.remainingCount}.`
+            : `No había pedidos cerrados con más de 45 días. En lista actual: ${res.remainingCount}.`,
+          'success'
+        );
+      },
+    });
+  };
 
   const lightRatio = getContrastRatio(
     customization.accentColorLight,
@@ -818,6 +889,132 @@ export const AppearanceTab: React.FC = () => {
                 />
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* 7. Rendimiento en Equipos Antiguos, Pantallas Pequeñas y Mantenimiento */}
+        <div className="saas-card space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Cpu className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
+                  Rendimiento en Equipos y Pantallas Antiguas
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Preferencia local de este equipo (no afecta a otras terminales). Ideal para PCs con poca RAM, procesadores antiguos o monitores 1024×768 / 1366×768.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+              <span className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                {hwProfile.deviceMemoryGb ? `${hwProfile.deviceMemoryGb} GB RAM` : 'RAM: N/D'} ·{' '}
+                {hwProfile.cpuCores ? `${hwProfile.cpuCores} núcleos` : 'CPU: N/D'}
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-full font-semibold ${
+                  hwProfile.resolvedPerf === 'light'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                Activo: {hwProfile.resolvedPerf === 'light' ? 'Equipo Ligero' : 'Visual Completo'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="saas-subcard space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-3.5 h-3.5 text-zinc-500" />
+                <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  Perfil de Rendimiento Gráfico
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                El modo Ligero desactiva desenfoques (blur), sombras pesadas y animaciones continuas para mantener fluidez en equipos antiguos.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'auto', label: 'Automático' },
+                    { id: 'light', label: 'Equipo Ligero' },
+                    { id: 'full', label: 'Completo' },
+                  ] as const
+                ).map((opt) => {
+                  const active = hwProfile.perfPreference === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handlePerfChange(opt.id)}
+                      className={`px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                        active ? 'saas-option-active' : 'saas-option'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="saas-subcard space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Monitor className="w-3.5 h-3.5 text-zinc-500" />
+                <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  Densidad para Pantallas Antiguas
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Reduce márgenes y rellenos en monitores 4:3 (1024×768) o laptops 1280×720 / 1366×768.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'auto', label: 'Automática' },
+                    { id: 'compact', label: 'Compacta' },
+                    { id: 'comfortable', label: 'Normal' },
+                  ] as const
+                ).map((opt) => {
+                  const active = hwProfile.densityPreference === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleDensityChange(opt.id)}
+                      className={`px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                        active ? 'saas-option-active' : 'saas-option'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block">
+                Archivado de Pedidos Históricos (+45 días)
+              </span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+                Mueve pedidos cerrados antiguos desde la lista rápida a las tablas MySQL históricas para ahorrar RAM y almacenamiento local.
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isArchivingOrders}
+              onClick={handleArchiveOldOrders}
+              className="saas-btn-secondary inline-flex items-center gap-2 text-xs font-semibold px-3.5 py-2 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              {isArchivingOrders ? 'Archivando...' : 'Archivar historial (+45 días)'}
+            </button>
           </div>
         </div>
       </PermissionGate>

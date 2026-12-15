@@ -220,6 +220,121 @@ function kvCreateBackup(PDO $pdo, string $label, string $buildId = ''): array {
     ];
 }
 
+function kvListBackups(PDO $pdo, int $limit = 15): array {
+    kvInit($pdo);
+    kvInitBackups($pdo);
+    $safeLimit = max(1, min(50, $limit));
+    $st = $pdo->prepare("SELECT id, label, build_id, keys_count, OCTET_LENGTH(payload) AS size_bytes, created_at FROM kv_storage_backups ORDER BY id DESC LIMIT :lim");
+    $st->bindValue(':lim', $safeLimit, PDO::PARAM_INT);
+    $st->execute();
+    $rows = $st->fetchAll();
+    $list = [];
+    foreach ($rows as $r) {
+        $list[] = [
+            'id'         => (int)$r['id'],
+            'label'      => (string)$r['label'],
+            'build_id'   => (string)($r['build_id'] ?? ''),
+            'keys_count' => (int)($r['keys_count'] ?? 0),
+            'size_bytes' => (int)($r['size_bytes'] ?? 0),
+            'created_at' => (string)($r['created_at'] ?? ''),
+        ];
+    }
+    return $list;
+}
+
+function kvGetBackupById(PDO $pdo, int $backupId): ?array {
+    kvInit($pdo);
+    kvInitBackups($pdo);
+    $st = $pdo->prepare("SELECT id, label, build_id, keys_count, payload, created_at FROM kv_storage_backups WHERE id = :id LIMIT 1");
+    $st->execute([':id' => $backupId]);
+    $row = $st->fetch();
+    if (!$row) {
+        return null;
+    }
+    $decoded = json_decode((string)$row['payload'], true);
+    return [
+        'id'         => (int)$row['id'],
+        'label'      => (string)$row['label'],
+        'build_id'   => (string)($row['build_id'] ?? ''),
+        'keys_count' => (int)($row['keys_count'] ?? 0),
+        'created_at' => (string)($row['created_at'] ?? ''),
+        'snapshot'   => is_array($decoded) ? $decoded : [],
+    ];
+}
+
+function kvExportLiveSnapshot(PDO $pdo): array {
+    kvInit($pdo);
+    $rows = $pdo->query("SELECT k, v, rev, updated_at FROM kv_storage ORDER BY k")->fetchAll();
+    $snapshot = [];
+    foreach ($rows as $r) {
+        $snapshot[(string)$r['k']] = [
+            'v'          => (string)$r['v'],
+            'rev'        => (int)($r['rev'] ?? 1),
+            'updated_at' => (string)($r['updated_at'] ?? ''),
+        ];
+    }
+    return $snapshot;
+}
+
+function kvRestoreBackupSnapshot(PDO $pdo, array $snapshot, string $currentBuildId = ''): array {
+    kvInit($pdo);
+    kvInitBackups($pdo);
+
+    // Normalizar y validar claves antes de tocar kv_storage
+    $normalized = [];
+    foreach ($snapshot as $key => $entry) {
+        $k = is_string($key) ? $key : '';
+        if (!validKey($k)) {
+            continue;
+        }
+        $val = null;
+        if (is_array($entry) && array_key_exists('v', $entry)) {
+            $rawV = $entry['v'];
+            $val = is_string($rawV) ? $rawV : (json_encode($rawV, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
+        } elseif (is_string($entry)) {
+            $val = $entry;
+        } elseif (is_array($entry) || is_object($entry)) {
+            $val = json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
+        }
+        if ($val !== null) {
+            $normalized[$k] = $val;
+        }
+    }
+
+    if (empty($normalized)) {
+        throw new RuntimeException('La copia de seguridad no contiene claves válidas para restaurar.');
+    }
+
+    // Crear respaldo automático de seguridad antes de sobrescribir datos
+    $safetyBackup = kvCreateBackup($pdo, 'pre-restore', $currentBuildId);
+
+    $pdo->beginTransaction();
+    try {
+        $restoredCount = 0;
+        foreach ($normalized as $k => $v) {
+            kvSet($pdo, $k, $v);
+            $restoredCount++;
+        }
+        $pdo->commit();
+        return [
+            'restored_keys' => $restoredCount,
+            'safety_backup' => $safetyBackup,
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+function kvDeleteBackup(PDO $pdo, int $backupId): bool {
+    kvInitBackups($pdo);
+    $st = $pdo->prepare("DELETE FROM kv_storage_backups WHERE id = :id");
+    $st->execute([':id' => $backupId]);
+    return $st->rowCount() > 0;
+}
+
 function kvDelete(PDO $pdo, string $key): void {
     $st = $pdo->prepare("DELETE FROM kv_storage WHERE k = :k");
     $st->execute([':k' => $key]);
