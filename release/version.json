@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215025321",
-  "builtAt": "2026-12-15T02:53:21.506Z",
-  "commitSha": "c537a977",
-  "message": "feat(orders): formato compacto global de detalle de pedidos en WhatsApp PHP/Node, Bandeja y Motorizado (release 20261215024350)",
+  "buildId": "20261215025717",
+  "builtAt": "2026-12-15T02:57:17.366Z",
+  "commitSha": "0955a3a0",
+  "message": "feat(carta): modal inicial obligatorio Delivery/Recojo con GPS contextual, validacion de cobertura y mapa manual (release 20261215025321)",
   "totalFiles": 161,
-  "manifestSha256": "ad0d6ff6a1897760913c6367de9f89e46c8db73fb222e06d2aa6005535bcfe44"
+  "manifestSha256": "c3d9a7083910ee9a13270be755c925f27e5de014ca2287463313f89581d92939"
 }

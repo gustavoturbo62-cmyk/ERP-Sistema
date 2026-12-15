@@ -1489,7 +1489,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const brandName = customization.appName || companyInfo.commercialName || 'Carta Express';
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
-  const cartaHeaderLogoUrl = customization.storeHeaderLogo?.trim() || brandLogoUrl;
+  const cartaHeaderLogoUrl =
+    customization.favicon?.trim() ||
+    customization.collapsedLogo?.trim() ||
+    customization.storeHeaderLogo?.trim() ||
+    brandLogoUrl;
   const primaryColor = customization.primaryColor || '#e11d48';
 
   const buildConfirmedWhatsAppText = (order: Order, refCode: string) =>
@@ -2099,7 +2103,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     height={44}
                     decoding="async"
                     fetchPriority="high"
-                    className="w-full h-full object-cover rounded-xl"
+                    className="w-full h-full object-contain rounded-xl"
                   />
                 </div>
               ) : (
@@ -3534,7 +3538,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <img
                       src={cartaHeaderLogoUrl}
                       alt={brandName}
-                      className="w-full h-full object-cover rounded-xl"
+                      className="w-full h-full object-contain rounded-xl"
                     />
                   </div>
                 ) : (
