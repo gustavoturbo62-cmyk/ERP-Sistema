@@ -355,6 +355,49 @@ dialog:modal {
   contain-intrinsic-size: auto none auto 280px;
 }
 
+/* Shimmer Skeleton fluido (composited, sin layout shift) para /carta */
+@keyframes cartaSkeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.carta-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #e7ebf2;
+}
+.dark .carta-skeleton {
+  background-color: #20232b;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .carta-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.55) 50%,
+      transparent 100%
+    );
+    animation: cartaSkeletonShimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform;
+  }
+  .dark .carta-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.08) 50%,
+      transparent 100%
+    );
+  }
+}
+
 /* /carta scroll-padding so keyboard/focus elements stay clear of the sticky bottom cart bar */
 .carta-has-cart-bar {
   scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));

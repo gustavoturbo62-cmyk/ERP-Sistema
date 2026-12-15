@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215025717",
-  "builtAt": "2026-12-15T02:57:17.366Z",
-  "commitSha": "0955a3a0",
-  "message": "feat(carta): modal inicial obligatorio Delivery/Recojo con GPS contextual, validacion de cobertura y mapa manual (release 20261215025321)",
+  "buildId": "20261215025925",
+  "builtAt": "2026-12-15T02:59:25.138Z",
+  "commitSha": "63a0a2d7",
+  "message": "style(carta): usar favicon en cabeceras del modal inicial y barra superior de /carta (release 20261215025717)",
   "totalFiles": 161,
-  "manifestSha256": "c3d9a7083910ee9a13270be755c925f27e5de014ca2287463313f89581d92939"
+  "manifestSha256": "f3ac83ae89d7d37b8d18c5fa8301dcb4bfabb02f19a17fbdb1cffef8bbc63195"
 }

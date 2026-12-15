@@ -67,9 +67,146 @@ import {
   buildWhatsAppOrderSummary,
   resolveBranchWhatsAppDigits,
 } from '../../utils/whatsappOrderSummary';
+import { isKeyHydratedFromServer } from '../../utils/diskPersistence';
 
 const LazyAddressPinMap = React.lazy(() =>
   import('./AddressPinMap').then((m) => ({ default: m.AddressPinMap }))
+);
+
+/**
+ * Optimiza URLs de CDNs conocidos (Unsplash, Pexels, Cloudinary) para tamaño móvil
+ * manteniendo intactas rutas locales (/uploads/...) y data URIs.
+ */
+function optimizeCartaImageUrl(rawUrl?: string, targetWidth = 420): string {
+  const url = String(rawUrl || '').trim();
+  if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  try {
+    if (url.includes('images.unsplash.com/')) {
+      const u = new URL(url);
+      u.searchParams.set('w', String(targetWidth));
+      u.searchParams.set('q', '75');
+      u.searchParams.set('auto', 'format');
+      u.searchParams.set('fit', 'crop');
+      return u.toString();
+    }
+    if (url.includes('images.pexels.com/')) {
+      const u = new URL(url);
+      u.searchParams.set('auto', 'compress');
+      u.searchParams.set('cs', 'tinysrgb');
+      u.searchParams.set('w', String(targetWidth));
+      return u.toString();
+    }
+    if (url.includes('res.cloudinary.com/') && url.includes('/upload/') && !url.includes('/upload/f_auto')) {
+      return url.replace('/upload/', `/upload/f_auto,q_auto:good,w_${targetWidth},c_limit/`);
+    }
+  } catch {
+    // URL relativa o no parseable: devolver sin alterar
+  }
+  return url;
+}
+
+const CartaSmartImage: React.FC<{
+  src?: string;
+  alt: string;
+  width: number;
+  height: number;
+  targetWidth?: number;
+  sizes?: string;
+  loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
+  className?: string;
+  skeletonClassName?: string;
+  fallback?: React.ReactNode;
+}> = React.memo(
+  ({
+    src,
+    alt,
+    width,
+    height,
+    targetWidth = 420,
+    sizes,
+    loading = 'lazy',
+    fetchPriority = 'auto',
+    className = 'w-full h-full object-contain',
+    skeletonClassName = 'rounded-[18px]',
+    fallback,
+  }) => {
+    const optimizedSrc = useMemo(() => optimizeCartaImageUrl(src, targetWidth), [src, targetWidth]);
+    const imgRef = useRef<HTMLImageElement | null>(null);
+    const [loaded, setLoaded] = useState<boolean>(false);
+    const [errored, setErrored] = useState<boolean>(false);
+
+    useEffect(() => {
+      setErrored(false);
+      const el = imgRef.current;
+      if (el && el.complete && el.naturalWidth > 0) {
+        setLoaded(true);
+      } else {
+        setLoaded(false);
+      }
+    }, [optimizedSrc]);
+
+    if (!optimizedSrc || errored) {
+      return (
+        <>
+          {fallback || (
+            <div className="w-full h-full flex items-center justify-center text-zinc-400">
+              <ShoppingBag className="w-7 h-7 opacity-40" />
+            </div>
+          )}
+        </>
+      );
+    }
+
+    return (
+      <>
+        {!loaded && (
+          <div
+            aria-hidden="true"
+            className={`carta-skeleton absolute inset-0 ${skeletonClassName}`}
+          />
+        )}
+        <img
+          ref={imgRef}
+          src={optimizedSrc}
+          alt={alt}
+          width={width}
+          height={height}
+          sizes={sizes}
+          loading={loading}
+          decoding="async"
+          fetchPriority={fetchPriority}
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setErrored(true);
+            setLoaded(true);
+          }}
+          className={`${className} transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        />
+      </>
+    );
+  }
+);
+
+const CartaProductCardSkeleton: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="flex flex-col min-w-0 overflow-hidden rounded-[24px] bg-white dark:bg-[#16181E] border border-zinc-200/70 dark:border-zinc-800/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+  >
+    <div className="p-2 pb-0">
+      <div className="carta-skeleton w-full aspect-square rounded-[18px]" />
+    </div>
+    <div className="p-2.5 min-[360px]:p-3 flex-1 flex flex-col justify-between gap-2.5">
+      <div className="space-y-1.5">
+        <div className="carta-skeleton h-3.5 w-[86%] rounded-full" />
+        <div className="carta-skeleton h-3 w-[60%] rounded-full" />
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="carta-skeleton h-5 w-16 rounded-full" />
+        <div className="carta-skeleton w-10 h-10 rounded-full shrink-0" />
+      </div>
+    </div>
+  </div>
 );
 
 interface WhatsAppWebviewMenuProps {
@@ -208,25 +345,21 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
             : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
         }`}
       >
-        {/* Full Uncropped Product Image (M3 inset stage) */}
+        {/* Full Uncropped Product Image (M3 inset stage + skeleton shimmer) */}
         <div className="p-2 pb-0">
           <div className="relative w-full aspect-square rounded-[18px] bg-[#F4F5F8] dark:bg-zinc-800/60 overflow-hidden flex items-center justify-center p-1.5">
-            {product.imageUrl ? (
-              <img
-                src={product.imageUrl}
-                alt={product.name}
-                width={320}
-                height={320}
-                loading={isAboveFold ? 'eager' : 'lazy'}
-                decoding="async"
-                fetchPriority={index < 2 ? 'high' : isAboveFold ? 'auto' : 'low'}
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-zinc-400">
-                <ShoppingBag className="w-7 h-7 opacity-40" />
-              </div>
-            )}
+            <CartaSmartImage
+              src={product.imageUrl}
+              alt={product.name}
+              width={320}
+              height={320}
+              targetWidth={420}
+              sizes="(max-width: 512px) 46vw, 240px"
+              loading={isAboveFold ? 'eager' : 'lazy'}
+              fetchPriority={index < 2 ? 'high' : isAboveFold ? 'auto' : 'low'}
+              className="w-full h-full object-contain"
+              skeletonClassName="rounded-[18px]"
+            />
             {discountPct >= 5 ? (
               <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black tabular-nums shadow-xs">
                 -{discountPct}%
@@ -1108,6 +1241,56 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
     return matches;
   }, [visibleProducts, selectedCategory, deferredSearchTerm]);
+
+  const [catalogHydrated, setCatalogHydrated] = useState<boolean>(
+    () => products.length > 0 || isKeyHydratedFromServer('kh_catalog_products')
+  );
+
+  useEffect(() => {
+    if (catalogHydrated) return;
+    if (products.length > 0 || isKeyHydratedFromServer('kh_catalog_products')) {
+      setCatalogHydrated(true);
+      return;
+    }
+    const onHydrated = () => {
+      if (isKeyHydratedFromServer('kh_catalog_products')) {
+        setCatalogHydrated(true);
+      }
+    };
+    window.addEventListener('kh:keys-hydrated', onHydrated);
+    window.addEventListener('kh:initial-reconcile-complete', onHydrated);
+    const fallbackTimer = window.setTimeout(() => setCatalogHydrated(true), 1800);
+    return () => {
+      window.removeEventListener('kh:keys-hydrated', onHydrated);
+      window.removeEventListener('kh:initial-reconcile-complete', onHydrated);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [catalogHydrated, products.length]);
+
+  const isCatalogLoading = !catalogHydrated && products.length === 0;
+  const isSearchPending = searchTerm.trim() !== deferredSearchTerm.trim();
+
+  // Precargar en paralelo las 2 primeras imágenes LCP (incluso mientras el modal inicial está abierto)
+  useEffect(() => {
+    if (typeof document === 'undefined' || filteredProducts.length === 0) return;
+    const topUrls = filteredProducts
+      .slice(0, 2)
+      .map((p) => optimizeCartaImageUrl(p.imageUrl, 420))
+      .filter((u): u is string => Boolean(u && !u.startsWith('data:')));
+    const createdLinks: HTMLLinkElement[] = [];
+    topUrls.forEach((href) => {
+      if (document.querySelector(`link[rel="preload"][href="${href.replace(/"/g, '\\"')}"]`)) return;
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'image';
+      link.href = href;
+      document.head.appendChild(link);
+      createdLinks.push(link);
+    });
+    return () => {
+      createdLinks.forEach((l) => l.remove());
+    };
+  }, [filteredProducts]);
 
   const getProductDisplayPrice = (product: Product): { price: number; isFrom: boolean; compareAt?: number } => {
     const enabledSizes = (product.sizes || []).filter((s) => s.enabled !== false);
@@ -2194,7 +2377,21 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             aria-label="Categorías de la carta"
             className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x px-3.5 sm:px-4 py-0.5"
           >
-            {categorySliderItems.map((cat) => {
+            {isCatalogLoading
+              ? Array.from({ length: 5 }).map((_, sIdx) => (
+                  <div
+                    key={`cat-skel-${sIdx}`}
+                    aria-hidden="true"
+                    className="shrink-0 h-11 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 pl-1.5 pr-4 inline-flex items-center gap-2"
+                  >
+                    <div className="carta-skeleton w-7 h-7 rounded-full shrink-0" />
+                    <div
+                      className="carta-skeleton h-3 rounded-full"
+                      style={{ width: sIdx === 0 ? 44 : sIdx % 2 === 0 ? 64 : 52 }}
+                    />
+                  </div>
+                ))
+              : categorySliderItems.map((cat) => {
               const isActive = selectedCategory === cat.id;
               return (
                 <button
@@ -2219,21 +2416,27 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   }`}
                 >
                   <span
-                    className={`w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
+                    className={`relative w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
                       isActive
                         ? 'bg-white/20 text-white'
                         : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
                     }`}
                   >
                     {cat.image ? (
-                      <img
+                      <CartaSmartImage
                         src={cat.image}
                         alt=""
                         width={28}
                         height={28}
+                        targetWidth={96}
+                        sizes="28px"
                         loading="eager"
-                        decoding="async"
+                        fetchPriority="auto"
                         className="w-full h-full object-cover"
+                        skeletonClassName="rounded-full"
+                        fallback={
+                          <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                        }
                       />
                     ) : cat.id === 'all' ? (
                       <LayoutGrid className="w-3.5 h-3.5" />
@@ -2260,7 +2463,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
         )}
 
-        {filteredProducts.length === 0 ? (
+        {isCatalogLoading ? (
+          <div
+            aria-label="Cargando carta"
+            aria-busy="true"
+            className="grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3"
+          >
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <CartaProductCardSkeleton key={`prod-skel-${idx}`} />
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
           <div className="py-16 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800 mx-auto flex items-center justify-center text-zinc-400">
               <ShoppingBag className="w-5 h-5" />
@@ -2283,7 +2496,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3">
+          <div
+            className={`grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3 transition-opacity duration-150 ${
+              isSearchPending ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
             {filteredProducts.map((product, idx) => {
               const isAvailable = resolveProductAvailability(product, selectedTenantId);
               const { price, isFrom, compareAt } = getProductDisplayPrice(product);
