@@ -458,6 +458,90 @@ function cwSendText(array $creds, string $to, string $text): bool {
     return true;
 }
 
+function cwSendCtaUrl(array $creds, string $to, string $bodyText, string $ctaLabel, string $ctaUrl): bool {
+    $octKey = trim((string)($creds['octuviaApiKey'] ?? ''));
+    $octAcc = trim((string)($creds['octuviaAccountId'] ?? ''));
+    $cleanLabel = mb_substr(trim($ctaLabel) ?: 'Ver mi pedido', 0, 20);
+    $cleanUrl = trim($ctaUrl);
+    if ($cleanUrl === '') return false;
+
+    if ($octKey !== '' && $octAcc !== '') {
+        $dest = cwFormatOctuviaTo($to);
+        if ($dest === '') return false;
+        $idem = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
+            random_int(0, 0xffff), random_int(0, 0xffff),
+            random_int(0, 0xffff), random_int(0, 0x0fff) | 0x4000,
+            random_int(0, 0x3fff) | 0x8000, random_int(0, 0xffff),
+            random_int(0, 0xffff), random_int(0, 0xffff)
+        );
+        $ch = curl_init('https://api.octuvia.com/v1/messages');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 12,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $octKey,
+                'Idempotency-Key: ' . $idem,
+            ],
+            CURLOPT_POSTFIELDS     => json_encode([
+                'account_id'  => $octAcc,
+                'to'          => $dest,
+                'type'        => 'interactive',
+                'interactive' => [
+                    'type'    => 'cta_url',
+                    'body'    => mb_substr($bodyText, 0, 1024),
+                    'cta_url' => [
+                        'display_text' => $cleanLabel,
+                        'url'          => $cleanUrl,
+                    ],
+                ],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+        $resp = @curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($resp !== false && $code >= 200 && $code < 300) {
+            return true;
+        }
+        error_log('[carta-wa] Octuvia cta_url falló HTTP ' . $code . ' to=' . $dest . ' resp=' . substr((string)$resp, 0, 300));
+        return false;
+    }
+
+    $phoneNumberId = trim((string)($creds['phoneNumberId'] ?? ''));
+    $accessToken = trim((string)($creds['accessToken'] ?? ''));
+    $apiVersion = trim((string)($creds['apiVersion'] ?? 'v21.0')) ?: 'v21.0';
+    if ($phoneNumberId === '' || $accessToken === '' || cwIsBsuid($to)) return false;
+    $ch = curl_init("https://graph.facebook.com/{$apiVersion}/{$phoneNumberId}/messages");
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 12,
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Authorization: Bearer ' . $accessToken],
+        CURLOPT_POSTFIELDS     => json_encode([
+            'messaging_product' => 'whatsapp',
+            'recipient_type'    => 'individual',
+            'to'                => cwDigits($to),
+            'type'              => 'interactive',
+            'interactive'       => [
+                'type'   => 'cta_url',
+                'body'   => ['text' => mb_substr($bodyText, 0, 1024)],
+                'action' => [
+                    'name'       => 'cta_url',
+                    'parameters' => [
+                        'display_text' => $cleanLabel,
+                        'url'          => $cleanUrl,
+                    ],
+                ],
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    $resp = @curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ($resp !== false && $code >= 200 && $code < 300);
+}
+
 if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $payload = json_decode((string)file_get_contents('php://input'), true);
     $orderId = is_array($payload) ? trim((string)($payload['orderId'] ?? '')) : '';
@@ -566,10 +650,31 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    $cleanNum = ltrim(trim((string)($order['orderNumber'] ?? '')), '#');
+    $custName = trim((string)($order['customerName'] ?? '')) ?: 'Cliente';
+    $storeBase = rtrim(trim((string)($waCfg['storefrontBaseUrl'] ?? '')), '/');
+    if ($storeBase === '' && !empty($_SERVER['HTTP_HOST'])) {
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $storeBase = $scheme . '://' . $_SERVER['HTTP_HOST'];
+    }
+    if ($storeBase === '') $storeBase = 'https://pizzakhalessi.com';
+    $phoneDigitsOnly = cwDigits((string)($order['customerPhone'] ?? ''));
+    $kToken = strlen($phoneDigitsOnly) >= 4 ? substr($phoneDigitsOnly, -4) : '';
+    $publicOrderUrl = $storeBase . '/pedido/' . rawurlencode($cleanNum) . ($kToken !== '' ? '?k=' . $kToken : '');
+    $orderTotalStr = number_format((float)($order['total'] ?? 0), 2, '.', '');
+    $ctaBody = "✅ *Pedido #{$cleanNum} confirmado*\nHola *{$custName}*, ya enviamos tu pedido a cocina (*Total: S/ {$orderTotalStr}*).\n\nToca el botón de abajo para ver tu ticket digital y seguir la preparación en vivo 👇";
+
     $text = cwBuildOrderMessage($order, $branchName);
     $sent = false;
+    $sentAsCta = false;
     $sentTarget = '';
     foreach ($targets as $tDest) {
+        if (cwSendCtaUrl($creds, $tDest, $ctaBody, 'Ver mi pedido', $publicOrderUrl)) {
+            $sent = true;
+            $sentAsCta = true;
+            $sentTarget = $tDest;
+            break;
+        }
         if (cwSendText($creds, $tDest, $text)) {
             $sent = true;
             $sentTarget = $tDest;
@@ -585,14 +690,20 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($matchedConvKey !== null && is_array($matchedConv)) {
             $nowIso = gmdate('c');
             if (!isset($matchedConv['messages']) || !is_array($matchedConv['messages'])) $matchedConv['messages'] = [];
-            $matchedConv['messages'][] = [
+            $msgEntry = [
                 'id'         => 'wa_carta_' . uniqid(),
                 'sender'     => 'bot',
                 'senderName' => 'Bot Carta Express',
-                'text'       => $text,
+                'text'       => $sentAsCta ? $ctaBody : $text,
                 'timestamp'  => $nowIso,
                 'status'     => 'sent',
             ];
+            if ($sentAsCta) {
+                $msgEntry['interactiveType'] = 'cta_url';
+                $msgEntry['ctaLabel'] = 'Ver mi pedido';
+                $msgEntry['ctaUrl'] = $publicOrderUrl;
+            }
+            $matchedConv['messages'][] = $msgEntry;
             $matchedConv['lastMessageAt'] = $nowIso;
             $matchedConv['linkedOrderNumber'] = (string)($order['orderNumber'] ?? '');
             $matchedConv['cart'] = [];
