@@ -1430,34 +1430,99 @@ export async function testMetaConnection(
   error?: string;
 }> {
   const endpoint = buildWhatsAppEndpoint(serverBaseUrl, '/api/whatsapp/test-connection');
+  const payload = JSON.stringify({
+    provider: creds.provider || 'meta_cloud',
+    d360ApiKey: creds.d360ApiKey || '',
+    octuviaApiKey: creds.octuviaApiKey || '',
+    octuviaAccountId: creds.octuviaAccountId || '',
+    phoneNumberId: creds.phoneNumberId,
+    accessToken: creds.accessToken,
+    apiVersion: creds.apiVersion || 'v25.0',
+  });
+
+  const parseJsonResponse = async (resp: Response) => {
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    const text = await resp.text();
+    if (!ct.includes('application/json')) {
+      return { isJson: false, data: null as Record<string, unknown> | null };
+    }
+    try {
+      return { isJson: true, data: JSON.parse(text) as Record<string, unknown> };
+    } catch {
+      return { isJson: false, data: null as Record<string, unknown> | null };
+    }
+  };
+
   try {
-    const resp = await fetch(endpoint, {
+    let resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({
-        provider: creds.provider || 'meta_cloud',
-        d360ApiKey: creds.d360ApiKey || '',
-        octuviaApiKey: creds.octuviaApiKey || '',
-        octuviaAccountId: creds.octuviaAccountId || '',
-        phoneNumberId: creds.phoneNumberId,
-        accessToken: creds.accessToken,
-        apiVersion: creds.apiVersion || 'v25.0',
-      }),
+      body: payload,
     });
-    const data = await resp.json().catch(() => ({}));
+    let parsed = await parseJsonResponse(resp);
+
+    // En cPanel sin servidor Node.js /realtime montado, /api/whatsapp/test-connection puede devolver
+    // index.html (HTTP 200 text/html) o 404/502/503; usar respaldo directo PHP.
+    if (!parsed.isJson || [404, 405, 502, 503, 504].includes(resp.status)) {
+      const phpFallbackUrl = '/api/octuvia-proxy.php?action=test-connection';
+      if (endpoint !== phpFallbackUrl) {
+        resp = await fetch(phpFallbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          signal: AbortSignal.timeout(15000),
+          body: payload,
+        });
+        parsed = await parseJsonResponse(resp);
+      }
+    }
+
+    if (!parsed.isJson || !parsed.data) {
+      return {
+        ok: false,
+        error: `El servidor respondió sin JSON válido (HTTP ${resp.status}). Verifica que el servidor Node.js o PHP esté activo.`,
+      };
+    }
+
+    const data = parsed.data;
     if (!resp.ok || !data?.ok) {
-      return { ok: false, error: data?.error || `Error HTTP ${resp.status}` };
+      return { ok: false, error: (data?.error as string) || `Error HTTP ${resp.status}` };
     }
     return {
       ok: true,
-      verifiedName: data.verifiedName,
-      displayPhoneNumber: data.displayPhoneNumber,
-      qualityRating: data.qualityRating,
-      webhookUrl: data.webhookUrl,
-      accounts: Array.isArray(data.accounts) ? data.accounts : undefined,
+      verifiedName: data.verifiedName as string | undefined,
+      displayPhoneNumber: data.displayPhoneNumber as string | undefined,
+      qualityRating: data.qualityRating as string | undefined,
+      webhookUrl: data.webhookUrl as string | undefined,
+      accounts: Array.isArray(data.accounts) ? (data.accounts as OctuviaAccountSummary[]) : undefined,
     };
   } catch (err) {
+    // Último intento vía PHP si el endpoint Node.js falló por red/CORS
+    try {
+      const phpResp = await fetch('/api/octuvia-proxy.php?action=test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        signal: AbortSignal.timeout(15000),
+        body: payload,
+      });
+      const parsed = await parseJsonResponse(phpResp);
+      if (parsed.isJson && parsed.data) {
+        const data = parsed.data;
+        if (phpResp.ok && data.ok) {
+          return {
+            ok: true,
+            verifiedName: data.verifiedName as string | undefined,
+            displayPhoneNumber: data.displayPhoneNumber as string | undefined,
+            qualityRating: data.qualityRating as string | undefined,
+            webhookUrl: data.webhookUrl as string | undefined,
+            accounts: Array.isArray(data.accounts) ? (data.accounts as OctuviaAccountSummary[]) : undefined,
+          };
+        }
+        return { ok: false, error: (data.error as string) || `Error HTTP ${phpResp.status}` };
+      }
+    } catch {
+      // ignorar y devolver error original
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Error de red al probar conexión con WhatsApp API',

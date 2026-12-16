@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216001248",
-  "builtAt": "2026-12-16T00:12:48.271Z",
-  "commitSha": "13ec7c92",
-  "message": "feat(messages): menu contextual en lista de chats y burbujas de mensaje",
-  "totalFiles": 166,
-  "manifestSha256": "4c200755bb1d3a999e4ef2eea4f99da51d5dbadb011730b5bf9049690296ef73"
+  "buildId": "20261216001704",
+  "builtAt": "2026-12-16T00:17:04.292Z",
+  "commitSha": "208c8331",
+  "message": "fix(octuvia): respaldo PHP para validar conexion Octuvia API cuando /realtime devuelve HTML",
+  "totalFiles": 167,
+  "manifestSha256": "e564d149b1b122396c54b2f890a7bed27b1621874608f2a7c653991caf7d3d79"
 }
