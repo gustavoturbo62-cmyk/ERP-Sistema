@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
 import { loadWhatsAppConfig, syncAgentFlowsToServer } from '../../utils/whatsappService';
+import { AgentFlowHorizontalCanvas } from './AgentFlowHorizontalCanvas';
 import {
   ArrowDown,
   ArrowUp,
@@ -11,6 +12,7 @@ import {
   BrainCircuit,
   Check,
   ChevronDown,
+  Clock,
   Code2,
   Copy,
   ExternalLink,
@@ -19,11 +21,13 @@ import {
   Hand,
   Image as ImageIcon,
   Layers,
+  List as ListIcon,
   ListChecks,
   MapPin,
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Save,
   Send,
   Sparkles,
@@ -54,6 +58,8 @@ export type AgentStepType =
   | 'text'
   | 'cta_url'
   | 'buttons'
+  | 'list'
+  | 'typing'
   | 'media'
   | 'location'
   | 'ai_agent'
@@ -67,13 +73,21 @@ export interface AgentFlowStep {
   body: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  ctaNextStepId?: string;
   buttons?: string[];
+  buttonTargets?: Record<string, string>;
+  listButtonText?: string;
+  listItems?: string[];
+  listTargets?: Record<string, string>;
+  typingSeconds?: number;
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   locationName?: string;
   locationAddress?: string;
   aiPrompt?: string;
   crmTag?: string;
+  nextStepId?: string;
+  position?: { x: number; y: number };
 }
 
 export interface AgentFlow {
@@ -84,6 +98,8 @@ export interface AgentFlow {
   keywords: string;
   isDraft: boolean;
   steps: AgentFlowStep[];
+  startPosition?: { x: number; y: number };
+  startNextStepId?: string;
   updatedAt: string;
 }
 
@@ -128,6 +144,26 @@ const STEP_TYPE_META: Record<AgentStepType, StepTypeMeta> = {
     iconColor: '#4F46E5',
     description: 'Muestra hasta 3 botones de respuesta rápida en WhatsApp/FB/IG.',
     icon: ListChecks,
+  },
+  list: {
+    type: 'list',
+    badge: 'Lista Interactiva',
+    defaultTitle: 'Menú de Lista',
+    ribbonColor: '#4F46E5',
+    iconBg: 'rgba(79, 70, 229, 0.12)',
+    iconColor: '#4F46E5',
+    description: 'Muestra un menú desplegable con opciones conectables.',
+    icon: ListIcon,
+  },
+  typing: {
+    type: 'typing',
+    badge: 'Escribiendo en Vivo',
+    defaultTitle: 'Escribiendo…',
+    ribbonColor: '#F59E0B',
+    iconBg: 'rgba(245, 158, 11, 0.14)',
+    iconColor: '#D97706',
+    description: 'Muestra el indicador "escribiendo..." durante X segundos.',
+    icon: Clock,
   },
   media: {
     type: 'media',
@@ -265,6 +301,13 @@ function getStepPreview(step: AgentFlowStep): string {
     const list = (step.buttons || []).filter(Boolean);
     return list.length > 0 ? list.join(' · ') : step.body;
   }
+  if (step.type === 'list') {
+    const list = (step.listItems || []).filter(Boolean);
+    return list.length > 0 ? `${step.listButtonText || 'Opciones'}: ${list.join(' · ')}` : step.body;
+  }
+  if (step.type === 'typing') {
+    return `Escribiendo en tiempo real durante ${step.typingSeconds || 3}s`;
+  }
   if (step.type === 'crm_tag') {
     return `Etiqueta: #${step.crmTag || 'Lead'}`;
   }
@@ -298,6 +341,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   const [activeFlowId, setActiveFlowId] = useState<string>(() => loadInitialFlows()[0]?.id || DEFAULT_FLOWS[0].id);
   const [viewMode, setViewMode] = useState<'builder' | 'script'>('builder');
   const [flowsDropdownOpen, setFlowsDropdownOpen] = useState(false);
+  const [triggerCardOpen, setTriggerCardOpen] = useState(false);
 
   // Step selection & insertion
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
@@ -421,11 +465,21 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           ? 'Haz clic en el enlace para continuar.'
           : type === 'buttons'
           ? 'Elige una de las siguientes opciones:'
+          : type === 'list'
+          ? 'Selecciona una opción de la lista:'
           : type === 'handoff'
           ? 'Te estamos transfiriendo con un asesor humano en este momento.'
           : '',
       ...(type === 'cta_url' ? { ctaLabel: 'Abrir Enlace', ctaUrl: 'https://tuempresa.com' } : {}),
       ...(type === 'buttons' ? { buttons: ['Opción 1', 'Opción 2'] } : {}),
+      ...(type === 'list'
+        ? { listButtonText: 'Ver opciones', listItems: ['Opción A', 'Opción B'] }
+        : {}),
+      ...(type === 'typing' ? { typingSeconds: 3 } : {}),
+      position: {
+        x: 240 + (activeFlow.steps.length % 4) * 320,
+        y: 120 + Math.floor(activeFlow.steps.length / 4) * 200,
+      },
       ...(type === 'media' ? { mediaType: 'image', mediaUrl: '' } : {}),
       ...(type === 'location'
         ? { locationName: 'Local Principal', locationAddress: 'Av. José Larco 450, Miraflores' }
@@ -760,180 +814,105 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       </div>
 
       {/* ====================================================================
-       * FILA DE CONFIGURACIÓN DE CANAL / DISPARADOR / PALABRAS CLAVE
+       * CARD DESPLEGABLE DE CANAL / DISPARADOR / PALABRAS CLAVE
        * ==================================================================== */}
-      <div className="shrink-0 px-3 sm:px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950 border-b border-zinc-200/70 dark:border-zinc-800/80 grid grid-cols-1 md:grid-cols-12 gap-3">
-        {/* CANAL */}
-        <div className="md:col-span-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-            Canal
-          </label>
-          <select
-            value={activeFlow.channel}
-            onChange={(e) =>
-              updateActiveFlow((f) => ({ ...f, channel: e.target.value as AgentFlowChannel }))
-            }
-            className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none"
-          >
-            <option value="all">Todos (WA / FB / IG)</option>
-            <option value="whatsapp">WhatsApp (WA)</option>
-            <option value="facebook">Facebook Messenger (FB)</option>
-            <option value="instagram">Instagram DM (IG)</option>
-          </select>
-        </div>
-
-        {/* DISPARADOR */}
-        <div className="md:col-span-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-            Disparador
-          </label>
-          <select
-            value={activeFlow.trigger}
-            onChange={(e) =>
-              updateActiveFlow((f) => ({ ...f, trigger: e.target.value as AgentFlowTrigger }))
-            }
-            className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none"
-          >
-            <option value="keywords">Palabras clave</option>
-            <option value="first_message">Primer mensaje</option>
-            <option value="fallback">Siempre (Fallback)</option>
-            <option value="order_received">Pedido recibido</option>
-            <option value="off_hours">Fuera de horario</option>
-          </select>
-        </div>
-
-        {/* PALABRAS CLAVE */}
-        <div className="md:col-span-6 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
-          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-            Palabras clave (separadas por coma)
-          </label>
-          <input
-            type="text"
-            value={activeFlow.keywords}
-            onChange={(e) => updateActiveFlow((f) => ({ ...f, keywords: e.target.value }))}
-            placeholder="hola, info, soporte, ayuda, precio"
-            className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-indigo-400"
+      <div className="shrink-0 px-3 sm:px-4 py-2 bg-zinc-50/90 dark:bg-zinc-950 border-b border-zinc-200/70 dark:border-zinc-800/80">
+        <button
+          type="button"
+          onClick={() => setTriggerCardOpen((o) => !o)}
+          className="w-full flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="font-bold text-zinc-900 dark:text-white shrink-0">
+              Disparador y Canal
+            </span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+              · {activeFlow.channel === 'all' ? 'WA / FB / IG' : activeFlow.channel.toUpperCase()} ·{' '}
+              {activeFlow.trigger === 'keywords'
+                ? `Palabras clave (${activeFlow.keywords || 'sin definir'})`
+                : activeFlow.trigger}
+            </span>
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+              triggerCardOpen ? 'rotate-180' : ''
+            }`}
           />
-        </div>
+        </button>
+
+        {triggerCardOpen && (
+          <div className="mt-2 grid grid-cols-1 md:grid-cols-12 gap-3 animate-in fade-in slide-in-from-top-1 duration-150">
+            {/* CANAL */}
+            <div className="md:col-span-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                Canal
+              </label>
+              <select
+                value={activeFlow.channel}
+                onChange={(e) =>
+                  updateActiveFlow((f) => ({ ...f, channel: e.target.value as AgentFlowChannel }))
+                }
+                className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none"
+              >
+                <option value="all">Todos (WA / FB / IG)</option>
+                <option value="whatsapp">WhatsApp (WA)</option>
+                <option value="facebook">Facebook Messenger (FB)</option>
+                <option value="instagram">Instagram DM (IG)</option>
+              </select>
+            </div>
+
+            {/* DISPARADOR */}
+            <div className="md:col-span-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                Disparador
+              </label>
+              <select
+                value={activeFlow.trigger}
+                onChange={(e) =>
+                  updateActiveFlow((f) => ({ ...f, trigger: e.target.value as AgentFlowTrigger }))
+                }
+                className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none"
+              >
+                <option value="keywords">Palabras clave</option>
+                <option value="first_message">Primer mensaje</option>
+                <option value="fallback">Siempre (Fallback)</option>
+                <option value="order_received">Pedido recibido</option>
+                <option value="off_hours">Fuera de horario</option>
+              </select>
+            </div>
+
+            {/* PALABRAS CLAVE */}
+            <div className="md:col-span-6 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 px-3.5 py-2.5 shadow-2xs">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                Palabras clave (separadas por coma)
+              </label>
+              <input
+                type="text"
+                value={activeFlow.keywords}
+                onChange={(e) => updateActiveFlow((f) => ({ ...f, keywords: e.target.value }))}
+                placeholder="hola, info, soporte, ayuda, precio"
+                className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ====================================================================
-       * ÁREA PRINCIPAL: CANVAS PUNTEADO (BUILDER) O EDITOR SCRIPT + PANELES
+       * ÁREA PRINCIPAL: LIENZO LIBRE HORIZONTAL (BUILDER) O EDITOR SCRIPT
        * ==================================================================== */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
         {viewMode === 'builder' ? (
-          <div
-            className="flex-1 overflow-y-auto px-4 py-8"
-            style={{
-              backgroundImage:
-                'radial-gradient(rgba(148, 163, 184, 0.42) 1px, transparent 1px)',
-              backgroundSize: '20px 20px',
-            }}
-          >
-            <div className="max-w-md mx-auto flex flex-col items-center pb-16">
-              {/* Nodo Bandera de Inicio */}
-              <div
-                className="w-11 h-11 rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/25 flex items-center justify-center ring-4 ring-white dark:ring-zinc-900"
-                title="Inicio del flujo"
-              >
-                <Flag className="w-4 h-4 fill-current" />
-              </div>
-
-              {/* Conector + Botón Insertar al Inicio */}
-              <div className="w-px h-6 bg-zinc-300 dark:bg-zinc-700" />
-              <button
-                type="button"
-                onClick={() => setInsertAtIndex(0)}
-                className="w-7 h-7 rounded-full bg-white dark:bg-zinc-900 border border-indigo-400/90 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:scale-110 transition-all shadow-xs flex items-center justify-center"
-                title="Agregar paso aquí"
-                aria-label="Agregar paso al inicio"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-
-              {/* Lista Vertical de Pasos */}
-              {activeFlow.steps.map((step, index) => {
-                const meta = STEP_TYPE_META[step.type];
-                const Icon = meta.icon;
-                const isSelected = selectedStepId === step.id;
-
-                return (
-                  <React.Fragment key={step.id}>
-                    <div className="w-px h-6 bg-zinc-300 dark:bg-zinc-700" />
-
-                    {/* Tarjeta de Paso con Cinta Lateral Vertical ("Paso N") */}
-                    <div
-                      onClick={() => setSelectedStepId(step.id)}
-                      className={`w-full rounded-2xl bg-white dark:bg-zinc-900 border transition-all cursor-pointer overflow-hidden flex shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none hover:shadow-md ${
-                        isSelected
-                          ? 'border-indigo-500 ring-2 ring-indigo-500/20'
-                          : 'border-zinc-200/90 dark:border-zinc-800'
-                      }`}
-                    >
-                      {/* Cinta lateral izquierda con texto vertical */}
-                      <div
-                        className="w-8 shrink-0 flex items-center justify-center text-white text-[10px] font-extrabold tracking-wide select-none"
-                        style={{ backgroundColor: meta.ribbonColor }}
-                      >
-                        <span className="[writing-mode:vertical-rl] rotate-180">
-                          Paso {index + 1}
-                        </span>
-                      </div>
-
-                      {/* Contenido de la tarjeta */}
-                      <div className="flex-1 min-w-0 p-3.5 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                            <span
-                              className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
-                              style={{ backgroundColor: meta.iconBg, color: meta.iconColor }}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                            </span>
-                            <h4 className="text-xs font-bold text-zinc-950 dark:text-white truncate">
-                              {step.title}
-                            </h4>
-                            <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-semibold text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
-                              {meta.badge}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteStep(step.id);
-                            }}
-                            className="p-1 rounded-lg text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
-                            title="Eliminar paso"
-                            aria-label="Eliminar paso"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed line-clamp-2">
-                          {getStepPreview(step)}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Conector + Botón Insertar después de este paso */}
-                    <div className="w-px h-6 bg-zinc-300 dark:bg-zinc-700" />
-                    <button
-                      type="button"
-                      onClick={() => setInsertAtIndex(index + 1)}
-                      className="w-7 h-7 rounded-full bg-white dark:bg-zinc-900 border border-indigo-400/90 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:scale-110 transition-all shadow-xs flex items-center justify-center"
-                      title="Agregar siguiente paso"
-                      aria-label={`Agregar paso después del paso ${index + 1}`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          </div>
+          <AgentFlowHorizontalCanvas
+            flow={activeFlow}
+            stepMeta={STEP_TYPE_META}
+            selectedStepId={selectedStepId}
+            onSelectStep={setSelectedStepId}
+            onUpdateFlow={updateActiveFlow}
+            onDeleteStep={handleDeleteStep}
+            onOpenAddStep={() => setInsertAtIndex(activeFlow.steps.length)}
+          />
         ) : (
           /* ================================================================
            * MODO SCRIPT (</> Script)
@@ -1042,6 +1021,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
               {(selectedStep.type === 'text' ||
                 selectedStep.type === 'cta_url' ||
                 selectedStep.type === 'buttons' ||
+                selectedStep.type === 'list' ||
                 selectedStep.type === 'handoff') && (
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
@@ -1104,6 +1084,74 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                     }
                     className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
                   />
+                  <p className="text-[10px] text-zinc-400">
+                    Arrastra el punto derecho de cada botón en el lienzo para conectarlo a otro paso.
+                  </p>
+                </div>
+              )}
+
+              {selectedStep.type === 'list' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                      Texto del botón de lista
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedStep.listButtonText || ''}
+                      onChange={(e) =>
+                        handleUpdateStep(selectedStep.id, { listButtonText: e.target.value })
+                      }
+                      placeholder="Ver opciones"
+                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                      Opciones de lista (una por línea, máx. 10)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={(selectedStep.listItems || []).join('\n')}
+                      onChange={(e) =>
+                        handleUpdateStep(selectedStep.id, {
+                          listItems: e.target.value.split('\n').slice(0, 10),
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
+                    />
+                    <p className="text-[10px] text-zinc-400 mt-1">
+                      Cada opción tiene su propio conector derecho en el lienzo.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {selectedStep.type === 'typing' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      Duración de escribiendo (segundos)
+                    </label>
+                    <span className="text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                      {selectedStep.typingSeconds || 3}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    value={selectedStep.typingSeconds || 3}
+                    onChange={(e) =>
+                      handleUpdateStep(selectedStep.id, {
+                        typingSeconds: Number(e.target.value) || 3,
+                      })
+                    }
+                    className="w-full accent-amber-500"
+                  />
+                  <p className="text-[10px] text-zinc-400">
+                    Muestra el estado "escribiendo..." en tiempo real antes de enviar el siguiente paso conectado.
+                  </p>
                 </div>
               )}
 

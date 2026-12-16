@@ -1770,6 +1770,17 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                               {conv.assignedAgentName.split(' ')[0]}
                             </span>
                           )}
+                          <span
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded-md text-[9px] font-bold shrink-0 ${
+                              conv.botEnabled !== false
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                            }`}
+                            title={conv.botEnabled !== false ? 'Bot activo en este chat' : 'Bot pausado en este chat'}
+                          >
+                            <Bot className="w-2.5 h-2.5 shrink-0" />
+                            <span>{conv.botEnabled !== false ? 'Bot' : 'Pausado'}</span>
+                          </span>
                         </span>
                         <span
                           className={`text-[11px] tabular-nums shrink-0 inline-flex items-center gap-1 ${

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216014810",
-  "builtAt": "2026-12-16T01:48:10.402Z",
-  "commitSha": "6d5c0045",
-  "message": "fix(messages): auto-sync cada 5s y distintivo Nuevo garantizado en mensajes entrantes",
+  "buildId": "20261216020110",
+  "builtAt": "2026-12-16T02:01:10.534Z",
+  "commitSha": "c2cf3f27",
+  "message": "feat(agent,messages): lienzo horizontal libre con conectores por boton/lista/CTA, paso escribiendo y badge Bot/Pausado",
   "totalFiles": 168,
-  "manifestSha256": "93c495a16d0cc85c1589b924a7f337d591ae194d657e5c8e9a9294a43a98c177"
+  "manifestSha256": "ecb40f5834577128c3f970ec45c77b39b2c82d6f2ce6066cd7ef2fe4df63fc11"
 }

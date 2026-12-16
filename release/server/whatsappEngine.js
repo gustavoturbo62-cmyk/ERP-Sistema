@@ -4141,7 +4141,14 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 }
               }
 
-              let sendRes;
+              if (reply._typingSeconds && reply._typingSeconds > 0 && conv.octuviaConversationId) {
+            const typKey = String(creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || '').trim();
+            if (typKey) void sendOctuviaTyping(typKey, conv.octuviaConversationId);
+            await new Promise((r) => setTimeout(r, Math.min(15000, reply._typingSeconds * 1000)));
+            if (!isCurrent() || conv.controlMode !== 'bot') return;
+          }
+
+          let sendRes;
               try {
                 sendRes = await sendInteractiveOrText(
                   creds,
@@ -5851,7 +5858,14 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                         }) || null;
 
                       if (matchedFlow && Array.isArray(matchedFlow.steps) && matchedFlow.steps.length > 0) {
+                        const stepById = new Map(matchedFlow.steps.map((s) => [s.id, s]));
                         const toBotReply = (st) => {
+                          if (st.type === 'typing') {
+                            return {
+                              _isTypingOnly: true,
+                              typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
+                            };
+                          }
                           const baseText = String(st.body || st.title || '').trim();
                           if (st.type === 'cta_url' && st.ctaUrl) {
                             return {
@@ -5862,25 +5876,97 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                               options: [],
                             };
                           }
-                          if ((st.type === 'buttons' || st.type === 'list') && Array.isArray(st.options) && st.options.length > 0) {
-                            return {
-                              text: baseText || 'Selecciona una opción:',
-                              interactiveType: st.type === 'list' ? 'list' : 'buttons',
-                              listButtonText: st.listButtonText || 'Ver opciones',
-                              options: st.options.map((opt, i) => ({
-                                id: String(opt.id || `opt_${i + 1}`),
-                                label: String(opt.label || `Opción ${i + 1}`).slice(0, 24),
-                              })),
-                            };
+                          if (st.type === 'buttons' && Array.isArray(st.buttons) && st.buttons.length > 0) {
+                            const cleanBtns = st.buttons.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 3);
+                            if (cleanBtns.length > 0) {
+                              return {
+                                text: baseText || 'Selecciona una opción:',
+                                interactiveType: 'buttons',
+                                options: cleanBtns.map((label, i) => ({
+                                  id: `flowbtn_${st.id}_${i}`,
+                                  label: label.slice(0, 20),
+                                })),
+                              };
+                            }
+                          }
+                          if (st.type === 'list' && Array.isArray(st.listItems) && st.listItems.length > 0) {
+                            const cleanItems = st.listItems.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 10);
+                            if (cleanItems.length > 0) {
+                              return {
+                                text: baseText || 'Elige una opción:',
+                                interactiveType: 'list',
+                                listButtonText: String(st.listButtonText || 'Ver opciones').slice(0, 20),
+                                options: cleanItems.map((label, i) => ({
+                                  id: `flowlist_${st.id}_${i}`,
+                                  label: label.slice(0, 24),
+                                })),
+                              };
+                            }
                           }
                           return { text: baseText || '¡Hola!', interactiveType: 'text', options: [] };
                         };
 
-                        const first = toBotReply(matchedFlow.steps[0]);
-                        if (matchedFlow.steps.length > 1) {
-                          first._extraFlowReplies = matchedFlow.steps.slice(1).map(toBotReply);
+                        let entryStep = null;
+                        const btnId = String(batch.buttonId || '').trim();
+                        if (btnId.startsWith('flowbtn_')) {
+                          const parts = btnId.split('_');
+                          const idxStr = parts.pop();
+                          const srcId = parts.slice(1).join('_');
+                          const srcStep = stepById.get(srcId);
+                          const targetId = srcStep?.buttonTargets?.[idxStr];
+                          if (targetId && stepById.has(targetId)) entryStep = stepById.get(targetId);
+                        } else if (btnId.startsWith('flowlist_')) {
+                          const parts = btnId.split('_');
+                          const idxStr = parts.pop();
+                          const srcId = parts.slice(1).join('_');
+                          const srcStep = stepById.get(srcId);
+                          const targetId = srcStep?.listTargets?.[idxStr];
+                          if (targetId && stepById.has(targetId)) entryStep = stepById.get(targetId);
                         }
-                        return first;
+                        if (!entryStep) {
+                          entryStep =
+                            (matchedFlow.startNextStepId && stepById.get(matchedFlow.startNextStepId)) ||
+                            matchedFlow.steps[0];
+                        }
+
+                        const queue = [];
+                        const visited = new Set();
+                        let cursor = entryStep;
+                        let pendingTypingSec = 0;
+                        while (cursor && !visited.has(cursor.id) && queue.length < 10) {
+                          visited.add(cursor.id);
+                          const built = toBotReply(cursor);
+                          if (built._isTypingOnly) {
+                            pendingTypingSec += built.typingSeconds;
+                          } else {
+                            if (pendingTypingSec > 0) {
+                              built._typingSeconds = pendingTypingSec;
+                              pendingTypingSec = 0;
+                            }
+                            queue.push(built);
+                          }
+                          if (cursor.type === 'buttons' || cursor.type === 'list') {
+                            break;
+                          }
+                          if (cursor.type === 'cta_url') {
+                            cursor = cursor.ctaNextStepId ? stepById.get(cursor.ctaNextStepId) : null;
+                          } else if (cursor.nextStepId && stepById.has(cursor.nextStepId)) {
+                            cursor = stepById.get(cursor.nextStepId);
+                          } else {
+                            const curIdx = matchedFlow.steps.findIndex((s) => s.id === cursor.id);
+                            cursor = curIdx >= 0 && curIdx + 1 < matchedFlow.steps.length && cursor.nextStepId === undefined
+                              ? matchedFlow.steps[curIdx + 1]
+                              : null;
+                          }
+                        }
+
+                        if (queue.length > 0) {
+                          const first = queue[0];
+                          if (queue.length > 1) {
+                            first._extraFlowReplies = queue.slice(1);
+                          }
+                          return first;
+                        }
                       }
 
                       // Si hay flujos configurados pero ninguno publicado/coincidente y no está en carta_only/IA, no responder
@@ -6055,6 +6141,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             }
           }
 
+          if (reply._typingSeconds && reply._typingSeconds > 0 && conv.octuviaConversationId) {
+            const typKey = String(creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || '').trim();
+            if (typKey) void sendOctuviaTyping(typKey, conv.octuviaConversationId);
+            await new Promise((r) => setTimeout(r, Math.min(15000, reply._typingSeconds * 1000)));
+            if (!isCurrent() || conv.controlMode !== 'bot') return;
+          }
+
           let sendRes;
           try {
             if (isSocialEvent) {
@@ -6141,6 +6234,63 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               branchId: sseBranchId,
               conversation: conv,
             });
+          }
+
+          if (Array.isArray(reply._extraFlowReplies) && reply._extraFlowReplies.length > 0) {
+            for (const extra of reply._extraFlowReplies) {
+              if (!isCurrent() || conv.controlMode !== 'bot') break;
+              if (extra._typingSeconds && extra._typingSeconds > 0 && conv.octuviaConversationId) {
+                const typKey = String(creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || '').trim();
+                if (typKey) void sendOctuviaTyping(typKey, conv.octuviaConversationId);
+                await new Promise((r) => setTimeout(r, Math.min(15000, extra._typingSeconds * 1000)));
+              }
+              if (!isCurrent() || conv.controlMode !== 'bot') break;
+              try {
+                const extraRes = isSocialEvent
+                  ? await sendMetaSocialMessage(
+                      detectedChannel,
+                      fromPhone,
+                      { text: extra.text },
+                      null,
+                      { octuviaAccountId: accountId, octuviaApiKey: creds?.octuviaApiKey || '' }
+                    )
+                  : await sendInteractiveOrText(
+                      creds,
+                      fromPhone,
+                      extra.text,
+                      extra.interactiveType,
+                      extra.options,
+                      null,
+                      {
+                        ctaUrl: extra.ctaUrl,
+                        ctaLabel: extra.ctaLabel,
+                        listButtonText: extra.listButtonText,
+                      }
+                    );
+                conv.messages.push({
+                  id: extraRes?.messageId || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sender: 'bot',
+                  text: extra.text,
+                  timestamp: new Date().toISOString(),
+                  status: extraRes?.ok ? 'sent' : 'failed',
+                  ...(extra.interactiveType ? { interactiveType: extra.interactiveType } : {}),
+                  ...(extra.ctaLabel ? { ctaLabel: extra.ctaLabel } : {}),
+                  ...(extra.ctaUrl ? { ctaUrl: extra.ctaUrl } : {}),
+                  ...(extra.listButtonText ? { listButtonText: extra.listButtonText } : {}),
+                  ...(Array.isArray(extra.options) && extra.options.length > 0 ? { buttons: extra.options } : {}),
+                });
+                persistState();
+                if (typeof broadcastSseEvent === 'function') {
+                  broadcastSseEvent({
+                    action: 'whatsapp_message',
+                    branchId: sseBranchId,
+                    conversation: conv,
+                  });
+                }
+              } catch {
+                // continuar con siguiente paso
+              }
+            }
           }
         },
         {
