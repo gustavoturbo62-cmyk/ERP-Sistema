@@ -6687,6 +6687,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const forceRetry = /(?:^|[?&])retry=1(?:&|$)/.test(String(req.url || ''));
       const cachedMissUntil = forceRetry ? 0 : octuviaMediaMissingCache.get(safeName) || 0;
       const isNegativeCached = cachedMissUntil > Date.now();
+      let debugProbe = [];
+      let debugFoundConv = false;
+      let debugFoundMsg = false;
       if (!fs.existsSync(resolvedFilePath) && !isNegativeCached && baseId) {
         try {
           let foundConv = null;
@@ -6705,8 +6708,11 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               break;
             }
           }
+          debugFoundConv = Boolean(foundConv);
+          debugFoundMsg = Boolean(foundMsg);
           if (foundMsg?.mediaUnavailable && !forceRetry) {
             octuviaMediaMissingCache.set(safeName, Date.now() + 24 * 60 * 60 * 1000);
+            debugProbe.push('cached_unavailable');
           } else {
             const resolvedCreds = resolveCredentials(
               foundConv?.branchId || null,
@@ -6716,7 +6722,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             const apiKey = String(
               resolvedCreds?.creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || ''
             ).trim();
-            if (apiKey) {
+            if (!apiKey) {
+              debugProbe.push('no_api_key');
+            } else {
               let mediaIdToFetch = String(foundMsg?.mediaId || '').trim();
               let directUrlToFetch = '';
               if (!mediaIdToFetch && foundConv?.octuviaConversationId) {
@@ -6725,12 +6733,30 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                   { headers: { Authorization: `Bearer ${apiKey}` } },
                   10000
                 ).catch(() => null);
+                debugProbe.push(`conv_msgs:${cmResp ? cmResp.status : 'err'}`);
                 if (cmResp && cmResp.ok) {
                   const cmJson = await cmResp.json().catch(() => ({}));
                   const list = Array.isArray(cmJson?.data) ? cmJson.data : [];
                   const matchedRm = list.find((rm) => String(rm?.id || '') === baseId);
                   if (matchedRm) {
                     const ext = extractOctuviaMessageMedia(matchedRm);
+                    if (ext?.mediaId) mediaIdToFetch = ext.mediaId;
+                    if (ext?.mediaUrl) directUrlToFetch = ext.mediaUrl;
+                  }
+                }
+              }
+              if (!mediaIdToFetch && !directUrlToFetch && baseId.startsWith('msg_')) {
+                const msgResp = await fetchOctuvia(
+                  `${OCTUVIA_API_BASE}/messages/${encodeURIComponent(baseId)}`,
+                  { headers: { Authorization: `Bearer ${apiKey}` } },
+                  10000
+                ).catch(() => null);
+                debugProbe.push(`msg_get:${msgResp ? msgResp.status : 'err'}`);
+                if (msgResp && msgResp.ok) {
+                  const msgJson = await msgResp.json().catch(() => ({}));
+                  const rm = msgJson?.data || msgJson;
+                  if (rm) {
+                    const ext = extractOctuviaMessageMedia(rm);
                     if (ext?.mediaId) mediaIdToFetch = ext.mediaId;
                     if (ext?.mediaUrl) directUrlToFetch = ext.mediaUrl;
                   }
@@ -6748,6 +6774,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                   foundConv?.octuviaAccountId || null,
                   probeOut
                 );
+                debugProbe.push(...probeOut);
                 if (recoveredUrl) {
                   const recBase = path.basename(decodeURIComponent(recoveredUrl.split('?')[0]));
                   const recPath = path.join(OCTUVIA_MEDIA_DIR, recBase);
@@ -6762,6 +6789,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                     }
                   }
                 }
+              } else {
+                debugProbe.push('no_media_id_or_url');
               }
               if (!fs.existsSync(resolvedFilePath)) {
                 const permanentlyUnavailable = probeOut.some(
@@ -6778,15 +6807,26 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               }
             }
           }
-        } catch {
-          // noop
+        } catch (err) {
+          debugProbe.push(`err:${err?.message || 'unknown'}`);
         }
       }
     }
 
     if (!fs.existsSync(resolvedFilePath)) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: 'Archivo multimedia no encontrado' }));
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: 'Archivo multimedia no encontrado',
+          debug: {
+            file: safeName,
+            foundConv: debugFoundConv,
+            foundMsg: debugFoundMsg,
+            probe: debugProbe,
+          },
+        })
+      );
       return true;
     }
     try {

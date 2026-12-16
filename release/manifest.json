@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216043804",
-  "builtAt": "2026-12-16T04:38:04.243Z",
-  "commitSha": "3fd38258",
-  "message": "fix(octuvia-media,messages): permitir retry=1 en vivo y reducir cache negativa a 30s (release 20261216043357)",
+  "buildId": "20261216044434",
+  "builtAt": "2026-12-16T04:44:34.700Z",
+  "commitSha": "83e19e89",
+  "message": "fix(octuvia-media): recuperar imagenes de cualquier ID y usar octuviaAccountId de la conversacion (release 20261216043804)",
   "totalFiles": 170,
   "files": [
     {
@@ -847,8 +847,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "3b1995a27e5883bd82363e3c54a657cc7fd0ebf0186c4858be480d6c8d17ec70",
-      "size": 432477
+      "sha256": "168e08d816b0fdd0c1f83813ef876eaf085e4e2766b3d6cc4b6b8bac682e1c31",
+      "size": 434138
     },
     {
       "path": "sw.js",

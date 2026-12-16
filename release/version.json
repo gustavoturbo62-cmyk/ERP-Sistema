@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216043804",
-  "builtAt": "2026-12-16T04:38:04.243Z",
-  "commitSha": "3fd38258",
-  "message": "fix(octuvia-media,messages): permitir retry=1 en vivo y reducir cache negativa a 30s (release 20261216043357)",
+  "buildId": "20261216044434",
+  "builtAt": "2026-12-16T04:44:34.700Z",
+  "commitSha": "83e19e89",
+  "message": "fix(octuvia-media): recuperar imagenes de cualquier ID y usar octuviaAccountId de la conversacion (release 20261216043804)",
   "totalFiles": 170,
-  "manifestSha256": "c0ca09c93711b7ac75f29a0a4f0f451d62d8d1aa8be7a4ad9cd9d81da9d8f7d3"
+  "manifestSha256": "231425d3c2d92db798273b3dc87ba813bc5a5cca25ed17557d99b3652acdbd19"
 }
