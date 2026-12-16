@@ -337,15 +337,24 @@ export async function generateOrderTicketImageDataUrl(
       const ITEM_NAME_W = CONTENT_W - 105;
       for (const item of order.items || []) {
         const itemStartY = y;
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const lineTotal = Number(item.totalPrice || item.unitPrice * qty);
+        const bd = r.showItemModifiers ? buildOrderItemBreakdown(item) : null;
+        const additionalsTotal = bd
+          ? bd.additionalItems.reduce((acc, a) => acc + Number(a.price || 0) * qty, 0)
+          : 0;
+        const showSplit = additionalsTotal > 0 && lineTotal >= additionalsTotal;
+        const baseLineTotal = showSplit ? Number((lineTotal - additionalsTotal).toFixed(2)) : lineTotal;
+
         const sizeLabel = r.showItemSizes && item.size ? ` (${item.size.name})` : '';
-        const titleStr = `${item.quantity}x ${item.productName}${sizeLabel}`;
+        const titleStr = `${qty}x ${item.productName}${sizeLabel}`;
         ctx.font = `800 15px ${FONT}`;
         const titleLines = wrapTextLines(ctx, titleStr, ITEM_NAME_W);
 
         if (draw) {
           ctx.fillStyle = '#111111';
           ctx.textAlign = 'right';
-          ctx.fillText(`S/ ${Number(item.totalPrice || item.unitPrice * item.quantity).toFixed(2)}`, W - PAD, y + 15);
+          ctx.fillText(`S/ ${baseLineTotal.toFixed(2)}`, W - PAD, y + 15);
           ctx.textAlign = 'left';
           for (const tl of titleLines) {
             ctx.fillText(tl, PAD, y + 15);
@@ -367,12 +376,11 @@ export async function generateOrderTicketImageDataUrl(
           }
         }
 
-        if (r.showItemModifiers) {
-          const bd = buildOrderItemBreakdown(item);
+        if (bd) {
           ctx.font = `400 13px ${FONT}`;
           for (const g of bd.groupedSelections) {
             const vals = g.items
-              .map((x) => `${stripEmojis(x.label)}${x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
+              .map((x) => `${stripEmojis(x.label)}${!showSplit && x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
               .join(' · ');
             const gText = `${stripEmojis(g.groupName)}: ${vals}`;
             for (const gl of wrapTextLines(ctx, gText, ITEM_NAME_W - 10)) {
@@ -403,8 +411,17 @@ export async function generateOrderTicketImageDataUrl(
             ctx.font = `400 13px ${FONT}`;
             for (const a of bd.additionalItems) {
               const qtyPfx = a.quantity > 1 ? `${a.quantity}x ` : '';
-              const priceStr = a.price > 0 ? ` (+S/ ${a.price.toFixed(2)})` : '';
-              for (const al of wrapTextLines(ctx, `· ${qtyPfx}${stripEmojis(a.label)}${priceStr}`, ITEM_NAME_W - 16)) {
+              const addAmount = Number(a.price || 0) * qty;
+              if (draw && showSplit && addAmount > 0) {
+                ctx.font = `700 13px ${FONT}`;
+                ctx.fillStyle = '#111111';
+                ctx.textAlign = 'right';
+                ctx.fillText(`S/ ${addAmount.toFixed(2)}`, W - PAD, y + 12);
+                ctx.textAlign = 'left';
+                ctx.font = `400 13px ${FONT}`;
+              }
+              const priceSuffix = !showSplit && addAmount > 0 ? ` (+S/ ${addAmount.toFixed(2)})` : '';
+              for (const al of wrapTextLines(ctx, `· ${qtyPfx}${stripEmojis(a.label)}${priceSuffix}`, ITEM_NAME_W - 16)) {
                 if (draw) {
                   ctx.fillStyle = '#222222';
                   ctx.fillText(al, PAD + 14, y + 12);

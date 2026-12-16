@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216040845",
-  "builtAt": "2026-12-16T04:08:45.183Z",
-  "commitSha": "2cd55455",
-  "message": "fix(carta-wa): enviar boton cta_url /pedido/:orderNumber tambien desde respaldo PHP (release)",
+  "buildId": "20261216041435",
+  "builtAt": "2026-12-16T04:14:35.643Z",
+  "commitSha": "0adbe591",
+  "message": "fix(carta-wa): corregir funcion inexistente cwFormatOctuviaTo en cwSendCtaUrl (release)",
   "totalFiles": 170,
-  "manifestSha256": "51ee62484547b701918e67d4e1941514b5e181611a1da7f89864d459db554a49"
+  "manifestSha256": "7893a801e220494109c7e74caea8071f3892ae48f25614ed4f97e2fcd253e9ce"
 }

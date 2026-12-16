@@ -358,58 +358,68 @@ export function printThermalTicket(
         </thead>
         <tbody>
           ${(order.items || [])
-            .map(
-              (item) => `
+            .map((item) => {
+              const qty = Math.max(1, Number(item.quantity) || 1);
+              const lineTotal = Number(item.totalPrice || item.unitPrice * qty);
+              const bd = r.showItemModifiers ? buildOrderItemBreakdown(item) : null;
+              const additionalsTotal = bd
+                ? bd.additionalItems.reduce((acc, a) => acc + Number(a.price || 0) * qty, 0)
+                : 0;
+              const showSplit = additionalsTotal > 0 && lineTotal >= additionalsTotal;
+              const baseLineTotal = showSplit ? Number((lineTotal - additionalsTotal).toFixed(2)) : lineTotal;
+              const modHtml = bd && bd.hasDetails
+                ? (() => {
+                    const parts: string[] = [];
+                    bd.groupedSelections.forEach((g) => {
+                      const vals = g.items
+                        .map((x) => `${escapeHtml(stripEmojis(x.label))}${!showSplit && x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
+                        .join(' · ');
+                      parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>${escapeHtml(stripEmojis(g.groupName))}:</strong> ${vals}</div>`);
+                    });
+                    if (bd.includedItems.length > 0) {
+                      parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>Incluye:</strong> ${bd.includedItems.map((x) => escapeHtml(stripEmojis(x.label))).join(' + ')}</div>`);
+                    }
+                    if (bd.additionalItems.length > 0) {
+                      parts.push(`<div style="font-size: 9px; font-weight: 800; color: #111; padding-left: 8px; margin-top: 2px;">+ Adicionales:</div>`);
+                      bd.additionalItems.forEach((a) => {
+                        const qtyPrefix = a.quantity > 1 ? `${a.quantity}x ` : '';
+                        const addAmount = Number(a.price || 0) * qty;
+                        if (showSplit && addAmount > 0) {
+                          parts.push(`<div style="display: flex; justify-content: space-between; gap: 6px; font-size: 9.5px; color: #222; padding-left: 12px;"><span>· ${qtyPrefix}${escapeHtml(stripEmojis(a.label))}</span><span style="font-weight: 700; white-space: nowrap;">S/ ${addAmount.toFixed(2)}</span></div>`);
+                        } else {
+                          const priceStr = addAmount > 0 ? ` (+S/ ${addAmount.toFixed(2)})` : '';
+                          parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 12px;">· ${qtyPrefix}${escapeHtml(stripEmojis(a.label))}${priceStr}</div>`);
+                        }
+                      });
+                    }
+                    return parts.join('');
+                  })()
+                : '';
+              return `
             <tr style="border-bottom: 1px dashed #ccc;">
-              <td style="padding: 5px 4px 5px 0; vertical-align: top;">
-                <div style="font-weight: 700; line-height: 1.25;">
-                  <span style="display: inline-block; font-weight: 900; margin-right: 3px; font-variant-numeric: tabular-nums;">${item.quantity}x</span>${escapeHtml(item.productName)}
-                  ${r.showItemSizes && item.size ? `<span style="font-size: 10px; font-weight: 600; color: #333;"> (${escapeHtml(item.size.name)})</span>` : ''}
+              <td colspan="2" style="padding: 5px 0; vertical-align: top;">
+                <div style="display: flex; justify-content: space-between; gap: 6px; align-items: flex-start;">
+                  <div style="font-weight: 700; line-height: 1.25;">
+                    <span style="display: inline-block; font-weight: 900; margin-right: 3px; font-variant-numeric: tabular-nums;">${qty}x</span>${escapeHtml(item.productName)}
+                    ${r.showItemSizes && item.size ? `<span style="font-size: 10px; font-weight: 600; color: #333;"> (${escapeHtml(item.size.name)})</span>` : ''}
+                  </div>
+                  <span style="white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums;">S/ ${baseLineTotal.toFixed(2)}</span>
                 </div>
                 ${
                   item.halfAndHalf
                     ? `<div style="font-size: 9.5px; color: #333; padding-left: 8px; margin-top: 1px;">½ ${escapeHtml(item.halfAndHalf.firstHalfName)} + ½ ${escapeHtml(item.halfAndHalf.secondHalfName)}</div>`
                     : ''
                 }
-                ${
-                  r.showItemModifiers
-                    ? (() => {
-                        const bd = buildOrderItemBreakdown(item);
-                        if (!bd.hasDetails) return '';
-                        const parts: string[] = [];
-                        bd.groupedSelections.forEach((g) => {
-                          const vals = g.items
-                            .map((x) => `${escapeHtml(stripEmojis(x.label))}${x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''}`)
-                            .join(' · ');
-                          parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>${escapeHtml(stripEmojis(g.groupName))}:</strong> ${vals}</div>`);
-                        });
-                        if (bd.includedItems.length > 0) {
-                          parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 8px; margin-top: 1px;"><strong>Incluye:</strong> ${bd.includedItems.map((x) => escapeHtml(stripEmojis(x.label))).join(' + ')}</div>`);
-                        }
-                        if (bd.additionalItems.length > 0) {
-                          parts.push(`<div style="font-size: 9px; font-weight: 800; color: #111; padding-left: 8px; margin-top: 2px;">+ Adicionales:</div>`);
-                          bd.additionalItems.forEach((a) => {
-                            const qtyPrefix = a.quantity > 1 ? `${a.quantity}x ` : '';
-                            const priceStr = a.price > 0 ? ` (+S/ ${a.price.toFixed(2)})` : '';
-                            parts.push(`<div style="font-size: 9.5px; color: #222; padding-left: 12px;">· ${qtyPrefix}${escapeHtml(stripEmojis(a.label))}${priceStr}</div>`);
-                          });
-                        }
-                        return parts.join('');
-                      })()
-                    : ''
-                }
+                ${modHtml}
                 ${
                   r.showItemNotes && item.notes
                     ? `<div style="font-size: 9.5px; font-style: italic; color: #333; padding-left: 8px; margin-top: 2px;">Nota: ${escapeHtml(item.notes)}</div>`
                     : ''
                 }
               </td>
-              <td style="text-align: right; padding-top: 5px; vertical-align: top; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums;">
-                S/ ${item.totalPrice.toFixed(2)}
-              </td>
             </tr>
-          `
-            )
+          `;
+            })
             .join('')}
         </tbody>
       </table>

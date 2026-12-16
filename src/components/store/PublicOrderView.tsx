@@ -355,8 +355,16 @@ export const PublicOrderView: React.FC<PublicOrderViewProps> = ({ orderNumber })
               </p>
             )}
             {order.deliveryReference && (
-              <p className="text-[10.5px] text-zinc-600">
-                <span className="font-semibold">Ref.:</span> {order.deliveryReference}
+              <p className="text-[10.5px] text-zinc-600 break-words">
+                <span className="font-semibold">Ref.:</span>{' '}
+                {Array.from(
+                  new Set(
+                    String(order.deliveryReference)
+                      .split(/\s*·\s*/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  )
+                ).join(' · ')}
               </p>
             )}
           </div>
@@ -370,64 +378,88 @@ export const PublicOrderView: React.FC<PublicOrderViewProps> = ({ orderNumber })
           <div className="divide-y divide-dashed divide-zinc-300">
             {(order.items || []).map((item, idx) => {
               const bd = buildOrderItemBreakdown(item);
-              const lineTotal = Number(item.totalPrice || item.unitPrice * item.quantity);
+              const qty = Math.max(1, Number(item.quantity) || 1);
+              const lineTotal = Number(item.totalPrice || item.unitPrice * qty);
+              const additionalsTotal = bd.additionalItems.reduce(
+                (acc, a) => acc + Number(a.price || 0) * qty,
+                0
+              );
+              const showSplit = additionalsTotal > 0 && lineTotal >= additionalsTotal;
+              const baseLineTotal = showSplit
+                ? Number((lineTotal - additionalsTotal).toFixed(2))
+                : lineTotal;
               return (
-                <div key={item.itemId || idx} className="py-2.5 flex justify-between gap-3 items-start">
-                  <div className="min-w-0 text-[12px]">
-                    <p className="font-extrabold leading-snug">
-                      <span className="tabular-nums mr-1">{item.quantity}x</span>
-                      {item.productName}
-                      {item.size ? (
-                        <span className="text-[10.5px] font-semibold text-zinc-600"> ({item.size.name})</span>
-                      ) : null}
-                    </p>
-                    {item.halfAndHalf && (
-                      <p className="text-[10.5px] text-zinc-600 pl-2 mt-0.5">
-                        ½ {item.halfAndHalf.firstHalfName} + ½ {item.halfAndHalf.secondHalfName}
+                <div key={item.itemId || idx} className="py-2.5 text-[12px]">
+                  <div className="flex justify-between gap-3 items-start">
+                    <div className="min-w-0">
+                      <p className="font-extrabold leading-snug">
+                        <span className="tabular-nums mr-1">{qty}x</span>
+                        {item.productName}
+                        {item.size ? (
+                          <span className="text-[10.5px] font-semibold text-zinc-600"> ({item.size.name})</span>
+                        ) : null}
                       </p>
-                    )}
-                    {bd.hasDetails && (
-                      <div className="pl-2 mt-1 space-y-0.5 text-[10.5px] text-zinc-700">
-                        {bd.groupedSelections.map((g, gi) => (
-                          <p key={gi}>
-                            <strong>{stripEmojis(g.groupName)}:</strong>{' '}
-                            {g.items
-                              .map(
-                                (x) =>
-                                  `${stripEmojis(x.label)}${
-                                    x.priceDelta > 0 ? ` (+S/ ${x.priceDelta.toFixed(2)})` : ''
-                                  }`
-                              )
-                              .join(' · ')}
-                          </p>
-                        ))}
-                        {bd.includedItems.length > 0 && (
-                          <p>
-                            <strong>Incluye:</strong>{' '}
-                            {bd.includedItems.map((x) => stripEmojis(x.label)).join(' + ')}
-                          </p>
-                        )}
-                        {bd.additionalItems.length > 0 && (
-                          <div className="pt-0.5">
-                            <p className="font-extrabold text-zinc-900">+ Adicionales:</p>
-                            {bd.additionalItems.map((a, ai) => (
-                              <p key={ai} className="pl-2">
-                                · {a.quantity > 1 ? `${a.quantity}x ` : ''}
-                                {stripEmojis(a.label)}
-                                {a.price > 0 ? ` (+S/ ${a.price.toFixed(2)})` : ''}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {item.notes && (
-                      <p className="text-[10.5px] italic text-zinc-500 pl-2 mt-1">Nota: {item.notes}</p>
-                    )}
+                      {item.halfAndHalf && (
+                        <p className="text-[10.5px] text-zinc-600 pl-2 mt-0.5">
+                          ½ {item.halfAndHalf.firstHalfName} + ½ {item.halfAndHalf.secondHalfName}
+                        </p>
+                      )}
+                      {bd.groupedSelections.length > 0 && (
+                        <div className="pl-2 mt-1 space-y-0.5 text-[10.5px] text-zinc-700">
+                          {bd.groupedSelections.map((g, gi) => (
+                            <p key={gi}>
+                              <strong>{stripEmojis(g.groupName)}:</strong>{' '}
+                              {g.items
+                                .map(
+                                  (x) =>
+                                    `${stripEmojis(x.label)}${
+                                      !showSplit && x.priceDelta > 0
+                                        ? ` (+S/ ${x.priceDelta.toFixed(2)})`
+                                        : ''
+                                    }`
+                                )
+                                .join(' · ')}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                      {bd.includedItems.length > 0 && (
+                        <p className="pl-2 mt-0.5 text-[10.5px] text-zinc-700">
+                          <strong>Incluye:</strong>{' '}
+                          {bd.includedItems.map((x) => stripEmojis(x.label)).join(' + ')}
+                        </p>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-extrabold text-[12px] tabular-nums">
+                      S/ {baseLineTotal.toFixed(2)}
+                    </span>
                   </div>
-                  <span className="shrink-0 font-extrabold text-[12px] tabular-nums">
-                    S/ {lineTotal.toFixed(2)}
-                  </span>
+
+                  {bd.additionalItems.length > 0 && (
+                    <div className="pl-2 mt-1.5 space-y-0.5 text-[10.5px] text-zinc-700">
+                      <p className="font-extrabold text-zinc-900">+ Adicionales:</p>
+                      {bd.additionalItems.map((a, ai) => {
+                        const addAmount = Number(a.price || 0) * qty;
+                        return (
+                          <div key={ai} className="flex justify-between gap-3 items-baseline pl-2">
+                            <span className="min-w-0">
+                              · {a.quantity > 1 ? `${a.quantity}x ` : ''}
+                              {stripEmojis(a.label)}
+                            </span>
+                            {addAmount > 0 && (
+                              <span className="shrink-0 font-bold text-zinc-900 tabular-nums">
+                                S/ {addAmount.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {item.notes && (
+                    <p className="text-[10.5px] italic text-zinc-500 pl-2 mt-1">Nota: {item.notes}</p>
+                  )}
                 </div>
               );
             })}
