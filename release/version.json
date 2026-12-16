@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216032514",
-  "builtAt": "2026-12-16T03:25:14.571Z",
-  "commitSha": "41b83f98",
-  "message": "fix(agent,whatsapp): CTA por defecto a Carta Webview y reemplazo de URLs de ejemplo (tuempresa.com)",
-  "totalFiles": 168,
-  "manifestSha256": "6a5f8ba70dba241b37f83137a1f8b0d71c91627c81cb7a28cd91eb72bff2f1ef"
+  "buildId": "20261216034320",
+  "builtAt": "2026-12-16T03:43:20.206Z",
+  "commitSha": "66555e30",
+  "message": "fix(messages): boton Carta Webview nativo cta_url en Mensajes como en la Bandeja anterior, sin enlaces sueltos",
+  "totalFiles": 169,
+  "manifestSha256": "9d670f403de687004c37fe028a2ab995dd341ce76947396aec57d810b58d9c0b"
 }

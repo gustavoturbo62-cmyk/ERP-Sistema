@@ -7331,14 +7331,46 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (convPhoneNorm && !sendTargets.includes(convPhoneNorm)) sendTargets.push(convPhoneNorm);
           if (cleanPhone && !sendTargets.includes(cleanPhone)) sendTargets.push(cleanPhone);
 
+          const ticketImageDataUrl =
+            typeof body.ticketImageDataUrl === 'string' && body.ticketImageDataUrl.startsWith('data:image/')
+              ? body.ticketImageDataUrl
+              : '';
+          const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#+/, '');
+          const ticketCaption = `✅ *Pedido #${cleanOrderCode} confirmado*\nHola *${resolvedName}*, aquí tienes el detalle de tu ticket. Ya lo enviamos a cocina y te avisaremos cada etapa por aquí.`;
+          const ticketMsgId = `wv_conf_${Date.now()}`;
+
           let lastSendRes = null;
-          for (const dest of sendTargets) {
-            lastSendRes = await sendInteractiveOrText(creds, dest, confirmText, 'text', []);
-            if (lastSendRes?.ok) {
-              whatsappSent = true;
-              break;
+          let sentAsImage = false;
+          if (ticketImageDataUrl) {
+            for (const dest of sendTargets) {
+              try {
+                lastSendRes = await sendMediaMessage(creds, dest, {
+                  mediaType: 'image',
+                  mediaUrl: ticketImageDataUrl,
+                  mediaFilename: `ticket-${cleanOrderCode || 'pedido'}.jpg`,
+                  caption: ticketCaption,
+                });
+                if (lastSendRes?.ok) {
+                  whatsappSent = true;
+                  sentAsImage = true;
+                  break;
+                }
+                whatsappError = lastSendRes?.error || whatsappError;
+              } catch (imgErr) {
+                whatsappError = imgErr instanceof Error ? imgErr.message : String(imgErr || whatsappError);
+              }
             }
-            whatsappError = lastSendRes?.error || whatsappError;
+          }
+
+          if (!whatsappSent) {
+            for (const dest of sendTargets) {
+              lastSendRes = await sendInteractiveOrText(creds, dest, confirmText, 'text', []);
+              if (lastSendRes?.ok) {
+                whatsappSent = true;
+                break;
+              }
+              whatsappError = lastSendRes?.error || whatsappError;
+            }
           }
 
           // Si el texto libre falló (p. ej. cliente fuera de ventana de 24h en WhatsApp Cloud API),
@@ -7379,11 +7411,29 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             }
           }
 
+          const finalTicketMsgId = lastSendRes?.messageId || ticketMsgId;
+          const persistedTicketImgUrl =
+            sentAsImage && ticketImageDataUrl
+              ? saveDataUrlMediaToDisk(
+                  ticketImageDataUrl,
+                  'image',
+                  `ticket-${cleanOrderCode || 'pedido'}.jpg`,
+                  finalTicketMsgId
+                ) || ticketImageDataUrl
+              : undefined;
+
           conv.messages.push({
-            id: lastSendRes?.messageId || `wv_conf_${Date.now()}`,
+            id: finalTicketMsgId,
             sender: 'bot',
             senderName: 'Bot Carta Express',
-            text: confirmText,
+            text: sentAsImage ? ticketCaption : confirmText,
+            ...(sentAsImage && persistedTicketImgUrl
+              ? {
+                  mediaType: 'image',
+                  mediaUrl: persistedTicketImgUrl,
+                  mediaFilename: `ticket-${cleanOrderCode || 'pedido'}.jpg`,
+                }
+              : {}),
             timestamp: nowIso,
             status: whatsappSent ? 'sent' : 'failed',
           });

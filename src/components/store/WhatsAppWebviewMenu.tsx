@@ -63,6 +63,7 @@ import {
   BehaviorCaptureController,
   startWebviewBehaviorCapture,
 } from '../../utils/webviewBehavior';
+import { generateOrderTicketImageDataUrl } from '../../utils/ticketImageGenerator';
 import {
   buildWhatsAppOrderSummary,
   buildWhatsAppSendUrl,
@@ -1883,10 +1884,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const targetPhoneForBot = String(resolvedWaChatId || initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
+          const ticketImageDataUrl = await generateOrderTicketImageDataUrl(finalOrder, currentBranch).catch(
+            () => null
+          );
           const waCfg = loadWhatsAppConfig();
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 7000);
+          const timer = window.setTimeout(() => ctrl.abort(), 12000);
           const nodeResp = await fetch(endpoint, {
             method: 'POST',
             signal: ctrl.signal,
@@ -1906,6 +1910,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               paymentStatus: finalOrder.paymentStatus,
               paymentReference: paymentRef,
               summaryText: summaryTextForBusinessApi,
+              ...(ticketImageDataUrl ? { ticketImageDataUrl } : {}),
               confirmedOrder: finalOrder,
               items: cart.map((it) => ({
                 id: it.itemId,

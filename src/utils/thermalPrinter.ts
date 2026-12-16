@@ -416,9 +416,9 @@ export function printThermalTicket(
 
       <div style="padding-top: 2px; margin-bottom: 10px; font-size: 10.5px; font-variant-numeric: tabular-nums;">
         ${r.showSubtotal ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Subtotal</span><span style="font-weight: 700;">S/ ${subtotal.toFixed(2)}</span></div>` : ''}
-        ${r.showIgvBreakdown ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>Op. Gravada</span><span>S/ ${opGravada.toFixed(2)}</span></div><div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>IGV (18%)</span><span>S/ ${igvAmount.toFixed(2)}</span></div>` : ''}
         ${r.showDeliveryFee && order.deliveryFee && order.deliveryFee > 0 ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Delivery</span><span style="font-weight: 700;">S/ ${order.deliveryFee.toFixed(2)}</span></div>` : ''}
         ${r.showDiscount && order.discount && order.discount > 0 ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px;"><span style="color: #444;">Descuento</span><span style="font-weight: 700;">- S/ ${order.discount.toFixed(2)}</span></div>` : ''}
+        ${r.showIgvBreakdown ? `<div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>Op. Gravada</span><span>S/ ${opGravada.toFixed(2)}</span></div><div style="display: flex; justify-content: space-between; margin-bottom: 2px; font-size: 9.5px; color: #444;"><span>IGV (18%)</span><span>S/ ${igvAmount.toFixed(2)}</span></div>` : ''}
         <div style="display: flex; justify-content: space-between; align-items: center; background: #111; color: #fff; border-radius: 6px; padding: 6px 9px; margin-top: 5px; font-size: 13.5px; font-weight: 900;">
           <span>TOTAL A PAGAR</span>
           <span>S/ ${order.total.toFixed(2)}</span>
