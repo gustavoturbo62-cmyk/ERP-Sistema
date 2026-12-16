@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216040143",
-  "builtAt": "2026-12-16T04:01:43.255Z",
-  "commitSha": "efd73858",
-  "message": "feat(pedido,whatsapp): vista publica /pedido/:orderNumber con estado en vivo y ticket digital via boton cta_url (release 20261216035407)",
+  "buildId": "20261216040845",
+  "builtAt": "2026-12-16T04:08:45.183Z",
+  "commitSha": "2cd55455",
+  "message": "fix(carta-wa): enviar boton cta_url /pedido/:orderNumber tambien desde respaldo PHP (release)",
   "totalFiles": 170,
-  "manifestSha256": "13703f60153d9c2540ea2073f533ecf167032c1f5a93c6e1497534d30a1abdc6"
+  "manifestSha256": "51ee62484547b701918e67d4e1941514b5e181611a1da7f89864d459db554a49"
 }

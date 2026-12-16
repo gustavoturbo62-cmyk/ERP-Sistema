@@ -466,8 +466,8 @@ function cwSendCtaUrl(array $creds, string $to, string $bodyText, string $ctaLab
     if ($cleanUrl === '') return false;
 
     if ($octKey !== '' && $octAcc !== '') {
-        $dest = cwFormatOctuviaTo($to);
-        if ($dest === '') return false;
+        $dest = cwIsBsuid($to) ? ltrim($to, '+') : '+' . cwDigits($to);
+        if ($dest === '' || $dest === '+') return false;
         $idem = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
             random_int(0, 0xffff), random_int(0, 0xffff),
             random_int(0, 0xffff), random_int(0, 0x0fff) | 0x4000,
