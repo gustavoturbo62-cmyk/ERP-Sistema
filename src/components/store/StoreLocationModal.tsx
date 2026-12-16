@@ -3,6 +3,8 @@ import { Tenant, DeliveryTariffConfig } from '../../types/settings';
 import { LeafletStoreMap } from './LeafletStoreMap';
 import { calculateDynamicDeliveryFee } from '../../utils/culqiCheckout';
 import { findBestBranchForPoint } from '../../utils/geofence';
+import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
+import { ResolvedAddress, reverseGeocodeCoords } from '../../utils/addressSearchService';
 import {
   X,
   Bike,
@@ -62,6 +64,7 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
   const [deliveryType, setDeliveryType] = useState<'delivery' | 'pickup'>(currentDeliveryType);
   const [selectedTenantId, setSelectedTenantId] = useState<string>(activeTenantId);
   const [searchQuery, setSearchQuery] = useState('');
+  const [addressQuery, setAddressQuery] = useState('');
   const [activeMobileTab, setActiveMobileTab] = useState<'mode' | 'map' | 'list'>('mode');
   const [customerCoords, setCustomerCoords] = useState<[number, number]>(
     initialCustomerCoords || DEFAULT_CUSTOMER_COORDS
@@ -243,7 +246,21 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
   };
 
   const handleCustomerMove = (coords: [number, number]) => {
-    applyCustomerCoords(coords, 'Ubicación marcada en el mapa');
+    applyCustomerCoords(coords, 'Buscando dirección...');
+    void reverseGeocodeCoords(coords[1], coords[0]).then(res => {
+      if (res?.address) {
+        setCustomerAddress(res.address);
+        setAddressQuery(res.address);
+      } else {
+        setCustomerAddress('Ubicación marcada en el mapa');
+      }
+    });
+  };
+
+  const handleSelectAddressSuggestion = (resolved: ResolvedAddress) => {
+    const newCoords: [number, number] = [resolved.lng, resolved.lat];
+    applyCustomerCoords(newCoords, resolved.fullAddress);
+    setAddressQuery(resolved.fullAddress);
   };
 
 
@@ -259,7 +276,15 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
       pos => {
         setIsLocating(false);
         const newCoords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        applyCustomerCoords(newCoords, 'Tu ubicación actual');
+        applyCustomerCoords(newCoords, 'Ubicando tu dirección...');
+        void reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude).then(res => {
+          if (res?.address) {
+            setCustomerAddress(res.address);
+            setAddressQuery(res.address);
+          } else {
+            setCustomerAddress('Tu ubicación actual');
+          }
+        });
       },
       () => {
         setIsLocating(false);
@@ -476,18 +501,31 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
 
             {/* Search Input + Geolocation Button */}
             <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar por nombre, distrito o dirección..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className={`w-full pl-9 pr-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-rose-500/20 transition-all ${
-                    isLightTheme ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-neutral-950 border-neutral-800 text-white'
-                  }`}
+              {deliveryType === 'delivery' ? (
+                <AddressAutocompleteInput
+                  value={addressQuery}
+                  onChange={setAddressQuery}
+                  onSelect={handleSelectAddressSuggestion}
+                  nearLat={customerCoords[1]}
+                  nearLng={customerCoords[0]}
+                  isLightTheme={isLightTheme}
+                  containerClassName="flex-1"
+                  placeholder="Buscar calle, urbanización o referencia..."
                 />
-              </div>
+              ) : (
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3 top-3 text-zinc-400" />
+                  <input
+                    type="text"
+                    placeholder="Buscar local por nombre o distrito..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className={`w-full pl-9 pr-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-2 focus:ring-rose-500/20 transition-all ${
+                      isLightTheme ? 'bg-zinc-50 border-zinc-200 text-zinc-900' : 'bg-neutral-950 border-neutral-800 text-white'
+                    }`}
+                  />
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleGetMyLocation}

@@ -55,6 +55,7 @@ const KH_SYNC_KEYS = [
     'kh_facturalo_api_config_v1',
     'kh_reniec_api_config',
     'gastro_mapbox_settings_v1',
+    'gastro_google_maps_settings_v1',
 ];
 
 // Claves que terminales operativas y tienda pueden LEER (ajustes siempre sanitizado sin claves ni PINs)
@@ -76,6 +77,8 @@ const KH_PUBLIC_READ_KEYS = [
     'kh_reservation_settings_v1',
     'gastro_erp_complaints_v1',
     'gastro_erp_hr_v1',
+    'gastro_mapbox_settings_v1',
+    'gastro_google_maps_settings_v1',
 ];
 
 // Claves operativas que tienda, KDS, Delivery, Reservas y Libro de Reclamaciones pueden actualizar sin bloqueo 401
@@ -88,6 +91,8 @@ const KH_PUBLIC_WRITE_KEYS = [
     'kh_public_reservations_v1',
     'gastro_erp_complaints_v1',
     'gastro_erp_hr_v1',
+    'gastro_mapbox_settings_v1',
+    'gastro_google_maps_settings_v1',
 ];
 
 const KH_SETTINGS_KEY = 'gastro_erp_settings_v3';

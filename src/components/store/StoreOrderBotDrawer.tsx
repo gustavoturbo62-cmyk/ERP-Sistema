@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
+import { reverseGeocodeCoords } from '../../utils/addressSearchService';
 import {
   MessageSquare,
   X,
@@ -338,30 +340,8 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
       async pos => {
         const { latitude, longitude } = pos.coords;
         try {
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&accept-language=es`
-          );
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              display_name?: string;
-              address?: {
-                road?: string;
-                house_number?: string;
-                suburb?: string;
-                neighbourhood?: string;
-                city?: string;
-                town?: string;
-                district?: string;
-              };
-            };
-            const a = data.address;
-            const street = [a?.road, a?.house_number].filter(Boolean).join(' ');
-            const area = a?.neighbourhood || a?.suburb || a?.district || a?.city || a?.town;
-            const formatted = [street, area].filter(Boolean).join(', ') || data.display_name;
-            setAddressDraft(formatted || `GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-          } else {
-            setAddressDraft(`GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-          }
+          const rev = await reverseGeocodeCoords(latitude, longitude);
+          setAddressDraft(rev?.address || `GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
         } catch {
           setAddressDraft(`GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
         } finally {
@@ -1644,16 +1624,18 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
                   {locationError && (
                     <p className="text-[11px] text-rose-500">{locationError}</p>
                   )}
-                  <input
-                    type="text"
+                  <AddressAutocompleteInput
                     value={addressDraft}
-                    onChange={e => setAddressDraft(e.target.value)}
-                    placeholder="Av. / Jr. / Calle y número *"
-                    className={`w-full px-3 py-2 rounded-xl border text-xs ${
-                      isLightTheme
-                        ? 'bg-white border-zinc-200 text-zinc-900'
-                        : 'bg-zinc-900 border-zinc-700 text-white'
-                    }`}
+                    onChange={setAddressDraft}
+                    onSelect={resolved => {
+                      setAddressDraft(resolved.fullAddress);
+                      if (resolved.referenceHint && !referenceDraft.trim()) {
+                        setReferenceDraft(resolved.referenceHint);
+                      }
+                    }}
+                    isLightTheme={isLightTheme}
+                    dropUp
+                    placeholder="Buscar Av. / Jr. / Calle o referencia *"
                   />
                   <input
                     type="text"

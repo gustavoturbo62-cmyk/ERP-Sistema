@@ -66,7 +66,13 @@ import {
   evaluateBranchCoverage,
   findBestBranchForPoint,
 } from '../../utils/geofence';
-import { getMapboxSettings, isMapboxTokenValid } from '../../utils/mapboxConfig';
+import {
+  AddressSuggestion,
+  createSearchSessionToken,
+  resolveAddressSuggestion,
+  reverseGeocodeCoords,
+  searchAddressSuggestions,
+} from '../../utils/addressSearchService';
 import { trackWebviewEvent } from '../../utils/webviewMetrics';
 import {
   BehaviorCaptureController,
@@ -545,11 +551,20 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   >('mode');
   const [mapSearchQuery, setMapSearchQuery] = useState('');
   const [mapSearchResults, setMapSearchResults] = useState<
-    Array<{ title: string; subtitle: string; label: string; lat: number; lng: number; distanceKm: number }>
+    Array<{
+      title: string;
+      subtitle: string;
+      label: string;
+      lat?: number;
+      lng?: number;
+      distanceKm?: number;
+      suggestion: AddressSuggestion;
+    }>
   >([]);
   const [isSearchingAddress, setIsSearchingAddress] = useState(false);
   const [showManualMap, setShowManualMap] = useState(true);
   const mapSearchAbortRef = useRef<AbortController | null>(null);
+  const mapSearchSessionRef = useRef<string>(createSearchSessionToken());
   const suppressAutoSearchRef = useRef(false);
   const [pickupBranchChosen, setPickupBranchChosen] = useState<boolean>(false);
   const [invalidField, setInvalidField] = useState<'address' | 'operationCode' | null>(null);
@@ -680,29 +695,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   const reverseGeocodeAddress = useCallback(async (lat: number, lng: number) => {
     try {
-      const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=es`
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        const road = data?.address?.road || data?.address?.pedestrian || data?.address?.residential || '';
-        const houseNum = data?.address?.house_number || '';
-        const suburb =
-          data?.address?.suburb ||
-          data?.address?.neighbourhood ||
-          data?.address?.city_district ||
-          data?.address?.town ||
-          '';
-        const formatted =
-          [road && houseNum ? `${road} ${houseNum}` : road, suburb].filter(Boolean).join(', ') ||
-          data?.display_name?.split(',').slice(0, 3).join(',') ||
-          '';
-        if (formatted) {
-          setAddress((prev) => (userEditedAddressRef.current && prev.trim() ? prev : formatted.trim()));
-        }
+      const rev = await reverseGeocodeCoords(lat, lng);
+      if (rev?.address) {
+        setAddress((prev) => (userEditedAddressRef.current && prev.trim() ? prev : rev.address.trim()));
       }
     } catch {
-      // silencioso si Nominatim no responde
+      // silencioso si los proveedores de geocodificación no responden
     }
   }, []);
 
@@ -1647,166 +1645,56 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       setIsSearchingAddress(true);
       try {
         const { lat, lng } = defaultBranchCoords;
-        let parsed: Array<{
-          title: string;
-          subtitle: string;
-          label: string;
-          lat: number;
-          lng: number;
-          distanceKm: number;
-        }> = [];
-
-        // 1. Mapbox Geocoding (autocompletado rápido estilo inDrive si hay token configurado)
-        const mb = getMapboxSettings();
-        if (mb.enabled && isMapboxTokenValid(mb.accessToken)) {
-          try {
-            const mbResp = await fetch(
-              `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?access_token=${encodeURIComponent(mb.accessToken.trim())}&country=pe&language=es&proximity=${lng},${lat}&autocomplete=true&limit=6&types=address,poi,neighborhood,locality,place`,
-              { signal: controller.signal }
-            );
-            if (mbResp.ok) {
-              const mbData = (await mbResp.json()) as {
-                features?: Array<{
-                  text?: string;
-                  place_name?: string;
-                  center?: [number, number];
-                }>;
-              };
-              parsed = (mbData.features || [])
-                .map((f) => {
-                  const fLng = Number(f.center?.[0]);
-                  const fLat = Number(f.center?.[1]);
-                  const full = String(f.place_name || '').trim();
-                  const parts = full.split(',').map((p) => p.trim()).filter(Boolean);
-                  const title = String(f.text || parts[0] || '').trim();
-                  const subtitle = parts.slice(1, 3).join(', ');
-                  const label = parts.slice(0, 3).join(', ') || title;
-                  return {
-                    title,
-                    subtitle,
-                    label,
-                    lat: fLat,
-                    lng: fLng,
-                    distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
-                  };
-                })
-                .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
-            }
-          } catch (err) {
-            if ((err as Error)?.name === 'AbortError') return;
-          }
-        }
-
-        // 2. Photon (autocompletado OSM veloz y tolerante a errores, gratis)
-        if (parsed.length === 0) {
-          try {
-            const phResp = await fetch(
-              `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lng}&limit=6&lang=es`,
-              { signal: controller.signal }
-            );
-            if (phResp.ok) {
-              const phData = (await phResp.json()) as {
-                features?: Array<{
-                  geometry?: { coordinates?: [number, number] };
-                  properties?: {
-                    name?: string;
-                    street?: string;
-                    housenumber?: string;
-                    district?: string;
-                    city?: string;
-                    county?: string;
-                    countrycode?: string;
-                  };
-                }>;
-              };
-              parsed = (phData.features || [])
-                .filter((f) => {
-                  const cc = String(f.properties?.countrycode || '').toUpperCase();
-                  return !cc || cc === 'PE';
-                })
-                .map((f) => {
-                  const fLng = Number(f.geometry?.coordinates?.[0]);
-                  const fLat = Number(f.geometry?.coordinates?.[1]);
-                  const p = f.properties || {};
-                  const streetFull = [p.street, p.housenumber].filter(Boolean).join(' ').trim();
-                  const title = (p.name || streetFull || '').trim();
-                  const subParts = [
-                    p.name && streetFull && p.name !== streetFull ? streetFull : '',
-                    p.district || p.county || '',
-                    p.city || '',
-                  ].filter(Boolean);
-                  const subtitle = subParts.slice(0, 2).join(', ');
-                  const label = [title, subtitle].filter(Boolean).join(', ');
-                  return {
-                    title,
-                    subtitle,
-                    label,
-                    lat: fLat,
-                    lng: fLng,
-                    distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
-                  };
-                })
-                .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
-            }
-          } catch (err) {
-            if ((err as Error)?.name === 'AbortError') return;
-          }
-        }
-
-        // 3. Respaldo Nominatim si no hubo resultados
-        if (parsed.length === 0) {
-          const viewbox = `${(lng - 0.18).toFixed(4)},${(lat + 0.18).toFixed(4)},${(lng + 0.18).toFixed(4)},${(lat - 0.18).toFixed(4)}`;
-          const resp = await fetch(
-            `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=pe&limit=5&viewbox=${viewbox}&accept-language=es`,
-            { signal: controller.signal }
-          );
-          if (resp.ok) {
-            const rows = (await resp.json()) as Array<{
-              display_name?: string;
-              lat?: string;
-              lon?: string;
-            }>;
-            parsed = rows
-              .map((r) => {
-                const parts = String(r.display_name || '')
-                  .split(',')
-                  .map((p) => p.trim())
-                  .filter(Boolean);
-                const fLat = Number(r.lat);
-                const fLng = Number(r.lon);
-                const title = parts[0] || '';
-                const subtitle = parts.slice(1, 3).join(', ');
-                return {
-                  title,
-                  subtitle,
-                  label: parts.slice(0, 3).join(', '),
-                  lat: fLat,
-                  lng: fLng,
-                  distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
-                };
-              })
-              .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
-          }
-        }
+        const suggestions = await searchAddressSuggestions(q, {
+          nearLat: lat,
+          nearLng: lng,
+          limit: 6,
+          signal: controller.signal,
+          sessionToken: mapSearchSessionRef.current,
+        });
 
         if (controller.signal.aborted) return;
 
-        // Ordenar por cercanía a la sucursal y deduplicar etiquetas iguales
+        const mapped = suggestions.map((s) => {
+          const hasCoords =
+            typeof s.lat === 'number' &&
+            typeof s.lng === 'number' &&
+            Number.isFinite(s.lat) &&
+            Number.isFinite(s.lng);
+          return {
+            title: s.title,
+            subtitle: s.subtitle,
+            label: s.fullAddress || s.title,
+            lat: s.lat,
+            lng: s.lng,
+            distanceKm: hasCoords
+              ? calculateHaversineKm(s.lat as number, s.lng as number, lat, lng)
+              : undefined,
+            suggestion: s,
+          };
+        });
+
+        // Deduplicar y ordenar por distancia si las sugerencias traen coordenadas (Google ya viene rankeado por relevancia/sesgo)
         const seen = new Set<string>();
-        const uniqueSorted = parsed
-          .sort((a, b) => a.distanceKm - b.distanceKm)
+        const unique = mapped
           .filter((item) => {
             const key = item.label.toLowerCase();
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
           })
+          .sort((a, b) => {
+            if (typeof a.distanceKm === 'number' && typeof b.distanceKm === 'number') {
+              return a.distanceKm - b.distanceKm;
+            }
+            return 0;
+          })
           .slice(0, 5);
 
-        setMapSearchResults(uniqueSorted);
-        if (isExplicitSubmit && uniqueSorted.length === 0) {
+        setMapSearchResults(unique);
+        if (isExplicitSubmit && unique.length === 0) {
           setGeoError('No encontramos esa dirección. Intenta incluir el distrito o marca tu cuadra en el mapa.');
-        } else if (uniqueSorted.length > 0) {
+        } else if (unique.length > 0) {
           setGeoError(null);
         }
       } catch (err) {
@@ -4342,20 +4230,36 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Configurar entrega antes de ver la carta"
-          className="fixed inset-0 z-[70] bg-zinc-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className={`fixed inset-0 z-[70] bg-zinc-950/75 backdrop-blur-sm flex justify-center p-0 sm:p-4 ${
+            onboardingStep !== 'mode' ? 'items-stretch sm:items-center' : 'items-end sm:items-center'
+          }`}
         >
           <div
-            className={`w-full max-w-md bg-white dark:bg-zinc-900 border shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden ${
-              cartaConfig.welcomeStyle === 'editorial'
-                ? 'rounded-t-xl sm:rounded-xl border-zinc-300 dark:border-zinc-700'
-                : cartaConfig.welcomeStyle === 'vivid'
-                ? 'rounded-t-[26px] sm:rounded-[26px] border-zinc-200/80 dark:border-zinc-800'
-                : 'rounded-t-[28px] sm:rounded-[28px] border-zinc-200/80 dark:border-zinc-800'
+            className={`w-full max-w-md bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden ${
+              onboardingStep !== 'mode'
+                ? `h-[100dvh] max-h-[100dvh] sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] rounded-none border-0 sm:border ${
+                    cartaConfig.welcomeStyle === 'editorial'
+                      ? 'sm:rounded-xl sm:border-zinc-300 dark:sm:border-zinc-700'
+                      : cartaConfig.welcomeStyle === 'vivid'
+                      ? 'sm:rounded-[26px] sm:border-zinc-200/80 dark:sm:border-zinc-800'
+                      : 'sm:rounded-[28px] sm:border-zinc-200/80 dark:sm:border-zinc-800'
+                  }`
+                : `border max-h-[92dvh] ${
+                    cartaConfig.welcomeStyle === 'editorial'
+                      ? 'rounded-t-xl sm:rounded-xl border-zinc-300 dark:border-zinc-700'
+                      : cartaConfig.welcomeStyle === 'vivid'
+                      ? 'rounded-t-[26px] sm:rounded-[26px] border-zinc-200/80 dark:border-zinc-800'
+                      : 'rounded-t-[28px] sm:rounded-[28px] border-zinc-200/80 dark:border-zinc-800'
+                  }`
             }`}
           >
             {/* Header del Modal */}
             <div
-              className={`px-5 pt-5 pb-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+              className={`px-5 pb-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+                onboardingStep !== 'mode'
+                  ? 'pt-[max(1.25rem,env(safe-area-inset-top,0px))] sm:pt-5'
+                  : 'pt-5'
+              } ${
                 cartaConfig.welcomeStyle === 'vivid'
                   ? 'border-transparent text-white'
                   : cartaConfig.welcomeStyle === 'editorial'
@@ -4646,9 +4550,23 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-md">
                           {mapSearchResults.map((res, rIdx) => (
                             <button
-                              key={`${res.lat}_${res.lng}_${rIdx}`}
+                              key={`${res.suggestion.id}_${rIdx}`}
                               type="button"
-                              onClick={() => handleSelectManualPin(res.lat, res.lng, res.label)}
+                              onClick={async () => {
+                                setIsSearchingAddress(true);
+                                try {
+                                  const resolved = await resolveAddressSuggestion(res.suggestion);
+                                  mapSearchSessionRef.current = createSearchSessionToken();
+                                  if (resolved) {
+                                    handleSelectManualPin(resolved.lat, resolved.lng, resolved.fullAddress);
+                                    if (resolved.referenceHint && !reference.trim()) {
+                                      setReference(resolved.referenceHint);
+                                    }
+                                  }
+                                } finally {
+                                  setIsSearchingAddress(false);
+                                }
+                              }}
                               className="w-full px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-left flex items-center gap-2.5 transition-colors"
                             >
                               <div className="w-7 h-7 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -4664,11 +4582,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                   </p>
                                 )}
                               </div>
-                              <span className="text-[10px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
-                                {res.distanceKm < 1
-                                  ? `${Math.round(res.distanceKm * 1000)} m`
-                                  : `${res.distanceKm.toFixed(1)} km`}
-                              </span>
+                              {typeof res.distanceKm === 'number' && Number.isFinite(res.distanceKm) && (
+                                <span className="text-[10px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+                                  {res.distanceKm < 1
+                                    ? `${Math.round(res.distanceKm * 1000)} m`
+                                    : `${res.distanceKm.toFixed(1)} km`}
+                                </span>
+                              )}
                             </button>
                           ))}
                         </div>
@@ -4677,7 +4597,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       {(showManualMap || userCoords) && (
                         <React.Suspense
                           fallback={
-                            <div className="h-36 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
+                            <div className="h-[34dvh] min-h-[220px] max-h-[420px] rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
                               Cargando mapa...
                             </div>
                           }
@@ -4686,6 +4606,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             lat={userCoords?.lat ?? defaultBranchCoords.lat}
                             lng={userCoords?.lng ?? defaultBranchCoords.lng}
                             accentColor={primaryColor}
+                            heightClassName="h-[34dvh] min-h-[220px] max-h-[420px]"
                             onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
                           />
                         </React.Suspense>

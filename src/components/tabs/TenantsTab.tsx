@@ -9,6 +9,12 @@ import {
 } from '../../types/settings';
 import { buildRegularPolygonAroundPoint, GeoPoint } from '../../utils/geofence';
 import { AddressPinMap } from '../store/AddressPinMap';
+import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
+import {
+  resolveAddressSuggestion,
+  reverseGeocodeCoords,
+  searchAddressSuggestions,
+} from '../../utils/addressSearchService';
 import {
   Store,
   Plus,
@@ -139,26 +145,27 @@ export const TenantsTab: React.FC = () => {
     if (!query) return;
     setIsGeocodingMap(true);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pe&q=${encodeURIComponent(query)}`
-      );
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        const hit = data[0];
-        const lat = Number(hit.lat);
-        const lng = Number(hit.lon);
-        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      const nearLat = Number.isFinite(Number(form.latitude)) ? Number(form.latitude) : -12.1116;
+      const nearLng = Number.isFinite(Number(form.longitude)) ? Number(form.longitude) : -76.9912;
+      const results = await searchAddressSuggestions(query, {
+        nearLat,
+        nearLng,
+        limit: 1,
+      });
+      if (results.length > 0) {
+        const resolved = await resolveAddressSuggestion(results[0]);
+        if (resolved) {
           setForm(prev => ({
             ...prev,
-            latitude: lat.toFixed(6),
-            longitude: lng.toFixed(6),
-            address: prev.address.trim() ? prev.address : String(hit.display_name || query),
+            latitude: resolved.lat.toFixed(6),
+            longitude: resolved.lng.toFixed(6),
+            address: prev.address.trim() ? prev.address : resolved.fullAddress,
           }));
           dispatchToast('Ubicación Encontrada', 'Pin actualizado en el mapa.', 'success');
+          return;
         }
-      } else {
-        dispatchToast('Sin Resultados', 'No se encontró esa dirección. Mueve el pin manualmente.', 'warning');
       }
+      dispatchToast('Sin Resultados', 'No se encontró esa dirección. Mueve el pin manualmente.', 'warning');
     } catch {
       dispatchToast('Error de Búsqueda', 'No se pudo consultar el mapa en este momento.', 'warning');
     } finally {
@@ -173,14 +180,11 @@ export const TenantsTab: React.FC = () => {
       longitude: lng.toFixed(6),
     }));
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`
-      );
-      const data = await res.json();
-      if (data?.display_name) {
+      const rev = await reverseGeocodeCoords(lat, lng);
+      if (rev?.address) {
         setForm(prev => ({
           ...prev,
-          address: String(data.display_name).split(',').slice(0, 3).join(',').trim(),
+          address: rev.address,
         }));
       }
     } catch {
@@ -1226,24 +1230,28 @@ export const TenantsTab: React.FC = () => {
                       {isMapPickerOpen && (
                         <div className="space-y-2 pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
                           <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
+                            <AddressAutocompleteInput
                               value={mapSearchQuery}
-                              onChange={e => setMapSearchQuery(e.target.value)}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  void handleSearchAddressOnMap();
-                                }
+                              onChange={setMapSearchQuery}
+                              onSelect={resolved => {
+                                setForm(prev => ({
+                                  ...prev,
+                                  latitude: resolved.lat.toFixed(6),
+                                  longitude: resolved.lng.toFixed(6),
+                                  address: resolved.fullAddress,
+                                }));
+                                dispatchToast('Ubicación Encontrada', 'Pin actualizado en el mapa.', 'success');
                               }}
+                              nearLat={Number.isFinite(Number(form.latitude)) ? Number(form.latitude) : -12.1116}
+                              nearLng={Number.isFinite(Number(form.longitude)) ? Number(form.longitude) : -76.9912}
+                              containerClassName="flex-1"
                               placeholder="Buscar calle, distrito o referencia en el mapa..."
-                              className="flex-1 px-2.5 py-1.5 text-xs rounded-lg saas-input"
                             />
                             <button
                               type="button"
                               onClick={() => void handleSearchAddressOnMap()}
                               disabled={isGeocodingMap}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[10px] font-bold bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
                             >
                               {isGeocodingMap ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />

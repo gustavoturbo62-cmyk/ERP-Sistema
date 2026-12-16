@@ -4,7 +4,6 @@ import 'leaflet/dist/leaflet.css';
 import {
   MapPin,
   Crosshair,
-  Search,
   Check,
   X,
   Bike,
@@ -13,6 +12,13 @@ import {
 } from 'lucide-react';
 import { DeliveryTariffConfig } from '../../types/settings';
 import { calculateDynamicDeliveryFee } from '../../utils/culqiCheckout';
+import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
+import {
+  ResolvedAddress,
+  resolveAddressSuggestion,
+  reverseGeocodeCoords,
+  searchAddressSuggestions,
+} from '../../utils/addressSearchService';
 
 interface CustomerAddressMapPickerProps {
   isOpen: boolean;
@@ -104,25 +110,14 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
     tariff,
   });
 
-  // Reverse geocode when pin moves
+  // Reverse geocode when pin moves (Google -> Mapbox -> Nominatim)
   const fetchAddressFromCoords = async (lat: number, lng: number) => {
     setIsGeocoding(true);
     setSearchError('');
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-        { headers: { 'Accept-Language': 'es' } }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.display_name) {
-          const addr = data.address || {};
-          const road = addr.road || addr.pedestrian || addr.suburb || '';
-          const houseNumber = addr.house_number ? ` #${addr.house_number}` : '';
-          const district = addr.city_district || addr.suburb || addr.town || addr.city || '';
-          const cleanAddress = road ? `${road}${houseNumber}, ${district}`.trim() : data.display_name.split(',').slice(0, 3).join(',');
-          setAddressInput(cleanAddress);
-        }
+      const rev = await reverseGeocodeCoords(lat, lng);
+      if (rev?.address) {
+        setAddressInput(rev.address);
       }
     } catch {
       // Keep manual or prior address
@@ -131,35 +126,39 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
     }
   };
 
-  // Search address by text (Forward geocoding)
+  const applyResolvedAddress = (resolved: ResolvedAddress) => {
+    const newCoords: [number, number] = [resolved.lat, resolved.lng];
+    setSelectedCoords(newCoords);
+    setAddressInput(resolved.fullAddress);
+    setSearchError('');
+    if (mapRef.current) {
+      mapRef.current.setView(newCoords, 16);
+      if (customerMarkerRef.current) {
+        customerMarkerRef.current.setLatLng(newCoords);
+      }
+    }
+  };
+
+  // Search address by text (Forward geocoding fallback on explicit submit)
   const handleSearchAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addressInput.trim()) return;
     setIsGeocoding(true);
     setSearchError('');
     try {
-      const q = encodeURIComponent(`${addressInput}, Lima, Peru`);
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1&countrycodes=pe`,
-        { headers: { 'Accept-Language': 'es' } }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          const lat = parseFloat(data[0].lat);
-          const lon = parseFloat(data[0].lon);
-          const newCoords: [number, number] = [lat, lon];
-          setSelectedCoords(newCoords);
-          if (mapRef.current) {
-            mapRef.current.setView(newCoords, 16);
-            if (customerMarkerRef.current) {
-              customerMarkerRef.current.setLatLng(newCoords);
-            }
-          }
-        } else {
-          setSearchError('No encontramos esa dirección en el mapa. Puedes arrastrar el pin manualmente.');
+      const results = await searchAddressSuggestions(addressInput, {
+        nearLat: branchCoords[0],
+        nearLng: branchCoords[1],
+        limit: 1,
+      });
+      if (results.length > 0) {
+        const resolved = await resolveAddressSuggestion(results[0]);
+        if (resolved) {
+          applyResolvedAddress(resolved);
+          return;
         }
       }
+      setSearchError('No encontramos esa dirección en el mapa. Puedes arrastrar el pin manualmente.');
     } catch {
       setSearchError('Error de red al consultar el mapa.');
     } finally {
@@ -332,17 +331,16 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
         </div>
 
         {/* Search Bar + GPS button */}
-        <form onSubmit={handleSearchAddress} className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 flex items-center gap-2 shrink-0">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-            <input
-              type="text"
-              value={addressInput}
-              onChange={(e) => setAddressInput(e.target.value)}
-              placeholder="Buscar calle, avenida, jirón o urbanización..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
-            />
-          </div>
+        <form onSubmit={handleSearchAddress} className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 flex items-center gap-2 shrink-0 relative z-[1050]">
+          <AddressAutocompleteInput
+            value={addressInput}
+            onChange={setAddressInput}
+            onSelect={applyResolvedAddress}
+            nearLat={branchCoords[0]}
+            nearLng={branchCoords[1]}
+            containerClassName="flex-1"
+            placeholder="Buscar calle, avenida, urbanización o referencia..."
+          />
           <button
             type="submit"
             disabled={isGeocoding}
@@ -412,7 +410,7 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+              className="px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
             >
               Cancelar
             </button>

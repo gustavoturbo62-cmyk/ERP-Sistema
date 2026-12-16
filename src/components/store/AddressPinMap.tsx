@@ -7,6 +7,7 @@ interface AddressPinMapProps {
   lng: number;
   accentColor?: string;
   onPinChange: (lat: number, lng: number) => void;
+  heightClassName?: string;
 }
 
 export const AddressPinMap: React.FC<AddressPinMapProps> = ({
@@ -14,6 +15,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   lng,
   accentColor = '#e11d48',
   onPinChange,
+  heightClassName = 'h-36 sm:h-40',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -80,7 +82,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   }, [lat, lng]);
 
   return (
-    <div className="relative w-full h-36 sm:h-40 rounded-2xl overflow-hidden border border-zinc-200 dark:border-neutral-800 shadow-inner">
+    <div className={`relative w-full ${heightClassName} rounded-2xl overflow-hidden border border-zinc-200 dark:border-neutral-800 shadow-inner`}>
       <div ref={containerRef} className="w-full h-full z-0" />
       <div className="pointer-events-none absolute top-2 left-2 z-[400] px-2.5 py-1 rounded-full bg-black/75 text-white text-[10px] font-bold backdrop-blur-xs">
         Toca o arrastra el pin para mayor precisión

@@ -21,6 +21,7 @@ import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useBenefits } from '../../context/BenefitsContext';
+import { reverseGeocodeCoords } from '../../utils/addressSearchService';
 import {
   SeasonalOverlay,
   SeasonalLogoBadge,
@@ -696,29 +697,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             switchTenant(bestTenant.id);
           }
 
-          // Reverse-geocode human-readable street address
+          // Reverse-geocode human-readable street address (Google -> Mapbox -> Nominatim)
           try {
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es`
-            );
-            if (res.ok) {
-              const data = await res.json();
-              const road = data?.address?.road || data?.address?.pedestrian || '';
-              const houseNumber = data?.address?.house_number || '';
-              const suburb =
-                data?.address?.suburb ||
-                data?.address?.city_district ||
-                data?.address?.city ||
-                '';
-              const formatted = [
-                [road, houseNumber].filter(Boolean).join(' '),
-                suburb,
-              ]
-                .filter(Boolean)
-                .join(', ');
-              setDeliveryAddress(
-                formatted || data?.display_name?.split(',').slice(0, 3).join(',') || `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-              );
+            const rev = await reverseGeocodeCoords(lat, lng);
+            if (rev?.address) {
+              setDeliveryAddress(rev.address);
             } else {
               setDeliveryAddress(prev => prev || `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
             }

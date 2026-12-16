@@ -8,6 +8,12 @@ import {
 } from '../../utils/whatsappService';
 import { getMapboxSettings, saveMapboxSettings, MapboxSettings } from '../../utils/mapboxConfig';
 import {
+  getGoogleMapsSettings,
+  saveGoogleMapsSettings,
+  GoogleMapsSettings,
+} from '../../utils/googleMapsConfig';
+import { testGoogleMapsConnection } from '../../utils/addressSearchService';
+import {
   getFacturaloConfig,
   saveFacturaloConfig,
   lookupDniFacturalo,
@@ -53,6 +59,11 @@ export const ConnectionsTab: React.FC = () => {
   const [mapboxConfig, setMapboxConfig] = useState<MapboxSettings>(() => getMapboxSettings());
   const [showMapboxToken, setShowMapboxToken] = useState(false);
   const [isTestingMapbox, setIsTestingMapbox] = useState(false);
+  const [googleMapsConfig, setGoogleMapsConfig] = useState<GoogleMapsSettings>(() =>
+    getGoogleMapsSettings()
+  );
+  const [showGoogleMapsKey, setShowGoogleMapsKey] = useState(false);
+  const [isTestingGoogleMaps, setIsTestingGoogleMaps] = useState(false);
 
   // Facturalo PRO state (Unifica Facturacion, RENIEC DNI y SUNAT RUC)
   const [facturaloConfig, setFacturaloConfig] = useState<FacturaloConfig>(() => ({
@@ -141,6 +152,49 @@ export const ConnectionsTab: React.FC = () => {
   const handleSaveMapbox = () => {
     saveMapboxSettings(mapboxConfig);
     dispatchToast('Mapbox GL API Guardada', 'El mapa ultra detallado de tiendas y checkout usará esta configuración.', 'success');
+  };
+
+  const handleSaveGoogleMaps = () => {
+    const saved = saveGoogleMapsSettings(googleMapsConfig);
+    setGoogleMapsConfig(saved);
+    dispatchToast(
+      'Google Maps Guardado',
+      saved.enabled && saved.apiKey
+        ? 'Autocompletado de direcciones y referencias con Google Places activado en todo el sistema.'
+        : 'Configuración guardada. Se usará el motor gratuito (Mapbox → Photon → Nominatim).',
+      'success'
+    );
+  };
+
+  const handleTestGoogleMaps = async () => {
+    const key = googleMapsConfig.apiKey.trim();
+    if (!key) {
+      dispatchToast(
+        'API Key Vacía',
+        'Ingresa tu API Key de Google Maps para probar Places y Geocoding.',
+        'warning'
+      );
+      return;
+    }
+    setIsTestingGoogleMaps(true);
+    try {
+      const res = await testGoogleMapsConnection(key, googleMapsConfig.countryCode);
+      if (res.ok && res.placesOk && res.geocodingOk) {
+        dispatchToast('Google Maps Conectado', res.message, 'success');
+      } else if (res.ok) {
+        dispatchToast('Conexión Parcial', res.message, 'warning');
+      } else {
+        dispatchToast('Error de Google Maps', res.message, 'error');
+      }
+    } catch {
+      dispatchToast(
+        'Error de Red',
+        'No se pudo contactar con las APIs de Google Maps. Revisa tu conexión.',
+        'error'
+      );
+    } finally {
+      setIsTestingGoogleMaps(false);
+    }
   };
 
   const handleTestMapbox = async () => {
@@ -1100,6 +1154,171 @@ export const ConnectionsTab: React.FC = () => {
             <label htmlFor="enable-3d" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Activar extrusión de edificios 3D realistas en mapas urbanos
             </label>
+          </div>
+        </div>
+
+        {/* Google Maps Platform (Places API New + Geocoding API) */}
+        <div className="saas-card p-6 space-y-5 mt-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2 flex-wrap">
+                  <span>Google Maps Platform (Places + Geocoding)</span>
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                    Búsqueda Nativa Híbrida
+                  </span>
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Activa autocompletado exacto de calles, urbanizaciones, parques y comercios en Tienda, WhatsApp, POS y Sucursales. Si se desactiva o falla, usa respaldo automático gratuito (Mapbox → Photon → Nominatim).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleTestGoogleMaps}
+                disabled={isTestingGoogleMaps}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl saas-btn-secondary whitespace-nowrap shrink-0"
+              >
+                <Activity className={`h-3.5 w-3.5 ${isTestingGoogleMaps ? 'animate-spin' : ''}`} />
+                {isTestingGoogleMaps ? 'Probando...' : 'Probar Conexión'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveGoogleMaps}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-xl shadow-sm whitespace-nowrap shrink-0"
+                style={{ backgroundColor: customization.primaryColor }}
+              >
+                <Save className="h-3.5 w-3.5" />
+                Guardar Google Maps
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/70 dark:border-zinc-800">
+            <div>
+              <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                Activar búsqueda de direcciones con Google Maps
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Usa Session Tokens para reducir consumo y mantiene el mapa visual gratuito de Leaflet.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={googleMapsConfig.enabled}
+                onChange={e =>
+                  setGoogleMapsConfig(prev => ({ ...prev, enabled: e.target.checked }))
+                }
+                className="sr-only peer"
+              />
+              <div className="w-10 h-5 bg-zinc-300 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600" />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label
+                htmlFor="google-maps-api-key"
+                className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 block mb-1.5"
+              >
+                Google Maps API Key (Places API New + Geocoding API)
+              </label>
+              <div className="relative">
+                <input
+                  id="google-maps-api-key"
+                  type={showGoogleMapsKey ? 'text' : 'password'}
+                  value={googleMapsConfig.apiKey}
+                  onChange={e =>
+                    setGoogleMapsConfig(prev => ({ ...prev, apiKey: e.target.value }))
+                  }
+                  placeholder="AIzaSy..."
+                  className="w-full pl-3.5 pr-10 py-2.5 text-xs font-mono rounded-xl saas-input"
+                />
+                <button
+                  type="button"
+                  aria-label={
+                    showGoogleMapsKey
+                      ? 'Ocultar API Key de Google Maps'
+                      : 'Mostrar API Key de Google Maps'
+                  }
+                  onClick={() => setShowGoogleMapsKey(!showGoogleMapsKey)}
+                  className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                >
+                  {showGoogleMapsKey ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500 mt-1">
+                Habilita <strong>Places API (New)</strong> y <strong>Geocoding API</strong> en{' '}
+                <a
+                  href="https://console.cloud.google.com/google/maps-apis"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline font-medium hover:text-zinc-700 dark:hover:text-zinc-300"
+                >
+                  Google Cloud Console
+                </a>
+                . Por seguridad, restringe la clave por referente HTTP a tu dominio.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="google-maps-country"
+                  className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 block mb-1.5"
+                >
+                  País
+                </label>
+                <select
+                  id="google-maps-country"
+                  value={googleMapsConfig.countryCode}
+                  onChange={e =>
+                    setGoogleMapsConfig(prev => ({ ...prev, countryCode: e.target.value }))
+                  }
+                  className="w-full px-3 py-2.5 text-xs rounded-xl saas-input font-medium"
+                >
+                  <option value="pe">PE — Perú</option>
+                  <option value="co">CO — Colombia</option>
+                  <option value="cl">CL — Chile</option>
+                  <option value="mx">MX — México</option>
+                  <option value="ar">AR — Argentina</option>
+                  <option value="ec">EC — Ecuador</option>
+                  <option value="es">ES — España</option>
+                  <option value="us">US — EE. UU.</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="google-maps-radius"
+                  className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-200 block mb-1.5"
+                >
+                  Radio (km)
+                </label>
+                <input
+                  id="google-maps-radius"
+                  type="number"
+                  min="2"
+                  max="50"
+                  value={Math.round(googleMapsConfig.biasRadiusMeters / 1000)}
+                  onChange={e =>
+                    setGoogleMapsConfig(prev => ({
+                      ...prev,
+                      biasRadiusMeters: Math.max(2, Math.min(50, parseInt(e.target.value, 10) || 25)) * 1000,
+                    }))
+                  }
+                  className="w-full px-3 py-2.5 text-xs font-mono rounded-xl saas-input"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </PermissionGate>

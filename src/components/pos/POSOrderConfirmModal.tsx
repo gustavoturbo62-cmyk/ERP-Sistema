@@ -21,6 +21,7 @@ import { DeliveryTariffConfig, Tenant } from '../../types/settings';
 import { AddressPinMap } from '../store/AddressPinMap';
 import { calculateHaversineKm, evaluateBranchCoverage } from '../../utils/geofence';
 import { calculateDynamicDeliveryFee } from '../../utils/culqiCheckout';
+import { reverseGeocodeCoords } from '../../utils/addressSearchService';
 
 type OrderPaymentStatus = 'pendiente' | 'pagado';
 
@@ -281,15 +282,9 @@ export const POSOrderConfirmModal: React.FC<POSOrderConfirmModalProps> = ({
     setManualFeeOverride('');
     setIsGeocoding(true);
     try {
-      const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data?.display_name) {
-          const shortAddr = String(data.display_name).split(',').slice(0, 3).join(', ').trim();
-          if (shortAddr) setAddress(shortAddr);
-        }
+      const rev = await reverseGeocodeCoords(lat, lng);
+      if (rev?.address) {
+        setAddress(rev.address);
       }
     } catch {
       // Silencioso: el cajero puede escribir la dirección manualmente

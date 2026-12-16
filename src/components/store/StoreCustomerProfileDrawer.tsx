@@ -6,6 +6,8 @@ import { useBenefits } from '../../context/BenefitsContext';
 import { createCulqiCardTokenAndSave } from '../../utils/culqiCheckout';
 import { InteractiveCreditCard } from './InteractiveCreditCard';
 import { AddressPinMap } from './AddressPinMap';
+import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
+import { reverseGeocodeCoords } from '../../utils/addressSearchService';
 import {
   User,
   X,
@@ -130,6 +132,7 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
   // New Address form state
   const [isAddingAddress, setIsAddingAddress] = useState(false);
   const [addrLabel, setAddrLabel] = useState<AddressLabelType>('Casa');
+  const [addrSearchQuery, setAddrSearchQuery] = useState('');
   const [addrStreet, setAddrStreet] = useState('');
   const [addrDistrict, setAddrDistrict] = useState('');
   const [addrApartment, setAddrApartment] = useState('');
@@ -228,17 +231,12 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
   const reverseGeocodePin = async (lat: number, lng: number) => {
     setIsResolvingPin(true);
     try {
-      const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1`
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        const a = data?.address || {};
-        const road = [a.road, a.house_number].filter(Boolean).join(' ');
-        const district = a.suburb || a.city_district || a.town || a.city || '';
-        const formatted = road || data?.display_name?.split(',').slice(0, 3).join(',').trim() || '';
-        if (formatted) setAddrStreet(formatted);
-        if (district) setAddrDistrict(district);
+      const res = await reverseGeocodeCoords(lat, lng);
+      if (res?.address) {
+        setAddrStreet(res.address);
+      }
+      if (res?.district) {
+        setAddrDistrict(res.district);
       }
     } catch {
       // ignore network error; coordinates are still saved
@@ -1575,6 +1573,33 @@ export const StoreCustomerProfileDrawer: React.FC<StoreCustomerProfileDrawerProp
                               }`}
                             />
                           </div>
+                        </div>
+
+                        <div>
+                          <label
+                            className={`block text-[11px] font-bold mb-1 ${
+                              isLightTheme ? 'text-zinc-700' : 'text-neutral-300'
+                            }`}
+                          >
+                            Buscar calle, parque o referencia en el mapa
+                          </label>
+                          <AddressAutocompleteInput
+                            value={addrSearchQuery}
+                            onChange={setAddrSearchQuery}
+                            onSelect={resolved => {
+                              setAddrLat(resolved.lat);
+                              setAddrLng(resolved.lng);
+                              setAddrStreet(resolved.fullAddress);
+                              if (resolved.district) setAddrDistrict(resolved.district);
+                              if (resolved.referenceHint && !addrReference.trim()) {
+                                setAddrReference(resolved.referenceHint);
+                              }
+                            }}
+                            nearLat={addrLat}
+                            nearLng={addrLng}
+                            isLightTheme={isLightTheme}
+                            placeholder="Ej: Av. Universitaria, Plaza Norte, Parque..."
+                          />
                         </div>
 
                         <div>

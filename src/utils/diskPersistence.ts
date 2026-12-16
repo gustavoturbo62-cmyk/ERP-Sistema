@@ -119,6 +119,7 @@ const SERVER_SYNC_KEYS = [
   'kh_facturalo_api_config_v1',
   'kh_reniec_api_config',
   'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ];
 
 const SERVER_SYNC_SET = new Set<string>(SERVER_SYNC_KEYS);
@@ -132,6 +133,8 @@ const PUBLIC_WRITABLE_KEYS = new Set<string>([
   'kh_public_reservations_v1',
   'gastro_erp_complaints_v1',
   'gastro_erp_hr_v1',
+  'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ]);
 
 // Claves legibles sin sesión ERP (espejo de KH_PUBLIC_READ_KEYS en storage-lib.php)
@@ -151,6 +154,8 @@ const PUBLIC_READ_KEYS = new Set<string>([
   'kh_reservation_settings_v1',
   'gastro_erp_complaints_v1',
   'gastro_erp_hr_v1',
+  'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ]);
 
 const SETTINGS_KEY = 'gastro_erp_settings_v3';
@@ -291,6 +296,8 @@ const POS_SCOPE_KEYS = new Set<string>([
   'gastro_erp_cash_closings_v1',
   'gastro_loyalty_v1',
   'kh_label_config_v1',
+  'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ]);
 
 const DELIVERY_SCOPE_KEYS = new Set<string>([
@@ -302,6 +309,7 @@ const DELIVERY_SCOPE_KEYS = new Set<string>([
   'kh_driver_fleet_v1',
   'gastro_delivery_fuel_v1',
   'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ]);
 
 const INBOX_SCOPE_KEYS = new Set<string>([
@@ -357,6 +365,8 @@ const CARTA_SCOPE_KEYS: readonly string[] = [
   'kh_product_categories_v1',
   'kh_product_option_templates_v1',
   'kh_erp_benefits_v1',
+  'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ];
 const CATALOG_SCOPE_KEYS: readonly string[] = [
   'gastro_erp_settings_v3',
@@ -366,6 +376,8 @@ const CATALOG_SCOPE_KEYS: readonly string[] = [
   'kh_product_option_templates_v1',
   'kh_erp_benefits_v1',
   'kh_reservation_settings_v1',
+  'gastro_mapbox_settings_v1',
+  'gastro_google_maps_settings_v1',
 ];
 
 function getScopeKeys(scope: StorageSyncScope): readonly string[] {
