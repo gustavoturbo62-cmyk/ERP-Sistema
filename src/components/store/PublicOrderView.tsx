@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Order, OrderStatus } from '../../types/catalog';
 import { buildOrderItemBreakdown } from '../../utils/orderItemSummary';
-import { getThermalConfig, resolveLiveBusinessProfile, stripEmojis } from '../../utils/thermalPrinter';
+import { cleanDeliveryReference, getThermalConfig, resolveLiveBusinessProfile, stripEmojis } from '../../utils/thermalPrinter';
 import { generateOrderTicketImageDataUrl } from '../../utils/ticketImageGenerator';
 
 interface PublicOrderViewProps {
@@ -354,17 +354,10 @@ export const PublicOrderView: React.FC<PublicOrderViewProps> = ({ orderNumber })
                 </span>
               </p>
             )}
-            {order.deliveryReference && (
+            {order.deliveryReference && cleanDeliveryReference(order.deliveryReference) && (
               <p className="text-[10.5px] text-zinc-600 break-words">
                 <span className="font-semibold">Ref.:</span>{' '}
-                {Array.from(
-                  new Set(
-                    String(order.deliveryReference)
-                      .split(/\s*·\s*/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  )
-                ).join(' · ')}
+                {cleanDeliveryReference(order.deliveryReference)}
               </p>
             )}
           </div>

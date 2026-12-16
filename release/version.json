@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216041435",
-  "builtAt": "2026-12-16T04:14:35.643Z",
-  "commitSha": "0adbe591",
-  "message": "fix(carta-wa): corregir funcion inexistente cwFormatOctuviaTo en cwSendCtaUrl (release)",
+  "buildId": "20261216041907",
+  "builtAt": "2026-12-16T04:19:07.485Z",
+  "commitSha": "fe4d4152",
+  "message": "feat(ticket,pedido): separar importe base de la promo y monto de cada adicional en columna Importe (release)",
   "totalFiles": 170,
-  "manifestSha256": "7893a801e220494109c7e74caea8071f3892ae48f25614ed4f97e2fcd253e9ce"
+  "manifestSha256": "1c87343aac4777c261f0a84fe615cc65c58dee51003253115c942b65c3ccd941"
 }

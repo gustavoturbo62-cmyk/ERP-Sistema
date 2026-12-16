@@ -1,6 +1,6 @@
 import { Order } from '../types/catalog';
 import { buildOrderItemBreakdown } from './orderItemSummary';
-import { getThermalConfig, resolveLiveBusinessProfile, stripEmojis } from './thermalPrinter';
+import { cleanDeliveryReference, getThermalConfig, resolveLiveBusinessProfile, stripEmojis } from './thermalPrinter';
 
 function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const words = String(text || '').split(/\s+/).filter(Boolean);
@@ -253,7 +253,7 @@ export async function generateOrderTicketImageDataUrl(
       };
       if (order.culqiReference) pushWrappedInfo('Ref. pago: ', order.culqiReference);
       if (order.deliveryAddress) pushWrappedInfo('Dirección: ', order.deliveryAddress, true);
-      if (order.deliveryReference) pushWrappedInfo('Ref.: ', order.deliveryReference);
+      if (order.deliveryReference) pushWrappedInfo('Ref.: ', cleanDeliveryReference(order.deliveryReference));
 
       const boxH = by - boxStartY + BOX_PAD - 4;
       if (draw) {

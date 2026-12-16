@@ -201,6 +201,25 @@ export function stripEmojis(str: string): string {
     .trim();
 }
 
+/** Limpia referencias de entrega manteniendo como máximo un único enlace GPS. */
+export function cleanDeliveryReference(raw?: string): string {
+  const parts = String(raw || '')
+    .split(/\s*·\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const textParts: string[] = [];
+  let lastGps = '';
+  for (const p of parts) {
+    if (/^GPS:\s*https?:\/\//i.test(p)) {
+      lastGps = p;
+    } else if (!textParts.includes(p)) {
+      textParts.push(p);
+    }
+  }
+  if (lastGps) textParts.push(lastGps);
+  return textParts.join(' · ');
+}
+
 export function printThermalTicket(
   type: 'receipt' | 'comanda',
   order: Partial<Order> & { items: OrderItem[]; total: number },
@@ -346,7 +365,7 @@ export function printThermalTicket(
         ${paymentMethodText ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Pago</span><span style="font-weight: 700; text-align: right;">${escapeHtml(paymentMethodText)}${paymentStatusText ? ` · ${escapeHtml(paymentStatusText)}` : ''}</span></div>` : ''}
         ${order.culqiReference ? `<div style="margin-top: 2px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref. pago:</span> ${escapeHtml(order.culqiReference)}</div>` : ''}
         ${order.deliveryAddress ? `<div style="margin-top: 3px; font-size: 10px;"><span style="color: #444; font-weight: 600;">Dirección:</span> <span style="font-weight: 600;">${escapeHtml(order.deliveryAddress)}</span></div>` : ''}
-        ${order.deliveryReference ? `<div style="margin-top: 1px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref.:</span> ${escapeHtml(order.deliveryReference)}</div>` : ''}
+        ${order.deliveryReference ? `<div style="margin-top: 1px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref.:</span> ${escapeHtml(cleanDeliveryReference(order.deliveryReference))}</div>` : ''}
       </div>
 
       <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11px;">

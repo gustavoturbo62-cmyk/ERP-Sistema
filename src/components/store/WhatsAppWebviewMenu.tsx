@@ -1781,8 +1781,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const branchLabel = currentBranch?.name || brandName;
       const resolvedAddress =
         deliveryType === 'recojo' ? `Para Llevar — Recojo en ${branchLabel}` : address.trim();
+      const cleanManualRef = reference
+        .replace(/(?:^|\s*·\s*)GPS:\s*https?:\/\/[^\s·]+/gi, '')
+        .trim();
       const resolvedRef = [
-        reference.trim(),
+        cleanManualRef,
         isDeliveryBlockedByCoverage ? 'Validar cobertura manual' : '',
         userCoords ? `GPS: https://maps.google.com/?q=${userCoords.lat},${userCoords.lng}` : '',
       ]
