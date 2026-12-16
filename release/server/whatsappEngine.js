@@ -776,6 +776,36 @@ function stripLooseUrlsFromHeader(rawHeader) {
     .trim();
 }
 
+/**
+ * Garantiza que todo botón cta_url lleve SIEMPRE una URL https válida.
+ * Si llega vacía, como placeholder sin resolver o relativa, se usa la Carta Webview
+ * (https://pizzakhalessi.com/carta) para que WhatsApp nunca reciba "url": "".
+ */
+function resolveSafeCtaUrl(rawUrl, conv = null) {
+  const storeBase = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+    .trim()
+    .replace(/\/+$/, '') || 'https://pizzakhalessi.com';
+  const defaultCarta = () => {
+    try {
+      return buildPersonalizedCartaUrl(conv, storeBase);
+    } catch {
+      return `${storeBase.startsWith('http') ? storeBase : `https://${storeBase}`}/carta`;
+    }
+  };
+  let url = String(rawUrl || '').trim();
+  if (!url || /\{\{[^}]*\}\}/.test(url)) return defaultCarta();
+  if (url.startsWith('/')) url = `${storeBase}${url}`;
+  if (!/^https?:\/\//i.test(url) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(url)) url = `https://${url}`;
+  if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
+  try {
+    const u = new URL(url);
+    if (!u.hostname) return defaultCarta();
+    return u.toString();
+  } catch {
+    return defaultCarta();
+  }
+}
+
 function normalizeOctuviaInteractive(interactive) {
   if (!interactive || typeof interactive !== 'object') return null;
   const rawType = String(interactive.type || '').toLowerCase();
@@ -858,7 +888,7 @@ function normalizeOctuviaInteractive(interactive) {
         ? interactive.action.parameters
         : {});
     const displayText = String(ctaSrc.display_text || ctaSrc.label || 'Abrir Tienda').trim().slice(0, 20) || 'Abrir Tienda';
-    const url = String(ctaSrc.url || '').trim();
+    const url = resolveSafeCtaUrl(ctaSrc.url);
     const cleanHeader = stripLooseUrlsFromHeader(headerText);
     const cleanBody = stripLooseUrlsForCta(bodyText, 'Toca el botón de abajo para continuar 👇');
     return {
@@ -888,9 +918,9 @@ function normalizeOctuviaInteractive(interactive) {
       const btnText = String(
         card?.cta_url?.display_text || card?.action?.parameters?.display_text || card?.buttonText || 'Ver más'
       ).trim().slice(0, 20) || 'Ver más';
-      const btnUrl = String(
+      const btnUrl = resolveSafeCtaUrl(
         card?.cta_url?.url || card?.action?.parameters?.url || card?.url || ''
-      ).trim();
+      );
       return {
         card_index: idx,
         header: { type: 'image', url: imgUrl },
@@ -1198,12 +1228,9 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
 
-  if (interactiveType === 'cta_url' && extra && extra.ctaUrl) {
-    let cleanUrl = String(extra.ctaUrl).trim();
-    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleanUrl)) {
-      cleanUrl = `https://${cleanUrl}`;
-    }
-    if (/^https?:\/\//i.test(cleanUrl)) {
+  if (interactiveType === 'cta_url') {
+    const cleanUrl = resolveSafeCtaUrl(extra && extra.ctaUrl);
+    {
       const cleanLabel = String(extra.ctaLabel || 'Ver tienda').trim().slice(0, 20) || 'Ver tienda';
       const cleanHeader = stripLooseUrlsFromHeader(extra.headerText);
       const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇');
@@ -1226,22 +1253,32 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         },
       });
       if (ctaRes && ctaRes.ok) return ctaRes;
+      // Reintento mínimo (solo body + botón, formato exacto del proveedor) sin cabecera ni pie.
+      // NUNCA se envía el enlace suelto como texto: el CTA siempre va como botón nativo.
+      const retryRes = await sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'interactive',
+        ...replyPatch,
+        interactive: {
+          type: 'cta_url',
+          body: { text: cleanBody.slice(0, 1024) },
+          action: {
+            name: 'cta_url',
+            parameters: { display_text: cleanLabel, url: cleanUrl },
+          },
+        },
+      });
+      if (retryRes && retryRes.ok) return retryRes;
       appendLog({
         direction: 'outbound',
-        channelType: 'cta_url_fallback',
+        channelType: 'cta_url_failed',
         branchId: 'central',
         toPhone: cleanTo,
-        summary: `cta_url rechazado (${ctaRes?.error || 'sin detalle'}), enviando texto con enlace`,
+        summary: `cta_url rechazado (${retryRes?.error || ctaRes?.error || 'sin detalle'}) — url: ${cleanUrl}`,
         status: 'failed',
-        errorMessage: ctaRes?.error || 'cta_url rejected',
+        errorMessage: retryRes?.error || ctaRes?.error || 'cta_url rejected',
       });
-      // Fallback seguro a texto con enlace clickeable si el proveedor rechaza cta_url
-      return sendMetaGraphPayload(creds, {
-        to: cleanTo,
-        type: 'text',
-        ...replyPatch,
-        text: { preview_url: true, body: `${cleanBody}\n\n🔗 ${cleanLabel}: ${cleanUrl}`.slice(0, 4096) },
-      });
+      return retryRes || ctaRes || { ok: false, error: 'cta_url rechazado por el proveedor' };
     }
   }
 
@@ -1261,21 +1298,17 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
             ...(card.bodyText ? { body: String(card.bodyText).slice(0, 160) } : {}),
             cta_url: {
               display_text: String(card.buttonText || 'Ver más').slice(0, 20),
-              url: String(card.url || '').trim(),
+              url: resolveSafeCtaUrl(card.url),
             },
           })),
         },
       },
     });
     if (carRes && carRes.ok) return carRes;
-    const summaryLines = cards
-      .map((c, i) => `${i + 1}. ${c.bodyText || c.buttonText} — ${c.url}`)
-      .join('\n');
-    return sendMetaGraphPayload(creds, {
-      to: cleanTo,
-      type: 'text',
-      ...replyPatch,
-      text: { preview_url: true, body: `${String(text)}\n\n${summaryLines}`.slice(0, 4096) },
+    // Sin enlaces sueltos: si el carrusel es rechazado, enviar un único botón nativo cta_url
+    return sendInteractiveOrText(creds, cleanTo, String(text || 'Explora nuestras opciones'), 'cta_url', [], replyToMessageId, {
+      ctaUrl: cards[0]?.url,
+      ctaLabel: cards[0]?.buttonText || 'Ver carta',
     });
   }
 

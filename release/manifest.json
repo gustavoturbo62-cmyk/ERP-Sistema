@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216030418",
-  "builtAt": "2026-12-16T03:04:18.057Z",
-  "commitSha": "c918650f",
-  "message": "fix(whatsapp,agent): unificar botones cta_url sin enlaces sueltos en cabecera o cuerpo (release 20261216025541)",
+  "buildId": "20261216031453",
+  "builtAt": "2026-12-16T03:14:53.277Z",
+  "commitSha": "b425128c",
+  "message": "fix(agent,whatsapp): resolver {{carta_url}} a Webview /carta y boton rapido en flujos (release 20261216030418)",
   "totalFiles": 168,
   "files": [
     {
@@ -837,8 +837,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "1d4a154c29c87f119d45551c31fa3f68d40bc09ce06288c1cace06e695a25c0b",
-      "size": 428366
+      "sha256": "af6c790ccc1d0ab92fabfc2bf460739800f5c0491d63e7aa5e534865d3bbaee4",
+      "size": 429755
     },
     {
       "path": "sw.js",
