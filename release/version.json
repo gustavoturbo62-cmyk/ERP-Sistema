@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216075538",
-  "builtAt": "2026-12-16T07:55:38.340Z",
-  "commitSha": "697d5461",
-  "message": "feat(carta): buscador de direcciones en vivo estilo inDrive con autocompletado Mapbox/Photon/Nominatim (release 20261216074007)",
+  "buildId": "20261216080009",
+  "builtAt": "2026-12-16T08:00:09.010Z",
+  "commitSha": "ff4c1ace",
+  "message": "feat(carta,pos): soportar Modo Mesa (QR de Salón) en /carta y selector de destino en QRs de Mesa (release 20261216075538)",
   "totalFiles": 171,
-  "manifestSha256": "207b674a3090cc5f33bd2a692d6d19d76a7f4c537386f4dd597b773dfd510dde"
+  "manifestSha256": "9fb87e47a800f95fb70d9a54f333c8c529896e0c0c572674c2c8140e6779b18f"
 }

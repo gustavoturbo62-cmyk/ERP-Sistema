@@ -371,7 +371,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   });
 
   const appliedInitialBranchRef = useRef<string | null>(null);
-  const hasManualBranchSelectionRef = useRef(false);
+  const hasManualBranchSelectionRef = useRef(Boolean(initialTableId));
 
   useEffect(() => {
     if (
@@ -1376,7 +1376,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   // Seleccionar automáticamente el local más cercano (o el de mejor cobertura en delivery) al detectar GPS
   useEffect(() => {
-    if (!userCoords || hasManualBranchSelectionRef.current || branchesByDistance.length === 0) {
+    if (isTableQrMode || !userCoords || hasManualBranchSelectionRef.current || branchesByDistance.length === 0) {
       return;
     }
 
@@ -1394,7 +1394,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     if (targetTenantId && targetTenantId !== selectedTenantId) {
       setSelectedTenantId(targetTenantId);
     }
-  }, [userCoords, branchesByDistance, deliveryType, availableTenants, selectedTenantId]);
+  }, [isTableQrMode, userCoords, branchesByDistance, deliveryType, availableTenants, selectedTenantId]);
 
   const deliveryComputation = useMemo(() => {
     const comp = calculateDynamicDeliveryFee({
@@ -2843,7 +2843,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       <div className="flex items-center justify-between text-zinc-500">
                         <span>Entrega</span>
                         <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                          {deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}
+                          {isTableQrMode ? `Consumo en ${qrTableLabel}` : deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-zinc-500">
@@ -3347,7 +3347,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </div>
                       </div>
                     </div>
-                  ) : (
+                  ) : !isTableQrMode ? (
                     <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-zinc-900 dark:text-white">
@@ -3424,7 +3424,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         })}
                       </div>
                     </div>
-                  )}
+                  ) : null}
 
                   {/* Método de Pago Fácil y Entendible (Material Design 3) */}
                   <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
@@ -3812,7 +3812,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     )}
                     {checkoutStep === 'entrega_pago' && (
                       <div className="flex items-center justify-between text-zinc-500">
-                        <span>{deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
+                        <span>{isTableQrMode ? `Consumo en ${qrTableLabel}` : deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
                         <span
                           className={
                             effectiveDeliveryFee === 0
