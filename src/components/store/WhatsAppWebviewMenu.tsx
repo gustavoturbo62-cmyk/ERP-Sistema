@@ -1532,7 +1532,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       hasDelivery: currentBranch?.operations?.hasDelivery,
       shippingScope: currentBranch?.operations?.shippingScope,
     });
-    // Si hay evaluación por polígono en geofence.ts, respetarla estrictamente
+    // Respetar estrictamente tanto el radio máximo como el polígono de cobertura (geofence.ts)
     if (deliveryType === 'delivery' && activeBranchDistanceInfo?.coverage) {
       if (!activeBranchDistanceInfo.coverage.covered) {
         return {
@@ -1541,10 +1541,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           matchedBracketLabel:
             activeBranchDistanceInfo.coverage.matchType === 'disabled'
               ? 'Esta sede no ofrece delivery (solo recojo)'
-              : `Fuera de zona de cobertura (${activeBranchDistanceInfo.coverage.distanceKm.toFixed(1)} km)`,
+              : `Fuera de zona de cobertura (${activeBranchDistanceInfo.coverage.distanceKm.toFixed(1)} km > ${activeBranchDistanceInfo.coverage.maxRadiusKm} km máx.)`,
         };
       }
-      return { ...comp, isOutOfRange: false };
+      return comp;
     }
     return comp;
   }, [

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216215010",
-  "builtAt": "2026-12-16T21:50:10.416Z",
-  "commitSha": "759d5e7d",
-  "message": "feat(maps,carta): buscador hibrido Google Maps/OSM unificado y modal de ubicacion 100dvh en carta (release 20261216212437)",
+  "buildId": "20261216215805",
+  "builtAt": "2026-12-16T21:58:05.071Z",
+  "commitSha": "120ecfc1",
+  "message": "feat(carta,maps): mapa Google Maps full-bleed con pin central, cobertura 1 linea, referencia y desbloqueo sin GPS (release 20261216215010)",
   "totalFiles": 175,
-  "manifestSha256": "ebb5d729d38dd92124b15cd10f9935e369dba478a6c7326bcd51a17062d6a77e"
+  "manifestSha256": "c06c8ceaaecc953d2c21d8abb12044bebd6fab5c6d6bdd420d683aa0eaf137a3"
 }

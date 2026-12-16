@@ -91,6 +91,18 @@ export function evaluateBranchCoverage(
     };
   }
 
+  // El radio máximo configurado por sede siempre es un límite estricto (incluso si existe un polígono antiguo más amplio)
+  const inRadius = maxRadiusKm > 0 ? distanceKm <= maxRadiusKm : false;
+  if (!inRadius) {
+    return {
+      tenantId: tenant.id,
+      covered: false,
+      matchType: 'outside',
+      distanceKm,
+      maxRadiusKm,
+    };
+  }
+
   const polygon = tenant.operations?.coveragePolygon;
   if (Array.isArray(polygon) && polygon.length >= 3) {
     const inPoly = isPointInPolygon(point, polygon);
@@ -103,11 +115,10 @@ export function evaluateBranchCoverage(
     };
   }
 
-  const inRadius = distanceKm <= maxRadiusKm;
   return {
     tenantId: tenant.id,
-    covered: inRadius,
-    matchType: inRadius ? 'radius' : 'outside',
+    covered: true,
+    matchType: 'radius',
     distanceKm,
     maxRadiusKm,
   };
