@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216043150",
-  "builtAt": "2026-12-16T04:31:50.584Z",
-  "commitSha": "85667ebd",
-  "message": "fix(carta,ticket): dejar solo un enlace GPS en la referencia de entrega (release)",
+  "buildId": "20261216043357",
+  "builtAt": "2026-12-16T04:33:57.960Z",
+  "commitSha": "85f44d43",
+  "message": "fix(messages): mostrar estado limpio cuando imagen adjunta devuelve 404 sin romper vista ampliada (release)",
   "totalFiles": 170,
-  "manifestSha256": "4844973689ec28361bb60fbade21d049564c97296432b77c08bac26e03fb712d"
+  "manifestSha256": "a1eda77d3efc171cbfaf7bdace38e7f475dde529d9cb35d5c129b82846242215"
 }

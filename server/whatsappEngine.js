@@ -6684,7 +6684,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       // 2) Auto-recuperación en vivo desde Octuvia API si el archivo no está en disco
-      const cachedMissUntil = octuviaMediaMissingCache.get(safeName) || 0;
+      const forceRetry = /(?:^|[?&])retry=1(?:&|$)/.test(String(req.url || ''));
+      const cachedMissUntil = forceRetry ? 0 : octuviaMediaMissingCache.get(safeName) || 0;
       const isNegativeCached = cachedMissUntil > Date.now();
       if (!fs.existsSync(resolvedFilePath) && !isNegativeCached && baseId && baseId.startsWith('msg_')) {
         try {
@@ -6699,7 +6700,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               break;
             }
           }
-          if (foundMsg?.mediaUnavailable) {
+          if (foundMsg?.mediaUnavailable && !forceRetry) {
             octuviaMediaMissingCache.set(safeName, Date.now() + 24 * 60 * 60 * 1000);
           } else {
             const resolvedCreds = resolveCredentials(foundConv?.branchId || null, null);
@@ -6759,7 +6760,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 );
                 octuviaMediaMissingCache.set(
                   safeName,
-                  Date.now() + (permanentlyUnavailable ? 24 * 60 * 60 * 1000 : 15 * 60 * 1000)
+                  Date.now() + (permanentlyUnavailable ? 24 * 60 * 60 * 1000 : 30 * 1000)
                 );
                 if (permanentlyUnavailable && foundMsg && !foundMsg.mediaUnavailable) {
                   foundMsg.mediaUnavailable = true;

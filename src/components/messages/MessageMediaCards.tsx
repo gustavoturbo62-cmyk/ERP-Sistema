@@ -747,26 +747,44 @@ export const StandaloneImageCard: React.FC<{
   onMediaError?: () => void;
 }> = ({ imageUrl, caption, isOut, timeLabel, onPreview, onMediaError }) => {
   const [loadError, setLoadError] = useState(false);
+  const [retrySrc, setRetrySrc] = useState<string | null>(null);
 
   useEffect(() => {
     setLoadError(false);
+    setRetrySrc(null);
   }, [imageUrl]);
+
+  const activeSrc = retrySrc || imageUrl;
+
+  const handleManualRetry = () => {
+    const sep = imageUrl.includes('?') ? '&' : '?';
+    setLoadError(false);
+    setRetrySrc(`${imageUrl}${sep}retry=1&t=${Date.now()}`);
+    onMediaError?.();
+  };
 
   return (
     <div className="w-[min(80vw,280px)] sm:w-[300px] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 shadow-sm">
       {loadError ? (
-        <div className="h-32 w-full bg-zinc-100 dark:bg-zinc-800/80 flex flex-col items-center justify-center gap-1.5 text-zinc-400 px-3 text-center">
+        <div className="h-32 w-full bg-zinc-100 dark:bg-zinc-800/80 flex flex-col items-center justify-center gap-2 text-zinc-500 px-3 text-center">
           <ImageOff className="w-6 h-6" />
-          <span className="text-[11px] font-medium">Imagen expirada o no disponible</span>
+          <span className="text-[11px] font-medium">No se pudo cargar la imagen</span>
+          <button
+            type="button"
+            onClick={handleManualRetry}
+            className="px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-[10px] font-bold"
+          >
+            Reintentar
+          </button>
         </div>
       ) : (
         <button
           type="button"
-          onClick={() => onPreview?.(imageUrl)}
+          onClick={() => onPreview?.(activeSrc)}
           className="block w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
         >
           <img
-            src={imageUrl}
+            src={activeSrc}
             alt={caption || 'Imagen adjunta'}
             onError={() => {
               setLoadError(true);
