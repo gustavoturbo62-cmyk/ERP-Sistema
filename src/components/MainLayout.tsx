@@ -309,10 +309,28 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
   const canMonitorWhatsApp = canAccessModule('inbox') || canAccessModule('whatsapp');
   const [marketingInitialTab, setMarketingInitialTab] = useState<'clients' | 'whatsapp' | undefined>(undefined);
+  const readMessagesModuleUnreadCount = () => {
+    try {
+      const raw = localStorage.getItem('kh_messages_test_chats_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((c: { isArchived?: boolean; id?: string }) => !c?.isArchived && !String(c?.id || '').startsWith('msg-test-'))
+            .reduce((acc: number, c: { unreadCount?: number }) => acc + (Number(c?.unreadCount) || 0), 0);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return loadWhatsAppConversations().reduce(
+      (acc, c) => acc + (Number(c.unreadCount) || 0),
+      0
+    );
+  };
+
   const [liveInboxUnreadCount, setLiveInboxUnreadCount] = useState<number>(() =>
-    canMonitorWhatsApp
-      ? loadWhatsAppConversations().reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0)
-      : 0
+    canMonitorWhatsApp ? readMessagesModuleUnreadCount() : 0
   );
 
   // Burbuja en tiempo real de mensajes no leídos en Bandeja (solo si el rol tiene acceso a Bandeja/WhatsApp)
@@ -322,11 +340,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       return;
     }
     const recomputeUnread = () => {
-      const total = loadWhatsAppConversations().reduce(
-        (acc, c) => acc + (Number(c.unreadCount) || 0),
-        0
-      );
-      setLiveInboxUnreadCount(total);
+      setLiveInboxUnreadCount(readMessagesModuleUnreadCount());
+    };
+
+    const onUnreadChanged = (e: Event) => {
+      const count = (e as CustomEvent)?.detail?.count;
+      if (typeof count === 'number' && Number.isFinite(count)) {
+        setLiveInboxUnreadCount(Math.max(0, count));
+      } else {
+        recomputeUnread();
+      }
     };
 
     const onSseMessage = (e: Event) => {
@@ -338,30 +361,26 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       const msgs = Array.isArray(detail.messages) ? detail.messages : [];
       const lastMsg = msgs[msgs.length - 1];
       if (lastMsg && lastMsg.sender === 'customer') {
-        setLiveInboxUnreadCount((prev) => {
-          const fromStorage = loadWhatsAppConversations().reduce(
-            (acc, c) => acc + (Number(c.unreadCount) || 0),
-            0
-          );
-          return Math.max(prev + 1, fromStorage);
-        });
+        setLiveInboxUnreadCount((prev) => Math.max(prev + 1, readMessagesModuleUnreadCount()));
       } else {
         recomputeUnread();
       }
     };
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === WHATSAPP_CONVERSATIONS_KEY) {
+      if (e.key === WHATSAPP_CONVERSATIONS_KEY || e.key === 'kh_messages_test_chats_v2') {
         recomputeUnread();
       }
     };
 
     window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
     window.addEventListener('kh-whatsapp-conversations-updated', recomputeUnread);
+    window.addEventListener('kh-messages-unread-changed', onUnreadChanged);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
       window.removeEventListener('kh-whatsapp-conversations-updated', recomputeUnread);
+      window.removeEventListener('kh-messages-unread-changed', onUnreadChanged);
       window.removeEventListener('storage', onStorage);
     };
   }, [canMonitorWhatsApp]);

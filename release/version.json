@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216010747",
-  "builtAt": "2026-12-16T01:07:47.413Z",
-  "commitSha": "1b8d1033",
-  "message": "feat(messages,crm): soporte numero/username en chats, enlace /carta y creacion de pedidos reales",
+  "buildId": "20261216011752",
+  "builtAt": "2026-12-16T01:17:52.074Z",
+  "commitSha": "4af3de41",
+  "message": "feat(messages): tiempo real SSE, mensajes interactivos Octuvia, sin chats de prueba y badge sincronizado",
   "totalFiles": 168,
-  "manifestSha256": "0a2c8d09f1d1975ad6f5d4a5cde7d335525ff18199d9e0da5fa452f306f3784d"
+  "manifestSha256": "07ea5e7cb6295bff06822999d60da29c08caa865bea188b0093da3a7dd94aab0"
 }

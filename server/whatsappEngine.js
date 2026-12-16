@@ -9689,6 +9689,41 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               }
               let txt = content?.text?.body || syncMedia?.caption || content?.caption || '';
               let loc = null;
+              let interactiveExtra = {};
+              const rawInteractive = content?.interactive || rm?.interactive;
+              if (mType === 'interactive' && rawInteractive) {
+                const normInt = normalizeOctuviaInteractive(rawInteractive);
+                if (normInt) {
+                  if (!txt && normInt.body) txt = normInt.body;
+                  interactiveExtra = {
+                    interactiveType: normInt.type,
+                    ...(normInt.header ? { headerText: normInt.header } : {}),
+                    ...(normInt.footer ? { footerText: normInt.footer } : {}),
+                    ...(normInt.type === 'buttons' && Array.isArray(normInt.buttons)
+                      ? { buttons: normInt.buttons.map((b) => ({ id: b.id, label: b.title })) }
+                      : {}),
+                    ...(normInt.type === 'list' && normInt.list
+                      ? {
+                          listButtonText: normInt.list.button_text,
+                          buttons: (normInt.list.sections || []).flatMap((sec) =>
+                            (sec.rows || []).map((r) => ({
+                              id: r.id,
+                              label: r.title,
+                              ...(r.description ? { description: r.description } : {}),
+                              ...(sec.title ? { sectionTitle: sec.title } : {}),
+                            }))
+                          ),
+                        }
+                      : {}),
+                    ...(normInt.type === 'cta_url' && normInt.cta_url
+                      ? {
+                          ctaLabel: normInt.cta_url.display_text,
+                          ctaUrl: normInt.cta_url.url,
+                        }
+                      : {}),
+                  };
+                }
+              }
               if (mType === 'location' && content.location) {
                 loc = {
                   lat: Number(content.location.latitude),
@@ -9706,6 +9741,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 text: String(txt),
                 timestamp: rm?.created_at || new Date().toISOString(),
                 status: rm?.status || (isIn ? undefined : 'sent'),
+                ...interactiveExtra,
                 ...(syncMedia ? { mediaType: syncMedia.mediaType } : {}),
                 ...(syncMediaUrl ? { mediaUrl: syncMediaUrl } : {}),
                 ...(syncMedia?.mediaFilename ? { mediaFilename: syncMedia.mediaFilename } : {}),

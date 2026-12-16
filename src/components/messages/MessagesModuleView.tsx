@@ -20,7 +20,12 @@ import {
   syncOctuviaConversations,
 } from '../../utils/whatsappService';
 import { resolveMediaUrl } from '../../utils/serverUrl';
-import { WhatsAppConversation } from '../../types/whatsapp';
+import {
+  WhatsAppCarouselCard,
+  WhatsAppConversation,
+  WhatsAppInteractionType,
+  WhatsAppInteractiveButton,
+} from '../../types/whatsapp';
 import {
   MediaLocationData,
   StandaloneAudioCard,
@@ -55,9 +60,11 @@ import {
   CheckSquare,
   Copy,
   Download,
+  ExternalLink,
   Forward,
   Hand,
   Inbox,
+  List as ListIcon,
   Mail,
   MailOpen,
   PanelRight,
@@ -98,6 +105,15 @@ interface TestChatMessage {
   reactions?: string[];
   isPinned?: boolean;
   replyTo?: ReplySnippet;
+  interactiveType?: WhatsAppInteractionType;
+  headerText?: string;
+  footerText?: string;
+  listButtonText?: string;
+  buttons?: WhatsAppInteractiveButton[];
+  ctaLabel?: string;
+  ctaUrl?: string;
+  carouselCards?: WhatsAppCarouselCard[];
+  templateName?: string;
 }
 
 interface TestConversation {
@@ -146,128 +162,7 @@ const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const STORAGE_KEY = 'kh_messages_test_chats_v2';
 
 function buildInitialTestConversations(): TestConversation[] {
-  const now = Date.now();
-  return [
-    {
-      id: 'msg-test-wa-1',
-      channel: 'whatsapp',
-      contactName: 'Camila Mendoza',
-      contactPhone: '+51987654321',
-      contactSubtitle: '+51 987 654 321 · WhatsApp',
-      unreadCount: 1,
-      isArchived: false,
-      isAssigned: true,
-      messages: [
-        {
-          id: 'wa-m1',
-          sender: 'customer',
-          text: 'Hola! Buenas tardes, quisiera pedir una pizza familiar mitad pepperoni y mitad americana.',
-          timestamp: new Date(now - 18 * 60_000).toISOString(),
-          reactions: ['👍'],
-        },
-        {
-          id: 'wa-m2',
-          sender: 'customer',
-          mediaType: 'audio',
-          mediaUrl: 'demo://audio-1',
-          durationSec: 16,
-          timestamp: new Date(now - 15 * 60_000).toISOString(),
-        },
-        {
-          id: 'wa-m3',
-          sender: 'agent',
-          text: '¡Hola Camila! Escuchamos tu nota de voz, ya la estamos preparando con masa madre.',
-          timestamp: new Date(now - 12 * 60_000).toISOString(),
-          replyTo: {
-            id: 'wa-m1',
-            senderName: 'Camila Mendoza',
-            text: 'Hola! Buenas tardes, quisiera pedir una pizza familiar mitad pepperoni y mitad americana.',
-          },
-        },
-        {
-          id: 'wa-m4',
-          sender: 'customer',
-          mediaType: 'location',
-          location: {
-            latitude: -12.1219,
-            longitude: -77.0295,
-            name: 'Entrega — Av. Larco 450',
-            address: 'Av. José Larco 450, Depto 302, Miraflores, Lima',
-          },
-          timestamp: new Date(now - 4 * 60_000).toISOString(),
-        },
-      ],
-    },
-    {
-      id: 'msg-test-fb-1',
-      channel: 'facebook',
-      contactName: 'Mateo Rojas',
-      contactPhone: 'fb_mateo_rojas',
-      contactSubtitle: 'Messenger · @mateo.rojas',
-      unreadCount: 1,
-      isArchived: false,
-      isAssigned: false,
-      messages: [
-        {
-          id: 'fb-m1',
-          sender: 'customer',
-          text: 'Hola, ¿me pueden pasar la carta de promociones en PDF para ver con mi oficina?',
-          timestamp: new Date(now - 28 * 60_000).toISOString(),
-        },
-        {
-          id: 'fb-m2',
-          sender: 'agent',
-          mediaType: 'document',
-          mediaUrl: 'demo://carta-promociones.pdf',
-          mediaFilename: 'Carta_Promociones_Corporativas_2026.pdf',
-          fileSizeLabel: '1.4 MB',
-          isPinned: true,
-          timestamp: new Date(now - 24 * 60_000).toISOString(),
-        },
-        {
-          id: 'fb-m3',
-          sender: 'customer',
-          text: 'Genial, la revisamos y te confirmamos el pedido para las 7:00 pm.',
-          timestamp: new Date(now - 9 * 60_000).toISOString(),
-          reactions: ['❤️'],
-        },
-      ],
-    },
-    {
-      id: 'msg-test-ig-1',
-      channel: 'instagram',
-      contactName: 'Valeria Paredes',
-      contactPhone: 'ig_valeria_paredes',
-      contactSubtitle: 'Instagram · @valeria.paredes',
-      unreadCount: 0,
-      isArchived: false,
-      isAssigned: true,
-      messages: [
-        {
-          id: 'ig-m1',
-          sender: 'customer',
-          text: 'Hola! Vi su reel de la pizza saliendo del horno 😍 ¿Tienen un video corto de la preparación?',
-          timestamp: new Date(now - 45 * 60_000).toISOString(),
-        },
-        {
-          id: 'ig-m2',
-          sender: 'agent',
-          mediaType: 'video',
-          mediaUrl: 'demo://horno-piedra.mp4',
-          text: 'Horneado artesanal a la piedra en 90 segundos',
-          durationSec: 22,
-          timestamp: new Date(now - 41 * 60_000).toISOString(),
-        },
-        {
-          id: 'ig-m3',
-          sender: 'customer',
-          text: '¡Qué increíble se ve! Ahora te paso mi pedido.',
-          timestamp: new Date(now - 18 * 60_000).toISOString(),
-          reactions: ['🔥'],
-        },
-      ],
-    },
-  ];
+  return [];
 }
 
 function loadInitialConversations(): TestConversation[] {
@@ -275,8 +170,10 @@ function loadInitialConversations(): TestConversation[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as TestConversation[];
+      if (Array.isArray(parsed)) {
+        return (parsed as TestConversation[]).filter(
+          (c) => c && typeof c.id === 'string' && !c.id.startsWith('msg-test-')
+        );
       }
     }
   } catch {
@@ -425,13 +322,19 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     [activeConversation]
   );
 
-  // Persist locally
+  // Persist locally & sync unread badge in sidebar
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
     } catch {
       // ignore quota
     }
+    const totalUnread = conversations
+      .filter((c) => !c.isArchived)
+      .reduce((acc, c) => acc + (Number(c.unreadCount) || 0), 0);
+    window.dispatchEvent(
+      new CustomEvent('kh-messages-unread-changed', { detail: { count: totalUnread } })
+    );
   }, [conversations]);
 
   // Mobile pane sync
@@ -676,12 +579,69 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
             }
           : undefined,
         reactions: m.reactions,
+        interactiveType: m.interactiveType,
+        headerText: m.headerText,
+        footerText: m.footerText,
+        listButtonText: m.listButtonText,
+        buttons: m.buttons,
+        ctaLabel: m.ctaLabel,
+        ctaUrl: m.ctaUrl,
+        carouselCards: m.carouselCards,
+        templateName: m.templateName,
       })),
     };
   };
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
+  // Sincronización inicial silenciosa + escucha en tiempo real (SSE)
+  useEffect(() => {
+    void handleRefresh({ silent: true });
+
+    const onSseMessage = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail as WhatsAppConversation | undefined;
+      if (!detail || !detail.id) return;
+      const incoming = mapServerConversation(detail);
+      setConversations((prev) => {
+        const idx = prev.findIndex(
+          (c) =>
+            c.id === incoming.id ||
+            (incoming.octuviaConversationId &&
+              c.octuviaConversationId === incoming.octuviaConversationId)
+        );
+        if (idx === -1) {
+          return [incoming, ...prev];
+        }
+        const existing = prev[idx];
+        const isCurrentlyOpen = selectedId === existing.id;
+        const merged: TestConversation = {
+          ...incoming,
+          isPinned: existing.isPinned,
+          isArchived: existing.isArchived,
+          assignedAgentId: existing.assignedAgentId,
+          assignedAgentName: existing.assignedAgentName,
+          isAssigned: existing.isAssigned || incoming.isAssigned,
+          unreadCount: isCurrentlyOpen ? 0 : incoming.unreadCount || existing.unreadCount,
+        };
+        const next = [...prev];
+        next[idx] = merged;
+        return next;
+      });
+    };
+
+    const onUpdated = () => {
+      void handleRefresh({ silent: true });
+    };
+
+    window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
+    window.addEventListener('kh-whatsapp-conversations-updated', onUpdated);
+    return () => {
+      window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
+      window.removeEventListener('kh-whatsapp-conversations-updated', onUpdated);
+    };
+  }, [selectedId, activeTenant.id]);
+
+  const handleRefresh = async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setIsRefreshing(true);
     try {
       const waConfig = loadWhatsAppConfig();
       const creds = resolveActiveCredentials(waConfig, activeTenant.id);
@@ -731,13 +691,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           );
           return [...mergedSynced, ...localOnly];
         });
-        dispatchToast(
-          'Octuvia sincronizado',
-          mapped.length > 0
-            ? `${mapped.length} conversación(es) actualizadas desde Octuvia.`
-            : 'No hay conversaciones aún en esta cuenta de Octuvia.',
-          mapped.length > 0 ? 'success' : 'info'
-        );
+        if (!silent) {
+          dispatchToast(
+            'Octuvia sincronizado',
+            mapped.length > 0
+              ? `${mapped.length} conversación(es) actualizadas desde Octuvia.`
+              : 'No hay conversaciones aún en esta cuenta de Octuvia.',
+            mapped.length > 0 ? 'success' : 'info'
+          );
+        }
       } else if (Array.isArray(serverState?.conversations) && serverState.conversations.length > 0) {
         const mapped = serverState.conversations.map(mapServerConversation);
         setConversations((prev) => {
@@ -748,14 +710,18 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           }
           return Array.from(mapById.values());
         });
-        dispatchToast(
-          'Octuvia sincronizado',
-          `${mapped.length} conversación(es) cargadas del servidor.`,
-          'success'
-        );
+        if (!silent) {
+          dispatchToast(
+            'Octuvia sincronizado',
+            `${mapped.length} conversación(es) cargadas del servidor.`,
+            'success'
+          );
+        }
       } else if (syncRes.ok) {
-        dispatchToast('Octuvia sincronizado', 'No hay conversaciones nuevas por importar.', 'info');
-      } else {
+        if (!silent) {
+          dispatchToast('Octuvia sincronizado', 'No hay conversaciones nuevas por importar.', 'info');
+        }
+      } else if (!silent) {
         dispatchToast(
           'Octuvia en modo local',
           syncRes.error || 'Configura tu API Key de Octuvia para sincronizar chats en vivo.',
@@ -763,9 +729,11 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         );
       }
     } catch {
-      dispatchToast('Sincronización completada', 'Chats locales actualizados.', 'info');
+      if (!silent) {
+        dispatchToast('Sincronización completada', 'Chats locales actualizados.', 'info');
+      }
     } finally {
-      setIsRefreshing(false);
+      if (!silent) setIsRefreshing(false);
     }
   };
 
@@ -1411,6 +1379,130 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       ? 'bg-slate-50 dark:bg-zinc-950'
       : '';
 
+  const renderInteractiveHeader = (msg: TestChatMessage) => {
+    if (!msg.headerText && !msg.templateName) return null;
+    return (
+      <div className="mb-1 text-[11px] font-bold opacity-90 tracking-tight">
+        {msg.headerText || `Plantilla: ${msg.templateName}`}
+      </div>
+    );
+  };
+
+  const renderInteractiveFooterAndActions = (msg: TestChatMessage, isOut: boolean) => {
+    const hasButtons = Array.isArray(msg.buttons) && msg.buttons.length > 0;
+    const hasCta = Boolean(msg.ctaUrl || msg.ctaLabel);
+    const hasCarousel = Array.isArray(msg.carouselCards) && msg.carouselCards.length > 0;
+    if (!msg.footerText && !hasButtons && !hasCta && !hasCarousel) return null;
+
+    const isList = msg.interactiveType === 'list';
+
+    return (
+      <div className="mt-1.5 space-y-1.5">
+        {msg.footerText && (
+          <p className="text-[10px] opacity-75 leading-snug">{msg.footerText}</p>
+        )}
+
+        {hasCta && msg.ctaUrl && (
+          <a
+            href={msg.ctaUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className={`mt-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+              isOut && activeChatStyle !== 'whatsapp'
+                ? 'bg-white/15 border-white/30 text-white hover:bg-white/25'
+                : 'bg-sky-500/10 border-sky-500/25 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20'
+            }`}
+          >
+            <ExternalLink className="w-3 h-3 shrink-0" />
+            <span className="truncate">{msg.ctaLabel || 'Abrir enlace'}</span>
+          </a>
+        )}
+
+        {isList && hasButtons && (
+          <div
+            className={`mt-1.5 rounded-xl border overflow-hidden ${
+              isOut && activeChatStyle !== 'whatsapp'
+                ? 'border-white/25 bg-black/15'
+                : 'border-zinc-200/80 dark:border-zinc-700/80 bg-black/[0.03] dark:bg-white/[0.04]'
+            }`}
+          >
+            <div className="px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold border-b border-current/10">
+              <ListIcon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+              <span>{msg.listButtonText || 'Ver opciones'}</span>
+            </div>
+            <div className="divide-y divide-current/10 max-h-48 overflow-y-auto">
+              {msg.buttons!.map((btn, idx) => (
+                <div key={btn.id || idx} className="px-2.5 py-1.5 text-[11px]">
+                  <p className="font-semibold leading-tight">
+                    {btn.label || (btn as { title?: string }).title || btn.id}
+                  </p>
+                  {btn.description && (
+                    <p className="text-[10px] opacity-75 leading-tight mt-0.5">
+                      {btn.description}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isList && hasButtons && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {msg.buttons!.map((btn, idx) => (
+              <span
+                key={btn.id || idx}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${
+                  isOut && activeChatStyle !== 'whatsapp'
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'bg-zinc-100/90 dark:bg-zinc-800/90 border-zinc-200 dark:border-zinc-700 text-sky-600 dark:text-sky-400'
+                }`}
+              >
+                <Reply className="w-3 h-3 shrink-0 opacity-75" />
+                <span>{btn.label || (btn as { title?: string }).title || btn.id}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {hasCarousel && (
+          <div className="mt-1.5 flex gap-2 overflow-x-auto pb-1 max-w-full">
+            {msg.carouselCards!.map((card, idx) => (
+              <a
+                key={card.id || idx}
+                href={card.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="w-40 shrink-0 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 bg-white/90 dark:bg-zinc-900/90 text-zinc-900 dark:text-white overflow-hidden shadow-xs"
+              >
+                {card.imageUrl && (
+                  <img
+                    src={resolveMediaUrl(card.imageUrl)}
+                    alt={card.buttonText}
+                    className="w-full h-24 object-cover"
+                  />
+                )}
+                <div className="p-2 space-y-1">
+                  {card.bodyText && (
+                    <p className="text-[10px] text-zinc-600 dark:text-zinc-300 line-clamp-2">
+                      {card.bodyText}
+                    </p>
+                  )}
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                    <ExternalLink className="w-2.5 h-2.5" />
+                    {card.buttonText}
+                  </span>
+                </div>
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="w-full h-full">
       {/* Hidden file inputs */}
@@ -1963,7 +2055,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                                     <p className="opacity-85 truncate">{msg.replyTo.text}</p>
                                   </button>
                                 )}
+                                {renderInteractiveHeader(msg)}
                                 <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                                {renderInteractiveFooterAndActions(msg, isOut)}
                               </div>
                               <span className="text-[10px] text-zinc-400 mt-0.5 px-1.5 inline-flex items-center gap-1">
                                 {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
@@ -1993,7 +2087,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                                   </p>
                                 </button>
                               )}
+                              {renderInteractiveHeader(msg)}
                               <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                              {renderInteractiveFooterAndActions(msg, isOut)}
                               <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 dark:text-zinc-300/80 ml-2 align-bottom">
                                 {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500 mr-0.5" />}
                                 {time}
@@ -2025,7 +2121,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                                     <p className="opacity-85 truncate">{msg.replyTo.text}</p>
                                   </button>
                                 )}
+                                {renderInteractiveHeader(msg)}
                                 <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                                {renderInteractiveFooterAndActions(msg, isOut)}
                               </div>
                               <span className="text-[10px] text-zinc-400 mt-0.5 px-1 inline-flex items-center gap-1">
                                 {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
