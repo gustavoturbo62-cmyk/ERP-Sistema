@@ -2066,17 +2066,30 @@ async function executeErpTool(toolName, args, ctx) {
     const rawType = String(a.tipo || 'buttons').toLowerCase().trim();
     const headerText = a.encabezado ? String(a.encabezado).trim().slice(0, 60) : undefined;
     const footerText = a.pie ? String(a.pie).trim().slice(0, 60) : undefined;
-    const defaultStoreUrl = String((state.config && state.config.storefrontBaseUrl) || '').trim();
+    const defaultStoreBase = String((state.config && state.config.storefrontBaseUrl) || 'https://pizzakhalessi.com')
+      .trim()
+      .replace(/\/+$/, '') || 'https://pizzakhalessi.com';
+    const normalizedStoreOrigin = /^https?:\/\//i.test(defaultStoreBase)
+      ? defaultStoreBase
+      : `https://${defaultStoreBase}`;
+    const defaultCartaUrl = `${normalizedStoreOrigin}/carta`;
 
     if (rawType === 'cta_url') {
-      const targetUrl = String(a.cta_url || defaultStoreUrl).trim();
-      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-        return {
-          result: { ok: false, error: 'No hay una URL https:// configurada para el botón CTA.' },
-          summary: 'CTA URL sin enlace configurado',
-        };
+      const rawUrl = String(a.cta_url || '').trim();
+      let targetUrl = rawUrl;
+      if (!targetUrl || /^\{\{\s*(?:carta_url|link_carta)\s*\}\}$/i.test(targetUrl) || targetUrl === '/carta') {
+        targetUrl = defaultCartaUrl;
+      } else if (/^\{\{\s*(?:link_tienda|tienda_url)\s*\}\}$/i.test(targetUrl)) {
+        targetUrl = normalizedStoreOrigin;
+      } else if (targetUrl.startsWith('/')) {
+        targetUrl = `${normalizedStoreOrigin}${targetUrl}`;
+      } else if (!/^https?:\/\//i.test(targetUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(targetUrl)) {
+        targetUrl = `https://${targetUrl}`;
       }
-      const ctaLabel = String(a.cta_texto || 'Abrir Tienda').trim().slice(0, 20) || 'Abrir Tienda';
+      if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+        targetUrl = defaultCartaUrl;
+      }
+      const ctaLabel = String(a.cta_texto || 'Ver Carta').trim().slice(0, 20) || 'Ver Carta';
       const interactiveReply = {
         interactiveType: 'cta_url',
         options: [],

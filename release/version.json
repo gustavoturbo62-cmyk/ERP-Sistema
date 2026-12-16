@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216065307",
-  "builtAt": "2026-12-16T06:53:07.943Z",
-  "commitSha": "e884e494",
-  "message": "feat(agent,whatsapp): unificar motor de flujos/IA y simulador único idéntico a WhatsApp real (release 20261216063013)",
+  "buildId": "20261216065601",
+  "builtAt": "2026-12-16T06:56:01.287Z",
+  "commitSha": "38cc5819",
+  "message": "fix(whatsapp-ai): definir safeArgs en herramienta enviar_interaccion_whatsapp (release 20261216065307)",
   "totalFiles": 172,
-  "manifestSha256": "3ef8a9998b3f854a8e00a039f97b6fc6a6c0dcb3f4c6d41769e2bc383091d126"
+  "manifestSha256": "72d06f005456ef0cec37b359140bfe35628c59fd6372fe1ec231f3963a8f0482"
 }

@@ -6,9 +6,12 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ExternalLink,
   GraduationCap,
   Inbox,
   Layers,
+  ListChecks,
+  MapPin,
   MessageSquareQuote,
   Mic,
   Plus,
@@ -23,6 +26,7 @@ import {
   Sparkles,
   Target,
   Trash2,
+  UserCheck,
   Wand2,
 } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
@@ -118,6 +122,71 @@ const COACH_QUICK_PROMPTS: string[] = [
   'Cuando quieran hacer un pedido, muéstrales 3 botones rápidos de WhatsApp: Delivery, Recojo en tienda y Ver Carta.',
   'Cuando el cliente elija pagar con Yape o Plin, dale nuestro número oficial y pídele captura del comprobante.',
   'Si el cliente pide solo una pizza sin bebida ni entrada, recomienda brevemente 1 acompañamiento real disponible.',
+];
+
+const COACH_INTERACTIVE_ACTIONS: Array<{
+  id: string;
+  label: string;
+  standalonePrompt: string;
+  appendSnippet: string;
+  icon: 'cta_carta' | 'order_btn' | 'menu_btns' | 'gps' | 'handoff';
+  badgeClass: string;
+}> = [
+  {
+    id: 'cta_carta',
+    label: 'Enviar Carta por CTA',
+    standalonePrompt:
+      'Cuando un cliente pida la carta o quiera ver productos, respóndele brevemente y usa enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="Ver Carta" y cta_url="{{carta_url}}".',
+    appendSnippet:
+      'y envíale el botón CTA nativo de WhatsApp (enviar_interaccion_whatsapp tipo="cta_url", cta_texto="Ver Carta", cta_url="{{carta_url}}").',
+    icon: 'cta_carta',
+    badgeClass:
+      'border-emerald-300 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50',
+  },
+  {
+    id: 'order_btn',
+    label: 'Botón de Pedido',
+    standalonePrompt:
+      'Cuando un cliente quiera hacer un pedido, usa enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="Hacer Pedido" y cta_url="{{carta_url}}" para que arme su pedido directo en la Carta.',
+    appendSnippet:
+      'y muéstrale el botón CTA de pedido (enviar_interaccion_whatsapp tipo="cta_url", cta_texto="Hacer Pedido", cta_url="{{carta_url}}").',
+    icon: 'order_btn',
+    badgeClass:
+      'border-violet-300 dark:border-violet-700 bg-violet-50/80 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50',
+  },
+  {
+    id: 'menu_btns',
+    label: 'Menú 3 Botones',
+    standalonePrompt:
+      'Cuando un cliente salude ("Hola", "Buenas"), usa enviar_interaccion_whatsapp con tipo="buttons" y 3 botones rápidos: "Ver Carta", "Hacer Pedido" y "Hablar con Asesor".',
+    appendSnippet:
+      'y muéstrale 3 botones rápidos de WhatsApp (enviar_interaccion_whatsapp tipo="buttons": "Ver Carta", "Hacer Pedido", "Hablar con Asesor").',
+    icon: 'menu_btns',
+    badgeClass:
+      'border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50',
+  },
+  {
+    id: 'gps',
+    label: 'Pedir Ubicación GPS',
+    standalonePrompt:
+      'Cuando un cliente pregunte por delivery o cobertura, pídele que envíe su ubicación GPS por WhatsApp para calcular el costo de envío y la sucursal más cercana.',
+    appendSnippet:
+      'y pídele compartir su ubicación GPS por WhatsApp para validar cobertura y costo de delivery.',
+    icon: 'gps',
+    badgeClass:
+      'border-sky-300 dark:border-sky-700 bg-sky-50/80 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50',
+  },
+  {
+    id: 'handoff',
+    label: 'Transferir a Asesor',
+    standalonePrompt:
+      'Cuando un cliente pida hablar con un humano o reporte un reclamo, discúlpate brevemente y llama a transferir_a_asesor de inmediato.',
+    appendSnippet:
+      'y transfiere el chat a un asesor humano usando transferir_a_asesor.',
+    icon: 'handoff',
+    badgeClass:
+      'border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50',
+  },
 ];
 
 const PROPOSAL_TYPE_META: Record<
@@ -510,6 +579,45 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                   placeholder="Ej: Cuando pidan combo familiar pregúntales qué bebida y qué sabores de pizza desean... (Enter para enviar, Shift+Enter para salto de línea)"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 text-xs text-zinc-900 dark:text-zinc-100 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-violet-500/40"
                 />
+
+                {/* Acciones interactivas de WhatsApp con 1 clic */}
+                <div className="space-y-1.5">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    Definir acción de WhatsApp (clic para agregar)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COACH_INTERACTIVE_ACTIONS.map((act) => {
+                      const ActionIcon =
+                        act.icon === 'cta_carta'
+                          ? ExternalLink
+                          : act.icon === 'order_btn'
+                            ? ShoppingBag
+                            : act.icon === 'menu_btns'
+                              ? ListChecks
+                              : act.icon === 'gps'
+                                ? MapPin
+                                : UserCheck;
+                      return (
+                        <button
+                          key={act.id}
+                          type="button"
+                          disabled={isCoachLoading}
+                          onClick={() => {
+                            const current = coachInput.trim();
+                            const nextText = current
+                              ? `${current.replace(/[:.\s]+$/, '')}: ${act.appendSnippet}`
+                              : act.standalonePrompt;
+                            prefillCoachInput(nextText);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${act.badgeClass}`}
+                        >
+                          <ActionIcon className="w-3 h-3 shrink-0" />
+                          <span>{act.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
