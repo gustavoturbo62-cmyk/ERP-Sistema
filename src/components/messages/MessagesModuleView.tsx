@@ -593,9 +593,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     };
   };
 
-  // Sincronización inicial silenciosa + escucha en tiempo real (SSE)
+  // Sincronización inicial silenciosa + auto-sync cada 5s + escucha en tiempo real (SSE)
   useEffect(() => {
     void handleRefresh({ silent: true });
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void handleRefresh({ silent: true });
+      }
+    }, 5000);
 
     const onSseMessage = (e: Event) => {
       const detail = (e as CustomEvent)?.detail as WhatsAppConversation | undefined;
@@ -609,15 +615,27 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
               c.octuviaConversationId === incoming.octuviaConversationId)
         );
         if (idx === -1) {
-          return [incoming, ...prev];
+          const lastIn = incoming.messages[incoming.messages.length - 1];
+          return [
+            {
+              ...incoming,
+              unreadCount:
+                lastIn?.sender === 'customer'
+                  ? Math.max(1, incoming.unreadCount || 0)
+                  : incoming.unreadCount || 0,
+            },
+            ...prev,
+          ];
         }
         const existing = prev[idx];
         const isCurrentlyOpen = selectedId === existing.id;
         const lastIncomingMsg = incoming.messages[incoming.messages.length - 1];
+        const lastExistingMsg = existing.messages[existing.messages.length - 1];
         const isNewCustomerMsg =
-          lastIncomingMsg &&
+          Boolean(lastIncomingMsg) &&
           lastIncomingMsg.sender === 'customer' &&
-          incoming.messages.length > existing.messages.length;
+          (incoming.messages.length > existing.messages.length ||
+            lastIncomingMsg.id !== lastExistingMsg?.id);
         const nextUnread = isCurrentlyOpen
           ? 0
           : Math.max(
@@ -646,6 +664,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
     window.addEventListener('kh-whatsapp-conversations-updated', onUpdated);
     return () => {
+      window.clearInterval(intervalId);
       window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
       window.removeEventListener('kh-whatsapp-conversations-updated', onUpdated);
     };
@@ -688,6 +707,13 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           const mergedSynced = mapped.map((item) => {
             const old = prevById.get(item.id);
             if (!old) return item;
+            const isOpen = selectedId === item.id;
+            const lastNew = item.messages[item.messages.length - 1];
+            const lastOld = old.messages[old.messages.length - 1];
+            const hasNewInbound =
+              Boolean(lastNew) &&
+              lastNew.sender === 'customer' &&
+              (item.messages.length > old.messages.length || lastNew.id !== lastOld?.id);
             return {
               ...item,
               isPinned: old.isPinned,
@@ -695,6 +721,12 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
               assignedAgentId: old.assignedAgentId,
               assignedAgentName: old.assignedAgentName,
               isAssigned: old.isAssigned || item.isAssigned,
+              unreadCount: isOpen
+                ? 0
+                : Math.max(
+                    item.unreadCount || 0,
+                    hasNewInbound ? (old.unreadCount || 0) + 1 : old.unreadCount || 0
+                  ),
             };
           });
 
