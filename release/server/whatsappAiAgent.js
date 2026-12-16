@@ -2062,6 +2062,7 @@ async function executeErpTool(toolName, args, ctx) {
   }
 
   if (toolName === 'enviar_interaccion_whatsapp') {
+    const a = safeArgs || {};
     const rawType = String(a.tipo || 'buttons').toLowerCase().trim();
     const headerText = a.encabezado ? String(a.encabezado).trim().slice(0, 60) : undefined;
     const footerText = a.pie ? String(a.pie).trim().slice(0, 60) : undefined;

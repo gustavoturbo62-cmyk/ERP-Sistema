@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216063013",
-  "builtAt": "2026-12-16T06:30:13.330Z",
-  "commitSha": "312f2851",
-  "message": "fix(agent,whatsapp): soportar pasos ai_agent/handoff en agentFlows y corregir orderMode carta_only (release 20261216052452)",
+  "buildId": "20261216065307",
+  "builtAt": "2026-12-16T06:53:07.943Z",
+  "commitSha": "e884e494",
+  "message": "feat(agent,whatsapp): unificar motor de flujos/IA y simulador único idéntico a WhatsApp real (release 20261216063013)",
   "totalFiles": 172,
-  "manifestSha256": "686fbbca9887ef8d15a2c1918178ea0e0b554b4e71e34c1d4aa872b2675dc52d"
+  "manifestSha256": "3ef8a9998b3f854a8e00a039f97b6fc6a6c0dcb3f4c6d41769e2bc383091d126"
 }
