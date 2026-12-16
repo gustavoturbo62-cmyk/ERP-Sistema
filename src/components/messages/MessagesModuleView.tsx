@@ -806,6 +806,8 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       mediaUrl?: string;
       mediaFilename?: string;
       location?: MediaLocationData;
+      ctaLabel?: string;
+      ctaUrl?: string;
     }
   ) => {
     if (!activeConversation) return;
@@ -850,6 +852,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
             }
           : undefined,
         replyToMessageId: replySnapshot?.id,
+        ...(octuviaParams?.ctaUrl
+          ? { ctaUrl: octuviaParams.ctaUrl, ctaLabel: octuviaParams.ctaLabel || 'Abrir Carta' }
+          : {}),
       });
 
       if (res.ok && (res.messageId || res.mediaUrl)) {
@@ -2540,6 +2545,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                     handleToggleConversationBot(false);
                   }
                   void appendOutgoingMessage({ text }, { text });
+                }}
+                onSendCtaMessage={(text, ctaLabel, ctaUrl) => {
+                  if (activeConversation.botEnabled !== false) {
+                    handleToggleConversationBot(false);
+                  }
+                  void appendOutgoingMessage(
+                    { text, interactiveType: 'cta_url', ctaLabel, ctaUrl },
+                    { text, ctaLabel, ctaUrl }
+                  );
                 }}
                 onInsertSuggestedReply={(text) => {
                   if (activeConversation.botEnabled !== false) {

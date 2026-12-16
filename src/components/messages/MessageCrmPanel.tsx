@@ -70,6 +70,8 @@ interface MessageCrmPanelProps {
   onToggleBotEnabled: (enabled: boolean) => void;
   onInsertSuggestedReply: (text: string) => void;
   onSendChatMessage?: (text: string) => void;
+  /** Envía un botón nativo cta_url (se abre dentro de WhatsApp, sin enlaces sueltos). */
+  onSendCtaMessage?: (text: string, ctaLabel: string, ctaUrl: string) => void;
 }
 
 type CrmTabId = 'orders' | 'tags_notes' | 'bot';
@@ -164,6 +166,7 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
   onToggleBotEnabled,
   onInsertSuggestedReply,
   onSendChatMessage,
+  onSendCtaMessage,
 }) => {
   const { customization, activeTenant, dispatchToast } = useSettings();
   const { products, customers, orders, createOrder, upsertCustomer, updateOrderStatus, markOrderPaid } = useOrderCatalog();
@@ -171,6 +174,17 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
 
   const [activeTab, setActiveTab] = useState<CrmTabId>('orders');
   const [orderBuilderOpen, setOrderBuilderOpen] = useState(false);
+
+  /** URL de la Carta Webview igual que la Bandeja anterior: /carta?branch=...&phone=... */
+  const buildCartaWebviewUrl = () => {
+    const waCfg = loadWhatsAppConfig();
+    const base = String(
+      waCfg.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')
+    ).replace(/\/+$/, '');
+    return `${base}/carta?branch=${encodeURIComponent(activeTenant.id)}&phone=${encodeURIComponent(
+      conversation.contactPhone || ''
+    )}`;
+  };
 
   // --- TAB 1: PEDIDOS & REGISTRO CLIENTE ---
   const matchedCustomer = useMemo(() => {
@@ -649,20 +663,25 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-                      const cartaUrl = `${origin}/carta`;
-                      const msgText = `¡Hola! Puedes ver nuestra carta completa y hacer tu pedido aquí: ${cartaUrl}`;
-                      if (onSendChatMessage) {
-                        onSendChatMessage(msgText);
+                      // Igual que la Bandeja anterior: botón nativo cta_url a /carta con sede y teléfono
+                      const cartaUrl = buildCartaWebviewUrl();
+                      if (onSendCtaMessage) {
+                        onSendCtaMessage(
+                          '📋 *Carta Express Interactiva*\nElige tus productos, tamaños y extras fácil desde tu celular tocando el botón de abajo 👇',
+                          'Abrir Carta',
+                          cartaUrl
+                        );
+                      } else if (onSendChatMessage) {
+                        onSendChatMessage(`¡Hola! Puedes ver nuestra carta completa y hacer tu pedido aquí: ${cartaUrl}`);
                       } else {
-                        onInsertSuggestedReply(msgText);
+                        onInsertSuggestedReply(`¡Hola! Puedes ver nuestra carta completa y hacer tu pedido aquí: ${cartaUrl}`);
                       }
                     }}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 whitespace-nowrap shrink-0"
-                    title="Enviar enlace directo de /carta al chat"
+                    title="Enviar botón Carta Webview (se abre dentro de WhatsApp)"
                   >
                     <UtensilsCrossed className="w-3 h-3" />
-                    <span>/carta</span>
+                    <span>Carta Webview</span>
                   </button>
                   <button
                     type="button"
@@ -1125,14 +1144,16 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
             `${ord.orderNumber} · Total S/ ${Number(ord.total || 0).toFixed(2)}`,
             'success'
           );
-          if (sendLink && onSendChatMessage) {
-            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          if (sendLink && (onSendCtaMessage || onSendChatMessage)) {
             const itemsSummary = ord.items
               .map((it) => `• ${it.quantity}x ${it.productName}`)
               .join('\n');
-            onSendChatMessage(
-              `✅ *Pedido ${ord.orderNumber} registrado*\n${itemsSummary}\nTotal: S/ ${Number(ord.total || 0).toFixed(2)}\nSigue tu pedido aquí: ${origin}/carta`
-            );
+            const summaryText = `✅ *Pedido ${ord.orderNumber} registrado*\n${itemsSummary}\nTotal: S/ ${Number(ord.total || 0).toFixed(2)}`;
+            if (onSendCtaMessage) {
+              onSendCtaMessage(summaryText, 'Ver Carta', buildCartaWebviewUrl());
+            } else if (onSendChatMessage) {
+              onSendChatMessage(summaryText);
+            }
           }
         }}
       />

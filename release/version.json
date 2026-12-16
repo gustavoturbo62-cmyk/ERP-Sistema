@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216031847",
-  "builtAt": "2026-12-16T03:18:47.927Z",
-  "commitSha": "a81f482c",
-  "message": "fix(whatsapp): cta_url nunca con url vacia (fallback a /carta) y sin enlaces sueltos en texto (release 20261216031453)",
+  "buildId": "20261216032514",
+  "builtAt": "2026-12-16T03:25:14.571Z",
+  "commitSha": "41b83f98",
+  "message": "fix(agent,whatsapp): CTA por defecto a Carta Webview y reemplazo de URLs de ejemplo (tuempresa.com)",
   "totalFiles": 168,
-  "manifestSha256": "2acfa4d70bc415df386cc6ce3dd47cf1e986de2aa3d8f2e9b69868efb83c135c"
+  "manifestSha256": "6a5f8ba70dba241b37f83137a1f8b0d71c91627c81cb7a28cd91eb72bff2f1ef"
 }
