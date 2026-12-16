@@ -16,6 +16,9 @@ const AppearanceTab = lazyWithRetry(() =>
 const StoreDesignTab = lazyWithRetry(() =>
   import('../tabs/StoreDesignTab').then(m => ({ default: m.StoreDesignTab }))
 );
+const CartaBuilderTab = lazyWithRetry(() =>
+  import('../tabs/CartaBuilderTab').then(m => ({ default: m.CartaBuilderTab }))
+);
 const SeasonalThemesTab = lazyWithRetry(() =>
   import('../tabs/SeasonalThemesTab').then(m => ({ default: m.SeasonalThemesTab }))
 );
@@ -77,7 +80,8 @@ import {
   PartyPopper,
   Globe,
   LayoutTemplate,
-  MessageCircle
+  MessageCircle,
+  BookOpen
 } from 'lucide-react';
 
 export interface TabItem {
@@ -93,10 +97,11 @@ export const SETTINGS_TABS: TabItem[] = [
   { id: 'identity', label: 'Identidad y Marca', category: 'Marca y Diseño', icon: Sparkles, requiredPermission: 'settings:manage' },
   { id: 'appearance', label: 'Design System', category: 'Marca y Diseño', icon: Palette, requiredPermission: 'settings:manage' },
   { id: 'store-design', label: 'Diseño de Tienda', category: 'Marca y Diseño', icon: LayoutTemplate, badge: 'Plantillas', requiredPermission: 'settings:manage' },
+  { id: 'carta-builder', label: 'Constructor de Carta', category: 'Marca y Diseño', icon: BookOpen, badge: '3 Estilos', requiredPermission: 'settings:manage' },
   { id: 'seasonal-themes', label: 'Temáticas & Campañas', category: 'Marca y Diseño', icon: PartyPopper, badge: 'Nuevo', requiredPermission: 'settings:manage' },
   { id: 'seo', label: 'SEO', category: 'Marca y Diseño', icon: Globe, badge: 'IA + OG', requiredPermission: 'settings:manage' },
   { id: 'dialogs', label: 'Toasts 3D y Modales', category: 'Experiencia', icon: Bell, requiredPermission: 'settings:manage' },
-  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '3 Estilos', requiredPermission: 'settings:manage' },
+  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '6 Estilos', requiredPermission: 'settings:manage' },
   { id: 'login', label: 'Pantalla de Login', category: 'Experiencia', icon: LogIn, requiredPermission: 'settings:manage' },
   { id: 'security', label: 'Seguridad y Acceso', category: 'Empresa, Sedes y RBAC', icon: Lock, badge: '2FA', requiredPermission: 'settings:manage' },
   { id: 'company', label: 'Datos Fiscales y QR', category: 'Empresa, Sedes y RBAC', icon: Building2, requiredPermission: 'settings:manage' },
@@ -142,6 +147,7 @@ export const SettingsView: React.FC = () => {
       case 'identity': return <IdentityTab />;
       case 'appearance': return <AppearanceTab />;
       case 'store-design': return <StoreDesignTab />;
+      case 'carta-builder': return <CartaBuilderTab />;
       case 'seasonal-themes': return <SeasonalThemesTab />;
       case 'seo': return <SeoTab />;
       case 'dialogs': return <DialogsTab />;

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChatStyle } from '../../types/settings';
+import { getChatStyleAccent, MESSENGER_GRADIENT } from '../../utils/chatStyles';
 import {
   ArrowUp,
   Mic,
@@ -39,9 +40,7 @@ function formatTimer(sec: number): string {
 }
 
 function getActionAccent(chatStyle: ChatStyle, primaryColor: string): string {
-  if (chatStyle === 'ios') return '#007AFF';
-  if (chatStyle === 'whatsapp') return '#25D366';
-  return primaryColor;
+  return getChatStyleAccent(chatStyle, primaryColor);
 }
 
 export const MessageM3Composer: React.FC<MessageM3ComposerProps> = ({
@@ -298,8 +297,10 @@ export const MessageM3Composer: React.FC<MessageM3ComposerProps> = ({
       className={`px-3 sm:px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:py-3 flex items-center gap-2 ${
         chatStyle === 'ios'
           ? 'bg-zinc-50/85 dark:bg-zinc-950/85 backdrop-blur-xl border-t border-zinc-200/70 dark:border-zinc-800/80'
-          : chatStyle === 'whatsapp'
-          ? 'bg-transparent'
+          : chatStyle === 'slack'
+          ? 'bg-white dark:bg-[#141519] border-t border-zinc-200 dark:border-zinc-800'
+          : chatStyle === 'messenger'
+          ? 'bg-white/95 dark:bg-[#0F1014]/95 border-t border-zinc-100 dark:border-zinc-800/80'
           : 'bg-transparent'
       }`}
     >
@@ -323,7 +324,11 @@ export const MessageM3Composer: React.FC<MessageM3ComposerProps> = ({
 
       {/* CÁPSULA MATERIAL DESIGN 3 */}
       {phase === 'idle' ? (
-        <div className="flex-1 min-w-0 flex items-center gap-1 px-1.5 py-1 rounded-[28px] bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/90 dark:border-zinc-700/80 shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.3)] focus-within:ring-2 focus-within:ring-zinc-900/10 dark:focus-within:ring-white/15 transition-all">
+        <div
+          className={`flex-1 min-w-0 flex items-center gap-1 px-1.5 py-1 bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/90 dark:border-zinc-700/80 shadow-[0_2px_12px_rgba(0,0,0,0.06)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.3)] focus-within:ring-2 focus-within:ring-zinc-900/10 dark:focus-within:ring-white/15 transition-all ${
+            chatStyle === 'slack' ? 'rounded-xl' : 'rounded-[28px]'
+          }`}
+        >
           <button
             type="button"
             onClick={onToggleEmojiPicker}
@@ -489,8 +494,14 @@ export const MessageM3Composer: React.FC<MessageM3ComposerProps> = ({
       ) : (
         <button
           type="submit"
-          className="w-11 h-11 rounded-full text-white flex items-center justify-center shadow-md hover:opacity-95 active:scale-95 transition-all shrink-0"
-          style={{ backgroundColor: accent }}
+          className={`w-11 h-11 text-white flex items-center justify-center shadow-md hover:opacity-95 active:scale-95 transition-all shrink-0 ${
+            chatStyle === 'slack' ? 'rounded-xl' : 'rounded-full'
+          }`}
+          style={
+            chatStyle === 'messenger'
+              ? { background: MESSENGER_GRADIENT }
+              : { backgroundColor: accent }
+          }
           title="Enviar"
           aria-label="Enviar"
         >

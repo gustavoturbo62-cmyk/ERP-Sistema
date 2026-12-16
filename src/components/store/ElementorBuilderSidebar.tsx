@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -20,6 +20,11 @@ import {
 } from '../../types/storeBuilder';
 import { ElementorBasicWidgetsInspector } from './ElementorBasicWidgetsInspector';
 import { ElementorAdvancedWidgetsInspector } from './ElementorAdvancedWidgetsInspector';
+import {
+  WidgetInspectorShell,
+  InspectorTab,
+  InspectorMode,
+} from './FloatingWidgetInspectorCard';
 import { ElementorHeaderBuilderPanel } from './ElementorHeaderBuilderPanel';
 import { ElementorFooterBuilderPanel } from './ElementorFooterBuilderPanel';
 import { HeaderFooterCustomizerPanel } from './HeaderFooterCustomizerPanel';
@@ -81,12 +86,11 @@ const AdvancedOptionsAccordion: React.FC<{
   extraContent?: React.ReactNode;
 }> = ({ value, onChange, extraContent }) => {
   return (
-    <details className="group rounded-xl border border-[#262936] bg-[#161821] text-zinc-200 overflow-hidden">
-      <summary className="list-none cursor-pointer px-3.5 py-3 text-xs font-bold text-zinc-100 flex items-center gap-2 select-none hover:bg-[#1c1f2b] transition-colors">
-        <ChevronRight className="w-3.5 h-3.5 text-zinc-400 transition-transform group-open:rotate-90 shrink-0" />
-        <span>Opciones Avanzadas (Espaciado y Animación)</span>
-      </summary>
-      <div className="p-3.5 pt-2 border-t border-[#262936] space-y-3 bg-[#12141c]">
+    <div className="rounded-2xl border border-[#49454F]/80 bg-[#211F26] text-[#E6E0E9] overflow-hidden">
+      <div className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#CAC4D0] flex items-center gap-2 bg-[#2B2930] border-b border-[#49454F]/70">
+        <span>Espaciado y Animación</span>
+      </div>
+      <div className="p-3.5 space-y-3 bg-[#211F26]">
         {extraContent}
         <div className="grid grid-cols-3 gap-2">
           <div>
@@ -154,7 +158,7 @@ const AdvancedOptionsAccordion: React.FC<{
           </select>
         </div>
       </div>
-    </details>
+    </div>
   );
 };
 
@@ -1464,6 +1468,16 @@ export const ElementorBuilderSidebar: React.FC = () => {
   const { openNoticeModal, dispatchToast, customization, updateCustomization } = useSettings();
 
   const [rootTab, setRootTab] = useState<'widgets' | 'templates'>('widgets');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('main');
+  const [inspectorMode, setInspectorMode] = useState<InspectorMode>(() => {
+    try {
+      const saved = localStorage.getItem('kh_builder_inspector_mode_v1');
+      if (saved === 'docked' || saved === 'floating') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'floating';
+  });
   const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
   const [showProductIdsHelper, setShowProductIdsHelper] = useState(false);
   const [dragLayerIdx, setDragLayerIdx] = useState<number | null>(null);
@@ -1474,6 +1488,22 @@ export const ElementorBuilderSidebar: React.FC = () => {
   } | null>(null);
 
   const selectedBlock = activeTemplate.blocks.find(b => b.id === selectedBlockId) || null;
+
+  useEffect(() => {
+    setInspectorTab('main');
+  }, [selectedBlockId]);
+
+  const toggleInspectorMode = () => {
+    setInspectorMode(prev => {
+      const next: InspectorMode = prev === 'floating' ? 'docked' : 'floating';
+      try {
+        localStorage.setItem('kh_builder_inspector_mode_v1', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const handleImageFileUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -1611,32 +1641,32 @@ export const ElementorBuilderSidebar: React.FC = () => {
      ========================================================================== */
   if (activeEditingHeaderId) {
     return (
-      <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 bg-[#101117] border-r border-[#242735] text-zinc-100 flex flex-col h-full select-none">
-        <div className="px-4 py-3 border-b border-[#232634] flex items-center justify-between gap-2 bg-[#12141c]">
-          <div className="flex items-center gap-2 min-w-0">
+      <aside className="builder-m3-scope bm3-sidebar w-full lg:w-[368px] xl:w-[388px] shrink-0 flex flex-col h-full select-none">
+        <div className="px-4 py-3 border-b border-[#49454F]/70 flex items-center justify-between gap-2 bg-[#211F26]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setActiveEditingHeaderId(null)}
               title="Volver al cuerpo de la página"
-              className="w-8 h-8 rounded-lg bg-[#1b1e2b] hover:bg-[#25293a] border border-[#2c3042] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0"
+              className="bm3-icon-btn bg-[#2B2930] border border-[#49454F] shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <span className="block text-[10px] font-black uppercase tracking-wider text-amber-400 leading-none mb-0.5">
-                HEADER BUILDER
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFB2BE] leading-none mb-0.5">
+                Header Builder
               </span>
-              <h3 className="text-xs font-black text-white truncate">Constructor de Cabeceras</h3>
+              <h3 className="text-xs font-bold text-[#E6E0E9] truncate">Constructor de Cabeceras</h3>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               disabled={!canUndo}
               onClick={undo}
               title="Deshacer (Ctrl+Z)"
-              className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
+              className="bm3-icon-btn"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -1645,7 +1675,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
               disabled={!canRedo}
               onClick={redo}
               title="Rehacer (Ctrl+Y)"
-              className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
+              className="bm3-icon-btn"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -1656,14 +1686,14 @@ export const ElementorBuilderSidebar: React.FC = () => {
                 setIsBuilderOpen(false);
               }}
               title="Salir del Constructor"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1d2030] transition-colors"
+              className="bm3-icon-btn"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 overflow-y-auto bg-[#141218] custom-scrollbar">
           <ElementorHeaderBuilderPanel />
         </div>
       </aside>
@@ -1675,32 +1705,32 @@ export const ElementorBuilderSidebar: React.FC = () => {
      ========================================================================== */
   if (activeEditingFooterId) {
     return (
-      <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 bg-[#101117] border-r border-[#242735] text-zinc-100 flex flex-col h-full select-none">
-        <div className="px-4 py-3 border-b border-[#232634] flex items-center justify-between gap-2 bg-[#12141c]">
-          <div className="flex items-center gap-2 min-w-0">
+      <aside className="builder-m3-scope bm3-sidebar w-full lg:w-[368px] xl:w-[388px] shrink-0 flex flex-col h-full select-none">
+        <div className="px-4 py-3 border-b border-[#49454F]/70 flex items-center justify-between gap-2 bg-[#211F26]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setActiveEditingFooterId(null)}
               title="Volver al cuerpo de la página"
-              className="w-8 h-8 rounded-lg bg-[#1b1e2b] hover:bg-[#25293a] border border-[#2c3042] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0"
+              className="bm3-icon-btn bg-[#2B2930] border border-[#49454F] shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <span className="block text-[10px] font-black uppercase tracking-wider text-amber-400 leading-none mb-0.5">
-                FOOTER BUILDER
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFB2BE] leading-none mb-0.5">
+                Footer Builder
               </span>
-              <h3 className="text-xs font-black text-white truncate">Constructor de Footers</h3>
+              <h3 className="text-xs font-bold text-[#E6E0E9] truncate">Constructor de Footers</h3>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               disabled={!canUndo}
               onClick={undo}
               title="Deshacer (Ctrl+Z)"
-              className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
+              className="bm3-icon-btn"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -1709,7 +1739,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
               disabled={!canRedo}
               onClick={redo}
               title="Rehacer (Ctrl+Y)"
-              className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
+              className="bm3-icon-btn"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -1720,14 +1750,14 @@ export const ElementorBuilderSidebar: React.FC = () => {
                 setIsBuilderOpen(false);
               }}
               title="Salir del Constructor"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1d2030] transition-colors"
+              className="bm3-icon-btn"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="flex-1 overflow-y-auto bg-[#141218] custom-scrollbar">
           <ElementorFooterBuilderPanel />
         </div>
       </aside>
@@ -1735,111 +1765,32 @@ export const ElementorBuilderSidebar: React.FC = () => {
   }
 
   /* ==========================================================================
-     INSPECTOR DE BLOQUE SELECCIONADO (Estilo exacto Imágenes 2 y 3)
+     INSPECTOR DE BLOQUE SELECCIONADO (Flotante movible o Acoplado con 3 pestañas)
      ========================================================================== */
-  if (selectedBlock) {
-    const meta = getBlockMeta(selectedBlock.type);
-    const isHidden = Boolean(selectedBlock.advanced.isHidden);
+  const selectedBlockInspectorNode = selectedBlock
+    ? (() => {
+        const meta = getBlockMeta(selectedBlock.type);
+        const isHidden = Boolean(selectedBlock.advanced.isHidden);
 
-    return (
-      <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 bg-[#101117] border-r border-[#242735] text-zinc-100 flex flex-col h-full select-none">
-        {/* Top Inspector Header */}
-        <div className="px-4 py-3 border-b border-[#232634] space-y-2.5 bg-[#12141c]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setSelectedBlockId(null)}
-                title="Volver a Capas y Widgets"
-                className="w-8 h-8 rounded-lg bg-[#1b1e2b] hover:bg-[#25293a] border border-[#2c3042] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="min-w-0">
-                <span className="block text-[10px] font-black uppercase tracking-wider text-rose-500 leading-none mb-1">
-                  CONFIGURACIÓN
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {meta.icon}
-                  <h3 className="text-sm font-black text-white truncate">{meta.label}</h3>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedBlockId(null)}
-              title="Cerrar configuración de bloque"
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1e2130] transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Quick Inspector Toolbar: Undo/Redo, Visibility, Copy/Paste Styles */}
-          <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[#1e212e]">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={!canUndo}
-                onClick={undo}
-                title="Deshacer (Ctrl+Z)"
-                className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={!canRedo}
-                onClick={redo}
-                title="Rehacer (Ctrl+Y)"
-                className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] text-zinc-300 disabled:opacity-30"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => toggleBlockVisibility(selectedBlock.id)}
-                title={isHidden ? 'Mostrar bloque' : 'Ocultar bloque temporalmente'}
-                className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border ${
-                  isHidden
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    : 'bg-[#181b26] border-[#262a3a] text-zinc-300 hover:text-white'
-                }`}
-              >
-                {isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                <span>{isHidden ? 'Mostrar' : 'Ocultar'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => copyBlockStyles(selectedBlock)}
-                title="Copiar estilos del bloque"
-                className="p-1.5 rounded-lg bg-[#181b26] hover:bg-[#232738] border border-[#262a3a] text-zinc-300 hover:text-white"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-
-              {copiedStyleType && (
-                <button
-                  type="button"
-                  onClick={() => pasteBlockStyles(selectedBlock.id)}
-                  title="Pegar estilos copiados"
-                  className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold flex items-center gap-1"
-                >
-                  <ClipboardPaste className="w-3 h-3" />
-                  <span>Pegar</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Scrollable Inspector Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar">
+        return (
+          <WidgetInspectorShell
+            mode={inspectorMode}
+            onToggleMode={toggleInspectorMode}
+            title={meta.label}
+            icon={meta.icon}
+            activeTab={inspectorTab}
+            onChangeTab={setInspectorTab}
+            onClose={() => setSelectedBlockId(null)}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={undo}
+            onRedo={redo}
+            isHidden={isHidden}
+            onToggleVisibility={() => toggleBlockVisibility(selectedBlock.id)}
+            onCopyStyles={() => copyBlockStyles(selectedBlock)}
+            hasCopiedStyle={Boolean(copiedStyleType)}
+            onPasteStyles={() => pasteBlockStyles(selectedBlock.id)}
+          >
           {/* ==================== 1. INSPECTOR: CATEGORÍAS (Imagen 2) ==================== */}
           {selectedBlock.type === 'categories' && (() => {
             const blk = selectedBlock as CategoriesBlockConfig;
@@ -1867,233 +1818,243 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
             return (
               <>
-                {/* TÍTULO DEL BLOQUE */}
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TÍTULO DEL BLOQUE (OPCIONAL)
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.title || ''}
-                    onChange={e => patch({ title: e.target.value })}
-                    placeholder="Ej: Especiales de la Semana"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
+                {inspectorTab === 'main' && (
+                  <>
+                    {/* TÍTULO DEL BLOQUE */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TÍTULO DEL BLOQUE (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.title || ''}
+                        onChange={e => patch({ title: e.target.value })}
+                        placeholder="Ej: Especiales de la Semana"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
 
-                {/* VISIBILIDAD POR DISPOSITIVO */}
-                <DeviceVisibilityChecks
-                  onlyMobile={blk.onlyMobile}
-                  onlyTablet={blk.onlyTablet}
-                  onlyDesktop={blk.onlyDesktop}
-                  onChange={patch}
-                />
+                    <hr className="border-[#232634]" />
 
-                <hr className="border-[#232634]" />
+                    {/* OCULTAR CATEGORÍAS */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                          <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>OCULTAR CATEGORÍAS</span>
+                        </label>
+                        {blk.hiddenCategories.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => patch({ hiddenCategories: [] })}
+                            className="text-[10px] font-bold text-emerald-400 hover:underline"
+                          >
+                            Mostrar todas ({blk.hiddenCategories.length} ocultas)
+                          </button>
+                        )}
+                      </div>
 
-                {/* ESTILO VISUAL (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
-                <VisualStyleGrid
-                  label="ESTILO DE CATEGORÍAS"
-                  value={blk.style}
-                  options={[
-                    ...(THEME_EXCLUSIVE_CATEGORY_STYLES[activeTemplate.id] || []),
-                    ...CATEGORY_STYLE_OPTIONS,
-                  ]}
-                  accent="emerald"
-                  onChange={next => patch({ style: next })}
-                />
+                      <div
+                        role="listbox"
+                        aria-label="Ocultar categorías"
+                        aria-multiselectable="true"
+                        className="rounded-xl bg-[#161821] border border-[#2c3144] max-h-36 overflow-y-auto divide-y divide-[#202330]"
+                      >
+                        {getStoreCategories().map(cat => {
+                          const isHidden = blk.hiddenCategories.includes(cat.id);
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              role="option"
+                              aria-selected={isHidden}
+                              onClick={e => toggleHiddenCategory(cat.id, e.ctrlKey || e.metaKey)}
+                              className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors ${
+                                isHidden
+                                  ? 'bg-rose-500/20 text-rose-200 font-bold'
+                                  : 'text-zinc-200 hover:bg-[#1e2230]'
+                              }`}
+                            >
+                              <span>{cat.label}</span>
+                              {isHidden && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200">
+                                  Oculta
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        Ctrl+Click o clic directo para seleccionar varias
+                      </p>
+                    </div>
 
-                <hr className="border-[#232634]" />
+                    <hr className="border-[#232634]" />
 
-                {/* OCULTAR CATEGORÍAS */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>OCULTAR CATEGORÍAS</span>
-                    </label>
-                    {blk.hiddenCategories.length > 0 && (
+                    {/* MOSTRAR CONTADOR */}
+                    <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#151822] border border-[#232736]">
+                      <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                        <Hash className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Mostrar contador</span>
+                      </span>
                       <button
                         type="button"
-                        onClick={() => patch({ hiddenCategories: [] })}
-                        className="text-[10px] font-bold text-emerald-400 hover:underline"
+                        role="switch"
+                        aria-checked={blk.showCount}
+                        onClick={() => patch({ showCount: !blk.showCount })}
+                        className={`w-10 h-5.5 rounded-full p-0.5 transition-colors flex items-center ${
+                          blk.showCount ? 'bg-emerald-500 justify-end' : 'bg-zinc-700 justify-start'
+                        }`}
                       >
-                        Mostrar todas ({blk.hiddenCategories.length} ocultas)
+                        <span className="w-4.5 h-4.5 rounded-full bg-white shadow-sm" />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  </>
+                )}
 
-                  <div
-                    role="listbox"
-                    aria-label="Ocultar categorías"
-                    aria-multiselectable="true"
-                    className="rounded-xl bg-[#161821] border border-[#2c3144] max-h-36 overflow-y-auto divide-y divide-[#202330]"
-                  >
-                    {getStoreCategories().map(cat => {
-                      const isHidden = blk.hiddenCategories.includes(cat.id);
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          role="option"
-                          aria-selected={isHidden}
-                          onClick={e => toggleHiddenCategory(cat.id, e.ctrlKey || e.metaKey)}
-                          className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between transition-colors ${
-                            isHidden
-                              ? 'bg-rose-500/20 text-rose-200 font-bold'
-                              : 'text-zinc-200 hover:bg-[#1e2230]'
-                          }`}
-                        >
-                          <span>{cat.label}</span>
-                          {isHidden && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200">
-                              Oculta
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-[11px] text-zinc-500">
-                    Ctrl+Click o clic directo para seleccionar varias
-                  </p>
-                </div>
+                {inspectorTab === 'style' && (
+                  <>
+                    {/* ESTILO VISUAL (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
+                    <VisualStyleGrid
+                      label="ESTILO DE CATEGORÍAS"
+                      value={blk.style}
+                      options={[
+                        ...(THEME_EXCLUSIVE_CATEGORY_STYLES[activeTemplate.id] || []),
+                        ...CATEGORY_STYLE_OPTIONS,
+                      ]}
+                      accent="emerald"
+                      onChange={next => patch({ style: next })}
+                    />
 
-                <hr className="border-[#232634]" />
+                    <hr className="border-[#232634]" />
 
-                {/* MOSTRAR CONTADOR */}
-                <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#151822] border border-[#232736]">
-                  <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                    <Hash className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Mostrar contador</span>
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={blk.showCount}
-                    onClick={() => patch({ showCount: !blk.showCount })}
-                    className={`w-10 h-5.5 rounded-full p-0.5 transition-colors flex items-center ${
-                      blk.showCount ? 'bg-emerald-500 justify-end' : 'bg-zinc-700 justify-start'
-                    }`}
-                  >
-                    <span className="w-4.5 h-4.5 rounded-full bg-white shadow-sm" />
-                  </button>
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* ESPACIADO */}
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                    <MoveHorizontal className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>ESPACIADO ({blk.gapPx}PX)</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={4}
-                    max={36}
-                    step={2}
-                    value={blk.gapPx}
-                    onChange={e => patch({ gapPx: Number(e.target.value) })}
-                    className="w-full accent-blue-500 cursor-pointer"
-                  />
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* COLUMNAS POR DISPOSITIVO */}
-                <div className="space-y-2.5">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>COLUMNAS POR DISPOSITIVO</span>
-                  </label>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Smartphone className="w-3 h-3" /> MÓVIL
-                      </span>
-                      <select
-                        value={String(blk.columnsMobile)}
-                        onChange={e =>
-                          patch({
-                            columnsMobile:
-                              e.target.value === 'auto'
-                                ? 'auto'
-                                : (Number(e.target.value) as 1 | 2 | 3 | 4),
-                          })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="auto">Auto</option>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                      </select>
+                    {/* ESPACIADO */}
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                        <MoveHorizontal className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>ESPACIADO ({blk.gapPx}PX)</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={4}
+                        max={36}
+                        step={2}
+                        value={blk.gapPx}
+                        onChange={e => patch({ gapPx: Number(e.target.value) })}
+                        className="w-full accent-blue-500 cursor-pointer"
+                      />
                     </div>
 
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Tablet className="w-3 h-3" /> TABLET
-                      </span>
-                      <select
-                        value={String(blk.columnsTablet)}
-                        onChange={e =>
-                          patch({
-                            columnsTablet:
-                              e.target.value === 'auto'
-                                ? 'auto'
-                                : (Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6),
-                          })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="auto">Auto</option>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                        <option value="5">5</option>
-                        <option value="6">6</option>
-                      </select>
-                    </div>
+                    <hr className="border-[#232634]" />
 
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Monitor className="w-3 h-3" /> PC
-                      </span>
-                      <select
-                        value={String(blk.columnsDesktop)}
-                        onChange={e =>
-                          patch({
-                            columnsDesktop:
-                              e.target.value === 'auto'
-                                ? 'auto'
-                                : (Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8),
-                          })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="auto">Auto</option>
-                        <option value="1">1</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                        <option value="5">5</option>
-                        <option value="6">6</option>
-                        <option value="7">7</option>
-                        <option value="8">8</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
+                    {/* COLUMNAS POR DISPOSITIVO */}
+                    <div className="space-y-2.5">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>COLUMNAS POR DISPOSITIVO</span>
+                      </label>
 
-                {/* OPCIONES AVANZADAS */}
-                <AdvancedOptionsAccordion
-                  value={blk.advanced}
-                  onChange={advanced => patch({ advanced })}
-                />
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Smartphone className="w-3 h-3" /> MÓVIL
+                          </span>
+                          <select
+                            value={String(blk.columnsMobile)}
+                            onChange={e =>
+                              patch({
+                                columnsMobile:
+                                  e.target.value === 'auto'
+                                    ? 'auto'
+                                    : (Number(e.target.value) as 1 | 2 | 3 | 4),
+                              })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="auto">Auto</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Tablet className="w-3 h-3" /> TABLET
+                          </span>
+                          <select
+                            value={String(blk.columnsTablet)}
+                            onChange={e =>
+                              patch({
+                                columnsTablet:
+                                  e.target.value === 'auto'
+                                    ? 'auto'
+                                    : (Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6),
+                              })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="auto">Auto</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6">6</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Monitor className="w-3 h-3" /> PC
+                          </span>
+                          <select
+                            value={String(blk.columnsDesktop)}
+                            onChange={e =>
+                              patch({
+                                columnsDesktop:
+                                  e.target.value === 'auto'
+                                    ? 'auto'
+                                    : (Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8),
+                              })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="auto">Auto</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                            <option value="5">5</option>
+                            <option value="6">6</option>
+                            <option value="7">7</option>
+                            <option value="8">8</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {inspectorTab === 'advanced' && (
+                  <>
+                    {/* VISIBILIDAD POR DISPOSITIVO */}
+                    <DeviceVisibilityChecks
+                      onlyMobile={blk.onlyMobile}
+                      onlyTablet={blk.onlyTablet}
+                      onlyDesktop={blk.onlyDesktop}
+                      onChange={patch}
+                    />
+
+                    {/* OPCIONES AVANZADAS */}
+                    <AdvancedOptionsAccordion
+                      value={blk.advanced}
+                      onChange={advanced => patch({ advanced })}
+                    />
+                  </>
+                )}
               </>
             );
           })()}
@@ -2118,306 +2079,299 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
             return (
               <>
-                {/* TÍTULO DEL BLOQUE */}
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TÍTULO DEL BLOQUE (OPCIONAL)
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.title || ''}
-                    onChange={e => patch({ title: e.target.value })}
-                    placeholder="Ej: Nuestras Promociones"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
-                  />
-                </div>
-
-                {/* VISIBILIDAD POR DISPOSITIVO */}
-                <DeviceVisibilityChecks
-                  onlyMobile={blk.onlyMobile}
-                  onlyTablet={blk.onlyTablet}
-                  onlyDesktop={blk.onlyDesktop}
-                  onChange={patch}
-                />
-
-                <hr className="border-[#232634]" />
-
-                {/* ESTILO DE TARJETA (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
-                <VisualStyleGrid
-                  label="ESTILO DE TARJETA"
-                  value={blk.cardStyle}
-                  options={[
-                    ...(THEME_EXCLUSIVE_CARD_STYLES[activeTemplate.id] || []),
-                    ...PRODUCT_CARD_STYLE_OPTIONS,
-                  ]}
-                  accent="rose"
-                  onChange={next => patch({ cardStyle: next })}
-                />
-
-                <hr className="border-[#232634]" />
-
-                {/* COLUMNAS POR DISPOSITIVO */}
-                <div className="space-y-2.5">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>COLUMNAS POR DISPOSITIVO</span>
-                  </label>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Smartphone className="w-3 h-3" /> MÓVIL
-                      </span>
-                      <select
-                        value={blk.columnsMobile}
-                        onChange={e =>
-                          patch({ columnsMobile: Number(e.target.value) as 1 | 2 | 3 | 4 })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                        <option value={4}>4</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Tablet className="w-3 h-3" /> TABLET
-                      </span>
-                      <select
-                        value={blk.columnsTablet}
-                        onChange={e =>
-                          patch({
-                            columnsTablet: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6,
-                          })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                        <option value={4}>4</option>
-                        <option value={5}>5</option>
-                        <option value={6}>6</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Monitor className="w-3 h-3" /> PC
-                      </span>
-                      <select
-                        value={blk.columnsDesktop}
-                        onChange={e =>
-                          patch({
-                            columnsDesktop: Number(e.target.value) as
-                              | 1
-                              | 2
-                              | 3
-                              | 4
-                              | 5
-                              | 6
-                              | 7
-                              | 8,
-                          })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                        <option value={4}>4</option>
-                        <option value={5}>5</option>
-                        <option value={6}>6</option>
-                        <option value={7}>7</option>
-                        <option value={8}>8</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* FILTROS Y PAGINACIÓN */}
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Filter className="w-3.5 h-3.5" />
-                    <span>FILTROS Y PAGINACIÓN</span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      CATEGORÍA ESPECÍFICA
-                    </label>
-                    <select
-                      value={blk.categoryFilter}
-                      onChange={e =>
-                        patch({
-                          categoryFilter: e.target.value as ProductGridBlockConfig['categoryFilter'],
-                        })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm font-semibold text-white focus:outline-none focus:border-rose-500"
-                    >
-                      <option value="active_sync">
-                        Sincronizada con Categoría Elegida
-                      </option>
-                      <option value="all">Todas las Categorías</option>
-                      {dynamicCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        IDS MANUALES (SEPARADOS POR COMA)
+                {inspectorTab === 'main' && (
+                  <>
+                    {/* TÍTULO DEL BLOQUE */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TÍTULO DEL BLOQUE (OPCIONAL)
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowProductIdsHelper(v => !v)}
-                        className="text-[10px] font-bold text-amber-400 hover:underline"
-                      >
-                        {showProductIdsHelper ? 'Ocultar lista' : 'Elegir IDs'}
-                      </button>
+                      <input
+                        type="text"
+                        value={blk.title || ''}
+                        onChange={e => patch({ title: e.target.value })}
+                        placeholder="Ej: Nuestras Promociones"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                      />
                     </div>
-                    <input
-                      type="text"
-                      autoCorrect="off"
-                      value={blk.manualIds}
-                      onChange={e => patch({ manualIds: e.target.value })}
-                      placeholder="Ej: 1, 4, 12"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+
+                    <hr className="border-[#232634]" />
+
+                    {/* FILTROS Y PAGINACIÓN */}
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Filter className="w-3.5 h-3.5" />
+                        <span>FILTROS Y PAGINACIÓN</span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                          CATEGORÍA ESPECÍFICA
+                        </label>
+                        <select
+                          value={blk.categoryFilter}
+                          onChange={e =>
+                            patch({
+                              categoryFilter: e.target.value as ProductGridBlockConfig['categoryFilter'],
+                            })
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm font-semibold text-white focus:outline-none focus:border-rose-500"
+                        >
+                          <option value="active_sync">
+                            Sincronizada con Categoría Elegida
+                          </option>
+                          <option value="all">Todas las Categorías</option>
+                          {dynamicCategories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                            IDS MANUALES (SEPARADOS POR COMA)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowProductIdsHelper(v => !v)}
+                            className="text-[10px] font-bold text-amber-400 hover:underline"
+                          >
+                            {showProductIdsHelper ? 'Ocultar lista' : 'Elegir IDs'}
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          autoCorrect="off"
+                          value={blk.manualIds}
+                          onChange={e => patch({ manualIds: e.target.value })}
+                          placeholder="Ej: 1, 4, 12"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                        />
+                        {showProductIdsHelper && (
+                          <div className="p-2.5 rounded-xl bg-[#141620] border border-[#282c3e] max-h-36 overflow-y-auto space-y-1">
+                            {products.map((p, i) => {
+                              const num = i + 1;
+                              const selected = blk.manualIds
+                                .split(',')
+                                .map(s => s.trim())
+                                .includes(String(num));
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => toggleManualNumber(num)}
+                                  className={`w-full px-2 py-1 rounded-lg text-left text-[11px] flex items-center justify-between ${
+                                    selected
+                                      ? 'bg-rose-500/20 text-rose-200 font-bold'
+                                      : 'text-zinc-300 hover:bg-[#1e2230]'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    #{num} — {p.name}
+                                  </span>
+                                  {selected && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                          MÁXIMO DE PRODUCTOS INICIALES
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          value={blk.maxInitialProducts}
+                          onChange={e =>
+                            patch({ maxInitialProducts: Math.max(1, Number(e.target.value) || 1) })
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm font-semibold text-white focus:outline-none focus:border-rose-500"
+                        />
+                      </div>
+
+                      <ModernSwitchRow
+                        label='Habilitar botón "Cargar Más"'
+                        checked={blk.enableLoadMore}
+                        onChange={next => patch({ enableLoadMore: next })}
+                      />
+                    </div>
+                  </>
+                )}
+
+                {inspectorTab === 'style' && (
+                  <>
+                    {/* ESTILO DE TARJETA (SIN DESPLEGABLE) — Incluye 3 estilos exclusivos del tema activo */}
+                    <VisualStyleGrid
+                      label="ESTILO DE TARJETA"
+                      value={blk.cardStyle}
+                      options={[
+                        ...(THEME_EXCLUSIVE_CARD_STYLES[activeTemplate.id] || []),
+                        ...PRODUCT_CARD_STYLE_OPTIONS,
+                      ]}
+                      accent="rose"
+                      onChange={next => patch({ cardStyle: next })}
                     />
-                    {showProductIdsHelper && (
-                      <div className="p-2.5 rounded-xl bg-[#141620] border border-[#282c3e] max-h-36 overflow-y-auto space-y-1">
-                        {products.map((p, i) => {
-                          const num = i + 1;
-                          const selected = blk.manualIds
-                            .split(',')
-                            .map(s => s.trim())
-                            .includes(String(num));
-                          return (
+
+                    <hr className="border-[#232634]" />
+
+                    {/* COLUMNAS POR DISPOSITIVO */}
+                    <div className="space-y-2.5">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>COLUMNAS POR DISPOSITIVO</span>
+                      </label>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Smartphone className="w-3 h-3" /> MÓVIL
+                          </span>
+                          <select
+                            value={blk.columnsMobile}
+                            onChange={e =>
+                              patch({ columnsMobile: Number(e.target.value) as 1 | 2 | 3 | 4 })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Tablet className="w-3 h-3" /> TABLET
+                          </span>
+                          <select
+                            value={blk.columnsTablet}
+                            onChange={e =>
+                              patch({
+                                columnsTablet: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6,
+                              })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                            <option value={6}>6</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Monitor className="w-3 h-3" /> PC
+                          </span>
+                          <select
+                            value={blk.columnsDesktop}
+                            onChange={e =>
+                              patch({
+                                columnsDesktop: Number(e.target.value) as
+                                  | 1
+                                  | 2
+                                  | 3
+                                  | 4
+                                  | 5
+                                  | 6
+                                  | 7
+                                  | 8,
+                              })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-rose-500"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                            <option value={6}>6</option>
+                            <option value={7}>7</option>
+                            <option value={8}>8</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <hr className="border-[#232634]" />
+
+                    {/* OPCIONES DE DISEÑO */}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
+                        <Paintbrush className="w-3.5 h-3.5" />
+                        <span>OPCIONES DE DISEÑO</span>
+                      </div>
+
+                      {(
+                        [
+                          ['horizontalCarousel', 'Modo Carrusel Horizontal'],
+                          ['squareImage', 'Imagen cuadrado completo (1:1)'],
+                          ['bleedImages', 'Imágenes "Bleed" (Sin bordes internos)'],
+                          ['quickViewButton', 'Botón "Vista Rápida" (Ojo)'],
+                          ['showPrice', 'Mostrar precio'],
+                          ['showStock', 'Mostrar stock'],
+                          ['showDescription', 'Mostrar descripción'],
+                          ['showVariants', 'Mostrar características (Variantes)'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <ModernSwitchRow
+                          key={key}
+                          label={label}
+                          checked={Boolean(blk[key])}
+                          onChange={next => patch({ [key]: next })}
+                        />
+                      ))}
+
+                      {blk.squareImage && (
+                        <div className="p-3 rounded-xl border border-[#252836] bg-[#14161f] space-y-2 mt-1">
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                            Ajuste de Imagen Cuadrada
+                          </label>
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
-                              key={p.id}
                               type="button"
-                              onClick={() => toggleManualNumber(num)}
-                              className={`w-full px-2 py-1 rounded-lg text-left text-[11px] flex items-center justify-between ${
-                                selected
-                                  ? 'bg-rose-500/20 text-rose-200 font-bold'
-                                  : 'text-zinc-300 hover:bg-[#1e2230]'
+                              onClick={() => patch({ imageFit: 'cover' })}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
+                                (blk.imageFit || 'cover') === 'cover'
+                                  ? 'bg-rose-500/20 border-rose-500 text-white font-bold shadow-xs'
+                                  : 'bg-[#0e1017] border-[#252836] text-zinc-400 hover:text-zinc-200'
                               }`}
                             >
-                              <span className="truncate">
-                                #{num} — {p.name}
-                              </span>
-                              {selected && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
+                              Cubrir (Cover)
                             </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      MÁXIMO DE PRODUCTOS INICIALES
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={blk.maxInitialProducts}
-                      onChange={e =>
-                        patch({ maxInitialProducts: Math.max(1, Number(e.target.value) || 1) })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm font-semibold text-white focus:outline-none focus:border-rose-500"
-                    />
-                  </div>
-
-                  <ModernSwitchRow
-                    label='Habilitar botón "Cargar Más"'
-                    checked={blk.enableLoadMore}
-                    onChange={next => patch({ enableLoadMore: next })}
-                  />
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* OPCIONES DE DISEÑO */}
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                    <Paintbrush className="w-3.5 h-3.5" />
-                    <span>OPCIONES DE DISEÑO</span>
-                  </div>
-
-                  {(
-                    [
-                      ['horizontalCarousel', 'Modo Carrusel Horizontal'],
-                      ['squareImage', 'Imagen cuadrado completo (1:1)'],
-                      ['bleedImages', 'Imágenes "Bleed" (Sin bordes internos)'],
-                      ['quickViewButton', 'Botón "Vista Rápida" (Ojo)'],
-                      ['showPrice', 'Mostrar precio'],
-                      ['showStock', 'Mostrar stock'],
-                      ['showDescription', 'Mostrar descripción'],
-                      ['showVariants', 'Mostrar características (Variantes)'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <ModernSwitchRow
-                      key={key}
-                      label={label}
-                      checked={Boolean(blk[key])}
-                      onChange={next => patch({ [key]: next })}
-                    />
-                  ))}
-
-                  {blk.squareImage && (
-                    <div className="p-3 rounded-xl border border-[#252836] bg-[#14161f] space-y-2 mt-1">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                        Ajuste de Imagen Cuadrada
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => patch({ imageFit: 'cover' })}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
-                            (blk.imageFit || 'cover') === 'cover'
-                              ? 'bg-rose-500/20 border-rose-500 text-white font-bold shadow-xs'
-                              : 'bg-[#0e1017] border-[#252836] text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          Cubrir (Cover)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => patch({ imageFit: 'contain' })}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
-                            blk.imageFit === 'contain'
-                              ? 'bg-rose-500/20 border-rose-500 text-white font-bold shadow-xs'
-                              : 'bg-[#0e1017] border-[#252836] text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          Contener (Contain)
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 leading-tight">
-                        {blk.imageFit === 'contain'
-                          ? 'Muestra la imagen 100% entera sin ningún recorte.'
-                          : 'Llena uniformemente todo el marco cuadrado 1:1.'}
-                      </p>
+                            <button
+                              type="button"
+                              onClick={() => patch({ imageFit: 'contain' })}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
+                                blk.imageFit === 'contain'
+                                  ? 'bg-rose-500/20 border-rose-500 text-white font-bold shadow-xs'
+                                  : 'bg-[#0e1017] border-[#252836] text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              Contener (Contain)
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-zinc-400 leading-tight">
+                            {blk.imageFit === 'contain'
+                              ? 'Muestra la imagen 100% entera sin ningún recorte.'
+                              : 'Llena uniformemente todo el marco cuadrado 1:1.'}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                {/* OPCIONES AVANZADAS */}
-                <AdvancedOptionsAccordion
-                  value={blk.advanced}
-                  onChange={advanced => patch({ advanced })}
-                  extraContent={
+                    <hr className="border-[#232634]" />
+
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
                         Espaciado entre Tarjetas ({blk.gapPx}px)
@@ -2432,8 +2386,26 @@ export const ElementorBuilderSidebar: React.FC = () => {
                         className="w-full accent-rose-500 cursor-pointer"
                       />
                     </div>
-                  }
-                />
+                  </>
+                )}
+
+                {inspectorTab === 'advanced' && (
+                  <>
+                    {/* VISIBILIDAD POR DISPOSITIVO */}
+                    <DeviceVisibilityChecks
+                      onlyMobile={blk.onlyMobile}
+                      onlyTablet={blk.onlyTablet}
+                      onlyDesktop={blk.onlyDesktop}
+                      onChange={patch}
+                    />
+
+                    {/* OPCIONES AVANZADAS */}
+                    <AdvancedOptionsAccordion
+                      value={blk.advanced}
+                      onChange={advanced => patch({ advanced })}
+                    />
+                  </>
+                )}
               </>
             );
           })()}
@@ -2494,270 +2466,94 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
             return (
               <>
-                {/* TÍTULO DEL BLOQUE */}
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TÍTULO DEL BLOQUE (OPCIONAL)
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.title || ''}
-                    onChange={e => patch({ title: e.target.value })}
-                    placeholder="Ej: Destacados del Horno"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-
-                {/* VISIBILIDAD POR DISPOSITIVO (Celular / Tablet / PC) */}
-                <DeviceVisibilityChecks
-                  onlyMobile={blk.onlyMobile}
-                  onlyTablet={blk.onlyTablet}
-                  onlyDesktop={blk.onlyDesktop}
-                  onChange={patch}
-                />
-
-                <hr className="border-[#232634]" />
-
-                {/* ESTILO VISUAL Y COLUMNAS DEL SLIDER */}
-                <div className="space-y-3">
-                  <VisualStyleGrid
-                    label="ESTILO VISUAL DEL SLIDER"
-                    value={blk.visualStyle || 'classic'}
-                    options={SLIDER_STYLE_OPTIONS}
-                    accent="rose"
-                    onChange={next => patch({ visualStyle: next })}
-                  />
-
-                  <div className="space-y-1.5">
-                    <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      <Columns3 className="w-3.5 h-3.5 text-amber-400" />
-                      <span>SLIDES VISIBLES POR DISPOSITIVO</span>
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                          <Smartphone className="w-3 h-3" /> MÓVIL
-                        </span>
-                        <select
-                          value={blk.columnsMobile ?? 1}
-                          onChange={e =>
-                            patch({ columnsMobile: Number(e.target.value) as 1 | 2 })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
-                        >
-                          <option value={1}>1</option>
-                          <option value={2}>2</option>
-                        </select>
-                      </div>
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                          <Tablet className="w-3 h-3" /> TABLET
-                        </span>
-                        <select
-                          value={blk.columnsTablet ?? 1}
-                          onChange={e =>
-                            patch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
-                        >
-                          <option value={1}>1</option>
-                          <option value={2}>2</option>
-                          <option value={3}>3</option>
-                        </select>
-                      </div>
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                          <Monitor className="w-3 h-3" /> PC
-                        </span>
-                        <select
-                          value={blk.columnsDesktop ?? 1}
-                          onChange={e =>
-                            patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 | 4 })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
-                        >
-                          <option value={1}>1</option>
-                          <option value={2}>2</option>
-                          <option value={3}>3</option>
-                          <option value={4}>4</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* ALTURA Y ANCHO EN LAS 3 VISTAS */}
-                <div className="space-y-3">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Columns3 className="w-3.5 h-3.5 text-amber-400" />
-                    <span>ALTURA Y ANCHO POR VISTA</span>
-                  </label>
-
-                  {/* ALTURA (PX) */}
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase text-zinc-500 mb-1.5">
-                      ALTURA DEL SLIDER (PX)
-                    </span>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
-                          <Smartphone className="w-3 h-3" /> Móvil
-                        </span>
-                        <input
-                          type="number"
-                          min={160}
-                          max={700}
-                          step={10}
-                          value={blk.heightMobile}
-                          onChange={e =>
-                            patch({ heightMobile: Math.max(140, Number(e.target.value) || 240) })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
-                        />
-                      </div>
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
-                          <Tablet className="w-3 h-3" /> Tablet
-                        </span>
-                        <input
-                          type="number"
-                          min={180}
-                          max={800}
-                          step={10}
-                          value={blk.heightTablet}
-                          onChange={e =>
-                            patch({ heightTablet: Math.max(160, Number(e.target.value) || 320) })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
-                        />
-                      </div>
-                      <div>
-                        <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
-                          <Monitor className="w-3 h-3" /> PC
-                        </span>
-                        <input
-                          type="number"
-                          min={200}
-                          max={900}
-                          step={10}
-                          value={blk.heightDesktop}
-                          onChange={e =>
-                            patch({ heightDesktop: Math.max(180, Number(e.target.value) || 400) })
-                          }
-                          className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* ANCHO (%) */}
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase text-zinc-500 mb-1.5">
-                      ANCHO DEL SLIDER EN CADA VISTA
-                    </span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          ['widthMobile', 'Móvil'],
-                          ['widthTablet', 'Tablet'],
-                          ['widthDesktop', 'PC'],
-                        ] as const
-                      ).map(([field, label]) => (
-                        <div key={field}>
-                          <span className="block text-center text-[10px] font-bold text-zinc-400 mb-1">
-                            {label}
-                          </span>
-                          <select
-                            value={blk[field]}
-                            onChange={e => patch({ [field]: e.target.value })}
-                            className="w-full px-2 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
-                          >
-                            <option value="100%">100%</option>
-                            <option value="96%">96%</option>
-                            <option value="92%">92%</option>
-                            <option value="85%">85%</option>
-                            <option value="75%">75%</option>
-                          </select>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <hr className="border-[#232634]" />
-
-                {/* CONTROLES DE NAVEGACIÓN Y AUTOPLAY */}
-                <div className="space-y-2">
-                  <span className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    REPRODUCCIÓN Y NAVEGACIÓN
-                  </span>
-
-                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
-                    <span className="text-xs font-semibold text-zinc-100">Activar Autoplay</span>
-                    <input
-                      type="checkbox"
-                      checked={blk.autoplay}
-                      onChange={e => patch({ autoplay: e.target.checked })}
-                      className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
-                    />
-                  </label>
-
-                  {blk.autoplay && (
-                    <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#141620] border border-[#242838]">
-                      <span className="text-[11px] text-zinc-400 font-semibold">
-                        Intervalo Autoplay (segundos)
-                      </span>
+                {inspectorTab === 'main' && (
+                  <>
+                    {/* TÍTULO DEL BLOQUE */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TÍTULO DEL BLOQUE (OPCIONAL)
+                      </label>
                       <input
-                        type="number"
-                        min={2}
-                        max={20}
-                        value={blk.autoplaySpeedSec}
-                        onChange={e =>
-                          patch({ autoplaySpeedSec: Math.max(2, Number(e.target.value) || 5) })
-                        }
-                        className="w-16 px-2 py-1 rounded-lg bg-[#0d0f15] border border-[#2c3144] text-xs font-bold text-center text-white"
+                        type="text"
+                        value={blk.title || ''}
+                        onChange={e => patch({ title: e.target.value })}
+                        placeholder="Ej: Destacados del Horno"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
                       />
                     </div>
-                  )}
 
-                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
-                    <span className="text-xs font-semibold text-zinc-100">
-                      Mostrar flechas laterales
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={blk.showArrows}
-                      onChange={e => patch({ showArrows: e.target.checked })}
-                      className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
-                    />
-                  </label>
+                    <hr className="border-[#232634]" />
 
-                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
-                    <span className="text-xs font-semibold text-zinc-100">
-                      Mostrar puntos (paginación)
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={blk.showDots}
-                      onChange={e => patch({ showDots: e.target.checked })}
-                      className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
-                    />
-                  </label>
-                </div>
+                    {/* CONTROLES DE NAVEGACIÓN Y AUTOPLAY */}
+                    <div className="space-y-2">
+                      <span className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        REPRODUCCIÓN Y NAVEGACIÓN
+                      </span>
 
-                <hr className="border-[#232634]" />
+                      <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
+                        <span className="text-xs font-semibold text-zinc-100">Activar Autoplay</span>
+                        <input
+                          type="checkbox"
+                          checked={blk.autoplay}
+                          onChange={e => patch({ autoplay: e.target.checked })}
+                          className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+                        />
+                      </label>
 
-                {/* GESTOR DE SLIDES */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      DIAPOSITIVAS ({blk.slides.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={addNewSlide}
+                      {blk.autoplay && (
+                        <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#141620] border border-[#242838]">
+                          <span className="text-[11px] text-zinc-400 font-semibold">
+                            Intervalo Autoplay (segundos)
+                          </span>
+                          <input
+                            type="number"
+                            min={2}
+                            max={20}
+                            value={blk.autoplaySpeedSec}
+                            onChange={e =>
+                              patch({ autoplaySpeedSec: Math.max(2, Number(e.target.value) || 5) })
+                            }
+                            className="w-16 px-2 py-1 rounded-lg bg-[#0d0f15] border border-[#2c3144] text-xs font-bold text-center text-white"
+                          />
+                        </div>
+                      )}
+
+                      <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
+                        <span className="text-xs font-semibold text-zinc-100">
+                          Mostrar flechas laterales
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={blk.showArrows}
+                          onChange={e => patch({ showArrows: e.target.checked })}
+                          className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[#252836] bg-[#161821] hover:border-[#34384b] cursor-pointer">
+                        <span className="text-xs font-semibold text-zinc-100">
+                          Mostrar puntos (paginación)
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={blk.showDots}
+                          onChange={e => patch({ showDots: e.target.checked })}
+                          className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+
+                    <hr className="border-[#232634]" />
+
+                    {/* GESTOR DE SLIDES */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                          DIAPOSITIVAS ({blk.slides.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={addNewSlide}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-[11px] transition-colors whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" /> Agregar Slide
@@ -3059,12 +2855,179 @@ export const ElementorBuilderSidebar: React.FC = () => {
                     })}
                   </div>
                 </div>
+                  </>
+                )}
 
-                {/* OPCIONES AVANZADAS */}
-                <AdvancedOptionsAccordion
-                  value={blk.advanced}
-                  onChange={advanced => patch({ advanced })}
-                  extraContent={
+                {inspectorTab === 'style' && (
+                  <>
+                    {/* ESTILO VISUAL Y COLUMNAS DEL SLIDER */}
+                    <div className="space-y-3">
+                      <VisualStyleGrid
+                        label="ESTILO VISUAL DEL SLIDER"
+                        value={blk.visualStyle || 'classic'}
+                        options={SLIDER_STYLE_OPTIONS}
+                        accent="rose"
+                        onChange={next => patch({ visualStyle: next })}
+                      />
+
+                      <div className="space-y-1.5">
+                        <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                          <Columns3 className="w-3.5 h-3.5 text-amber-400" />
+                          <span>SLIDES VISIBLES POR DISPOSITIVO</span>
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                              <Smartphone className="w-3 h-3" /> MÓVIL
+                            </span>
+                            <select
+                              value={blk.columnsMobile ?? 1}
+                              onChange={e =>
+                                patch({ columnsMobile: Number(e.target.value) as 1 | 2 })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
+                            >
+                              <option value={1}>1</option>
+                              <option value={2}>2</option>
+                            </select>
+                          </div>
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                              <Tablet className="w-3 h-3" /> TABLET
+                            </span>
+                            <select
+                              value={blk.columnsTablet ?? 1}
+                              onChange={e =>
+                                patch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
+                            >
+                              <option value={1}>1</option>
+                              <option value={2}>2</option>
+                              <option value={3}>3</option>
+                            </select>
+                          </div>
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                              <Monitor className="w-3 h-3" /> PC
+                            </span>
+                            <select
+                              value={blk.columnsDesktop ?? 1}
+                              onChange={e =>
+                                patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 | 4 })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
+                            >
+                              <option value={1}>1</option>
+                              <option value={2}>2</option>
+                              <option value={3}>3</option>
+                              <option value={4}>4</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <hr className="border-[#232634]" />
+
+                    {/* ALTURA Y ANCHO EN LAS 3 VISTAS */}
+                    <div className="space-y-3">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Columns3 className="w-3.5 h-3.5 text-amber-400" />
+                        <span>ALTURA Y ANCHO POR VISTA</span>
+                      </label>
+
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-zinc-500 mb-1.5">
+                          ALTURA DEL SLIDER (PX)
+                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
+                              <Smartphone className="w-3 h-3" /> Móvil
+                            </span>
+                            <input
+                              type="number"
+                              min={160}
+                              max={700}
+                              step={10}
+                              value={blk.heightMobile}
+                              onChange={e =>
+                                patch({ heightMobile: Math.max(140, Number(e.target.value) || 240) })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
+                              <Tablet className="w-3 h-3" /> Tablet
+                            </span>
+                            <input
+                              type="number"
+                              min={180}
+                              max={800}
+                              step={10}
+                              value={blk.heightTablet}
+                              onChange={e =>
+                                patch({ heightTablet: Math.max(160, Number(e.target.value) || 320) })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                          <div>
+                            <span className="flex items-center justify-center gap-1 text-[10px] font-bold text-zinc-400 mb-1">
+                              <Monitor className="w-3 h-3" /> PC
+                            </span>
+                            <input
+                              type="number"
+                              min={200}
+                              max={900}
+                              step={10}
+                              value={blk.heightDesktop}
+                              onChange={e =>
+                                patch({ heightDesktop: Math.max(180, Number(e.target.value) || 400) })
+                              }
+                              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-zinc-500 mb-1.5">
+                          ANCHO DEL SLIDER EN CADA VISTA
+                        </span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(
+                            [
+                              ['widthMobile', 'Móvil'],
+                              ['widthTablet', 'Tablet'],
+                              ['widthDesktop', 'PC'],
+                            ] as const
+                          ).map(([field, label]) => (
+                            <div key={field}>
+                              <span className="block text-center text-[10px] font-bold text-zinc-400 mb-1">
+                                {label}
+                              </span>
+                              <select
+                                value={blk[field]}
+                                onChange={e => patch({ [field]: e.target.value })}
+                                className="w-full px-2 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
+                              >
+                                <option value="100%">100%</option>
+                                <option value="96%">96%</option>
+                                <option value="92%">92%</option>
+                                <option value="85%">85%</option>
+                                <option value="75%">75%</option>
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <hr className="border-[#232634]" />
+
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
                         Redondeo de Bordes ({blk.borderRadiusPx}px)
@@ -3079,8 +3042,26 @@ export const ElementorBuilderSidebar: React.FC = () => {
                         className="w-full accent-amber-500 cursor-pointer"
                       />
                     </div>
-                  }
-                />
+                  </>
+                )}
+
+                {inspectorTab === 'advanced' && (
+                  <>
+                    {/* VISIBILIDAD POR DISPOSITIVO (Celular / Tablet / PC) */}
+                    <DeviceVisibilityChecks
+                      onlyMobile={blk.onlyMobile}
+                      onlyTablet={blk.onlyTablet}
+                      onlyDesktop={blk.onlyDesktop}
+                      onChange={patch}
+                    />
+
+                    {/* OPCIONES AVANZADAS */}
+                    <AdvancedOptionsAccordion
+                      value={blk.advanced}
+                      onChange={advanced => patch({ advanced })}
+                    />
+                  </>
+                )}
               </>
             );
           })()}
@@ -3093,101 +3074,113 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
             return (
               <>
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TÍTULO DEL BLOQUE (OPCIONAL)
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.title || ''}
-                    onChange={e => patch({ title: e.target.value })}
-                    placeholder="Ej: ¿Qué deseas ordenar hoy?"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white"
-                  />
-                </div>
-
-                <DeviceVisibilityChecks
-                  onlyMobile={blk.onlyMobile}
-                  onlyTablet={blk.onlyTablet}
-                  onlyDesktop={blk.onlyDesktop}
-                  onChange={patch}
-                />
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TEXTO PLACEHOLDER
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.placeholder}
-                    onChange={e => patch({ placeholder: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white"
-                  />
-                </div>
-
-                <VisualStyleGrid
-                  label="ESTILO VISUAL DEL BUSCADOR"
-                  value={blk.visualStyle}
-                  options={SEARCH_STYLE_OPTIONS}
-                  accent="rose"
-                  onChange={next => patch({ visualStyle: next })}
-                />
-
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>COLUMNAS POR DISPOSITIVO</span>
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Smartphone className="w-3 h-3" /> MÓVIL
-                      </span>
-                      <select
-                        value={blk.columnsMobile ?? 1}
-                        onChange={e => patch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                      </select>
+                {inspectorTab === 'main' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TÍTULO DEL BLOQUE (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.title || ''}
+                        onChange={e => patch({ title: e.target.value })}
+                        placeholder="Ej: ¿Qué deseas ordenar hoy?"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white"
+                      />
                     </div>
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Tablet className="w-3 h-3" /> TABLET
-                      </span>
-                      <select
-                        value={blk.columnsTablet ?? 1}
-                        onChange={e => patch({ columnsTablet: Number(e.target.value) as 1 | 2 })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                      </select>
-                    </div>
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Monitor className="w-3 h-3" /> PC
-                      </span>
-                      <select
-                        value={blk.columnsDesktop ?? 1}
-                        onChange={e =>
-                          patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
 
-                <AdvancedOptionsAccordion
-                  value={blk.advanced}
-                  onChange={advanced => patch({ advanced })}
-                />
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TEXTO PLACEHOLDER
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.placeholder}
+                        onChange={e => patch({ placeholder: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs sm:text-sm text-white"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {inspectorTab === 'style' && (
+                  <>
+                    <VisualStyleGrid
+                      label="ESTILO VISUAL DEL BUSCADOR"
+                      value={blk.visualStyle}
+                      options={SEARCH_STYLE_OPTIONS}
+                      accent="rose"
+                      onChange={next => patch({ visualStyle: next })}
+                    />
+
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>COLUMNAS POR DISPOSITIVO</span>
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Smartphone className="w-3 h-3" /> MÓVIL
+                          </span>
+                          <select
+                            value={blk.columnsMobile ?? 1}
+                            onChange={e => patch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                          </select>
+                        </div>
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Tablet className="w-3 h-3" /> TABLET
+                          </span>
+                          <select
+                            value={blk.columnsTablet ?? 1}
+                            onChange={e => patch({ columnsTablet: Number(e.target.value) as 1 | 2 })}
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                          </select>
+                        </div>
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Monitor className="w-3 h-3" /> PC
+                          </span>
+                          <select
+                            value={blk.columnsDesktop ?? 1}
+                            onChange={e =>
+                              patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {inspectorTab === 'advanced' && (
+                  <>
+                    <DeviceVisibilityChecks
+                      onlyMobile={blk.onlyMobile}
+                      onlyTablet={blk.onlyTablet}
+                      onlyDesktop={blk.onlyDesktop}
+                      onChange={patch}
+                    />
+
+                    <AdvancedOptionsAccordion
+                      value={blk.advanced}
+                      onChange={advanced => patch({ advanced })}
+                    />
+                  </>
+                )}
               </>
             );
           })()}
@@ -3200,191 +3193,205 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
             return (
               <>
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    ETIQUETA CORTA (BADGE)
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.badgeText || ''}
-                    onChange={e => patch({ badgeText: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TÍTULO PRINCIPAL
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.title}
-                    onChange={e => patch({ title: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    SUBTÍTULO
-                  </label>
-                  <input
-                    type="text"
-                    value={blk.subtitle}
-                    onChange={e => patch({ subtitle: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                  />
-                </div>
-
-                <DeviceVisibilityChecks
-                  onlyMobile={blk.onlyMobile}
-                  onlyTablet={blk.onlyTablet}
-                  onlyDesktop={blk.onlyDesktop}
-                  onChange={patch}
-                />
-
-                <VisualStyleGrid
-                  label="ESTILO VISUAL DE FRANJA"
-                  value={blk.visualStyle || 'banner'}
-                  options={PROMO_STYLE_OPTIONS}
-                  accent="rose"
-                  onChange={next => patch({ visualStyle: next })}
-                />
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    TONO DE COLOR
-                  </label>
-                  <select
-                    value={blk.bgTone}
-                    onChange={e =>
-                      patch({ bgTone: e.target.value as PromoStripBlockConfig['bgTone'] })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                  >
-                    <option value="amber">Ámbar Fuego</option>
-                    <option value="crimson">Rojo Napolitano</option>
-                    <option value="emerald">Esmeralda Fresco</option>
-                    <option value="dark">Carbón Dorado</option>
-                    <option value="royal">Azul Real Intenso</option>
-                    <option value="sunset">Degradado Sunset</option>
-                    <option value="gold">Oro Premium</option>
-                  </select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>COLUMNAS POR DISPOSITIVO</span>
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Smartphone className="w-3 h-3" /> MÓVIL
-                      </span>
-                      <select
-                        value={blk.columnsMobile ?? 1}
-                        onChange={e => patch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                      >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                      </select>
+                {inspectorTab === 'main' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        ETIQUETA CORTA (BADGE)
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.badgeText || ''}
+                        onChange={e => patch({ badgeText: e.target.value })}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                      />
                     </div>
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Tablet className="w-3 h-3" /> TABLET
-                      </span>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TÍTULO PRINCIPAL
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.title}
+                        onChange={e => patch({ title: e.target.value })}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        SUBTÍTULO
+                      </label>
+                      <input
+                        type="text"
+                        value={blk.subtitle}
+                        onChange={e => patch({ subtitle: e.target.value })}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                      />
+                    </div>
+
+                    <hr className="border-[#232634]" />
+
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        ACCIÓN DEL BOTÓN
+                      </label>
                       <select
-                        value={blk.columnsTablet ?? 1}
+                        value={blk.actionType}
                         onChange={e =>
-                          patch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
+                          patch({
+                            actionType: e.target.value as PromoStripBlockConfig['actionType'],
+                          })
                         }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
                       >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
+                        <option value="none">Sin botón</option>
+                        <option value="product">Elegir Producto del Sistema</option>
+                        <option value="url">Enlace URL</option>
                       </select>
+
+                      {blk.actionType === 'product' && (
+                        <select
+                          value={blk.productId || ''}
+                          onChange={e => patch({ productId: e.target.value })}
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                        >
+                          {products.map(p => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      {blk.actionType === 'url' && (
+                        <input
+                          type="url"
+                          autoCorrect="off"
+                          value={blk.linkUrl || ''}
+                          onChange={e => patch({ linkUrl: e.target.value })}
+                          placeholder="https://..."
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                        />
+                      )}
+
+                      {blk.actionType !== 'none' && (
+                        <input
+                          type="text"
+                          value={blk.ctaLabel || ''}
+                          onChange={e => patch({ ctaLabel: e.target.value })}
+                          placeholder="Texto del botón (Ej: Ver Promo)"
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                        />
+                      )}
                     </div>
-                    <div>
-                      <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                        <Monitor className="w-3 h-3" /> PC
-                      </span>
+                  </>
+                )}
+
+                {inspectorTab === 'style' && (
+                  <>
+                    <VisualStyleGrid
+                      label="ESTILO VISUAL DE FRANJA"
+                      value={blk.visualStyle || 'banner'}
+                      options={PROMO_STYLE_OPTIONS}
+                      accent="rose"
+                      onChange={next => patch({ visualStyle: next })}
+                    />
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        TONO DE COLOR
+                      </label>
                       <select
-                        value={blk.columnsDesktop ?? 1}
+                        value={blk.bgTone}
                         onChange={e =>
-                          patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 | 4 })
+                          patch({ bgTone: e.target.value as PromoStripBlockConfig['bgTone'] })
                         }
-                        className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
                       >
-                        <option value={1}>1</option>
-                        <option value={2}>2</option>
-                        <option value={3}>3</option>
-                        <option value={4}>4</option>
+                        <option value="amber">Ámbar Fuego</option>
+                        <option value="crimson">Rojo Napolitano</option>
+                        <option value="emerald">Esmeralda Fresco</option>
+                        <option value="dark">Carbón Dorado</option>
+                        <option value="royal">Azul Real Intenso</option>
+                        <option value="sunset">Degradado Sunset</option>
+                        <option value="gold">Oro Premium</option>
                       </select>
                     </div>
-                  </div>
-                </div>
 
-                <div className="space-y-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    ACCIÓN DEL BOTÓN
-                  </label>
-                  <select
-                    value={blk.actionType}
-                    onChange={e =>
-                      patch({
-                        actionType: e.target.value as PromoStripBlockConfig['actionType'],
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                  >
-                    <option value="none">Sin botón</option>
-                    <option value="product">Elegir Producto del Sistema</option>
-                    <option value="url">Enlace URL</option>
-                  </select>
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        <Columns3 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>COLUMNAS POR DISPOSITIVO</span>
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Smartphone className="w-3 h-3" /> MÓVIL
+                          </span>
+                          <select
+                            value={blk.columnsMobile ?? 1}
+                            onChange={e => patch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                          </select>
+                        </div>
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Tablet className="w-3 h-3" /> TABLET
+                          </span>
+                          <select
+                            value={blk.columnsTablet ?? 1}
+                            onChange={e =>
+                              patch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                          </select>
+                        </div>
+                        <div>
+                          <span className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                            <Monitor className="w-3 h-3" /> PC
+                          </span>
+                          <select
+                            value={blk.columnsDesktop ?? 1}
+                            onChange={e =>
+                              patch({ columnsDesktop: Number(e.target.value) as 1 | 2 | 3 | 4 })
+                            }
+                            className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
 
-                  {blk.actionType === 'product' && (
-                    <select
-                      value={blk.productId || ''}
-                      onChange={e => patch({ productId: e.target.value })}
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                    >
-                      {products.map(p => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  {blk.actionType === 'url' && (
-                    <input
-                      type="url"
-                      autoCorrect="off"
-                      value={blk.linkUrl || ''}
-                      onChange={e => patch({ linkUrl: e.target.value })}
-                      placeholder="https://..."
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                {inspectorTab === 'advanced' && (
+                  <>
+                    <DeviceVisibilityChecks
+                      onlyMobile={blk.onlyMobile}
+                      onlyTablet={blk.onlyTablet}
+                      onlyDesktop={blk.onlyDesktop}
+                      onChange={patch}
                     />
-                  )}
 
-                  {blk.actionType !== 'none' && (
-                    <input
-                      type="text"
-                      value={blk.ctaLabel || ''}
-                      onChange={e => patch({ ctaLabel: e.target.value })}
-                      placeholder="Texto del botón (Ej: Ver Promo)"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                    <AdvancedOptionsAccordion
+                      value={blk.advanced}
+                      onChange={advanced => patch({ advanced })}
                     />
-                  )}
-                </div>
-
-                <AdvancedOptionsAccordion
-                  value={blk.advanced}
-                  onChange={advanced => patch({ advanced })}
-                />
+                  </>
+                )}
               </>
             );
           })()}
@@ -3396,6 +3403,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
             selectedBlock.type === 'button') && (
             <ElementorBasicWidgetsInspector
               block={selectedBlock}
+              activeTab={inspectorTab}
               viewport={previewViewport}
               onChangeViewport={setPreviewViewport}
               products={products}
@@ -3403,7 +3411,17 @@ export const ElementorBuilderSidebar: React.FC = () => {
                 updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
               }
               renderAdvanced={(value, onChange) => (
-                <AdvancedOptionsAccordion value={value} onChange={onChange} />
+                <>
+                  <DeviceVisibilityChecks
+                    onlyMobile={selectedBlock.onlyMobile}
+                    onlyTablet={selectedBlock.onlyTablet}
+                    onlyDesktop={selectedBlock.onlyDesktop}
+                    onChange={partial =>
+                      updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
+                    }
+                  />
+                  <AdvancedOptionsAccordion value={value} onChange={onChange} />
+                </>
               )}
             />
           )}
@@ -3415,13 +3433,24 @@ export const ElementorBuilderSidebar: React.FC = () => {
             selectedBlock.type === 'lead_form') && (
             <ElementorAdvancedWidgetsInspector
               block={selectedBlock}
+              activeTab={inspectorTab}
               viewport={previewViewport}
               onChangeViewport={setPreviewViewport}
               onPatch={partial =>
                 updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
               }
               renderAdvanced={(value, onChange) => (
-                <AdvancedOptionsAccordion value={value} onChange={onChange} />
+                <>
+                  <DeviceVisibilityChecks
+                    onlyMobile={selectedBlock.onlyMobile}
+                    onlyTablet={selectedBlock.onlyTablet}
+                    onlyDesktop={selectedBlock.onlyDesktop}
+                    onChange={partial =>
+                      updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
+                    }
+                  />
+                  <AdvancedOptionsAccordion value={value} onChange={onChange} />
+                </>
               )}
             />
           )}
@@ -3447,50 +3476,57 @@ export const ElementorBuilderSidebar: React.FC = () => {
             }}
           />
 
-          {/* Bottom Delete Action */}
-          <div className="pt-3 border-t border-[#232634]">
-            <button
-              type="button"
-              onClick={() => confirmDeleteBlock(selectedBlock)}
-              className="w-full py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Eliminar este Widget</span>
-            </button>
-          </div>
-        </div>
-      </aside>
-    );
+          {/* Bottom Delete Action (visible en pestaña Avanzado) */}
+          {inspectorTab === 'advanced' && (
+            <div className="pt-3 border-t border-[#232634]">
+              <button
+                type="button"
+                onClick={() => confirmDeleteBlock(selectedBlock)}
+                className="w-full py-2.5 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Eliminar este Widget</span>
+              </button>
+            </div>
+          )}
+          </WidgetInspectorShell>
+        );
+      })()
+    : null;
+
+  if (selectedBlockInspectorNode && inspectorMode === 'docked') {
+    return selectedBlockInspectorNode;
   }
 
   /* ==========================================================================
      PANEL RAÍZ DEL CONSTRUCTOR (CAPAS / WIDGETS Y PLANTILLAS)
      ========================================================================== */
   return (
-    <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 bg-[#101117] border-r border-[#242735] text-zinc-100 flex flex-col h-full select-none">
-      {/* Builder Brand Header */}
-      <div className="px-4 py-3.5 border-b border-[#232634] flex items-center justify-between bg-[#12141c]">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center text-white shadow-sm">
+    <>
+    <aside className="builder-m3-scope bm3-sidebar w-full lg:w-[368px] xl:w-[388px] shrink-0 flex flex-col h-full select-none">
+      {/* Builder Brand Header (M3 Top App Bar) */}
+      <div className="px-4 py-3.5 border-b border-[#49454F]/70 flex items-center justify-between bg-[#211F26]">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-2xl bg-[#7B2840] text-[#FFD9DF] flex items-center justify-center shadow-sm">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-xs font-black uppercase tracking-wider text-white">
+            <h2 className="text-xs font-bold tracking-wide text-[#E6E0E9]">
               Constructor Tienda
             </h2>
-            <p className="text-[11px] text-zinc-400 truncate max-w-[200px]">
+            <p className="text-[11px] text-[#CAC4D0] truncate max-w-[190px]">
               {activeTemplate.name}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             disabled={!canUndo}
             onClick={undo}
             title="Deshacer (Ctrl+Z)"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1d2030] disabled:opacity-30 transition-colors"
+            className="bm3-icon-btn"
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
@@ -3499,7 +3535,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
             disabled={!canRedo}
             onClick={redo}
             title="Rehacer (Ctrl+Y)"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1d2030] disabled:opacity-30 transition-colors"
+            className="bm3-icon-btn"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
@@ -3507,58 +3543,60 @@ export const ElementorBuilderSidebar: React.FC = () => {
             type="button"
             onClick={() => setIsBuilderOpen(false)}
             title="Salir del Constructor"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#1d2030] transition-colors"
+            className="bm3-icon-btn"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Mode Switcher Tabs */}
-      <div className="grid grid-cols-4 p-2 gap-1 bg-[#0d0e14] border-b border-[#232634]">
-        <button
-          type="button"
-          onClick={() => setRootTab('widgets')}
-          className={`py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
-            rootTab === 'widgets'
-              ? 'bg-[#1d2130] text-white shadow border border-[#2f354d]'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>Cuerpo</span>
-        </button>
+      {/* Mode Switcher Tabs (M3 Navigation Pill Bar) */}
+      <div className="p-2.5 bg-[#1D1B20] border-b border-[#49454F]/70">
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[#2B2930] border border-[#49454F]">
+          <button
+            type="button"
+            onClick={() => setRootTab('widgets')}
+            className={`py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+              rootTab === 'widgets'
+                ? 'bg-[#7B2840] text-[#FFD9DF] shadow-sm'
+                : 'text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Cuerpo</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => openActiveThemeHeaderEditor()}
-          className="py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-zinc-400 hover:text-amber-300 hover:bg-[#181b28]"
-        >
-          <PanelTop className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>Header</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => openActiveThemeHeaderEditor()}
+            className="py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]"
+          >
+            <PanelTop className="w-3.5 h-3.5 shrink-0" />
+            <span>Header</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => openActiveThemeFooterEditor()}
-          className="py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-zinc-400 hover:text-amber-300 hover:bg-[#181b28]"
-        >
-          <PanelBottom className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span>Footer</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => openActiveThemeFooterEditor()}
+            className="py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]"
+          >
+            <PanelBottom className="w-3.5 h-3.5 shrink-0" />
+            <span>Footer</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setRootTab('templates')}
-          className={`py-2 px-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
-            rootTab === 'templates'
-              ? 'bg-[#1d2130] text-white shadow border border-[#2f354d]'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Palette className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-          <span>Themes</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setRootTab('templates')}
+            className={`py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+              rootTab === 'templates'
+                ? 'bg-[#7B2840] text-[#FFD9DF] shadow-sm'
+                : 'text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5 shrink-0" />
+            <span>Themes</span>
+          </button>
+        </div>
       </div>
 
       {/* Body */}
@@ -3626,10 +3664,12 @@ export const ElementorBuilderSidebar: React.FC = () => {
                           setDragLayerIdx(null);
                         }}
                         onDragEnd={() => setDragLayerIdx(null)}
-                        className={`group rounded-xl border bg-[#161822] hover:border-amber-500/50 p-2.5 flex items-center justify-between gap-1.5 transition-all ${
+                        className={`group rounded-2xl border p-2.5 flex items-center justify-between gap-1.5 transition-all ${
                           dragLayerIdx === idx
-                            ? 'border-rose-500 opacity-60'
-                            : 'border-[#252938]'
+                            ? 'border-[#FFB2BE] bg-[#2B2930] opacity-60'
+                            : selectedBlockId === blk.id
+                            ? 'border-[#FFB2BE] bg-[#3E2430] shadow-sm'
+                            : 'border-[#49454F]/70 bg-[#211F26] hover:bg-[#2B2930] hover:border-[#938F99]'
                         } ${isHidden ? 'opacity-50' : ''}`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -3743,7 +3783,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
                     ['search_bar', 'Buscador', 'Filtro instantáneo', 'border-purple-500/30'],
                     ['promo_strip', 'Cinta Promo', 'Banner CTA directo', 'border-rose-500/30'],
                   ] as const
-                ).map(([type, title, desc, accentBorder]) => {
+                ).map(([type, title, desc]) => {
                   const meta = getBlockMeta(type);
                   return (
                     <button
@@ -3757,7 +3797,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
                           'success'
                         );
                       }}
-                      className={`p-3 rounded-xl bg-[#161822] hover:bg-[#1d2030] border ${accentBorder} text-left transition-all flex flex-col gap-1.5 group`}
+                      className={`p-3 rounded-2xl bg-[#211F26] hover:bg-[#2B2930] border border-[#49454F]/70 hover:border-[#FFB2BE]/60 text-left transition-all flex flex-col gap-1.5 group`}
                     >
                       <div className="flex items-center justify-between">
                         {meta.icon}
@@ -4109,5 +4149,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
         )}
       </div>
     </aside>
+    {inspectorMode === 'floating' && selectedBlockInspectorNode}
+    </>
   );
 };

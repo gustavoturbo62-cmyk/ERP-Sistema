@@ -16,9 +16,11 @@ import {
 import { Product } from '../../types/catalog';
 import { MediaGalleryModal } from '../media/MediaGalleryModal';
 import { Monitor, Tablet, Smartphone, Image as ImageIcon, RotateCcw } from 'lucide-react';
+import type { InspectorTab } from './FloatingWidgetInspectorCard';
 
 interface BasicInspectorProps {
   block: StoreBlock;
+  activeTab: InspectorTab;
   viewport: BuilderViewport;
   onChangeViewport: (vp: BuilderViewport) => void;
   products: Product[];
@@ -107,6 +109,7 @@ const ColorField: React.FC<{
 
 export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
   block,
+  activeTab,
   viewport,
   onChangeViewport,
   products,
@@ -125,10 +128,12 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
     const alignKey = `align${vpSuffix}` as 'alignMobile' | 'alignTablet' | 'alignDesktop';
     const maxWKey = `maxWidth${vpSuffix}` as 'maxWidthMobile' | 'maxWidthTablet' | 'maxWidthDesktop';
 
-    return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
 
+    if (activeTab === 'main') {
+      return (
         <div className="space-y-3">
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
@@ -148,48 +153,55 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               Texto del Título
             </label>
             <textarea
-              rows={2}
+              rows={3}
               value={blk.text}
               onChange={e => onPatch({ text: e.target.value })}
               className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white focus:outline-none focus:border-rose-500 resize-y"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                Etiqueta HTML
-              </label>
-              <select
-                value={blk.tag}
-                onChange={e => onPatch({ tag: e.target.value as TextBlockConfig['tag'] })}
-                className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value="h1">H1 (Principal)</option>
-                <option value="h2">H2 (Sección)</option>
-                <option value="h3">H3 (Subtítulo)</option>
-                <option value="h4">H4 (Compacto)</option>
-                <option value="p">Texto normal</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                Peso
-              </label>
-              <select
-                value={blk.fontWeight}
-                onChange={e =>
-                  onPatch({ fontWeight: Number(e.target.value) as TextBlockConfig['fontWeight'] })
-                }
-                className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value={500}>Medium (500)</option>
-                <option value={600}>SemiBold (600)</option>
-                <option value={700}>Bold (700)</option>
-                <option value={800}>ExtraBold (800)</option>
-                <option value={900}>Black (900)</option>
-              </select>
-            </div>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+              Etiqueta HTML
+            </label>
+            <select
+              value={blk.tag}
+              onChange={e => onPatch({ tag: e.target.value as TextBlockConfig['tag'] })}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            >
+              <option value="h1">H1 (Principal)</option>
+              <option value="h2">H2 (Sección)</option>
+              <option value="h3">H3 (Subtítulo)</option>
+              <option value="h4">H4 (Compacto)</option>
+              <option value="p">Texto normal</option>
+            </select>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+              Peso Tipográfico
+            </label>
+            <select
+              value={blk.fontWeight}
+              onChange={e =>
+                onPatch({ fontWeight: Number(e.target.value) as TextBlockConfig['fontWeight'] })
+              }
+              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            >
+              <option value={500}>Medium (500)</option>
+              <option value={600}>SemiBold (600)</option>
+              <option value={700}>Bold (700)</option>
+              <option value={800}>ExtraBold (800)</option>
+              <option value={900}>Black (900)</option>
+            </select>
           </div>
 
           {/* Responsive per-viewport controls */}
@@ -346,8 +358,6 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
             </div>
           </div>
         </div>
-
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
       </>
     );
   }
@@ -358,10 +368,12 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
     const alignKey = `align${vpSuffix}` as 'alignMobile' | 'alignTablet' | 'alignDesktop';
     const maxWKey = `maxWidth${vpSuffix}` as 'maxWidthMobile' | 'maxWidthTablet' | 'maxWidthDesktop';
 
-    return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
 
+    if (activeTab === 'main') {
+      return (
         <div className="space-y-3">
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
@@ -381,12 +393,21 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               Contenido del Párrafo
             </label>
             <textarea
-              rows={5}
+              rows={6}
               value={blk.text}
               onChange={e => onPatch({ text: e.target.value })}
               className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white resize-y"
             />
           </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+
+        <div className="space-y-3">
 
           <div className="p-3 rounded-xl bg-[#161821] border border-[#262938] space-y-2.5">
             <span className="block text-[10px] font-bold uppercase tracking-wider text-rose-400">
@@ -537,8 +558,6 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
             </div>
           </div>
         </div>
-
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
       </>
     );
   }
@@ -549,10 +568,12 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
     const heightKey = `height${vpSuffix}` as 'heightMobile' | 'heightTablet' | 'heightDesktop';
     const alignKey = `align${vpSuffix}` as 'alignMobile' | 'alignTablet' | 'alignDesktop';
 
-    return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
 
+    if (activeTab === 'main') {
+      return (
         <div className="space-y-3">
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
@@ -566,6 +587,50 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
             />
           </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ['controls', 'Mostrar controles'],
+                ['autoplay', 'Auto-reproducir'],
+                ['muted', 'Silenciado (Mute)'],
+                ['loop', 'Repetir (Loop)'],
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] cursor-pointer text-xs text-zinc-200"
+              >
+                <input
+                  type="checkbox"
+                  checked={blk[key]}
+                  onChange={e => onPatch({ [key]: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-rose-500"
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+
+          <div>
+            <label className="block text-[10px] text-zinc-400 mb-1">Pie de video (Opcional)</label>
+            <input
+              type="text"
+              value={blk.caption || ''}
+              onChange={e => onPatch({ caption: e.target.value })}
+              placeholder="Descripción breve debajo del video"
+              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+
+        <div className="space-y-3">
 
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -650,30 +715,6 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                ['controls', 'Mostrar controles'],
-                ['autoplay', 'Auto-reproducir'],
-                ['muted', 'Silenciado (Mute)'],
-                ['loop', 'Repetir (Loop)'],
-              ] as const
-            ).map(([key, label]) => (
-              <label
-                key={key}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] cursor-pointer text-xs text-zinc-200"
-              >
-                <input
-                  type="checkbox"
-                  checked={blk[key]}
-                  onChange={e => onPatch({ [key]: e.target.checked })}
-                  className="w-3.5 h-3.5 accent-rose-500"
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1">Radio (px)</label>
               <input
@@ -701,20 +742,7 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               />
             </div>
           </div>
-
-          <div>
-            <label className="block text-[10px] text-zinc-400 mb-1">Pie de video (Opcional)</label>
-            <input
-              type="text"
-              value={blk.caption || ''}
-              onChange={e => onPatch({ caption: e.target.value })}
-              placeholder="Descripción breve debajo del video"
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
         </div>
-
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
       </>
     );
   }
@@ -727,97 +755,145 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
 
     return (
       <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+        {activeTab === 'advanced' && renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
 
-        <div className="space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                Imagen Principal (PC / General)
+        {activeTab === 'main' && (
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  Imagen Principal (PC / General)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setMediaTargetField('src')}
+                  className="text-[11px] font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1"
+                >
+                  <ImageIcon className="w-3 h-3" />
+                  Galería
+                </button>
+              </div>
+              <input
+                type="url"
+                value={blk.src}
+                onChange={e => onPatch({ src: e.target.value })}
+                placeholder="https://..."
+                className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold uppercase text-zinc-400">
+                    Imagen Tablet
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setMediaTargetField('srcTablet')}
+                    className="text-[10px] font-bold text-rose-400 hover:text-rose-300"
+                  >
+                    Galería
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  value={blk.srcTablet || ''}
+                  onChange={e => onPatch({ srcTablet: e.target.value })}
+                  placeholder="Igual que PC"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold uppercase text-zinc-400">
+                    Imagen Móvil
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setMediaTargetField('srcMobile')}
+                    className="text-[10px] font-bold text-rose-400 hover:text-rose-300"
+                  >
+                    Galería
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  value={blk.srcMobile || ''}
+                  onChange={e => onPatch({ srcMobile: e.target.value })}
+                  placeholder="Igual que PC"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Texto Alt (SEO)</label>
+                <input
+                  type="text"
+                  value={blk.alt}
+                  onChange={e => onPatch({ alt: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Pie de foto</label>
+                <input
+                  type="text"
+                  value={blk.caption || ''}
+                  onChange={e => onPatch({ caption: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                Acción al hacer clic
               </label>
-              <button
-                type="button"
-                onClick={() => setMediaTargetField('src')}
-                className="text-[11px] font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1"
+              <select
+                value={blk.actionType}
+                onChange={e =>
+                  onPatch({ actionType: e.target.value as ImageBlockConfig['actionType'] })
+                }
+                className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
               >
-                <ImageIcon className="w-3 h-3" />
-                Galería
-              </button>
-            </div>
-            <input
-              type="url"
-              value={blk.src}
-              onChange={e => onPatch({ src: e.target.value })}
-              placeholder="https://..."
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-bold uppercase text-zinc-400">
-                  Imagen Tablet
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setMediaTargetField('srcTablet')}
-                  className="text-[10px] font-bold text-rose-400 hover:text-rose-300"
+                <option value="none">Sin acción</option>
+                <option value="url">Abrir URL</option>
+                <option value="product">Abrir Producto</option>
+              </select>
+              {blk.actionType === 'url' && (
+                <input
+                  type="url"
+                  value={blk.linkUrl || ''}
+                  onChange={e => onPatch({ linkUrl: e.target.value })}
+                  placeholder="https://..."
+                  className="mt-2 w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              )}
+              {blk.actionType === 'product' && (
+                <select
+                  value={blk.productId || ''}
+                  onChange={e => onPatch({ productId: e.target.value })}
+                  className="mt-2 w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
                 >
-                  Galería
-                </button>
-              </div>
-              <input
-                type="url"
-                value={blk.srcTablet || ''}
-                onChange={e => onPatch({ srcTablet: e.target.value })}
-                placeholder="Igual que PC"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-bold uppercase text-zinc-400">
-                  Imagen Móvil
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setMediaTargetField('srcMobile')}
-                  className="text-[10px] font-bold text-rose-400 hover:text-rose-300"
-                >
-                  Galería
-                </button>
-              </div>
-              <input
-                type="url"
-                value={blk.srcMobile || ''}
-                onChange={e => onPatch({ srcMobile: e.target.value })}
-                placeholder="Igual que PC"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
+                  <option value="">Selecciona producto...</option>
+                  {products.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
+        )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Texto Alt (SEO)</label>
-              <input
-                type="text"
-                value={blk.alt}
-                onChange={e => onPatch({ alt: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Pie de foto</label>
-              <input
-                type="text"
-                value={blk.caption || ''}
-                onChange={e => onPatch({ caption: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-          </div>
+        {activeTab === 'style' && (
+          <>
+            <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+            <div className="space-y-3">
 
           <div className="p-3 rounded-xl bg-[#161821] border border-[#262938] space-y-2.5">
             <span className="block text-[10px] font-bold uppercase tracking-wider text-rose-400">
@@ -940,49 +1016,9 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               </select>
             </div>
           </div>
-
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Acción al hacer clic
-            </label>
-            <select
-              value={blk.actionType}
-              onChange={e =>
-                onPatch({ actionType: e.target.value as ImageBlockConfig['actionType'] })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            >
-              <option value="none">Sin acción</option>
-              <option value="url">Abrir URL</option>
-              <option value="product">Abrir Producto</option>
-            </select>
-            {blk.actionType === 'url' && (
-              <input
-                type="url"
-                value={blk.linkUrl || ''}
-                onChange={e => onPatch({ linkUrl: e.target.value })}
-                placeholder="https://..."
-                className="mt-2 w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            )}
-            {blk.actionType === 'product' && (
-              <select
-                value={blk.productId || ''}
-                onChange={e => onPatch({ productId: e.target.value })}
-                className="mt-2 w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value="">Selecciona producto...</option>
-                {products.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
         </div>
-
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
+          </>
+        )}
 
         <MediaGalleryModal
           isOpen={mediaTargetField !== null}
@@ -1003,10 +1039,12 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
     const alignKey = `align${vpSuffix}` as 'alignMobile' | 'alignTablet' | 'alignDesktop';
     const sizeKey = `size${vpSuffix}` as 'sizeMobile' | 'sizeTablet' | 'sizeDesktop';
 
-    return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
 
+    if (activeTab === 'main') {
+      return (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1034,41 +1072,121 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                Estilo
-              </label>
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+              Ícono
+            </label>
+            <select
+              value={blk.icon}
+              onChange={e => onPatch({ icon: e.target.value as ButtonIconOption })}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            >
+              <option value="none">Sin ícono</option>
+              <option value="arrow">Flecha →</option>
+              <option value="cart">Carrito / Pedido</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="phone">Teléfono</option>
+              <option value="external">Enlace externo</option>
+              <option value="sparkles">Destacado</option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-[10px] font-bold uppercase text-zinc-400">
+              Acción del Botón
+            </label>
+            <select
+              value={blk.actionType}
+              onChange={e =>
+                onPatch({ actionType: e.target.value as ButtonBlockConfig['actionType'] })
+              }
+              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            >
+              <option value="url">Ir a URL / Página</option>
+              <option value="product">Abrir Producto</option>
+              <option value="whatsapp">Enviar WhatsApp</option>
+              <option value="scroll_top">Subir al inicio</option>
+            </select>
+
+            {blk.actionType === 'url' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={blk.linkUrl || ''}
+                  onChange={e => onPatch({ linkUrl: e.target.value })}
+                  placeholder="/p/mi-pagina o https://..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(blk.openInNewTab)}
+                    onChange={e => onPatch({ openInNewTab: e.target.checked })}
+                    className="w-3.5 h-3.5 accent-rose-500"
+                  />
+                  <span>Abrir en nueva pestaña</span>
+                </label>
+              </div>
+            )}
+
+            {blk.actionType === 'product' && (
               <select
-                value={blk.variant}
-                onChange={e =>
-                  onPatch({ variant: e.target.value as ButtonBlockConfig['variant'] })
-                }
-                className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                value={blk.productId || ''}
+                onChange={e => onPatch({ productId: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
               >
-                <option value="solid">Sólido</option>
-                <option value="outline">Contorno (Outline)</option>
-                <option value="soft">Suave (Soft)</option>
+                <option value="">Selecciona producto...</option>
+                {products.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
               </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                Ícono
-              </label>
-              <select
-                value={blk.icon}
-                onChange={e => onPatch({ icon: e.target.value as ButtonIconOption })}
-                className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value="none">Sin ícono</option>
-                <option value="arrow">Flecha →</option>
-                <option value="cart">Carrito / Pedido</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="phone">Teléfono</option>
-                <option value="external">Enlace externo</option>
-                <option value="sparkles">Destacado</option>
-              </select>
-            </div>
+            )}
+
+            {blk.actionType === 'whatsapp' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={blk.whatsappNumber || ''}
+                  onChange={e => onPatch({ whatsappNumber: e.target.value })}
+                  placeholder="Ej: 51999888777"
+                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={blk.whatsappMessage || ''}
+                  onChange={e => onPatch({ whatsappMessage: e.target.value })}
+                  placeholder="Mensaje predeterminado..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+              Estilo
+            </label>
+            <select
+              value={blk.variant}
+              onChange={e =>
+                onPatch({ variant: e.target.value as ButtonBlockConfig['variant'] })
+              }
+              className="w-full px-2.5 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            >
+              <option value="solid">Sólido</option>
+              <option value="outline">Contorno (Outline)</option>
+              <option value="soft">Suave (Soft)</option>
+            </select>
           </div>
 
           <div className="p-3 rounded-xl bg-[#161821] border border-[#262938] space-y-2.5">
@@ -1152,82 +1270,7 @@ export const ElementorBasicWidgetsInspector: React.FC<BasicInspectorProps> = ({
               </select>
             </div>
           </div>
-
-          <div className="space-y-2">
-            <label className="block text-[10px] font-bold uppercase text-zinc-400">
-              Acción del Botón
-            </label>
-            <select
-              value={blk.actionType}
-              onChange={e =>
-                onPatch({ actionType: e.target.value as ButtonBlockConfig['actionType'] })
-              }
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            >
-              <option value="url">Ir a URL / Página</option>
-              <option value="product">Abrir Producto</option>
-              <option value="whatsapp">Enviar WhatsApp</option>
-              <option value="scroll_top">Subir al inicio</option>
-            </select>
-
-            {blk.actionType === 'url' && (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={blk.linkUrl || ''}
-                  onChange={e => onPatch({ linkUrl: e.target.value })}
-                  placeholder="/p/mi-pagina o https://..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                />
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(blk.openInNewTab)}
-                    onChange={e => onPatch({ openInNewTab: e.target.checked })}
-                    className="w-3.5 h-3.5 accent-rose-500"
-                  />
-                  <span>Abrir en nueva pestaña</span>
-                </label>
-              </div>
-            )}
-
-            {blk.actionType === 'product' && (
-              <select
-                value={blk.productId || ''}
-                onChange={e => onPatch({ productId: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value="">Selecciona producto...</option>
-                {products.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {blk.actionType === 'whatsapp' && (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={blk.whatsappNumber || ''}
-                  onChange={e => onPatch({ whatsappNumber: e.target.value })}
-                  placeholder="Ej: 51999888777"
-                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                />
-                <input
-                  type="text"
-                  value={blk.whatsappMessage || ''}
-                  onChange={e => onPatch({ whatsappMessage: e.target.value })}
-                  placeholder="Mensaje predeterminado..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-                />
-              </div>
-            )}
-          </div>
         </div>
-
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
       </>
     );
   }

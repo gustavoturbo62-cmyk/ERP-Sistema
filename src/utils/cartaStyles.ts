@@ -1,0 +1,171 @@
+import {
+  CartaBuilderConfig,
+  CartaCategoryStyle,
+  CartaStyleId,
+} from '../types/settings';
+
+export interface CartaStylePresetOption {
+  id: CartaStyleId;
+  name: string;
+  tagline: string;
+  description: string;
+  badge: string;
+  accentHex: string;
+  sectionNotes: {
+    welcome: string;
+    card: string;
+    detail: string;
+    checkout: string;
+  };
+  highlights: string[];
+}
+
+export interface CartaCategoryStyleOption {
+  id: CartaCategoryStyle;
+  name: string;
+  description: string;
+  badge: string;
+}
+
+export const CARTA_STYLE_PRESETS: CartaStylePresetOption[] = [
+  {
+    id: 'expressive',
+    name: 'Material Expressive',
+    tagline: 'App nativa suave con cápsulas M3',
+    description:
+      'Diseño tipo app móvil con tarjetas redondeadas, fondos neutros elevados, botones pill y navegación fluida.',
+    badge: 'Clásico M3',
+    accentHex: '#F97316',
+    sectionNotes: {
+      welcome: 'Cabecera limpia sobre superficie suave, modal de bienvenida redondeado y buscador pill.',
+      card: 'Card con marco de imagen interior, bordes de 24px y botón pill de ancho completo.',
+      detail: 'Hoja deslizante sobre imagen hero con controles flotantes circulares y stepper pill.',
+      checkout: 'Comanda espaciosa en tarjetas suaves con resumen fijo y CTA redondeado.',
+    },
+    highlights: ['Cápsulas M3', 'Bordes 24px', 'App nativa'],
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial Gourmet',
+    tagline: 'Boutique minimalista de alto contraste',
+    description:
+      'Estética gastronómica de autor con líneas limpias, marcos definidos, tipografía marcada y botones rectangulares premium.',
+    badge: 'Bistró',
+    accentHex: '#18181B',
+    sectionNotes: {
+      welcome: 'Cabecera editorial con borde superior de acento, buscador recto y modal minimalista de alto contraste.',
+      card: 'Card arquitectónica con foto a sangre, bordes finos de 12px y botón rectangular sobrio.',
+      detail: 'Vista de detalle con cabecera estructurada, hoja plana de esquinas nítidas y barra inferior enmarcada.',
+      checkout: 'Checkout limpio tipo factura boutique con separadores definidos y CTA rectangular.',
+    },
+    highlights: ['Alto contraste', 'Bordes nítidos', 'Estilo boutique'],
+  },
+  {
+    id: 'vivid',
+    name: 'Delivery Pop',
+    tagline: 'Vibrante, rápido y enfocado en conversión',
+    description:
+      'Cabecera con banda de color de marca, tarjetas dinámicas con badges destacados y flujo de compra ultradirecto.',
+    badge: 'Conversión',
+    accentHex: '#EA580C',
+    sectionNotes: {
+      welcome: 'Cabecera teñida con el color de tu marca, buscador flotante elevado y bienvenida visual de alto impacto.',
+      card: 'Card con foto protagonista, precio en pastilla resaltada y CTA vibrante de acceso inmediato.',
+      detail: 'Detalle con acento de marca en cabecera, badges llamativos y botón de orden de alto contraste.',
+      checkout: 'Cabecera de checkout con color de marca, resumen destacado y botón de confirmación prominente.',
+    },
+    highlights: ['Cabecera de marca', 'Badges vibrantes', 'Alta conversión'],
+  },
+];
+
+export const CARTA_CATEGORY_STYLES: CartaCategoryStyleOption[] = [
+  {
+    id: 'chips-photo',
+    name: 'Cápsulas con foto',
+    description: 'Píldoras táctiles con miniatura circular del primer producto de cada categoría.',
+    badge: 'Por defecto',
+  },
+  {
+    id: 'underline',
+    name: 'Pestañas con línea',
+    description: 'Tabs minimalistas tipo editorial con indicador inferior activo de color de marca.',
+    badge: 'Minimal',
+  },
+  {
+    id: 'cards-mini',
+    name: 'Tarjetas cuadradas',
+    description: 'Mini tarjetas visuales con foto arriba y etiqueta centrada debajo.',
+    badge: 'Visual',
+  },
+  {
+    id: 'pills-solid',
+    name: 'Píldoras compactas',
+    description: 'Etiquetas rápidas sin imagen para mostrar más categorías a la vez en pantalla.',
+    badge: 'Compacto',
+  },
+];
+
+export const DEFAULT_CARTA_CONFIG: CartaBuilderConfig = {
+  preset: 'expressive',
+  welcomeStyle: 'expressive',
+  productCardStyle: 'expressive',
+  productDetailStyle: 'expressive',
+  checkoutStyle: 'expressive',
+  categoryStyle: 'chips-photo',
+  categoryOrder: [],
+  showAllCategoryTab: true,
+};
+
+function resolveSingleStyle(value?: string): CartaStyleId {
+  if (value === 'expressive' || value === 'editorial' || value === 'vivid') {
+    return value;
+  }
+  return 'expressive';
+}
+
+function resolveCategoryStyle(value?: string): CartaCategoryStyle {
+  if (
+    value === 'chips-photo' ||
+    value === 'underline' ||
+    value === 'cards-mini' ||
+    value === 'pills-solid'
+  ) {
+    return value;
+  }
+  return 'chips-photo';
+}
+
+export function resolveCartaConfig(
+  raw?: Partial<CartaBuilderConfig> | null
+): CartaBuilderConfig {
+  const preset = resolveSingleStyle(raw?.preset);
+  return {
+    preset,
+    welcomeStyle: resolveSingleStyle(raw?.welcomeStyle ?? preset),
+    productCardStyle: resolveSingleStyle(raw?.productCardStyle ?? preset),
+    productDetailStyle: resolveSingleStyle(raw?.productDetailStyle ?? preset),
+    checkoutStyle: resolveSingleStyle(raw?.checkoutStyle ?? preset),
+    categoryStyle: resolveCategoryStyle(raw?.categoryStyle),
+    categoryOrder: Array.isArray(raw?.categoryOrder)
+      ? raw!.categoryOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [],
+    showAllCategoryTab: raw?.showAllCategoryTab !== false,
+  };
+}
+
+export function sortCategoriesByCartaOrder<T extends { id: string }>(
+  categories: T[],
+  order: string[]
+): T[] {
+  if (!order || order.length === 0) return categories;
+  const rank = new Map<string, number>();
+  order.forEach((id, index) => {
+    rank.set(id, index);
+  });
+  return [...categories].sort((a, b) => {
+    const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+    const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+}

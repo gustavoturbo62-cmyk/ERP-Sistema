@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import {
   CHAT_STYLE_OPTIONS,
+  MESSENGER_GRADIENT,
+  TELEGRAM_PATTERN_DARK,
+  TELEGRAM_PATTERN_LIGHT,
   WHATSAPP_PATTERN_DARK,
   WHATSAPP_PATTERN_LIGHT,
   resolveChatStyle,
@@ -1426,11 +1429,22 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           backgroundSize: '24px 24px',
           backgroundPosition: '0 0, 12px 12px',
         }
+      : activeChatStyle === 'telegram'
+      ? {
+          backgroundColor: isDarkResolved ? '#0E1621' : '#E7EFF6',
+          backgroundImage: isDarkResolved ? TELEGRAM_PATTERN_DARK : TELEGRAM_PATTERN_LIGHT,
+          backgroundSize: '26px 26px',
+          backgroundPosition: '0 0, 13px 13px',
+        }
       : undefined;
 
   const rightPaneBgClass =
     activeChatStyle === 'ios'
       ? 'bg-white dark:bg-black'
+      : activeChatStyle === 'messenger'
+      ? 'bg-white dark:bg-[#0F1014]'
+      : activeChatStyle === 'slack'
+      ? 'bg-[#FAFAFB] dark:bg-[#141519]'
       : activeChatStyle === 'modern'
       ? 'bg-slate-50 dark:bg-zinc-950'
       : '';
@@ -1465,7 +1479,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className={`mt-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
-              isOut && activeChatStyle !== 'whatsapp'
+              isOut && activeChatStyle !== 'whatsapp' && activeChatStyle !== 'telegram' && activeChatStyle !== 'slack'
                 ? 'bg-white/15 border-white/30 text-white hover:bg-white/25'
                 : 'bg-sky-500/10 border-sky-500/25 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20'
             }`}
@@ -1478,7 +1492,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         {isList && hasButtons && (
           <div
             className={`mt-1.5 rounded-xl border overflow-hidden ${
-              isOut && activeChatStyle !== 'whatsapp'
+              isOut && activeChatStyle !== 'whatsapp' && activeChatStyle !== 'telegram' && activeChatStyle !== 'slack'
                 ? 'border-white/25 bg-black/15'
                 : 'border-zinc-200/80 dark:border-zinc-700/80 bg-black/[0.03] dark:bg-white/[0.04]'
             }`}
@@ -1510,7 +1524,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
               <span
                 key={btn.id || idx}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${
-                  isOut && activeChatStyle !== 'whatsapp'
+                  isOut && activeChatStyle !== 'whatsapp' && activeChatStyle !== 'telegram' && activeChatStyle !== 'slack'
                     ? 'bg-white/15 border-white/30 text-white'
                     : 'bg-zinc-100/90 dark:bg-zinc-800/90 border-zinc-200 dark:border-zinc-700 text-sky-600 dark:text-sky-400'
                 }`}
@@ -1848,6 +1862,12 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                     ? 'bg-zinc-50/85 dark:bg-zinc-950/85 backdrop-blur-xl border-zinc-200/70 dark:border-zinc-800/80'
                     : activeChatStyle === 'whatsapp'
                     ? 'bg-[#F0F2F5] dark:bg-[#202C33] border-zinc-200/80 dark:border-zinc-800'
+                    : activeChatStyle === 'telegram'
+                    ? 'bg-white/95 dark:bg-[#17212B] border-sky-100 dark:border-[#22303F]'
+                    : activeChatStyle === 'messenger'
+                    ? 'bg-white dark:bg-[#14151A] border-zinc-100 dark:border-zinc-800/90 shadow-[0_1px_4px_rgba(0,0,0,0.03)]'
+                    : activeChatStyle === 'slack'
+                    ? 'bg-white dark:bg-[#18191F] border-zinc-200 dark:border-zinc-800'
                     : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800'
                 }`}
               >
@@ -1864,7 +1884,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                   <div className="relative shrink-0">
                     <div
                       className={`w-10 h-10 flex items-center justify-center text-xs font-bold ${
-                        activeChatStyle === 'modern' ? 'rounded-xl' : 'rounded-full'
+                        activeChatStyle === 'modern' || activeChatStyle === 'slack'
+                          ? 'rounded-xl'
+                          : 'rounded-full'
                       }`}
                       style={{
                         backgroundColor: CHANNEL_META[activeConversation.channel].bg,
@@ -2190,6 +2212,106 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                                 {time}
                                 {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
                               </span>
+                            </div>
+                          ) : activeChatStyle === 'telegram' ? (
+                            /* Burbuja de Texto estilo Telegram */
+                            <div
+                              className={`max-w-full overflow-hidden px-3.5 py-2 text-[13px] leading-relaxed shadow-xs ${
+                                isOut
+                                  ? 'rounded-2xl rounded-br-[4px] bg-[#EFFDDE] dark:bg-[#2B5278] text-zinc-900 dark:text-white border border-emerald-200/70 dark:border-[#376898]'
+                                  : 'rounded-2xl rounded-bl-[4px] bg-white dark:bg-[#182533] text-zinc-900 dark:text-zinc-100 border border-sky-100/90 dark:border-[#243447]'
+                              }`}
+                            >
+                              {msg.replyTo && (
+                                <button
+                                  type="button"
+                                  onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                  className="mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-lg bg-[#2AABEE]/10 dark:bg-[#2AABEE]/18 border-l-3 border-[#2AABEE] text-[11px]"
+                                >
+                                  <p className="font-bold text-[#1D8AC6] dark:text-[#64C4F7] truncate">
+                                    {msg.replyTo.senderName}
+                                  </p>
+                                  <p className="text-zinc-600 dark:text-zinc-300 truncate">
+                                    {msg.replyTo.text}
+                                  </p>
+                                </button>
+                              )}
+                              {renderInteractiveHeader(msg)}
+                              <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                              {renderInteractiveFooterAndActions(msg, isOut)}
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700/70 dark:text-sky-200/80 ml-2 align-bottom">
+                                {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500 mr-0.5" />}
+                                {time}
+                                {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#2AABEE] dark:text-[#64C4F7]" />}
+                              </span>
+                            </div>
+                          ) : activeChatStyle === 'messenger' ? (
+                            /* Burbuja de Texto estilo Messenger */
+                            <div className={`flex flex-col max-w-full min-w-0 ${isOut ? 'items-end' : 'items-start'}`}>
+                              <div
+                                className={`max-w-full overflow-hidden px-4 py-2 text-[13px] leading-relaxed ${
+                                  isOut
+                                    ? 'rounded-[22px] rounded-br-[6px] text-white shadow-sm'
+                                    : 'rounded-[22px] rounded-bl-[6px] bg-[#F0F0F0] dark:bg-[#2A2B30] text-zinc-900 dark:text-zinc-100'
+                                }`}
+                                style={isOut ? { background: MESSENGER_GRADIENT } : undefined}
+                              >
+                                {msg.replyTo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                    className={`mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-xl border-l-2 text-[11px] ${
+                                      isOut
+                                        ? 'bg-white/15 border-white/80 text-white'
+                                        : 'bg-black/5 dark:bg-white/10 border-[#0099FF] text-zinc-700 dark:text-zinc-200'
+                                    }`}
+                                  >
+                                    <p className="font-bold truncate">{msg.replyTo.senderName}</p>
+                                    <p className="opacity-85 truncate">{msg.replyTo.text}</p>
+                                  </button>
+                                )}
+                                {renderInteractiveHeader(msg)}
+                                <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                                {renderInteractiveFooterAndActions(msg, isOut)}
+                              </div>
+                              <span className="text-[10px] text-zinc-400 mt-0.5 px-1.5 inline-flex items-center gap-1">
+                                {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
+                                {time}
+                              </span>
+                            </div>
+                          ) : activeChatStyle === 'slack' ? (
+                            /* Burbuja de Texto estilo Workspace / Slack */
+                            <div className={`flex flex-col max-w-full min-w-0 ${isOut ? 'items-end' : 'items-start'}`}>
+                              <div
+                                className={`max-w-full overflow-hidden px-3.5 py-2.5 text-[13px] leading-relaxed rounded-xl border shadow-2xs ${
+                                  isOut
+                                    ? 'bg-[#FBF7FC] dark:bg-[#241A29] border-[#4A154B]/20 dark:border-[#9E4FA1]/35 border-l-4 border-l-[#4A154B] dark:border-l-[#C084FC] text-zinc-900 dark:text-zinc-100'
+                                    : 'bg-white dark:bg-[#1B1D24] border-zinc-200 dark:border-zinc-800 border-l-4 border-l-zinc-300 dark:border-l-zinc-600 text-zinc-900 dark:text-zinc-100'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-3 mb-1">
+                                  <span className="text-[11px] font-bold text-zinc-800 dark:text-zinc-200 truncate">
+                                    {isOut ? 'Agente' : activeConversation.contactName}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-zinc-400 shrink-0 inline-flex items-center gap-1">
+                                    {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
+                                    {time}
+                                  </span>
+                                </div>
+                                {msg.replyTo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                    className="mb-1.5 block w-full max-w-full overflow-hidden text-left px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border-l-2 border-[#4A154B] dark:border-[#C084FC] text-[11px]"
+                                  >
+                                    <p className="font-bold truncate">{msg.replyTo.senderName}</p>
+                                    <p className="opacity-80 truncate">{msg.replyTo.text}</p>
+                                  </button>
+                                )}
+                                {renderInteractiveHeader(msg)}
+                                <span className="whitespace-pre-wrap break-words">{msg.text}</span>
+                                {renderInteractiveFooterAndActions(msg, isOut)}
+                              </div>
                             </div>
                           ) : (
                             /* Burbuja de Texto estilo Moderno SaaS */

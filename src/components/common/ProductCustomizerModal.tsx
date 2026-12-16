@@ -12,6 +12,7 @@ import {
 } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { CartaStyleId } from '../../types/settings';
 import { SmartImage } from './SmartImage';
 import {
   resolveProductBasePrice,
@@ -50,6 +51,7 @@ interface ProductCustomizerModalProps {
   mode?: 'storefront' | 'pos';
   previewTenantId?: string;
   layoutVariant?: 'modal' | 'carta_sheet';
+  cartaStyle?: CartaStyleId;
 }
 
 const getNestedKey = (choiceId: string, nestId: string) => `${choiceId}::${nestId}`;
@@ -70,6 +72,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
   mode = 'storefront',
   previewTenantId,
   layoutVariant = 'modal',
+  cartaStyle = 'expressive',
 }) => {
   const isCartaSheet = layoutVariant === 'carta_sheet';
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -1294,13 +1297,21 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="carta-product-view-enter touch-surface relative w-full md:max-w-[520px] h-full md:h-[92dvh] md:rounded-[30px] md:shadow-2xl bg-white dark:bg-zinc-950 flex flex-col overflow-hidden text-zinc-950 dark:text-white"
+          className={`carta-product-view-enter touch-surface relative w-full md:max-w-[520px] h-full md:h-[92dvh] md:shadow-2xl bg-white dark:bg-zinc-950 flex flex-col overflow-hidden text-zinc-950 dark:text-white ${
+            cartaStyle === 'editorial'
+              ? 'md:rounded-xl md:border md:border-zinc-300 dark:md:border-zinc-700'
+              : cartaStyle === 'vivid'
+              ? 'md:rounded-[26px]'
+              : 'md:rounded-[30px]'
+          }`}
         >
           {/* Floating Top Controls (stay pinned while white sheet slides over hero image) */}
           <div
             className={`absolute top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between gap-3 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 transition-colors duration-200 ${
               isScrolledPastHero
-                ? 'bg-white dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
+                ? cartaStyle === 'vivid'
+                  ? 'bg-brand-500 text-brand-foreground shadow-md'
+                  : 'bg-white dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 shadow-xs'
                 : 'bg-transparent'
             }`}
           >
@@ -1308,7 +1319,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Volver a la carta"
-              className="pointer-events-auto w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0"
+              className={`pointer-events-auto w-10 h-10 bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0 ${
+                cartaStyle === 'editorial' ? 'rounded-lg' : 'rounded-full'
+              }`}
             >
               <ChevronLeft className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
             </button>
@@ -1318,10 +1331,22 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                 isScrolledPastHero ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
               }`}
             >
-              <p className="text-sm font-extrabold text-zinc-950 dark:text-white truncate leading-tight">
+              <p
+                className={`text-sm font-extrabold truncate leading-tight ${
+                  cartaStyle === 'vivid' && isScrolledPastHero
+                    ? 'text-brand-foreground'
+                    : 'text-zinc-950 dark:text-white'
+                }`}
+              >
                 {product.name}
               </p>
-              <p className="text-[11px] font-black text-brand-600 dark:text-brand-400 tabular-nums">
+              <p
+                className={`text-[11px] font-black tabular-nums ${
+                  cartaStyle === 'vivid' && isScrolledPastHero
+                    ? 'text-brand-foreground/90'
+                    : 'text-brand-600 dark:text-brand-400'
+                }`}
+              >
                 S/ {unitPrice.toFixed(2)}
               </p>
             </div>
@@ -1331,7 +1356,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               onClick={toggleFavorite}
               aria-label={isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
               aria-pressed={isFavorite}
-              className="pointer-events-auto w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0"
+              className={`pointer-events-auto w-10 h-10 bg-white/95 dark:bg-zinc-900/90 text-zinc-900 dark:text-white shadow-md border border-black/5 dark:border-white/10 flex items-center justify-center active:scale-90 transition-transform shrink-0 ${
+                cartaStyle === 'editorial' ? 'rounded-lg' : 'rounded-full'
+              }`}
             >
               <Heart
                 className={`w-5 h-5 transition-colors ${
@@ -1381,7 +1408,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
             </div>
 
             {/* White Rounded Sheet (z-10, Material Design 3 spacious surface) */}
-            <div className="relative z-10 -mt-7 rounded-t-[30px] bg-white dark:bg-[#121318] shadow-[0_-10px_28px_rgba(0,0,0,0.14)] min-h-[68vh] min-h-[68dvh] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-6 pb-10 space-y-5 sm:space-y-6 overflow-x-clip">
+            <div
+              className={`relative z-10 bg-white dark:bg-[#121318] min-h-[68vh] min-h-[68dvh] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-6 pb-10 space-y-5 sm:space-y-6 overflow-x-clip ${
+                cartaStyle === 'editorial'
+                  ? 'border-t-2 border-zinc-900 dark:border-zinc-700'
+                  : '-mt-7 rounded-t-[30px] shadow-[0_-10px_28px_rgba(0,0,0,0.14)]'
+              }`}
+            >
               {/* Product Title + Price + Description */}
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2.5 sm:gap-3">
@@ -1392,7 +1425,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                     {product.name}
                   </h2>
                   <div className="text-right shrink-0">
-                    <span className="text-lg min-[360px]:text-[21px] font-black tracking-tight text-zinc-950 dark:text-white tabular-nums block leading-tight">
+                    <span
+                      className={`text-lg min-[360px]:text-[21px] font-black tracking-tight tabular-nums block leading-tight ${
+                        cartaStyle === 'vivid'
+                          ? 'px-2.5 py-1 rounded-xl bg-brand-500 text-brand-foreground shadow-xs'
+                          : 'text-zinc-950 dark:text-white'
+                      }`}
+                    >
                       S/ {unitPrice.toFixed(2)}
                     </span>
                     {product.compareAtPrice && product.compareAtPrice > unitPrice && (
@@ -2082,13 +2121,23 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
 
           {/* Footer Actions M3: Pill Stepper ergonómico + CTA Filled Pill */}
           <div className="pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:px-5 pt-3.5 pb-[calc(1.45rem+env(safe-area-inset-bottom,0px))] border-t border-zinc-200/80 dark:border-zinc-800 bg-[#F9FAFC] dark:bg-[#121318] flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center h-12 p-1 gap-1 rounded-full bg-[#ECEFF4] dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 shrink-0">
+            <div
+              className={`flex items-center h-12 p-1 gap-1 bg-[#ECEFF4] dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 shrink-0 ${
+                cartaStyle === 'editorial'
+                  ? 'rounded-lg'
+                  : cartaStyle === 'vivid'
+                  ? 'rounded-2xl'
+                  : 'rounded-full'
+              }`}
+            >
               <button
                 type="button"
                 aria-label="Disminuir cantidad"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
-                className="!min-h-0 !min-w-0 h-10 w-10 rounded-full bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-700 dark:text-zinc-200 disabled:opacity-35 carta-m3-press"
+                className={`!min-h-0 !min-w-0 h-10 w-10 bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-700 dark:text-zinc-200 disabled:opacity-35 carta-m3-press ${
+                  cartaStyle === 'editorial' ? 'rounded-md' : 'rounded-full'
+                }`}
               >
                 <Minus className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
               </button>
@@ -2099,7 +2148,9 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                 type="button"
                 aria-label="Aumentar cantidad"
                 onClick={() => setQuantity((q) => q + 1)}
-                className="!min-h-0 !min-w-0 h-10 w-10 rounded-full bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-900 dark:text-white carta-m3-press"
+                className={`!min-h-0 !min-w-0 h-10 w-10 bg-white dark:bg-zinc-900 shadow-2xs flex items-center justify-center text-zinc-900 dark:text-white carta-m3-press ${
+                  cartaStyle === 'editorial' ? 'rounded-md' : 'rounded-full'
+                }`}
               >
                 <Plus className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
               </button>
@@ -2109,7 +2160,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
               type="button"
               onClick={handleAdd}
               disabled={!selectionValidation.valid}
-              className="saas-btn-primary flex-1 min-w-0 min-h-[52px] whitespace-nowrap shrink-0 px-4 sm:px-5 py-3 !rounded-full font-black text-xs min-[360px]:text-sm sm:text-[15px] disabled:opacity-45 disabled:cursor-not-allowed carta-m3-press shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] flex items-center justify-between gap-2 sm:gap-3"
+              className={`saas-btn-primary flex-1 min-w-0 min-h-[52px] whitespace-nowrap shrink-0 px-4 sm:px-5 py-3 font-black text-xs min-[360px]:text-sm sm:text-[15px] disabled:opacity-45 disabled:cursor-not-allowed carta-m3-press shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] flex items-center justify-between gap-2 sm:gap-3 ${
+                cartaStyle === 'editorial'
+                  ? '!rounded-lg !bg-zinc-950 dark:!bg-white !text-white dark:!text-zinc-950'
+                  : cartaStyle === 'vivid'
+                  ? '!rounded-2xl'
+                  : '!rounded-full'
+              }`}
             >
               <span className="truncate min-[360px]:hidden">
                 {mode === 'pos' ? 'Comanda' : 'Agregar'}

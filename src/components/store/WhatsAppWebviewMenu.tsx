@@ -38,6 +38,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useBenefits } from '../../context/BenefitsContext';
 import { Order, OrderItem, PaymentMethod, Product } from '../../types/catalog';
+import { CartaStyleId } from '../../types/settings';
+import { resolveCartaConfig, sortCategoriesByCartaOrder } from '../../utils/cartaStyles';
 import { ProductCustomizerModal } from '../common/ProductCustomizerModal';
 import {
   resolveProductAvailability,
@@ -181,6 +183,7 @@ interface CartaProductCardProps {
   customizable: boolean;
   qtyInCart: number;
   primaryColor: string;
+  cardStyle: CartaStyleId;
   onOpenDetail: (product: Product) => void;
   onQuickAction: (product: Product) => void;
 }
@@ -196,10 +199,13 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
     customizable,
     qtyInCart,
     primaryColor,
+    cardStyle,
     onOpenDetail,
     onQuickAction,
   }) => {
     const isAboveFold = index < 4;
+    const isEditorial = cardStyle === 'editorial';
+    const isVivid = cardStyle === 'vivid';
     const discountPct =
       compareAt && compareAt > price
         ? Math.round(((compareAt - price) / compareAt) * 100)
@@ -222,7 +228,13 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
           ...(index < 6 ? { animationDelay: `${index * 28}ms` } : {}),
           ...(qtyInCart > 0 ? { borderColor: `${primaryColor}88` } : {}),
         }}
-        className={`group relative flex flex-col min-w-0 overflow-hidden rounded-[24px] bg-white dark:bg-[#16181E] border carta-m3-press cursor-pointer ${
+        className={`group relative flex flex-col min-w-0 overflow-hidden bg-white dark:bg-[#16181E] border carta-m3-press cursor-pointer ${
+          isEditorial
+            ? 'rounded-xl'
+            : isVivid
+            ? 'rounded-[20px]'
+            : 'rounded-[24px]'
+        } ${
           index < 6 ? 'carta-m3-card-in' : ''
         } ${
           !isAboveFold ? 'carta-card-deferred' : ''
@@ -230,13 +242,25 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
           isAvailable
             ? qtyInCart > 0
               ? 'shadow-[0_6px_18px_-10px_rgba(0,0,0,0.18)]'
+              : isVivid
+              ? 'border-zinc-200/80 dark:border-zinc-800 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.16)]'
+              : isEditorial
+              ? 'border-zinc-300/85 dark:border-zinc-700/85 shadow-none'
               : 'border-zinc-200/75 dark:border-zinc-800/80 shadow-[0_1px_3px_rgba(0,0,0,0.04)]'
             : 'border-zinc-200/60 dark:border-zinc-800/60 opacity-55'
         }`}
       >
-        {/* Full Uncropped Product Image (M3 inset stage + skeleton shimmer) */}
-        <div className="p-2 pb-0">
-          <div className="relative w-full aspect-square rounded-[18px] bg-[#F4F5F8] dark:bg-zinc-800/60 overflow-hidden flex items-center justify-center p-1.5">
+        {/* Full Uncropped Product Image */}
+        <div className={isEditorial ? 'p-0' : 'p-2 pb-0'}>
+          <div
+            className={`relative w-full aspect-square bg-[#F4F5F8] dark:bg-zinc-800/60 overflow-hidden flex items-center justify-center ${
+              isEditorial
+                ? 'rounded-none p-2 border-b border-zinc-200/80 dark:border-zinc-800'
+                : isVivid
+                ? 'rounded-[14px] p-1.5'
+                : 'rounded-[18px] p-1.5'
+            }`}
+          >
             <SmartImage
               src={product.imageUrl}
               alt={product.name}
@@ -313,7 +337,14 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
           <div className="space-y-2.5 pt-0.5">
             <div className="flex items-baseline gap-1.5 flex-wrap">
               {!product.hideBasePriceCard && (
-                <span className="text-[14px] min-[360px]:text-[15px] font-black tracking-tight tabular-nums text-zinc-950 dark:text-white whitespace-nowrap">
+                <span
+                  className={`text-[14px] min-[360px]:text-[15px] font-black tracking-tight tabular-nums whitespace-nowrap ${
+                    isVivid
+                      ? 'px-2 py-0.5 rounded-lg text-white text-[13px]'
+                      : 'text-zinc-950 dark:text-white'
+                  }`}
+                  style={isVivid ? { backgroundColor: primaryColor } : undefined}
+                >
                   {isFrom ? 'Desde ' : ''}
                   {formatSoles(price)}
                 </span>
@@ -333,8 +364,18 @@ const CartaProductCard = React.memo<CartaProductCardProps>(
                 e.stopPropagation();
                 onQuickAction(product);
               }}
-              style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-              className="w-full h-10 px-3 rounded-full text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 carta-m3-press disabled:opacity-40 whitespace-nowrap select-none shadow-[0_3px_10px_-3px_rgba(0,0,0,0.22)]"
+              style={
+                isEditorial
+                  ? { touchAction: 'manipulation' }
+                  : { backgroundColor: primaryColor, touchAction: 'manipulation' }
+              }
+              className={`w-full h-10 px-3 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 carta-m3-press disabled:opacity-40 whitespace-nowrap select-none ${
+                isEditorial
+                  ? 'rounded-lg bg-zinc-950 dark:bg-white text-white dark:text-zinc-950'
+                  : isVivid
+                  ? 'rounded-xl text-white shadow-[0_6px_14px_-4px_rgba(0,0,0,0.28)]'
+                  : 'rounded-full text-white shadow-[0_3px_10px_-3px_rgba(0,0,0,0.22)]'
+              }`}
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.6] shrink-0" />
               <span>{customizable ? 'Elegir' : 'Agregar'}</span>
@@ -358,6 +399,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 }) => {
   const { products, createOrder, customers, tables } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
+  const cartaConfig = useMemo(
+    () => resolveCartaConfig(customization.cartaConfig),
+    [customization.cartaConfig]
+  );
   const { allCustomerAccounts } = useStoreCustomer();
   const { validateCoupon, registerCouponUsage } = useBenefits();
 
@@ -1114,11 +1159,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       bebidas: 'Bebidas',
       postres: 'Postres',
     };
-    return usedIds.map((catId) => ({
+    const mapped = usedIds.map((catId) => ({
       id: catId,
       name: defaultLabels[catId] || catId.charAt(0).toUpperCase() + catId.slice(1).replace(/[-_]/g, ' '),
     }));
-  }, [visibleProducts]);
+    return sortCategoriesByCartaOrder(mapped, cartaConfig.categoryOrder);
+  }, [visibleProducts, cartaConfig.categoryOrder]);
 
   const categorySliderItems = useMemo(() => {
     const firstImageByCat = new Map<string, string>();
@@ -1127,15 +1173,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         firstImageByCat.set(p.category, p.imageUrl);
       }
     }
-    return [
-      { id: 'all', name: 'Todos', image: '' },
-      ...activeCategories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        image: firstImageByCat.get(c.id) || '',
-      })),
-    ];
-  }, [activeCategories, visibleProducts]);
+    const items = activeCategories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      image: firstImageByCat.get(c.id) || '',
+    }));
+    if (cartaConfig.showAllCategoryTab) {
+      return [{ id: 'all', name: 'Todos', image: '' }, ...items];
+    }
+    return items;
+  }, [activeCategories, visibleProducts, cartaConfig.showAllCategoryTab]);
+
+  useEffect(() => {
+    if (!cartaConfig.showAllCategoryTab && selectedCategory === 'all' && activeCategories.length > 0) {
+      setSelectedCategory(activeCategories[0].id);
+    }
+  }, [cartaConfig.showAllCategoryTab, selectedCategory, activeCategories]);
 
   const cartQtyByProductId = useMemo(() => {
     const map: Record<string, number> = {};
@@ -2392,12 +2445,31 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   return (
     <div
-      className={`min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F3F5F9] dark:bg-[#0D0E12] text-zinc-900 dark:text-zinc-100 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] antialiased ${
+      className={`min-h-[100dvh] w-full max-w-full overflow-x-clip text-zinc-900 dark:text-zinc-100 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] antialiased ${
+        cartaConfig.welcomeStyle === 'editorial'
+          ? 'bg-[#FAFAF7] dark:bg-[#101012]'
+          : cartaConfig.welcomeStyle === 'vivid'
+          ? 'bg-[#F6F7FB] dark:bg-[#0D0E14]'
+          : 'bg-[#F3F5F9] dark:bg-[#0D0E12]'
+      } ${
         totalItemsCount > 0 ? 'carta-has-cart-bar' : ''
       }`}
     >
-      {/* Material Design 3 Top App Bar + SearchBar (se oculta naturalmente al hacer scroll para dar más espacio al menú) */}
-      <header className="bg-[#F9FAFC] dark:bg-[#121318]">
+      {/* Top App Bar + SearchBar (adaptado al estilo de Pantalla Inicial del Constructor de Carta) */}
+      <header
+        className={
+          cartaConfig.welcomeStyle === 'vivid'
+            ? 'text-white rounded-b-[24px] shadow-md'
+            : cartaConfig.welcomeStyle === 'editorial'
+            ? 'bg-white dark:bg-[#161618] border-b-2 border-zinc-900/10 dark:border-zinc-800'
+            : 'bg-[#F9FAFC] dark:bg-[#121318]'
+        }
+        style={
+          cartaConfig.welcomeStyle === 'vivid'
+            ? { backgroundColor: primaryColor }
+            : undefined
+        }
+      >
         <div className="max-w-lg mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-2 space-y-2.5">
           {/* M3 Leading Top App Bar: Brand Avatar + Nombre + Sede + Estado GPS */}
           <div className="flex items-center justify-between gap-2.5 px-3.5 sm:px-4">
@@ -2426,10 +2498,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 </div>
               )}
               <div className="min-w-0 flex-1 leading-tight">
-                <h1 className="text-[15px] sm:text-base font-black tracking-[-0.02em] text-zinc-950 dark:text-white truncate">
+                <h1
+                  className={`text-[15px] sm:text-base font-black tracking-[-0.02em] truncate ${
+                    cartaConfig.welcomeStyle === 'vivid'
+                      ? 'text-white'
+                      : 'text-zinc-950 dark:text-white'
+                  }`}
+                >
                   {brandName}
                 </h1>
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mt-0.5">
+                <div
+                  className={`flex items-center gap-1.5 text-[11px] font-semibold mt-0.5 ${
+                    cartaConfig.welcomeStyle === 'vivid'
+                      ? 'text-white/85'
+                      : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
                   <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
                   <span className="truncate">{currentBranch?.name || 'Carta Digital'} · Abierto</span>
                 </div>
@@ -2438,7 +2522,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
             {isTableQrMode ? (
               <div
-                className="h-9 max-w-[190px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 border bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300"
+                className={`h-9 max-w-[190px] px-3 text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 border ${
+                  cartaConfig.welcomeStyle === 'editorial'
+                    ? 'rounded-lg bg-zinc-950/5 dark:bg-white/10 border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-white'
+                    : cartaConfig.welcomeStyle === 'vivid'
+                    ? 'rounded-full bg-white/20 border-white/30 text-white'
+                    : 'rounded-full bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                }`}
               >
                 <Store className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{qrTableLabel} · Salón</span>
@@ -2448,8 +2538,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 type="button"
                 onClick={() => openOnboardingModal('mode')}
                 aria-label="Cambiar modo de entrega o ubicación"
-                className={`h-9 max-w-[175px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 carta-m3-press border transition-colors ${
-                  deliveryType === 'recojo' || (userCoords && !isDeliveryBlockedByCoverage)
+                className={`h-9 max-w-[175px] px-3 text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 carta-m3-press border transition-colors ${
+                  cartaConfig.welcomeStyle === 'editorial' ? 'rounded-lg' : 'rounded-full'
+                } ${
+                  cartaConfig.welcomeStyle === 'vivid'
+                    ? 'bg-white/20 border-white/30 text-white'
+                    : deliveryType === 'recojo' || (userCoords && !isDeliveryBlockedByCoverage)
                     ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
                     : 'bg-white dark:bg-zinc-900 border-zinc-200/90 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs'
                 }`}
@@ -2484,7 +2578,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar en la carta..."
                 aria-label="Buscar en la carta"
-                className="w-full h-[50px] pl-11 pr-11 rounded-full bg-[#E9EDF4] dark:bg-zinc-900 border-[1.5px] border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:bg-white dark:focus:bg-zinc-800/90 text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0 transition-colors"
+                className={`w-full h-[50px] pl-11 pr-11 text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0 transition-colors ${
+                  cartaConfig.welcomeStyle === 'editorial'
+                    ? 'rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 focus:bg-white dark:focus:bg-zinc-800'
+                    : cartaConfig.welcomeStyle === 'vivid'
+                    ? 'rounded-2xl bg-white dark:bg-zinc-900 border border-white/40 shadow-sm'
+                    : 'rounded-full bg-[#E9EDF4] dark:bg-zinc-900 border-[1.5px] border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:bg-white dark:focus:bg-zinc-800/90'
+                }`}
                 style={{ ['--tw-ring-color' as string]: `${primaryColor}35` }}
               />
               {searchTerm && (
@@ -2530,6 +2630,121 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 ))
               : categorySliderItems.map((cat) => {
               const isActive = selectedCategory === cat.id;
+
+              if (cartaConfig.categoryStyle === 'underline') {
+                return (
+                  <button
+                    key={cat.id}
+                    ref={(el) => {
+                      categoryBtnRefs.current[cat.id] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSelectCategory(cat.id)}
+                    style={{
+                      touchAction: 'manipulation',
+                      ...(isActive ? { borderColor: primaryColor, color: primaryColor } : {}),
+                    }}
+                    className={`snap-start shrink-0 px-3 py-2.5 border-b-[2.5px] text-xs leading-none whitespace-nowrap transition-colors select-none ${
+                      isActive
+                        ? 'font-black'
+                        : 'border-transparent text-zinc-500 dark:text-zinc-400 font-bold hover:text-zinc-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                );
+              }
+
+              if (cartaConfig.categoryStyle === 'cards-mini') {
+                return (
+                  <button
+                    key={cat.id}
+                    ref={(el) => {
+                      categoryBtnRefs.current[cat.id] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSelectCategory(cat.id)}
+                    style={{
+                      touchAction: 'manipulation',
+                      ...(isActive
+                        ? { backgroundColor: primaryColor, borderColor: primaryColor, color: '#ffffff' }
+                        : {}),
+                    }}
+                    className={`snap-start shrink-0 min-w-[74px] px-2.5 py-2 rounded-2xl border-[1.5px] flex flex-col items-center gap-1.5 carta-m3-press transition-colors select-none ${
+                      isActive
+                        ? 'shadow-[0_4px_12px_-4px_rgba(0,0,0,0.3)] font-extrabold'
+                        : 'bg-white dark:bg-zinc-900 border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold'
+                    }`}
+                  >
+                    <span
+                      className={`relative w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {cat.image ? (
+                        <SmartImage
+                          src={cat.image}
+                          alt=""
+                          width={40}
+                          height={40}
+                          targetWidth={96}
+                          sizes="40px"
+                          loading="eager"
+                          fetchPriority="auto"
+                          wrapperClassName="relative w-full h-full overflow-hidden rounded-xl"
+                          imgClassName="w-full h-full object-cover"
+                          skeletonClassName="rounded-xl"
+                          fallback={
+                            <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                          }
+                        />
+                      ) : cat.id === 'all' ? (
+                        <LayoutGrid className="w-4 h-4" />
+                      ) : (
+                        <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <span className="text-[11px] leading-none whitespace-nowrap max-w-[76px] truncate">
+                      {cat.name}
+                    </span>
+                  </button>
+                );
+              }
+
+              if (cartaConfig.categoryStyle === 'pills-solid') {
+                return (
+                  <button
+                    key={cat.id}
+                    ref={(el) => {
+                      categoryBtnRefs.current[cat.id] = el;
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSelectCategory(cat.id)}
+                    style={{
+                      touchAction: 'manipulation',
+                      ...(isActive
+                        ? { backgroundColor: primaryColor, borderColor: primaryColor, color: '#ffffff' }
+                        : {}),
+                    }}
+                    className={`snap-start shrink-0 h-9 px-3.5 rounded-full border text-xs leading-none whitespace-nowrap carta-m3-press transition-colors select-none ${
+                      isActive
+                        ? 'font-extrabold shadow-xs'
+                        : 'bg-zinc-100/90 dark:bg-zinc-800/90 border-transparent text-zinc-700 dark:text-zinc-200 font-bold'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                );
+              }
+
               return (
                 <button
                   key={cat.id}
@@ -2657,6 +2872,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   customizable={customizable}
                   qtyInCart={qtyInCart}
                   primaryColor={primaryColor}
+                  cardStyle={cartaConfig.productCardStyle}
                   onOpenDetail={handleOpenProductDetail}
                   onQuickAction={handleQuickProductAction}
                 />
@@ -2674,8 +2890,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               type="button"
               data-track-label="Abrir Checkout"
               onClick={openComandaDrawer}
-              style={{ backgroundColor: primaryColor, touchAction: 'manipulation' }}
-              className="w-full min-h-[58px] px-4 py-3 rounded-[24px] text-white shadow-[0_12px_28px_-6px_rgba(0,0,0,0.36)] flex items-center justify-between gap-2.5 sm:gap-3 carta-m3-press select-none"
+              style={
+                cartaConfig.checkoutStyle === 'editorial'
+                  ? { touchAction: 'manipulation' }
+                  : { backgroundColor: primaryColor, touchAction: 'manipulation' }
+              }
+              className={`w-full min-h-[58px] px-4 py-3 shadow-[0_12px_28px_-6px_rgba(0,0,0,0.36)] flex items-center justify-between gap-2.5 sm:gap-3 carta-m3-press select-none ${
+                cartaConfig.checkoutStyle === 'editorial'
+                  ? 'rounded-xl bg-zinc-950 dark:bg-white text-white dark:text-zinc-950'
+                  : cartaConfig.checkoutStyle === 'vivid'
+                  ? 'rounded-2xl text-white'
+                  : 'rounded-[24px] text-white'
+              }`}
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <span
@@ -2711,9 +2937,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         mode="storefront"
         previewTenantId={selectedTenantId}
         layoutVariant="carta_sheet"
+        cartaStyle={cartaConfig.productDetailStyle}
       />
 
-      {/* Full-Screen App Comanda, Entrega y Pago, y Confirmación (Material Design 3 espacioso) */}
+      {/* Full-Screen App Comanda, Entrega y Pago, y Confirmación (adaptado al estilo Checkout del Constructor de Carta) */}
       {drawerOpen && (
         <div
           role="dialog"
@@ -2723,10 +2950,29 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="carta-product-view-enter w-full md:max-w-[540px] h-full md:h-[92dvh] md:rounded-[30px] bg-[#F3F5F9] dark:bg-[#0D0E12] flex flex-col overflow-hidden md:shadow-2xl text-zinc-950 dark:text-white"
+            className={`carta-product-view-enter w-full md:max-w-[540px] h-full md:h-[92dvh] flex flex-col overflow-hidden md:shadow-2xl text-zinc-950 dark:text-white ${
+              cartaConfig.checkoutStyle === 'editorial'
+                ? 'md:rounded-xl bg-[#FAFAF7] dark:bg-[#101012] md:border md:border-zinc-300 dark:md:border-zinc-700'
+                : cartaConfig.checkoutStyle === 'vivid'
+                ? 'md:rounded-[26px] bg-[#F5F6FA] dark:bg-[#0D0E14]'
+                : 'md:rounded-[30px] bg-[#F3F5F9] dark:bg-[#0D0E12]'
+            }`}
           >
-            {/* M3 Top App Bar del Checkout */}
-            <div className="pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.95rem,env(safe-area-inset-top))] pb-3.5 bg-[#F9FAFC] dark:bg-[#121318] border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+            {/* Top App Bar del Checkout */}
+            <div
+              className={`pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[max(0.95rem,env(safe-area-inset-top))] pb-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+                cartaConfig.checkoutStyle === 'vivid'
+                  ? 'border-transparent text-white'
+                  : cartaConfig.checkoutStyle === 'editorial'
+                  ? 'bg-white dark:bg-[#161618] border-zinc-300 dark:border-zinc-700'
+                  : 'bg-[#F9FAFC] dark:bg-[#121318] border-zinc-200/80 dark:border-zinc-800'
+              }`}
+              style={
+                cartaConfig.checkoutStyle === 'vivid'
+                  ? { backgroundColor: primaryColor }
+                  : undefined
+              }
+            >
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -2746,14 +2992,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   <ArrowLeft className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
-                  <h3 className="text-[17px] font-black tracking-tight text-zinc-950 dark:text-white truncate leading-tight">
+                  <h3
+                    className={`text-[17px] font-black tracking-tight truncate leading-tight ${
+                      cartaConfig.checkoutStyle === 'vivid'
+                        ? 'text-white'
+                        : 'text-zinc-950 dark:text-white'
+                    }`}
+                  >
                     {confirmedOrder
                       ? 'Pedido Confirmado'
                       : checkoutStep === 'comanda'
                         ? 'Tu Pedido'
                         : 'Entrega y Pago'}
                   </h3>
-                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                  <p
+                    className={`text-xs font-medium truncate mt-0.5 ${
+                      cartaConfig.checkoutStyle === 'vivid'
+                        ? 'text-white/85'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
                     {confirmedOrder
                       ? `Orden #${String(confirmedOrder.orderNumber || '').replace(/^#+/, '')}`
                       : checkoutStep === 'comanda'
@@ -3878,8 +4136,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       type="button"
                       data-track-label="Checkout Paso 2: Entrega y Pago"
                       onClick={advanceToEntregaPago}
-                      className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap"
-                      style={{ backgroundColor: primaryColor }}
+                      className={`w-full h-[54px] px-4 text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap ${
+                        cartaConfig.checkoutStyle === 'editorial'
+                          ? 'rounded-lg bg-zinc-950 dark:bg-white text-white dark:text-zinc-950'
+                          : cartaConfig.checkoutStyle === 'vivid'
+                          ? 'rounded-2xl text-white'
+                          : 'rounded-full text-white'
+                      }`}
+                      style={
+                        cartaConfig.checkoutStyle !== 'editorial'
+                          ? { backgroundColor: primaryColor }
+                          : undefined
+                      }
                     >
                       <span className="truncate">Continuar a entrega y pago</span>
                       <span className="opacity-85 shrink-0">·</span>
@@ -3892,8 +4160,18 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       data-track-label="Confirmar y Enviar Pedido"
                       disabled={isPaying || !checkoutValidation.valid}
                       onClick={handlePayAndConfirm}
-                      className="w-full h-[54px] px-4 rounded-full text-white text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-                      style={{ backgroundColor: primaryColor }}
+                      className={`w-full h-[54px] px-4 text-xs min-[360px]:text-sm font-black inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(0,0,0,0.34)] carta-m3-press whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                        cartaConfig.checkoutStyle === 'editorial'
+                          ? 'rounded-lg bg-zinc-950 dark:bg-white text-white dark:text-zinc-950'
+                          : cartaConfig.checkoutStyle === 'vivid'
+                          ? 'rounded-2xl text-white'
+                          : 'rounded-full text-white'
+                      }`}
+                      style={
+                        cartaConfig.checkoutStyle !== 'editorial'
+                          ? { backgroundColor: primaryColor }
+                          : undefined
+                      }
                     >
                       {isPaying ? (
                         <>
@@ -3957,9 +4235,30 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           aria-label="Configurar entrega antes de ver la carta"
           className="fixed inset-0 z-[70] bg-zinc-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
-          <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-t-[28px] sm:rounded-[28px] border border-zinc-200/80 dark:border-zinc-800 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+          <div
+            className={`w-full max-w-md bg-white dark:bg-zinc-900 border shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden ${
+              cartaConfig.welcomeStyle === 'editorial'
+                ? 'rounded-t-xl sm:rounded-xl border-zinc-300 dark:border-zinc-700'
+                : cartaConfig.welcomeStyle === 'vivid'
+                ? 'rounded-t-[26px] sm:rounded-[26px] border-zinc-200/80 dark:border-zinc-800'
+                : 'rounded-t-[28px] sm:rounded-[28px] border-zinc-200/80 dark:border-zinc-800'
+            }`}
+          >
             {/* Header del Modal */}
-            <div className="px-5 pt-5 pb-3.5 border-b border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-3 shrink-0">
+            <div
+              className={`px-5 pt-5 pb-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+                cartaConfig.welcomeStyle === 'vivid'
+                  ? 'border-transparent text-white'
+                  : cartaConfig.welcomeStyle === 'editorial'
+                  ? 'border-zinc-300 dark:border-zinc-700'
+                  : 'border-zinc-100 dark:border-zinc-800/80'
+              }`}
+              style={
+                cartaConfig.welcomeStyle === 'vivid'
+                  ? { backgroundColor: primaryColor }
+                  : undefined
+              }
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 {onboardingStep !== 'mode' ? (
                   <button
@@ -3994,14 +4293,26 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h2 className="text-[15px] font-black tracking-tight text-zinc-950 dark:text-white truncate">
+                  <h2
+                    className={`text-[15px] font-black tracking-tight truncate ${
+                      cartaConfig.welcomeStyle === 'vivid'
+                        ? 'text-white'
+                        : 'text-zinc-950 dark:text-white'
+                    }`}
+                  >
                     {onboardingStep === 'mode'
                       ? `¡Bienvenido a ${brandName}!`
                       : onboardingStep === 'delivery_location'
                         ? '¿Dónde te entregamos?'
                         : 'Elige tu local de recojo'}
                   </h2>
-                  <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
+                  <p
+                    className={`text-[11px] font-medium truncate ${
+                      cartaConfig.welcomeStyle === 'vivid'
+                        ? 'text-white/85'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
                     {onboardingStep === 'mode'
                       ? 'Elige cómo deseas recibir tu pedido para empezar'
                       : onboardingStep === 'delivery_location'

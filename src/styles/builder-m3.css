@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Material Design 3 (M3) Dark Theme for Storefront Page Builder
+   Scoped under .builder-m3-scope — 100% opaque tonal surfaces & M3 controls
+   ========================================================================== */
+
+.builder-m3-scope {
+  --bm3-surface: #141218;
+  --bm3-surface-dim: #100e13;
+  --bm3-surface-container-low: #1d1b20;
+  --bm3-surface-container: #211f26;
+  --bm3-surface-container-high: #2b2930;
+  --bm3-surface-container-highest: #36343b;
+
+  --bm3-on-surface: #e6e0e9;
+  --bm3-on-surface-variant: #cac4d0;
+  --bm3-outline: #938f99;
+  --bm3-outline-variant: #49454f;
+
+  --bm3-primary: #ffb2be;
+  --bm3-on-primary: #5e1129;
+  --bm3-primary-container: #7b2840;
+  --bm3-on-primary-container: #ffd9df;
+
+  --bm3-secondary-container: #4a4458;
+  --bm3-on-secondary-container: #e8def8;
+
+  --bm3-tertiary: #a6f2d1;
+  --bm3-tertiary-container: #1f4f3c;
+  --bm3-on-tertiary-container: #c2fbe1;
+
+  --bm3-error: #ffb4ab;
+  --bm3-error-container: #93000a;
+  --bm3-on-error-container: #ffdad6;
+
+  --bm3-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color: var(--bm3-on-surface);
+  font-family: var(--erp-font-sans, 'Inter', system-ui, -apple-system, sans-serif);
+}
+
+/* ==================== OPAQUE M3 FLOATING SHEET ==================== */
+.bm3-floating-sheet {
+  background-color: var(--bm3-surface-container-low) !important;
+  border: 1px solid var(--bm3-outline-variant);
+  border-radius: 28px;
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    0 8px 20px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(230, 224, 233, 0.04);
+  overflow: hidden;
+  transition: box-shadow 200ms var(--bm3-ease), border-color 200ms var(--bm3-ease);
+}
+
+.bm3-floating-sheet.is-dragging {
+  border-color: var(--bm3-primary);
+  box-shadow:
+    0 32px 72px rgba(0, 0, 0, 0.84),
+    0 10px 28px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 178, 190, 0.25);
+}
+
+/* ==================== M3 SIDEBAR & TOP BAR ==================== */
+.bm3-sidebar {
+  background-color: var(--bm3-surface) !important;
+  border-right: 1px solid var(--bm3-outline-variant) !important;
+  color: var(--bm3-on-surface);
+}
+
+.bm3-topbar {
+  background-color: var(--bm3-surface-container-low) !important;
+  border-bottom: 1px solid var(--bm3-outline-variant) !important;
+  color: var(--bm3-on-surface);
+}
+
+/* ==================== M3 ICON & TONAL BUTTONS ==================== */
+.bm3-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background-color: transparent;
+  color: var(--bm3-on-surface-variant);
+  transition: background-color 150ms var(--bm3-ease), color 150ms var(--bm3-ease),
+    transform 120ms var(--bm3-ease);
+}
+
+.bm3-icon-btn:hover:not(:disabled) {
+  background-color: var(--bm3-surface-container-highest);
+  color: var(--bm3-on-surface);
+}
+
+.bm3-icon-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.bm3-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.bm3-tonal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background-color: var(--bm3-surface-container-high);
+  border: 1px solid var(--bm3-outline-variant);
+  color: var(--bm3-on-surface);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background-color 150ms var(--bm3-ease), border-color 150ms var(--bm3-ease);
+}
+
+.bm3-tonal-btn:hover {
+  background-color: var(--bm3-surface-container-highest);
+  border-color: var(--bm3-outline);
+}
+
+/* ==================== M3 OUTLINED / FILLED FORM CONTROLS ==================== */
+.builder-m3-scope input[type='text'],
+.builder-m3-scope input[type='number'],
+.builder-m3-scope input[type='url'],
+.builder-m3-scope input[type='email'],
+.builder-m3-scope input[type='search'],
+.builder-m3-scope input[type='datetime-local'],
+.builder-m3-scope textarea,
+.builder-m3-scope select {
+  background-color: var(--bm3-surface-container-high) !important;
+  border: 1px solid var(--bm3-outline-variant) !important;
+  border-radius: 12px !important;
+  color: var(--bm3-on-surface) !important;
+  transition: border-color 160ms var(--bm3-ease), background-color 160ms var(--bm3-ease),
+    box-shadow 160ms var(--bm3-ease);
+}
+
+.builder-m3-scope input[type='text']::placeholder,
+.builder-m3-scope input[type='number']::placeholder,
+.builder-m3-scope input[type='url']::placeholder,
+.builder-m3-scope input[type='search']::placeholder,
+.builder-m3-scope textarea::placeholder {
+  color: var(--bm3-outline) !important;
+}
+
+.builder-m3-scope input[type='text']:hover,
+.builder-m3-scope input[type='number']:hover,
+.builder-m3-scope input[type='url']:hover,
+.builder-m3-scope input[type='datetime-local']:hover,
+.builder-m3-scope textarea:hover,
+.builder-m3-scope select:hover {
+  border-color: var(--bm3-outline) !important;
+  background-color: #322f37 !important;
+}
+
+.builder-m3-scope input[type='text']:focus,
+.builder-m3-scope input[type='number']:focus,
+.builder-m3-scope input[type='url']:focus,
+.builder-m3-scope input[type='datetime-local']:focus,
+.builder-m3-scope textarea:focus,
+.builder-m3-scope select:focus {
+  outline: none !important;
+  border-color: var(--bm3-primary) !important;
+  background-color: var(--bm3-surface-container-highest) !important;
+  box-shadow: 0 0 0 3px rgba(255, 178, 190, 0.16) !important;
+}
+
+.builder-m3-scope select option {
+  background-color: var(--bm3-surface-container) !important;
+  color: var(--bm3-on-surface) !important;
+}
+
+/* M3 Range Slider */
+.builder-m3-scope input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--bm3-surface-container-highest);
+  outline: none;
+  cursor: pointer;
+}
+
+.builder-m3-scope input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--bm3-primary);
+  border: 2px solid var(--bm3-on-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms var(--bm3-ease), box-shadow 140ms var(--bm3-ease);
+}
+
+.builder-m3-scope input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 6px rgba(255, 178, 190, 0.18);
+}
+
+.builder-m3-scope input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--bm3-primary);
+  border: 2px solid var(--bm3-on-primary);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* M3 Checkbox */
+.builder-m3-scope input[type='checkbox'] {
+  accent-color: var(--bm3-primary);
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* M3 Color Swatch Input */
+.builder-m3-scope input[type='color'] {
+  background-color: var(--bm3-surface-container-high) !important;
+  border: 1px solid var(--bm3-outline-variant) !important;
+  border-radius: 12px !important;
+}
+
+/* M3 Dividers */
+.builder-m3-scope hr {
+  border-color: var(--bm3-outline-variant) !important;
+  opacity: 0.65;
+}
+
+/* M3 Custom Scrollbar inside Builder */
+.builder-m3-scope .custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.builder-m3-scope .custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.builder-m3-scope .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--bm3-outline-variant);
+  border-radius: 9999px;
+}
+
+.builder-m3-scope .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--bm3-outline);
+}

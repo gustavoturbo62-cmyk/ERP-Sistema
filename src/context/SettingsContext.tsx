@@ -51,6 +51,7 @@ import {
   RADIUS_SCALE_MAP,
 } from '../utils/themeTokens';
 import { getWorkflowPreset } from '../utils/businessVerticals';
+import { DEFAULT_CARTA_CONFIG } from '../utils/cartaStyles';
 
 export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
   appName: 'GastroERP',
@@ -84,6 +85,7 @@ export const DEFAULT_CUSTOMIZATION: TenantCustomization = {
   toastAudioTheme: 'chime',
   modalStyle: 'halo',
   chatStyle: 'whatsapp',
+  cartaConfig: DEFAULT_CARTA_CONFIG,
   enforceNoNativeDialogs: true,
   enableOrderBot: true,
   loginConfig: {

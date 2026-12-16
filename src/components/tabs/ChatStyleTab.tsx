@@ -4,6 +4,9 @@ import { PermissionGate } from '../common/PermissionGate';
 import { ChatStyle } from '../../types/settings';
 import {
   CHAT_STYLE_OPTIONS,
+  MESSENGER_GRADIENT,
+  TELEGRAM_PATTERN_DARK,
+  TELEGRAM_PATTERN_LIGHT,
   WHATSAPP_PATTERN_DARK,
   WHATSAPP_PATTERN_LIGHT,
   resolveChatStyle,
@@ -148,6 +151,151 @@ const MiniChatThumbnail: React.FC<{
     );
   }
 
+  if (styleId === 'telegram') {
+    return (
+      <div className="rounded-2xl overflow-hidden border border-sky-200/80 dark:border-[#22303F] shadow-xs">
+        <div className="px-3 py-2 bg-white dark:bg-[#17212B] border-b border-sky-100 dark:border-[#22303F] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center">
+              CM
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-zinc-900 dark:text-white leading-tight">
+                Camila Mendoza
+              </p>
+              <p className="text-[9px] text-[#2AABEE]">últ. vez reciente</p>
+            </div>
+          </div>
+          <span className="w-2 h-2 rounded-full bg-[#2AABEE]" />
+        </div>
+        <div
+          className="p-3 space-y-2"
+          style={{
+            backgroundColor: isDark ? '#0E1621' : '#E7EFF6',
+            backgroundImage: isDark ? TELEGRAM_PATTERN_DARK : TELEGRAM_PATTERN_LIGHT,
+            backgroundSize: '20px 20px',
+            backgroundPosition: '0 0, 10px 10px',
+          }}
+        >
+          <div className="flex justify-start">
+            <div className="max-w-[78%] px-2.5 py-1.5 rounded-2xl rounded-bl-[4px] bg-white dark:bg-[#182533] border border-sky-100 dark:border-[#243447] text-[11px] text-zinc-900 dark:text-zinc-100 leading-snug">
+              ¿Ya salió mi pedido?
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <div className="max-w-[84%] px-2.5 py-1.5 rounded-2xl rounded-br-[4px] bg-[#EFFDDE] dark:bg-[#2B5278] text-[11px] text-zinc-900 dark:text-white leading-snug inline-flex items-end gap-1.5">
+              <span>¡Listo! Va saliendo.</span>
+              <CheckCheck className="w-3 h-3 text-[#2AABEE] dark:text-[#64C4F7] shrink-0" />
+            </div>
+          </div>
+        </div>
+        <div className="px-2.5 py-2 bg-white dark:bg-[#17212B] border-t border-sky-100 dark:border-[#22303F] flex items-center gap-1.5">
+          <div className="flex-1 h-7 rounded-full bg-sky-50/80 dark:bg-[#243447] px-3 flex items-center text-[10px] text-zinc-400">
+            Mensaje...
+          </div>
+          <div className="w-6 h-6 rounded-full bg-[#2AABEE] text-white flex items-center justify-center shrink-0">
+            <Send className="w-3 h-3" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (styleId === 'messenger') {
+    return (
+      <div className="rounded-2xl overflow-hidden border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#0F1014] shadow-xs">
+        <div className="px-3 py-2 bg-white dark:bg-[#14151A] border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div
+              className="w-6 h-6 rounded-full text-white text-[10px] font-bold flex items-center justify-center"
+              style={{ background: MESSENGER_GRADIENT }}
+            >
+              CM
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-zinc-900 dark:text-white leading-tight">
+                Camila Mendoza
+              </p>
+              <p className="text-[9px] text-emerald-500">Activa ahora</p>
+            </div>
+          </div>
+          <span className="w-2 h-2 rounded-full" style={{ background: MESSENGER_GRADIENT }} />
+        </div>
+        <div className="p-3 space-y-2 bg-white dark:bg-[#0F1014]">
+          <div className="flex justify-start">
+            <div className="max-w-[78%] px-3 py-1.5 rounded-[20px] rounded-bl-[5px] bg-[#F0F0F0] dark:bg-[#2A2B30] text-[11px] text-zinc-900 dark:text-zinc-100 leading-snug">
+              ¿Ya salió mi pedido?
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <div
+              className="max-w-[82%] px-3 py-1.5 rounded-[20px] rounded-br-[5px] text-white text-[11px] leading-snug shadow-xs"
+              style={{ background: MESSENGER_GRADIENT }}
+            >
+              ¡Listo! Va saliendo en 5 min.
+            </div>
+          </div>
+        </div>
+        <div className="px-2.5 py-2 bg-white dark:bg-[#14151A] border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-1.5">
+          <div className="flex-1 h-7 rounded-full bg-[#F0F2F5] dark:bg-[#24252A] px-3 flex items-center text-[10px] text-zinc-400">
+            Aa
+          </div>
+          <div
+            className="w-6 h-6 rounded-full text-white flex items-center justify-center shrink-0"
+            style={{ background: MESSENGER_GRADIENT }}
+          >
+            <Send className="w-3 h-3" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (styleId === 'slack') {
+    return (
+      <div className="rounded-2xl overflow-hidden border border-zinc-200/90 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#141519] shadow-xs">
+        <div className="px-3 py-2 bg-white dark:bg-[#18191F] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-[#4A154B] text-white text-[10px] font-bold flex items-center justify-center">
+              #
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-zinc-900 dark:text-white leading-tight">
+                Camila Mendoza
+              </p>
+              <p className="text-[9px] font-mono text-zinc-400">ticket · activo</p>
+            </div>
+          </div>
+          <span className="w-2 h-2 rounded-sm bg-[#4A154B] dark:bg-[#C084FC]" />
+        </div>
+        <div className="p-2.5 space-y-2 bg-[#FAFAFB] dark:bg-[#141519]">
+          <div className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1B1D24] border border-zinc-200 dark:border-zinc-800 border-l-3 border-l-zinc-300 dark:border-l-zinc-600 text-[11px] text-zinc-800 dark:text-zinc-100 leading-snug">
+            <div className="flex items-center justify-between text-[9px] text-zinc-400 mb-0.5">
+              <span className="font-bold text-zinc-700 dark:text-zinc-300">Cliente</span>
+              <span className="font-mono">12:04</span>
+            </div>
+            ¿Ya salió mi pedido?
+          </div>
+          <div className="px-2.5 py-1.5 rounded-lg bg-[#FBF7FC] dark:bg-[#241A29] border border-[#4A154B]/20 dark:border-[#9E4FA1]/35 border-l-3 border-l-[#4A154B] dark:border-l-[#C084FC] text-[11px] text-zinc-900 dark:text-zinc-100 leading-snug">
+            <div className="flex items-center justify-between text-[9px] text-zinc-400 mb-0.5">
+              <span className="font-bold text-[#4A154B] dark:text-[#D8B4FE]">Agente</span>
+              <span className="font-mono">12:05</span>
+            </div>
+            ¡Listo! Va saliendo en 5 min.
+          </div>
+        </div>
+        <div className="px-2.5 py-2 bg-white dark:bg-[#18191F] border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-1.5">
+          <div className="flex-1 h-7 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2.5 flex items-center text-[10px] text-zinc-400">
+            Escribir respuesta...
+          </div>
+          <div className="w-6 h-6 rounded-lg bg-[#4A154B] text-white flex items-center justify-center shrink-0">
+            <Send className="w-3 h-3" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-2xl overflow-hidden border border-zinc-200/90 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 shadow-xs">
       <div className="px-3 py-2 bg-white dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
@@ -271,8 +419,8 @@ export const ChatStyleTab: React.FC = () => {
       </div>
 
       <PermissionGate permission="settings:manage">
-        {/* 3 Initial Chat Styles Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* 6 Chat Styles Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {CHAT_STYLE_OPTIONS.map((option) => {
             const isSelected = activeStyle === option.id;
             return (
@@ -368,6 +516,10 @@ export const ChatStyleTab: React.FC = () => {
             className={`transition-colors ${
               activeStyle === 'ios'
                 ? 'bg-white dark:bg-black'
+                : activeStyle === 'messenger'
+                ? 'bg-white dark:bg-[#0F1014]'
+                : activeStyle === 'slack'
+                ? 'bg-[#FAFAFB] dark:bg-[#141519]'
                 : activeStyle === 'modern'
                 ? 'bg-slate-50 dark:bg-zinc-950'
                 : ''
@@ -382,6 +534,15 @@ export const ChatStyleTab: React.FC = () => {
                     backgroundSize: '24px 24px',
                     backgroundPosition: '0 0, 12px 12px',
                   }
+                : activeStyle === 'telegram'
+                ? {
+                    backgroundColor: isDarkResolved ? '#0E1621' : '#E7EFF6',
+                    backgroundImage: isDarkResolved
+                      ? TELEGRAM_PATTERN_DARK
+                      : TELEGRAM_PATTERN_LIGHT,
+                    backgroundSize: '26px 26px',
+                    backgroundPosition: '0 0, 13px 13px',
+                  }
                 : undefined
             }
           >
@@ -392,22 +553,38 @@ export const ChatStyleTab: React.FC = () => {
                   ? 'bg-zinc-50/85 dark:bg-zinc-950/85 backdrop-blur-xl border-zinc-200/70 dark:border-zinc-800/80'
                   : activeStyle === 'whatsapp'
                   ? 'bg-[#F0F2F5] dark:bg-[#202C33] border-zinc-200/80 dark:border-zinc-800'
+                  : activeStyle === 'telegram'
+                  ? 'bg-white/95 dark:bg-[#17212B] border-sky-100 dark:border-[#22303F]'
+                  : activeStyle === 'messenger'
+                  ? 'bg-white dark:bg-[#14151A] border-zinc-100 dark:border-zinc-800'
+                  : activeStyle === 'slack'
+                  ? 'bg-white dark:bg-[#18191F] border-zinc-200 dark:border-zinc-800'
                   : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800'
               }`}
             >
               <div className="flex items-center gap-3">
                 <div
                   className={`w-9 h-9 text-white text-xs font-bold flex items-center justify-center ${
-                    activeStyle === 'modern' ? 'rounded-xl' : 'rounded-full'
+                    activeStyle === 'modern' || activeStyle === 'slack'
+                      ? 'rounded-xl'
+                      : 'rounded-full'
                   }`}
-                  style={{
-                    backgroundColor:
-                      activeStyle === 'ios'
-                        ? '#007AFF'
-                        : activeStyle === 'whatsapp'
-                        ? '#00A884'
-                        : customization.primaryColor,
-                  }}
+                  style={
+                    activeStyle === 'messenger'
+                      ? { background: MESSENGER_GRADIENT }
+                      : {
+                          backgroundColor:
+                            activeStyle === 'ios'
+                              ? '#007AFF'
+                              : activeStyle === 'whatsapp'
+                              ? '#00A884'
+                              : activeStyle === 'telegram'
+                              ? '#2AABEE'
+                              : activeStyle === 'slack'
+                              ? '#4A154B'
+                              : customization.primaryColor,
+                        }
+                  }
                 >
                   LP
                 </div>
@@ -420,6 +597,12 @@ export const ChatStyleTab: React.FC = () => {
                       ? 'iMessage · Activo ahora'
                       : activeStyle === 'whatsapp'
                       ? 'en línea'
+                      : activeStyle === 'telegram'
+                      ? 'Telegram · última vez recientemente'
+                      : activeStyle === 'messenger'
+                      ? 'Messenger · Activa ahora'
+                      : activeStyle === 'slack'
+                      ? '#atencion-cliente · Hilo activo'
                       : 'Conversación de prueba'}
                   </p>
                 </div>
@@ -479,6 +662,77 @@ export const ChatStyleTab: React.FC = () => {
                   );
                 }
 
+                if (activeStyle === 'telegram') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div
+                        className={`max-w-[78%] px-3.5 py-2 text-xs leading-relaxed shadow-xs ${
+                          isOut
+                            ? 'rounded-2xl rounded-br-[4px] bg-[#EFFDDE] dark:bg-[#2B5278] text-zinc-900 dark:text-white border border-emerald-200/70 dark:border-[#376898]'
+                            : 'rounded-2xl rounded-bl-[4px] bg-white dark:bg-[#182533] text-zinc-900 dark:text-zinc-100 border border-sky-100 dark:border-[#243447]'
+                        }`}
+                      >
+                        <span>{msg.text}</span>
+                        <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700/70 dark:text-sky-200/80 ml-2 align-bottom">
+                          {msg.time}
+                          {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#2AABEE] dark:text-[#64C4F7]" />}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (activeStyle === 'messenger') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isOut ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[78%] px-4 py-2 text-xs leading-relaxed ${
+                          isOut
+                            ? 'rounded-[22px] rounded-br-[6px] text-white shadow-xs'
+                            : 'rounded-[22px] rounded-bl-[6px] bg-[#F0F0F0] dark:bg-[#2A2B30] text-zinc-900 dark:text-zinc-100'
+                        }`}
+                        style={isOut ? { background: MESSENGER_GRADIENT } : undefined}
+                      >
+                        {msg.text}
+                      </div>
+                      <span className="text-[10px] text-zinc-400 mt-0.5 px-1.5">
+                        {msg.time}
+                      </span>
+                    </div>
+                  );
+                }
+
+                if (activeStyle === 'slack') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isOut ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[82%] px-3.5 py-2 text-xs leading-relaxed rounded-xl border shadow-2xs ${
+                          isOut
+                            ? 'bg-[#FBF7FC] dark:bg-[#241A29] border-[#4A154B]/20 dark:border-[#9E4FA1]/35 border-l-4 border-l-[#4A154B] dark:border-l-[#C084FC] text-zinc-900 dark:text-zinc-100'
+                            : 'bg-white dark:bg-[#1B1D24] border-zinc-200 dark:border-zinc-800 border-l-4 border-l-zinc-300 dark:border-l-zinc-600 text-zinc-900 dark:text-zinc-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3 mb-0.5">
+                          <span className="text-[10px] font-bold text-zinc-700 dark:text-zinc-300">
+                            {isOut ? 'Agente' : 'Lucía Paredes'}
+                          </span>
+                          <span className="font-mono text-[10px] text-zinc-400">{msg.time}</span>
+                        </div>
+                        {msg.text}
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={msg.id}
@@ -510,6 +764,12 @@ export const ChatStyleTab: React.FC = () => {
                   ? 'bg-zinc-50/85 dark:bg-zinc-950/85 backdrop-blur-xl border-zinc-200/70 dark:border-zinc-800/80'
                   : activeStyle === 'whatsapp'
                   ? 'bg-[#F0F2F5] dark:bg-[#202C33] border-zinc-200/80 dark:border-zinc-800'
+                  : activeStyle === 'telegram'
+                  ? 'bg-white dark:bg-[#17212B] border-sky-100 dark:border-[#22303F]'
+                  : activeStyle === 'messenger'
+                  ? 'bg-white dark:bg-[#14151A] border-zinc-100 dark:border-zinc-800'
+                  : activeStyle === 'slack'
+                  ? 'bg-white dark:bg-[#18191F] border-zinc-200 dark:border-zinc-800'
                   : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800'
               }`}
             >
@@ -529,6 +789,12 @@ export const ChatStyleTab: React.FC = () => {
                     ? 'rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900'
                     : activeStyle === 'whatsapp'
                     ? 'rounded-full bg-white dark:bg-[#2A3942] border border-transparent'
+                    : activeStyle === 'telegram'
+                    ? 'rounded-full bg-sky-50/80 dark:bg-[#243447] border border-transparent'
+                    : activeStyle === 'messenger'
+                    ? 'rounded-full bg-[#F0F2F5] dark:bg-[#24252A] border border-transparent'
+                    : activeStyle === 'slack'
+                    ? 'rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700'
                     : 'rounded-xl bg-zinc-100/90 dark:bg-zinc-800/80 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700'
                 }`}
               />
@@ -539,10 +805,18 @@ export const ChatStyleTab: React.FC = () => {
                     ? 'w-8 h-8 rounded-full bg-[#007AFF]'
                     : activeStyle === 'whatsapp'
                     ? 'w-9 h-9 rounded-full bg-[#25D366]'
+                    : activeStyle === 'telegram'
+                    ? 'w-9 h-9 rounded-full bg-[#2AABEE]'
+                    : activeStyle === 'messenger'
+                    ? 'w-9 h-9 rounded-full'
+                    : activeStyle === 'slack'
+                    ? 'h-9 px-3.5 rounded-lg bg-[#4A154B] text-xs font-semibold gap-1.5'
                     : 'h-9 px-3.5 rounded-xl text-xs font-semibold gap-1.5'
                 }`}
                 style={
-                  activeStyle === 'modern'
+                  activeStyle === 'messenger'
+                    ? { background: MESSENGER_GRADIENT }
+                    : activeStyle === 'modern'
                     ? { backgroundColor: customization.primaryColor }
                     : undefined
                 }
@@ -550,7 +824,7 @@ export const ChatStyleTab: React.FC = () => {
               >
                 {activeStyle === 'ios' ? (
                   <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                ) : activeStyle === 'whatsapp' ? (
+                ) : activeStyle === 'whatsapp' || activeStyle === 'telegram' || activeStyle === 'messenger' ? (
                   <Send className="w-4 h-4" />
                 ) : (
                   <>

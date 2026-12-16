@@ -2510,21 +2510,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           COMPACT ADMIN TOP BAR (Visible ONLY when Admin is authenticated)
           ===================================================================== */}
       {isAuthenticated && (
-        <div className="sticky top-0 z-50 bg-[#0d0f17] border-b border-amber-500/30 text-zinc-100 px-3 sm:px-5 py-2 shadow-xl">
+        <div className="builder-m3-scope bm3-topbar sticky top-0 z-50 px-3 sm:px-5 py-2 shadow-lg">
           <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[11px] font-black uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#4E3B16] border border-[#E0B64C]/40 text-[#FFE08C] text-[11px] font-semibold tracking-wide">
                 <Sparkles className="w-3 h-3" />
                 <span>Modo Admin</span>
               </span>
 
-              <div className="hidden md:flex items-center gap-1.5 text-xs text-zinc-400">
+              <div className="hidden md:flex items-center gap-2 text-xs text-[#CAC4D0]">
                 <span>Plantilla:</span>
                 <select
                   aria-label="Cambiar plantilla activa"
                   value={activeTemplate.id}
                   onChange={e => selectTemplate(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg bg-[#171a26] border border-[#2a2f45] text-xs font-bold text-white focus:outline-none focus:border-amber-500"
+                  className="px-3 py-1.5 text-xs font-semibold"
                 >
                   {templates.map(t => (
                     <option key={t.id} value={t.id}>
@@ -2536,7 +2536,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
             </div>
 
             {isBuilderOpen && (
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#161925] border border-[#272c40]">
+              <div className="flex items-center gap-1 p-1 rounded-full bg-[#2B2930] border border-[#49454F]">
                 {(
                   [
                     ['desktop', 'PC', Monitor],
@@ -2550,10 +2550,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                       key={vp}
                       type="button"
                       onClick={() => setPreviewViewport(vp)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-rose-600 text-white shadow'
-                          : 'text-zinc-400 hover:text-white'
+                          ? 'bg-[#7B2840] text-[#FFD9DF] shadow-sm'
+                          : 'text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -2572,10 +2572,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                   setIsBuilderOpen(next);
                   if (!next) setSelectedBlockId(null);
                 }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow whitespace-nowrap shrink-0 ${
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm whitespace-nowrap shrink-0 ${
                   isBuilderOpen
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-neutral-950'
-                    : 'bg-rose-600 hover:bg-rose-500 text-white'
+                    ? 'bg-[#A6F2D1] hover:bg-[#C2FBE1] text-[#003824]'
+                    : 'bg-[#FFB2BE] hover:bg-[#FFD9DF] text-[#5E1129]'
                 }`}
               >
                 {isBuilderOpen ? (
@@ -2594,9 +2594,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
               <button
                 type="button"
                 onClick={onNavigateToAdmin}
-                className="px-3 py-1.5 rounded-xl border border-[#2b3044] bg-[#161925] hover:bg-[#1f2334] text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="px-3.5 py-1.5 rounded-full border border-[#49454F] bg-[#2B2930] hover:bg-[#36343B] text-[#E6E0E9] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
-                <Shield className="w-3.5 h-3.5 text-amber-400" />
+                <Shield className="w-3.5 h-3.5 text-[#FFE08C]" />
                 <span className="hidden sm:inline">Panel ERP</span>
               </button>
             </div>

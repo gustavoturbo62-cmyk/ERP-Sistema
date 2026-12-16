@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChatStyle } from '../../types/settings';
+import { getChatStyleAccent } from '../../utils/chatStyles';
 import {
   CheckCheck,
   Download,
@@ -44,9 +45,7 @@ function formatSeconds(sec: number): string {
 }
 
 function getAccentForStyle(chatStyle: ChatStyle, primaryColor: string): string {
-  if (chatStyle === 'ios') return '#007AFF';
-  if (chatStyle === 'whatsapp') return '#25D366';
-  return primaryColor;
+  return getChatStyleAccent(chatStyle, primaryColor);
 }
 
 /* ============================================================================

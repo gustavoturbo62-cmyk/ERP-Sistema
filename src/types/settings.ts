@@ -23,7 +23,28 @@ export type StoreToastPosition =
 export type ToastAudioTheme = 'modern' | 'chime' | 'soft' | 'silent';
 export type BorderRadiusSize = 'sm' | 'md' | 'lg' | 'full';
 export type ModalStyle = 'halo' | 'frost' | 'executive' | 'minimalist';
-export type ChatStyle = 'whatsapp' | 'ios' | 'modern';
+export type ChatStyle = 'whatsapp' | 'ios' | 'modern' | 'telegram' | 'messenger' | 'slack';
+export type CartaStyleId = 'expressive' | 'editorial' | 'vivid';
+export type CartaCategoryStyle = 'chips-photo' | 'underline' | 'cards-mini' | 'pills-solid';
+
+export interface CartaBuilderConfig {
+  /** Estilo maestro (preset) seleccionado en el Constructor de Carta */
+  preset: CartaStyleId;
+  /** Estilo de pantalla inicial (onboarding + cabecera/buscador) */
+  welcomeStyle: CartaStyleId;
+  /** Estilo de las tarjetas de producto */
+  productCardStyle: CartaStyleId;
+  /** Estilo del detalle/información del producto (sheet) */
+  productDetailStyle: CartaStyleId;
+  /** Estilo del checkout (comanda + entrega y pago) */
+  checkoutStyle: CartaStyleId;
+  /** Estilo visual de las pestañas de categorías */
+  categoryStyle: CartaCategoryStyle;
+  /** Orden personalizado de los IDs de categorías en /carta */
+  categoryOrder: string[];
+  /** Mostrar la pestaña "Todos" al inicio de la barra de categorías */
+  showAllCategoryTab: boolean;
+}
 export type BranchViewScope = 'branch' | 'consolidated';
 
 export interface WelcomeSlide {
@@ -211,6 +232,7 @@ export interface TenantCustomization {
   toastAudioTheme: ToastAudioTheme;
   modalStyle: ModalStyle;
   chatStyle?: ChatStyle;
+  cartaConfig?: CartaBuilderConfig;
   enforceNoNativeDialogs: boolean;
   loginConfig: {
     layout: 'split' | 'centered';
@@ -602,6 +624,7 @@ export type TabId =
   | 'identity'
   | 'appearance'
   | 'store-design'
+  | 'carta-builder'
   | 'seasonal-themes'
   | 'seo'
   | 'dialogs'

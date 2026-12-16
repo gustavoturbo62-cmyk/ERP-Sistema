@@ -1,4 +1,5 @@
 @import './styles/pos-m3.css';
+@import './styles/builder-m3.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

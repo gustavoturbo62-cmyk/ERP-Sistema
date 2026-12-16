@@ -9,6 +9,7 @@ import { UnsavedChangesModal } from './common/UnsavedChangesModal';
 import { IdentityTab } from './tabs/IdentityTab';
 import { AppearanceTab } from './tabs/AppearanceTab';
 import { StoreDesignTab } from './tabs/StoreDesignTab';
+import { CartaBuilderTab } from './tabs/CartaBuilderTab';
 import { DialogsTab } from './tabs/DialogsTab';
 import { ChatStyleTab } from './tabs/ChatStyleTab';
 import { LoginTab } from './tabs/LoginTab';
@@ -41,7 +42,8 @@ import {
   Moon,
   ShieldAlert,
   ArrowRightLeft,
-  MessageCircle
+  MessageCircle,
+  BookOpen
 } from 'lucide-react';
 
 interface TabItem {
@@ -57,8 +59,9 @@ const TABS: TabItem[] = [
   { id: 'identity', label: 'Identidad y Marca', category: 'Personalización', icon: Sparkles, requiredPermission: 'settings:manage' },
   { id: 'appearance', label: 'Design System & Apariencia', category: 'Personalización', icon: Palette, requiredPermission: 'settings:manage' },
   { id: 'store-design', label: 'Diseño de Tienda', category: 'Personalización', icon: LayoutTemplate, badge: 'Plantillas', requiredPermission: 'settings:manage' },
+  { id: 'carta-builder', label: 'Constructor de Carta', category: 'Personalización', icon: BookOpen, badge: '3 Estilos', requiredPermission: 'settings:manage' },
   { id: 'dialogs', label: 'Toasts, Modales & Audio', category: 'Experiencia', icon: Bell, requiredPermission: 'settings:manage' },
-  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '3 Estilos', requiredPermission: 'settings:manage' },
+  { id: 'chat-style', label: 'Estilo de chat', category: 'Experiencia', icon: MessageCircle, badge: '6 Estilos', requiredPermission: 'settings:manage' },
   { id: 'login', label: 'Pantalla de Inicio de Sesión', category: 'Experiencia', icon: LogIn, requiredPermission: 'settings:manage' },
   { id: 'company', label: 'Datos Fiscales & Cobros', category: 'Empresa', icon: Building2, requiredPermission: 'settings:manage' },
   { id: 'users', label: 'Gestión de Usuarios & PIN', category: 'Seguridad', icon: Users, badge: 'RBAC', requiredPermission: 'settings:users' },
@@ -98,6 +101,7 @@ export const SettingsLayout: React.FC = () => {
       case 'identity': return <IdentityTab />;
       case 'appearance': return <AppearanceTab />;
       case 'store-design': return <StoreDesignTab />;
+      case 'carta-builder': return <CartaBuilderTab />;
       case 'dialogs': return <DialogsTab />;
       case 'chat-style': return <ChatStyleTab />;
       case 'login': return <LoginTab />;

@@ -13,9 +13,11 @@ import {
 } from '../../types/storeBuilder';
 import { createDefaultBlock } from '../../context/StoreBuilderContext';
 import { Plus, Trash2, Monitor, Tablet, Smartphone } from 'lucide-react';
+import type { InspectorTab } from './FloatingWidgetInspectorCard';
 
 interface AdvancedInspectorProps {
   block: StoreBlock;
+  activeTab: InspectorTab;
   viewport: BuilderViewport;
   onChangeViewport: (vp: BuilderViewport) => void;
   onPatch: (partial: Partial<StoreBlock>) => void;
@@ -64,6 +66,7 @@ const ViewportTabs: React.FC<{
 
 export const ElementorAdvancedWidgetsInspector: React.FC<AdvancedInspectorProps> = ({
   block,
+  activeTab,
   viewport,
   onChangeViewport,
   onPatch,
@@ -106,94 +109,105 @@ export const ElementorAdvancedWidgetsInspector: React.FC<AdvancedInspectorProps>
       });
     };
 
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
+
+    if (activeTab === 'style') {
+      return (
+        <>
+          <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Cols PC</label>
+                <select
+                  value={blk.columnsDesktop}
+                  onChange={e => setColumnCount(Number(e.target.value) as 2 | 3 | 4)}
+                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                >
+                  <option value={2}>2 Columnas</option>
+                  <option value={3}>3 Columnas</option>
+                  <option value={4}>4 Columnas</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Cols Tablet</label>
+                <select
+                  value={blk.columnsTablet}
+                  onChange={e =>
+                    onPatch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
+                  }
+                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                >
+                  <option value={1}>1 Columna</option>
+                  <option value={2}>2 Columnas</option>
+                  <option value={3}>3 Columnas</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Cols Móvil</label>
+                <select
+                  value={blk.columnsMobile}
+                  onChange={e => onPatch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
+                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                >
+                  <option value={1}>1 Columna</option>
+                  <option value={2}>2 Columnas</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Espacio entre cols (px)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={64}
+                  value={blk.gapPx}
+                  onChange={e => onPatch({ gapPx: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-zinc-400 mb-1">Alineación Vertical</label>
+                <select
+                  value={blk.verticalAlign}
+                  onChange={e =>
+                    onPatch({
+                      verticalAlign: e.target.value as ColumnsBlockConfig['verticalAlign'],
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+                >
+                  <option value="start">Arriba</option>
+                  <option value="center">Centrado</option>
+                  <option value="stretch">Estirado</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </>
+      );
+    }
+
     return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
-        <div className="space-y-3">
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Título de Sección (Opcional)
-            </label>
-            <input
-              type="text"
-              value={blk.title || ''}
-              onChange={e => onPatch({ title: e.target.value })}
-              placeholder="Ej: Nuestros Beneficios"
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
+      <div className="space-y-3">
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Título de Sección (Opcional)
+          </label>
+          <input
+            type="text"
+            value={blk.title || ''}
+            onChange={e => onPatch({ title: e.target.value })}
+            placeholder="Ej: Nuestros Beneficios"
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Cols PC</label>
-              <select
-                value={blk.columnsDesktop}
-                onChange={e => setColumnCount(Number(e.target.value) as 2 | 3 | 4)}
-                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value={2}>2 Columnas</option>
-                <option value={3}>3 Columnas</option>
-                <option value={4}>4 Columnas</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Cols Tablet</label>
-              <select
-                value={blk.columnsTablet}
-                onChange={e =>
-                  onPatch({ columnsTablet: Number(e.target.value) as 1 | 2 | 3 })
-                }
-                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value={1}>1 Columna</option>
-                <option value={2}>2 Columnas</option>
-                <option value={3}>3 Columnas</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Cols Móvil</label>
-              <select
-                value={blk.columnsMobile}
-                onChange={e => onPatch({ columnsMobile: Number(e.target.value) as 1 | 2 })}
-                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value={1}>1 Columna</option>
-                <option value={2}>2 Columnas</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Espacio entre cols (px)</label>
-              <input
-                type="number"
-                min={0}
-                max={64}
-                value={blk.gapPx}
-                onChange={e => onPatch({ gapPx: Math.max(0, Number(e.target.value) || 0) })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Alineación Vertical</label>
-              <select
-                value={blk.verticalAlign}
-                onChange={e =>
-                  onPatch({
-                    verticalAlign: e.target.value as ColumnsBlockConfig['verticalAlign'],
-                  })
-                }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              >
-                <option value="start">Arriba</option>
-                <option value="center">Centrado</option>
-                <option value="stretch">Estirado</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Manage each column's child widgets */}
+        {/* Manage each column's child widgets */}
           <div className="space-y-2">
             <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
               Contenido por Columna
@@ -261,100 +275,111 @@ export const ElementorAdvancedWidgetsInspector: React.FC<AdvancedInspectorProps>
                 </div>
               </div>
             ))}
-          </div>
         </div>
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
-      </>
+      </div>
     );
   }
 
   if (block.type === 'spacer') {
     const blk = block as SpacerBlockConfig;
     const heightKey = `height${vpSuffix}` as 'heightMobile' | 'heightTablet' | 'heightDesktop';
-    return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
-        <div className="space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] font-bold uppercase text-zinc-400">
-                Altura ({viewport})
-              </label>
-              <span className="text-[10px] font-mono text-zinc-300">{blk[heightKey]}px</span>
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
+    if (activeTab === 'main') {
+      return (
+        <>
+          <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[10px] font-bold uppercase text-zinc-400">
+                  Altura ({viewport})
+                </label>
+                <span className="text-[10px] font-mono text-zinc-300">{blk[heightKey]}px</span>
+              </div>
+              <input
+                type="range"
+                min={4}
+                max={160}
+                value={blk[heightKey]}
+                onChange={e => onPatch({ [heightKey]: Number(e.target.value) || 16 })}
+                className="w-full accent-rose-500 cursor-pointer"
+              />
             </div>
-            <input
-              type="range"
-              min={4}
-              max={160}
-              value={blk[heightKey]}
-              onChange={e => onPatch({ [heightKey]: Number(e.target.value) || 16 })}
-              className="w-full accent-rose-500 cursor-pointer"
-            />
+
+            <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] cursor-pointer text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={blk.showDivider}
+                onChange={e => onPatch({ showDivider: e.target.checked })}
+                className="w-4 h-4 accent-rose-500"
+              />
+              <span>Mostrar línea divisoria</span>
+            </label>
           </div>
+        </>
+      );
+    }
 
-          <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] cursor-pointer text-xs text-zinc-200">
-            <input
-              type="checkbox"
-              checked={blk.showDivider}
-              onChange={e => onPatch({ showDivider: e.target.checked })}
-              className="w-4 h-4 accent-rose-500"
-            />
-            <span>Mostrar línea divisoria</span>
-          </label>
-
-          {blk.showDivider && (
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Estilo</label>
-                <select
-                  value={blk.dividerStyle}
-                  onChange={e =>
-                    onPatch({
-                      dividerStyle: e.target.value as SpacerBlockConfig['dividerStyle'],
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-                >
-                  <option value="solid">Sólida</option>
-                  <option value="dashed">Guiones</option>
-                  <option value="dotted">Puntos</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Ancho</label>
-                <select
-                  value={blk.dividerWidth}
-                  onChange={e =>
-                    onPatch({
-                      dividerWidth: e.target.value as SpacerBlockConfig['dividerWidth'],
-                    })
-                  }
-                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-                >
-                  <option value="100%">100%</option>
-                  <option value="75%">75%</option>
-                  <option value="50%">50%</option>
-                  <option value="25%">25%</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] text-zinc-400 mb-1">Grosor (px)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={8}
-                  value={blk.dividerThickness}
-                  onChange={e =>
-                    onPatch({ dividerThickness: Math.max(1, Number(e.target.value) || 1) })
-                  }
-                  className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-                />
-              </div>
+    return (
+      <div className="space-y-3">
+        {!blk.showDivider ? (
+          <div className="p-3 rounded-xl bg-[#161821] border border-[#262938] text-xs text-zinc-400">
+            Activa <strong className="text-zinc-200">Mostrar línea divisoria</strong> en la pestaña{' '}
+            <strong className="text-zinc-200">Principal</strong> para configurar estilo, ancho y grosor.
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">Estilo</label>
+              <select
+                value={blk.dividerStyle}
+                onChange={e =>
+                  onPatch({
+                    dividerStyle: e.target.value as SpacerBlockConfig['dividerStyle'],
+                  })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+              >
+                <option value="solid">Sólida</option>
+                <option value="dashed">Guiones</option>
+                <option value="dotted">Puntos</option>
+              </select>
             </div>
-          )}
-        </div>
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
-      </>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">Ancho</label>
+              <select
+                value={blk.dividerWidth}
+                onChange={e =>
+                  onPatch({
+                    dividerWidth: e.target.value as SpacerBlockConfig['dividerWidth'],
+                  })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+              >
+                <option value="100%">100%</option>
+                <option value="75%">75%</option>
+                <option value="50%">50%</option>
+                <option value="25%">25%</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1">Grosor (px)</label>
+              <input
+                type="number"
+                min={1}
+                max={8}
+                value={blk.dividerThickness}
+                onChange={e =>
+                  onPatch({ dividerThickness: Math.max(1, Number(e.target.value) || 1) })
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+              />
+            </div>
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -381,246 +406,276 @@ export const ElementorAdvancedWidgetsInspector: React.FC<AdvancedInspectorProps>
       onPatch({ items: blk.items.filter(it => it.id !== id) });
     };
 
-    return (
-      <>
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
+
+    if (activeTab === 'style') {
+      return (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Título</label>
-              <input
-                type="text"
-                value={blk.title || ''}
-                onChange={e => onPatch({ title: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Radio (px)</label>
-              <input
-                type="number"
-                min={0}
-                max={32}
-                value={blk.borderRadiusPx}
-                onChange={e =>
-                  onPatch({ borderRadiusPx: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase text-zinc-400">
-              Preguntas ({blk.items.length})
-            </span>
-            <button
-              type="button"
-              onClick={addFaq}
-              className="text-xs font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" /> Agregar
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            {blk.items.map(item => (
-              <div
-                key={item.id}
-                className="p-2.5 rounded-xl bg-[#161821] border border-[#262938] space-y-2"
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={item.question}
-                    onChange={e => updateFaq(item.id, 'question', e.target.value)}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0d0f15] border border-[#282c3a] text-xs font-semibold text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeFaq(item.id)}
-                    className="p-1.5 text-zinc-500 hover:text-rose-400"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <textarea
-                  rows={2}
-                  value={item.answer}
-                  onChange={e => updateFaq(item.id, 'answer', e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0d0f15] border border-[#282c3a] text-xs text-zinc-300 resize-y"
-                />
-              </div>
-            ))}
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+              Redondeo de Tarjetas (px)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={32}
+              value={blk.borderRadiusPx}
+              onChange={e =>
+                onPatch({ borderRadiusPx: Math.max(0, Number(e.target.value) || 0) })
+              }
+              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+            />
           </div>
         </div>
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
-      </>
+      );
+    }
+
+    return (
+      <div className="space-y-3">
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">Título</label>
+          <input
+            type="text"
+            value={blk.title || ''}
+            onChange={e => onPatch({ title: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase text-zinc-400">
+            Preguntas ({blk.items.length})
+          </span>
+          <button
+            type="button"
+            onClick={addFaq}
+            className="text-xs font-bold text-rose-400 hover:text-rose-300 flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" /> Agregar
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {blk.items.map(item => (
+            <div
+              key={item.id}
+              className="p-2.5 rounded-xl bg-[#161821] border border-[#262938] space-y-2"
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={item.question}
+                  onChange={e => updateFaq(item.id, 'question', e.target.value)}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0d0f15] border border-[#282c3a] text-xs font-semibold text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeFaq(item.id)}
+                  className="p-1.5 text-zinc-500 hover:text-rose-400"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                value={item.answer}
+                onChange={e => updateFaq(item.id, 'answer', e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0d0f15] border border-[#282c3a] text-xs text-zinc-300 resize-y"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
     );
   }
 
   if (block.type === 'countdown') {
     const blk = block as CountdownBlockConfig;
     const alignKey = `align${vpSuffix}` as 'alignMobile' | 'alignTablet' | 'alignDesktop';
+
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
+
+    if (activeTab === 'style') {
+      return (
+        <>
+          <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+                Alineación ({viewport})
+              </label>
+              <select
+                value={blk[alignKey]}
+                onChange={e => onPatch({ [alignKey]: e.target.value as TextAlignOption })}
+                className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+              >
+                <option value="left">Izquierda</option>
+                <option value="center">Centro</option>
+                <option value="right">Derecha</option>
+              </select>
+            </div>
+          </div>
+        </>
+      );
+    }
+
     return (
-      <>
-        <ViewportTabs viewport={viewport} onChange={onChangeViewport} />
-        <div className="space-y-3">
+      <div className="space-y-3">
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Título de Campaña
+          </label>
+          <input
+            type="text"
+            value={blk.title}
+            onChange={e => onPatch({ title: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Subtítulo
+          </label>
+          <input
+            type="text"
+            value={blk.subtitle || ''}
+            onChange={e => onPatch({ subtitle: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Fecha y Hora Límite
+          </label>
+          <input
+            type="datetime-local"
+            value={blk.targetDateIso}
+            onChange={e => onPatch({ targetDateIso: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Título de Campaña
-            </label>
+            <label className="block text-[10px] text-zinc-400 mb-1">Texto Botón</label>
             <input
               type="text"
-              value={blk.title}
-              onChange={e => onPatch({ title: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Subtítulo
-            </label>
-            <input
-              type="text"
-              value={blk.subtitle || ''}
-              onChange={e => onPatch({ subtitle: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Fecha y Hora Límite
-            </label>
-            <input
-              type="datetime-local"
-              value={blk.targetDateIso}
-              onChange={e => onPatch({ targetDateIso: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Texto Botón</label>
-              <input
-                type="text"
-                value={blk.ctaLabel || ''}
-                onChange={e => onPatch({ ctaLabel: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">URL Botón</label>
-              <input
-                type="text"
-                value={blk.ctaUrl || ''}
-                onChange={e => onPatch({ ctaUrl: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-[10px] text-zinc-400 mb-1">
-              Alineación ({viewport})
-            </label>
-            <select
-              value={blk[alignKey]}
-              onChange={e => onPatch({ [alignKey]: e.target.value as TextAlignOption })}
+              value={blk.ctaLabel || ''}
+              onChange={e => onPatch({ ctaLabel: e.target.value })}
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-            >
-              <option value="left">Izquierda</option>
-              <option value="center">Centro</option>
-              <option value="right">Derecha</option>
-            </select>
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] text-zinc-400 mb-1">URL Botón</label>
+            <input
+              type="text"
+              value={blk.ctaUrl || ''}
+              onChange={e => onPatch({ ctaUrl: e.target.value })}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
+            />
           </div>
         </div>
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
-      </>
+      </div>
     );
   }
 
   if (block.type === 'lead_form') {
     const blk = block as LeadFormBlockConfig;
-    return (
-      <>
+
+    if (activeTab === 'advanced') {
+      return <>{renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}</>;
+    }
+
+    if (activeTab === 'style') {
+      return (
         <div className="space-y-3">
           <div>
             <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Título del Formulario
+              Redondeo de Bordes (px)
             </label>
             <input
-              type="text"
-              value={blk.title}
-              onChange={e => onPatch({ title: e.target.value })}
+              type="number"
+              min={0}
+              max={32}
+              value={blk.borderRadiusPx}
+              onChange={e =>
+                onPatch({ borderRadiusPx: Math.max(0, Number(e.target.value) || 0) })
+              }
               className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
             />
           </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Subtítulo
-            </label>
-            <input
-              type="text"
-              value={blk.subtitle || ''}
-              onChange={e => onPatch({ subtitle: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Texto Botón</label>
-              <input
-                type="text"
-                value={blk.submitLabel}
-                onChange={e => onPatch({ submitLabel: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-zinc-400 mb-1">Radio (px)</label>
-              <input
-                type="number"
-                min={0}
-                max={32}
-                value={blk.borderRadiusPx}
-                onChange={e =>
-                  onPatch({ borderRadiusPx: Math.max(0, Number(e.target.value) || 0) })
-                }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#161821] border border-[#262938] text-xs text-white"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-              Mensaje de Éxito
-            </label>
-            <input
-              type="text"
-              value={blk.successMessage}
-              onChange={e => onPatch({ successMessage: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
-            />
-          </div>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-zinc-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={blk.showEmail}
-              onChange={e => onPatch({ showEmail: e.target.checked })}
-              className="w-4 h-4 accent-rose-500"
-            />
-            <span>Pedir correo electrónico</span>
-          </label>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-zinc-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={blk.showMessage}
-              onChange={e => onPatch({ showMessage: e.target.checked })}
-              className="w-4 h-4 accent-rose-500"
-            />
-            <span>Incluir campo de mensaje</span>
-          </label>
         </div>
-        {renderAdvanced(blk.advanced, advanced => onPatch({ advanced }))}
-      </>
+      );
+    }
+
+    return (
+      <div className="space-y-3">
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Título del Formulario
+          </label>
+          <input
+            type="text"
+            value={blk.title}
+            onChange={e => onPatch({ title: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Subtítulo
+          </label>
+          <input
+            type="text"
+            value={blk.subtitle || ''}
+            onChange={e => onPatch({ subtitle: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Texto Botón
+          </label>
+          <input
+            type="text"
+            value={blk.submitLabel}
+            onChange={e => onPatch({ submitLabel: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
+            Mensaje de Éxito
+          </label>
+          <input
+            type="text"
+            value={blk.successMessage}
+            onChange={e => onPatch({ successMessage: e.target.value })}
+            className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-white"
+          />
+        </div>
+        <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-zinc-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={blk.showEmail}
+            onChange={e => onPatch({ showEmail: e.target.checked })}
+            className="w-4 h-4 accent-rose-500"
+          />
+          <span>Pedir correo electrónico</span>
+        </label>
+        <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs text-zinc-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={blk.showMessage}
+            onChange={e => onPatch({ showMessage: e.target.checked })}
+            className="w-4 h-4 accent-rose-500"
+          />
+          <span>Incluir campo de mensaje</span>
+        </label>
+      </div>
     );
   }
 
