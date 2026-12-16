@@ -22,14 +22,16 @@ if (
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/storage-lib.php';
-require_once __DIR__ . '/public-cache-lib.php';
+if (is_file(__DIR__ . '/public-cache-lib.php')) {
+    require_once __DIR__ . '/public-cache-lib.php';
+}
 
 $method = $_SERVER['REQUEST_METHOD'];
 $key = isset($_GET['key']) ? urldecode((string)$_GET['key']) : null;
 $rawScopeEarly = isset($_GET['scope']) ? strtolower(trim((string)$_GET['scope'])) : '';
 
 // Fast-path de caché estática en disco para Tienda/Carta pública: 0 consultas MySQL bajo picos de tráfico.
-if ($method === 'GET' && ($key === null || $key === '')) {
+if ($method === 'GET' && ($key === null || $key === '') && function_exists('tryServePublicCacheSnapshot')) {
     $hasAuthHint = !empty($_SERVER['HTTP_X_ERP_TOKEN']) || !empty($_COOKIE[KH_SESSION_COOKIE]);
     if ($rawScopeEarly === 'carta' || ($rawScopeEarly === 'catalog' && !$hasAuthHint)) {
         if (tryServePublicCacheSnapshot($rawScopeEarly)) {
@@ -416,9 +418,9 @@ if ($method === 'GET') {
         if ($body === false) {
             $body = '{}';
         }
-        if ($isCartaScope) {
+        if ($isCartaScope && function_exists('writePublicCacheSnapshot')) {
             writePublicCacheSnapshot('carta', $hash, $body);
-        } elseif ($isCatalogScope) {
+        } elseif ($isCatalogScope && function_exists('writePublicCacheSnapshot')) {
             writePublicCacheSnapshot('catalog', $hash, $body);
         }
         echo $body;
@@ -577,7 +579,9 @@ if ($method === 'POST' || $method === 'DELETE') {
     if ($method === 'DELETE') {
         if ($admin === null) sendResponse(['error' => 'No autorizado'], 403);
         kvDelete($pdo, $key);
-        invalidatePublicCacheForKey($key);
+        if (function_exists('invalidatePublicCacheForKey')) {
+            invalidatePublicCacheForKey($key);
+        }
         broadcastRealtimeEvent($key, 'remove');
         sendResponse(['success' => true]);
     }
@@ -1013,7 +1017,9 @@ if ($method === 'POST' || $method === 'DELETE') {
 
     $data = ($key === 'kh_orders_list') ? sanitizeOrdersJson($data) : externalizeJson($data);
     $newRev = kvSet($pdo, $key, $data);
-    invalidatePublicCacheForKey($key);
+    if (function_exists('invalidatePublicCacheForKey')) {
+        invalidatePublicCacheForKey($key);
+    }
 
     broadcastRealtimeEvent($key, $key === 'kh_orders_list' ? 'new_order' : 'generic');
 

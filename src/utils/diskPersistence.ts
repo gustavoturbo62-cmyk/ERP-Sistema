@@ -1945,6 +1945,7 @@ export async function initDiskPersistence(): Promise<void> {
   let sseRetryTimer: number | null = null;
   let sseRetryDelayMs = 5000;
   let ssePhpFallbackDetected = false;
+  let sseInitialFailCount = 0;
 
   const closeCurrentStream = () => {
     if (sseRetryTimer !== null) {
@@ -1986,6 +1987,15 @@ export async function initDiskPersistence(): Promise<void> {
         if (es.readyState === EventSource.CLOSED || !hasOpenedOnce) {
           es.close();
           eventSource = null;
+          if (!hasOpenedOnce) {
+            sseInitialFailCount += 1;
+            if (sseInitialFailCount >= 2) {
+              // /realtime/stream no está montado en este servidor (404/Passenger): operar en modo polling sin spamear 404
+              ssePhpFallbackDetected = true;
+              publishRealtimeStatus({ mode: realtimeStatus.lastOk ? 'polling' : 'connecting' });
+              return;
+            }
+          }
           publishRealtimeStatus({ mode: realtimeStatus.lastOk ? 'polling' : 'offline' });
           scheduleSseReconnect();
         }
