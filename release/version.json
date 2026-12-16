@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216020110",
-  "builtAt": "2026-12-16T02:01:10.534Z",
-  "commitSha": "c2cf3f27",
-  "message": "feat(agent,messages): lienzo horizontal libre con conectores por boton/lista/CTA, paso escribiendo y badge Bot/Pausado",
+  "buildId": "20261216023652",
+  "builtAt": "2026-12-16T02:36:52.911Z",
+  "commitSha": "2b39133e",
+  "message": "fix(agent,bot): soportar trigger first_message/fallback en agentFlows y activar autoReplyEnabled",
   "totalFiles": 168,
-  "manifestSha256": "ecb40f5834577128c3f970ec45c77b39b2c82d6f2ce6066cd7ef2fe4df63fc11"
+  "manifestSha256": "744a96bb11b629613229f0251da2fb6daae72d732bfc0a5a79277b97d3f4df10"
 }

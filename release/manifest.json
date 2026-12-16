@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216020110",
-  "builtAt": "2026-12-16T02:01:10.534Z",
-  "commitSha": "c2cf3f27",
-  "message": "feat(agent,messages): lienzo horizontal libre con conectores por boton/lista/CTA, paso escribiendo y badge Bot/Pausado",
+  "buildId": "20261216023652",
+  "builtAt": "2026-12-16T02:36:52.911Z",
+  "commitSha": "2b39133e",
+  "message": "fix(agent,bot): soportar trigger first_message/fallback en agentFlows y activar autoReplyEnabled",
   "totalFiles": 168,
   "files": [
     {
@@ -837,8 +837,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "9adf418cef0d1f4fe70a59ab4e74914153036be5576c2bbca052b7bc3684be8a",
-      "size": 425958
+      "sha256": "c39ef17e4487da8af5028aeafae19ac0412035e889917039f5f5c23a8171cdd5",
+      "size": 426491
     },
     {
       "path": "sw.js",

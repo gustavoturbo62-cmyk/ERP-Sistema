@@ -5849,7 +5849,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                       );
                       const matchedFlow =
                         publishedFlows.find((f) => {
-                          if (f.trigger === 'any') return true;
+                          if (f.trigger === 'any' || f.trigger === 'fallback') return true;
+                          if (f.trigger === 'first_message') {
+                            const inboundCount = Array.isArray(conv.messages)
+                              ? conv.messages.filter((m) => m.sender === 'customer').length
+                              : 0;
+                            return inboundCount <= 1;
+                          }
                           const kws = String(f.keywords || '')
                             .split(',')
                             .map((k) => k.trim().toLowerCase())
@@ -6969,6 +6975,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (!state.config || typeof state.config !== 'object') state.config = {};
       if (Array.isArray(flows)) {
         state.config.agentFlows = flows;
+        if (flows.some((f) => f && !f.isDraft) && state.config.autoReplyEnabled === undefined) {
+          state.config.autoReplyEnabled = true;
+        }
         persistState();
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
