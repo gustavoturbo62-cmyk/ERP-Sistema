@@ -251,7 +251,7 @@ export async function pushDriverLocationToServer(ping: DriverLocationPing): Prom
     }
     const endpoint = base
       ? `${base.replace(/\/+$/, '')}/api/delivery/location`
-      : '/api/delivery/location';
+      : '/api/delivery-location.php';
     const token = getServerToken();
     await fetch(endpoint, {
       method: 'POST',

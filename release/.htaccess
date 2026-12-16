@@ -12,6 +12,7 @@
   RewriteRule ^api/storage/?$ api/storage.php [L,QSA]
   RewriteRule ^api/storage/([^/]+)$ api/storage.php?key=$1 [L,QSA]
   RewriteRule ^api/culqi/webhook/?$ api/culqi-pay.php?webhook=1 [L,QSA]
+  RewriteRule ^api/delivery/location/?$ api/delivery-location.php [L,QSA]
   RewriteRule ^api/whatsapp/test-connection/?$ api/octuvia-proxy.php?action=test-connection [L,QSA]
 
   # Servir archivos o directorios estáticos existentes directamente

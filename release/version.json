@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216084010",
-  "builtAt": "2026-12-16T08:40:10.737Z",
-  "commitSha": "eb4d3525",
-  "message": "fix(kds): ocultar botón negro de Etapa 1 cuando está vacío o desactivado y mostrar un solo botón Listo a ancho completo (release 20261216082847)",
-  "totalFiles": 171,
-  "manifestSha256": "ad2aeabaed64dfd29365213af95fbe27a69bc0773bef6582c82545a46e18eebd"
+  "buildId": "20261216084738",
+  "builtAt": "2026-12-16T08:47:38.687Z",
+  "commitSha": "2228e22f",
+  "message": "fix(delivery,carta): guardar coordenadas GPS exactas en pedidos de carta/tienda y corregir pin y auto-enfoque en mapa de motorizado (release 20261216084010)",
+  "totalFiles": 172,
+  "manifestSha256": "84469360986e884c3744259cbf77b9a6141ec1a2ed53a203c0711cf19012b109"
 }
