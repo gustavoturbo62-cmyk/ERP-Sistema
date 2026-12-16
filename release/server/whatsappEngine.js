@@ -10108,21 +10108,33 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               const mid = String(rm?.id || '').trim();
               if (!mid) continue;
               const existingMsg = byId.get(mid);
-              if (existingMsg && existingMsg.text !== '[interactive]') continue;
+              if (
+                existingMsg &&
+                existingMsg.text !== '[interactive]' &&
+                !(existingMsg.mediaType && !existingMsg.mediaUrl)
+              ) {
+                continue;
+              }
               const content = rm?.content || {};
               const mType = String(rm?.type || 'text').toLowerCase();
               const isIn = String(rm?.direction || '').toLowerCase() === 'inbound';
               const syncMedia = extractOctuviaMessageMedia(rm);
               let syncMediaUrl = null;
-              if (syncMedia && syncMedia.mediaUrl) {
+              if (syncMedia && (syncMedia.mediaUrl || syncMedia.mediaId)) {
                 syncMediaUrl =
                   (await cacheOctuviaMediaToDisk(
                     { octuviaApiKey: cleanKey },
                     syncMedia.mediaUrl,
                     syncMedia.mediaType,
                     syncMedia.mediaFilename,
-                    mid
-                  )) || syncMedia.mediaUrl;
+                    mid,
+                    syncMedia.mediaId || null,
+                    convAccId || null
+                  )) ||
+                  syncMedia.mediaUrl ||
+                  buildOctuviaMediaProxyUrl(
+                    `${mid}.${guessMediaExtension('', syncMedia.mediaFilename, syncMedia.mediaType)}`
+                  );
               }
               let txt = content?.text?.body || syncMedia?.caption || content?.caption || '';
               let loc = null;
@@ -10184,6 +10196,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 ...interactiveExtra,
                 ...(syncMedia ? { mediaType: syncMedia.mediaType } : {}),
                 ...(syncMediaUrl ? { mediaUrl: syncMediaUrl } : {}),
+                ...(syncMedia?.mediaId ? { mediaId: syncMedia.mediaId } : {}),
                 ...(syncMedia?.mediaFilename ? { mediaFilename: syncMedia.mediaFilename } : {}),
                 ...(syncMedia?.isSticker ? { isSticker: true } : {}),
                 ...(loc ? { location: loc } : {}),

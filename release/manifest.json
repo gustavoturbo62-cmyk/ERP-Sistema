@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216044434",
-  "builtAt": "2026-12-16T04:44:34.700Z",
-  "commitSha": "83e19e89",
-  "message": "fix(octuvia-media): recuperar imagenes de cualquier ID y usar octuviaAccountId de la conversacion (release 20261216043804)",
+  "buildId": "20261216045340",
+  "builtAt": "2026-12-16T04:53:40.642Z",
+  "commitSha": "2c2566a2",
+  "message": "fix(octuvia-media): fallback GET /messages/:id y detalle debug en 404 (release 20261216044434)",
   "totalFiles": 170,
   "files": [
     {
@@ -847,8 +847,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "168e08d816b0fdd0c1f83813ef876eaf085e4e2766b3d6cc4b6b8bac682e1c31",
-      "size": 434138
+      "sha256": "89ab0814593d29947f89e81585280aadf0be5e8f545d44084c93262b36d2e947",
+      "size": 434665
     },
     {
       "path": "sw.js",
