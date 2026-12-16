@@ -12,6 +12,7 @@ interface OrderMiniMapPreviewProps {
   onOpenGoogleMaps: () => void;
   onOpenWaze: () => void;
   darkMap?: boolean;
+  variant?: 'card' | 'detail';
 }
 
 const TILE_SIZE = 256;
@@ -65,6 +66,7 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
     onOpenGoogleMaps,
     onOpenWaze,
     darkMap = false,
+    variant = 'card',
   }) => {
     const slippy = useMemo(() => {
       if (!coords) return null;
@@ -72,9 +74,14 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
     }, [coords]);
 
     const coordsText = coords ? formatExactCoords(coords) : null;
+    const isDetail = variant === 'detail';
 
     return (
-      <div className="relative h-[148px] sm:h-[160px] w-full overflow-hidden bg-slate-200 dark:bg-zinc-900 select-none">
+      <div
+        className={`relative w-full overflow-hidden bg-[#EEF2F8] dark:bg-zinc-900 select-none ${
+          isDetail ? 'h-[176px]' : 'h-[108px] sm:h-[146px]'
+        }`}
+      >
         {slippy && coords ? (
           <>
             {/* Rejilla liviana de tiles OSM centrada al píxel exacto de la coordenada (cero Leaflet) */}
@@ -115,37 +122,47 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
 
             {/* Pin exacto con su punto inferior centrado al píxel (50%, 50%) */}
             <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[calc(100%-5px)] flex flex-col items-center">
-              <div className="w-8 h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-lg flex items-center justify-center">
-                <MapPin className="w-4 h-4 fill-white/25" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-lg flex items-center justify-center">
+                <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white/25" />
               </div>
-              <div className="w-2.5 h-2.5 -mt-1 rounded-full bg-rose-600/35 ring-2 ring-rose-600/60" />
+              <div className="w-2 h-2 sm:w-2.5 sm:h-2.5 -mt-1 rounded-full bg-rose-600/35 ring-2 ring-rose-600/60" />
             </div>
           </>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-4 text-center bg-gradient-to-br from-slate-100 to-slate-200 dark:from-zinc-900 dark:to-zinc-800">
-            <div className="w-9 h-9 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <MapPin className="w-4 h-4" />
+          <div
+            className={`w-full h-full flex flex-col items-center justify-center gap-1 px-3 text-center bg-gradient-to-br from-[#F1F5FB] to-[#E6ECF7] dark:from-[#1E222B] dark:to-[#161920] ${
+              isDetail ? 'pb-6' : 'pt-4'
+            }`}
+          >
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-2xl bg-amber-500/14 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <p className="text-xs font-bold text-zinc-700 dark:text-zinc-200">
-              Sin coordenadas GPS exactas
+            <p className="text-[11px] sm:text-xs font-bold text-zinc-700 dark:text-zinc-200 leading-tight">
+              Sin GPS exacto
             </p>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              Se abrirá navegación por dirección escrita
-            </p>
+            {isDetail && (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Se abrirá navegación por dirección escrita
+              </p>
+            )}
           </div>
         )}
 
         {/* Overlay superior: Parada + Distancia entre pedidos (izquierda) y Estado cocina/delivery (derecha) */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div
+          className={`absolute flex items-center justify-between gap-1 sm:gap-2 pointer-events-none ${
+            isDetail ? 'top-2.5 left-2.5 right-2.5' : 'top-2 left-2 right-2 sm:top-2.5 sm:left-2.5 sm:right-2.5'
+          }`}
+        >
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             {typeof stopNumber === 'number' && (
-              <span className="h-6 min-w-[24px] px-2 rounded-full bg-zinc-950/90 text-white text-[11px] font-black tabular-nums inline-flex items-center justify-center shadow-sm">
+              <span className="h-5 sm:h-6 min-w-[20px] sm:min-w-[24px] px-1.5 sm:px-2 rounded-full bg-zinc-950 text-white text-[10px] sm:text-[11px] font-black tabular-nums inline-flex items-center justify-center shadow-sm shrink-0">
                 #{stopNumber}
               </span>
             )}
             {distanceBadge && (
-              <span className="h-6 px-2.5 rounded-full bg-white/95 dark:bg-zinc-900/95 text-zinc-900 dark:text-zinc-100 text-[11px] font-bold tabular-nums inline-flex items-center gap-1 shadow-sm truncate">
-                <Navigation className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="h-5 sm:h-6 px-1.5 sm:px-2.5 rounded-full bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-[9px] sm:text-[11px] font-bold tabular-nums inline-flex items-center gap-0.5 sm:gap-1 shadow-sm truncate min-w-0">
+                <Navigation className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span className="truncate">{distanceBadge}</span>
               </span>
             )}
@@ -153,7 +170,7 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
 
           {statusLabel && (
             <span
-              className={`h-6 px-2.5 rounded-full text-[10px] font-extrabold inline-flex items-center shrink-0 shadow-sm bg-white/95 dark:bg-zinc-900/95 ${
+              className={`h-5 sm:h-6 px-2 sm:px-2.5 rounded-full text-[9px] sm:text-[10px] font-extrabold inline-flex items-center shrink-0 shadow-sm bg-white dark:bg-zinc-900 ${
                 statusPillClass || 'text-zinc-800 dark:text-zinc-100'
               }`}
             >
@@ -162,43 +179,100 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
           )}
         </div>
 
-        {/* Overlay inferior: Coordenadas exactas copiables + accesos rápidos Maps / Waze */}
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-          {coordsText ? (
-            <button
-              type="button"
-              onClick={() => onCopyCoords?.(coordsText)}
-              title="Copiar coordenadas exactas"
-              className="carta-m3-press h-7 max-w-[62%] px-2.5 rounded-full bg-zinc-950/85 hover:bg-zinc-950 text-white text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              <span className="truncate">{coordsText}</span>
-              <Copy className="w-3 h-3 text-zinc-300 shrink-0" />
-            </button>
-          ) : (
-            <span className="h-7 px-2.5 rounded-full bg-amber-500/90 text-zinc-950 text-[10px] font-extrabold inline-flex items-center">
-              Sin pin GPS
-            </span>
-          )}
+        {/* Overlay inferior: en modo detalle (o desktop sm+) muestra Coordenadas + Maps/Waze; en card móvil 2-col queda limpio sin tapar el mapa */}
+        {isDetail ? (
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+            {coordsText ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyCoords?.(coordsText);
+                }}
+                title={`Copiar coordenadas: ${coordsText}`}
+                className="carta-m3-press h-7 max-w-[60%] px-2.5 rounded-full bg-zinc-950 text-white text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span className="truncate">{coordsText}</span>
+                <Copy className="w-3 h-3 text-zinc-300 shrink-0" />
+              </button>
+            ) : (
+              <span className="h-7 px-2.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-extrabold inline-flex items-center shrink-0">
+                Sin pin GPS
+              </span>
+            )}
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenGoogleMaps}
-              className="carta-m3-press h-7 px-2.5 rounded-full bg-white text-zinc-950 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
-            >
-              <span>Maps</span>
-              <ExternalLink className="w-3 h-3 text-blue-600" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenWaze}
-              className="carta-m3-press h-7 px-2.5 rounded-full bg-sky-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
-            >
-              <span>Waze</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenGoogleMaps();
+                }}
+                className="carta-m3-press h-7 px-2.5 rounded-full bg-white text-zinc-950 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                <span>Maps</span>
+                <ExternalLink className="w-3 h-3 text-blue-600" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenWaze();
+                }}
+                className="carta-m3-press h-7 px-2.5 rounded-full bg-sky-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                <span>Waze</span>
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="hidden sm:flex absolute bottom-2.5 left-2.5 right-2.5 items-center justify-between gap-2">
+            {coordsText ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyCoords?.(coordsText);
+                }}
+                title={`Copiar coordenadas: ${coordsText}`}
+                className="carta-m3-press h-7 max-w-[60%] px-2.5 rounded-full bg-zinc-950 text-white text-[11px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span className="truncate">{coordsText}</span>
+                <Copy className="w-3 h-3 text-zinc-300 shrink-0" />
+              </button>
+            ) : (
+              <span className="h-7 px-2.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-extrabold inline-flex items-center shrink-0">
+                Sin pin GPS
+              </span>
+            )}
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenGoogleMaps();
+                }}
+                className="carta-m3-press h-7 px-2.5 rounded-full bg-white text-zinc-950 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                <span>Maps</span>
+                <ExternalLink className="w-3 h-3 text-blue-600" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenWaze();
+                }}
+                className="carta-m3-press h-7 px-2.5 rounded-full bg-sky-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap"
+              >
+                <span>Waze</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

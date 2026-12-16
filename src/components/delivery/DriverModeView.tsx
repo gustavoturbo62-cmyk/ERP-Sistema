@@ -8,6 +8,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { InAppDriverMap, extractExactOrderCoords, formatExactCoords } from './InAppDriverMap';
 import { OrderMiniMapPreview } from './OrderMiniMapPreview';
+import { DriverOrderDetailSheet } from './DriverOrderDetailSheet';
 import { ProofPhotoCaptureModal } from './ProofPhotoCaptureModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
@@ -407,6 +408,7 @@ export const DriverModeView: React.FC = () => {
 
   const [homeTab, setHomeTab] = useState<DriverHomeTab>('activos');
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
+  const [inspectedOrderId, setInspectedOrderId] = useState<string | null>(null);
 
   // Sincronización inmediata al entrar
   useEffect(() => {
@@ -734,6 +736,200 @@ export const DriverModeView: React.FC = () => {
     title: string;
     subtitle?: string;
   }>({ isOpen: false, imageUrl: null, title: '' });
+
+  // ============================================================================
+  // GESTOS NATIVOS PARA RETROCEDER EN LA APP (Edge Swipe-Right M3 + Botón Atrás)
+  // ============================================================================
+  const canGoBackInApp = Boolean(
+    lightboxState.isOpen ||
+      photoModalState.isOpen ||
+      inspectedOrderId ||
+      chatExpanded ||
+      (myActiveOrder && !showPickupBoard) ||
+      homeTab !== 'activos' ||
+      (showPickupBoard && myActiveOrders.length > 0)
+  );
+
+  const handleInAppBack = useCallback((): boolean => {
+    if (lightboxState.isOpen) {
+      setLightboxState((s) => ({ ...s, isOpen: false }));
+      return true;
+    }
+    if (photoModalState.isOpen) {
+      setPhotoModalState((s) => ({ ...s, isOpen: false }));
+      return true;
+    }
+    if (inspectedOrderId) {
+      setInspectedOrderId(null);
+      return true;
+    }
+    if (chatExpanded) {
+      setChatExpanded(false);
+      return true;
+    }
+    if (myActiveOrder && !showPickupBoard) {
+      setShowPickupBoard(true);
+      return true;
+    }
+    if (homeTab !== 'activos') {
+      setHomeTab('activos');
+      return true;
+    }
+    if (showPickupBoard && myActiveOrders.length > 0) {
+      setShowPickupBoard(false);
+      return true;
+    }
+    return false;
+  }, [
+    lightboxState.isOpen,
+    photoModalState.isOpen,
+    inspectedOrderId,
+    chatExpanded,
+    myActiveOrder,
+    showPickupBoard,
+    homeTab,
+    myActiveOrders.length,
+  ]);
+
+  // Sincronización con botón/gesto Atrás del sistema (Android / navegador)
+  const historySentinelRef = useRef(false);
+  useEffect(() => {
+    if (canGoBackInApp && !historySentinelRef.current) {
+      try {
+        window.history.pushState({ khDriverBack: true }, '');
+        historySentinelRef.current = true;
+      } catch {
+        // Ignorar si el navegador restringe pushState
+      }
+    }
+  }, [canGoBackInApp]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      historySentinelRef.current = false;
+      const handled = handleInAppBack();
+      if (handled) {
+        try {
+          window.history.pushState({ khDriverBack: true }, '');
+          historySentinelRef.current = true;
+        } catch {
+          // noop
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [handleInAppBack]);
+
+  // Gesto táctil Predictive Back desde el borde izquierdo (1:1 sin re-renders por frame)
+  const edgePillRef = useRef<HTMLDivElement>(null);
+  const edgeStartRef = useRef<{ x: number; y: number; time: number; active: boolean; ready: boolean; dx: number }>({
+    x: 0,
+    y: 0,
+    time: 0,
+    active: false,
+    ready: false,
+    dx: 0,
+  });
+
+  const handleEdgeTouchStart = useCallback(
+    (e: React.TouchEvent) => {
+      if (!canGoBackInApp || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      // Solo activar si el dedo inicia en el borde izquierdo (<= 34px)
+      if (t.clientX <= 34) {
+        edgeStartRef.current = {
+          x: t.clientX,
+          y: t.clientY,
+          time: performance.now(),
+          active: true,
+          ready: false,
+          dx: 0,
+        };
+      }
+    },
+    [canGoBackInApp]
+  );
+
+  const handleEdgeTouchMove = useCallback((e: React.TouchEvent) => {
+    const st = edgeStartRef.current;
+    if (!st.active || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+
+    // Cancelar si el usuario está haciendo scroll vertical
+    if (st.dx === 0 && Math.abs(dy) > Math.abs(dx) * 1.1 && Math.abs(dy) > 10) {
+      st.active = false;
+      return;
+    }
+    if (dx <= 6) return;
+
+    const clamped = Math.min(132, dx);
+    st.dx = clamped;
+    const progress = Math.min(1, clamped / 76);
+    const crossed = clamped >= 76;
+
+    if (crossed && !st.ready) {
+      st.ready = true;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(10);
+      }
+    } else if (!crossed && st.ready) {
+      st.ready = false;
+    }
+
+    const pill = edgePillRef.current;
+    if (pill) {
+      const tx = -48 + progress * 64;
+      const scale = 0.8 + progress * 0.25;
+      pill.style.transition = 'none';
+      pill.style.opacity = String(Math.min(1, progress * 1.15));
+      pill.style.transform = `translate3d(${tx.toFixed(1)}px, -50%, 0) scale(${scale.toFixed(3)})`;
+      pill.dataset.ready = crossed ? 'true' : 'false';
+    }
+  }, []);
+
+  const handleEdgeTouchEnd = useCallback(() => {
+    const st = edgeStartRef.current;
+    if (!st.active) return;
+    st.active = false;
+
+    const dx = st.dx;
+    const elapsed = Math.max(1, performance.now() - st.time);
+    const velocity = dx / elapsed;
+    const shouldTrigger = dx >= 76 || (dx >= 34 && velocity >= 0.45);
+
+    const pill = edgePillRef.current;
+    if (pill) {
+      pill.style.transition = 'transform 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease-out';
+      pill.style.opacity = '0';
+      pill.style.transform = 'translate3d(-52px, -50%, 0) scale(0.8)';
+      pill.dataset.ready = 'false';
+    }
+
+    st.dx = 0;
+    st.ready = false;
+
+    if (shouldTrigger) {
+      handleInAppBack();
+    }
+  }, [handleInAppBack]);
+
+  const renderEdgeBackPill = () => (
+    <div
+      ref={edgePillRef}
+      aria-hidden="true"
+      data-ready="false"
+      style={{
+        opacity: 0,
+        transform: 'translate3d(-52px, -50%, 0) scale(0.8)',
+      }}
+      className="pointer-events-none fixed left-0 top-1/2 z-[140] w-11 h-11 rounded-full bg-white dark:bg-[#1E222B] text-zinc-900 dark:text-white data-[ready=true]:bg-[#1A73E8] data-[ready=true]:text-white border border-black/10 dark:border-white/15 shadow-xl flex items-center justify-center will-change-transform"
+    >
+      <ArrowLeft className="w-5 h-5" />
+    </div>
+  );
 
   // Sync driver status with active order automatically
   useEffect(() => {
@@ -1211,6 +1407,20 @@ export const DriverModeView: React.FC = () => {
     [visibleHomeOrdersRaw, driverPos, defaultBranchCenter]
   );
 
+  const inspectedRouted = useMemo(() => {
+    if (!inspectedOrderId) return null;
+    const found = visibleHomeOrdersRouted.find((r) => r.order.id === inspectedOrderId);
+    if (found) return found;
+    const fallbackOrder = dispatchOrders.find((o) => o.id === inspectedOrderId);
+    if (!fallbackOrder) return null;
+    return {
+      order: fallbackOrder,
+      exactCoords: extractExactOrderCoords(fallbackOrder),
+      stopNumber: null,
+      distanceBadge: null,
+    };
+  }, [inspectedOrderId, visibleHomeOrdersRouted, dispatchOrders]);
+
   // ============================================================================
   // PANTALLA 2: PEDIDOS RECOGIDOS / EN RUTA — Material Design 3 (Sin cabecera, cards colapsables, >5 pedidos)
   // ============================================================================
@@ -1236,7 +1446,14 @@ export const DriverModeView: React.FC = () => {
     const hiddenStopsCount = Math.max(0, myActiveOrdersRouted.length - 5);
 
     return (
-      <div className="relative isolate w-full h-full flex flex-col overflow-hidden bg-[#F4F6FA] dark:bg-[#0F1115] select-none [-webkit-tap-highlight-color:transparent]">
+      <div
+        onTouchStart={handleEdgeTouchStart}
+        onTouchMove={handleEdgeTouchMove}
+        onTouchEnd={handleEdgeTouchEnd}
+        onTouchCancel={handleEdgeTouchEnd}
+        className="relative isolate w-full h-full flex flex-col overflow-hidden bg-[#F4F6FA] dark:bg-[#0F1115] select-none [-webkit-tap-highlight-color:transparent]"
+      >
+        {renderEdgeBackPill()}
         {/* Mapa superior a pantalla completa (sin cabecera superior) */}
         <div className="relative flex-1 min-h-[42%] w-full">
           <InAppDriverMap
@@ -1259,15 +1476,15 @@ export const DriverModeView: React.FC = () => {
             className="absolute left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none"
             style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}
           >
-            <div className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#1C1F26]/92 text-white backdrop-blur-xl border border-white/10 shadow-lg text-xs font-bold min-w-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <div className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white dark:bg-[#1E222B] text-zinc-900 dark:text-white border border-zinc-200 dark:border-white/10 shadow-lg text-xs font-bold min-w-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
               <span className="whitespace-nowrap">
                 {myActiveOrders.length > 1
                   ? `Parada ${activeStopIndex + 1}/${myActiveOrders.length} · ${formatOrderCode(myActiveOrder.orderNumber)}`
                   : `En Ruta · ${formatOrderCode(myActiveOrder.orderNumber)}`}
               </span>
               {(isNearDestination || etaMinutes) && (
-                <span className="text-[11px] font-semibold text-zinc-300 tabular-nums border-l border-white/15 pl-2 whitespace-nowrap">
+                <span className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 tabular-nums border-l border-zinc-200 dark:border-white/15 pl-2 whitespace-nowrap">
                   {isNearDestination
                     ? 'En zona'
                     : `${distanceToDestMeters !== null && distanceToDestMeters < 1000 ? `${distanceToDestMeters}m` : `${((distanceToDestMeters ?? activeRoute?.distanceMeters ?? 0) / 1000).toFixed(1)} km`} · ~${etaMinutes}m`}
@@ -1281,7 +1498,7 @@ export const DriverModeView: React.FC = () => {
                 setHomeTab('activos');
                 setShowPickupBoard(true);
               }}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/95 dark:bg-[#1E222B]/95 text-zinc-900 dark:text-white border border-black/5 dark:border-white/10 shadow-lg text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.96] transition-transform cursor-pointer"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white dark:bg-[#1E222B] text-zinc-900 dark:text-white border border-zinc-200 dark:border-white/10 shadow-lg text-xs font-bold whitespace-nowrap shrink-0 active:scale-[0.96] transition-transform cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>Recoger</span>
@@ -1904,7 +2121,14 @@ export const DriverModeView: React.FC = () => {
   // PANTALLA 1: DESPACHO MOTORIZADO — Material Design 3 (Superficies tonales, Chips M3, Cards elevadas)
   // ============================================================================
   return (
-    <div className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-[#F4F6FA] dark:bg-[#0F1115] select-none [-webkit-tap-highlight-color:transparent]">
+    <div
+      onTouchStart={handleEdgeTouchStart}
+      onTouchMove={handleEdgeTouchMove}
+      onTouchEnd={handleEdgeTouchEnd}
+      onTouchCancel={handleEdgeTouchEnd}
+      className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-[#F4F6FA] dark:bg-[#0F1115] select-none [-webkit-tap-highlight-color:transparent]"
+    >
+      {renderEdgeBackPill()}
       {/* App Bar M3 tonal */}
       <header className="shrink-0 bg-[#F8FAFD] dark:bg-[#161920] border-b border-black/5 dark:border-white/6 px-4 py-3">
         <div className="max-w-5xl mx-auto">
@@ -2105,7 +2329,7 @@ export const DriverModeView: React.FC = () => {
       )}
 
       {/* Grid responsivo M3 de Tarjetas de Mapa + Coordenadas ordenadas por cercanía */}
-      <main className="flex-1 px-4 pt-3.5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] max-w-5xl w-full mx-auto">
+      <main className="flex-1 px-2.5 sm:px-4 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] max-w-5xl w-full mx-auto">
         {visibleHomeOrdersRouted.length === 0 ? (
           <div className="py-12 px-5 rounded-[24px] bg-white dark:bg-[#181A20] border border-zinc-200/80 dark:border-zinc-800 text-center space-y-2">
             <ShoppingBag className="w-8 h-8 mx-auto text-zinc-300 dark:text-zinc-700" />
@@ -2119,7 +2343,7 @@ export const DriverModeView: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
             {visibleHomeOrdersRouted.map((routed) => {
               const { order, exactCoords, stopNumber, distanceBadge } = routed;
               const pay = formatPaymentBadge(order.paymentMethod);
@@ -2147,10 +2371,20 @@ export const DriverModeView: React.FC = () => {
               return (
                 <article
                   key={order.id}
-                  className="carta-card-deferred overflow-hidden rounded-[28px] bg-white dark:bg-[#191C22] border border-black/5 dark:border-white/7 shadow-[0_2px_10px_rgba(15,23,42,0.06)] flex flex-col"
+                  onClick={() => setInspectedOrderId(order.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setInspectedOrderId(order.id);
+                    }
+                  }}
+                  className="carta-card-deferred overflow-hidden rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1B1F27] border border-[#E4E7F0] dark:border-white/8 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_4px_12px_rgba(15,23,42,0.04)] active:scale-[0.985] transition-transform flex flex-col min-w-0 cursor-pointer text-left"
                 >
-                  {/* Mapa liviano con pin exacto, parada #N, distancia al pedido anterior y coordenadas copiables */}
+                  {/* Mapa liviano con pin exacto, parada #N y estado */}
                   <OrderMiniMapPreview
+                    variant="card"
                     coords={exactCoords}
                     stopNumber={stopNumber}
                     distanceBadge={distanceBadge}
@@ -2162,131 +2396,122 @@ export const DriverModeView: React.FC = () => {
                     darkMap={isDarkResolved}
                   />
 
-                  {/* Contenido M3 de la tarjeta */}
-                  <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
-                    <div className="space-y-2">
-                      {/* Fila 1: Código + Cliente + Total/Pago */}
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black text-zinc-950 dark:text-white tabular-nums">
-                              {formatOrderCode(order.orderNumber)}
-                            </span>
-                            <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
-                              ·
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
-                              <Clock className="w-3 h-3 shrink-0" />
-                              {elapsedLabel}
-                            </span>
-                            {branchScope === 'consolidated' && (
-                              <span className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-600 dark:text-zinc-300 truncate max-w-[110px]">
-                                {orderBranch}
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="text-[15px] font-extrabold text-zinc-950 dark:text-white truncate mt-0.5">
-                            {order.customerName}
-                          </h3>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <p className="text-[15px] font-black text-zinc-950 dark:text-white tabular-nums leading-tight">
-                            S/ {order.total.toFixed(2)}
-                          </p>
-                          <span
-                            className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${pay.cls}`}
-                          >
-                            <PayIcon className="w-3 h-3 shrink-0" />
-                            {pay.label}
+                  {/* Contenido Material Design 3 limpio y moderno */}
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+                    <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                      {/* Meta superior: Código + Tiempo | Precio */}
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                            {formatOrderCode(order.orderNumber)}
+                          </span>
+                          <span className="text-[10px] text-zinc-300 dark:text-zinc-600">·</span>
+                          <span className="text-[10px] sm:text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0">
+                            {elapsedLabel}
                           </span>
                         </div>
+
+                        <p className="text-[13px] sm:text-[15px] font-black text-zinc-950 dark:text-white tabular-nums leading-none shrink-0">
+                          S/ {order.total.toFixed(2)}
+                        </p>
                       </div>
 
-                      {/* Dirección escrita + referencia */}
-                      <div className="px-3 py-2 rounded-2xl bg-[#F3F5F9] dark:bg-zinc-900/80 space-y-0.5">
-                        <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 leading-snug line-clamp-2 flex items-start gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                          <span>
-                            {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
+                      {/* Nombre del cliente */}
+                      <h3 className="text-[14px] sm:text-[15px] font-bold tracking-[-0.01em] text-zinc-950 dark:text-white truncate leading-snug">
+                        {order.customerName}
+                      </h3>
+
+                      {/* Dirección limpia sin caja anidada pesada */}
+                      <p className="text-[11px] sm:text-xs font-medium text-zinc-600 dark:text-zinc-400 leading-snug line-clamp-2 flex items-start gap-1">
+                        <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                        <span>
+                          {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
+                        </span>
+                      </p>
+
+                      {/* Chips tonales M3: Pago + Cantidad de ítems (+ Sucursal en consolidado) */}
+                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                        <span
+                          className={`inline-flex items-center gap-0.5 sm:gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold ${pay.cls}`}
+                        >
+                          <PayIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                          {pay.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[9.5px] sm:text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 tabular-nums">
+                          {itemsCount} {itemsCount === 1 ? 'ítem' : 'ítems'}
+                        </span>
+                        {branchScope === 'consolidated' && (
+                          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[10px] font-bold text-zinc-600 dark:text-zinc-300 truncate max-w-[120px]">
+                            {orderBranch}
                           </span>
-                        </p>
-                        {order.deliveryReference && (
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate pl-5">
-                            Ref: {order.deliveryReference}
-                          </p>
                         )}
                       </div>
-
-                      {/* Resumen compacto de productos */}
-                      <p className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 truncate">
-                        <strong className="font-bold text-zinc-800 dark:text-zinc-200">
-                          {itemsCount} {itemsCount === 1 ? 'ítem' : 'ítems'}:
-                        </strong>{' '}
-                        {order.items.map((it) => `${it.quantity}x ${it.productName}`).join(' · ')}
-                      </p>
                     </div>
 
-                    {/* Botón de acción M3 (el motorizado puede aceptar pedidos desde Cocina o Listos) */}
+                    {/* Botón CTA M3 (tocar botón ejecuta acción directa; tocar card abre detalle) */}
                     {order.status !== 'entregado' && (
                       isReadyToPick ? (
                         <button
                           type="button"
-                          onClick={() => handleTakeOrder(order)}
-                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleTakeOrder(order);
+                          }}
+                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#0B875B] hover:bg-emerald-600 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                         >
-                          <PackageCheck className="w-4 h-4 shrink-0" />
-                          <span>Aceptar y Recoger</span>
+                          <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="truncate">Recoger</span>
                         </button>
                       ) : isInKitchen ? (
                         <button
                           type="button"
-                          onClick={() => handleTakeOrder(order)}
-                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleTakeOrder(order);
+                          }}
+                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#1A73E8] hover:bg-blue-600 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                         >
-                          <PackageCheck className="w-4 h-4 shrink-0" />
-                          <span>Aceptar Pedido ({statusMeta.text})</span>
+                          <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="truncate">Aceptar</span>
                         </button>
                       ) : isMineInRoute ? (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setSelectedActiveOrderId(order.id);
                             setShowPickupBoard(false);
                           }}
-                          className="carta-m3-press w-full min-h-[46px] px-4 rounded-full bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
+                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#1C1B1F] dark:bg-[#E6E1E5] text-white dark:text-[#1C1B1F] text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                         >
-                          <Bike className="w-4 h-4 shrink-0" />
-                          <span>En tu ruta · Ver mapa</span>
+                          <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                          <span className="truncate">Ver ruta</span>
                         </button>
                       ) : isOtherInRoute ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="w-full min-h-[46px] px-4 rounded-full bg-zinc-200/90 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
-                        >
-                          <Bike className="w-4 h-4 shrink-0" />
+                        <div className="w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1.5">
+                          <Bike className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">
-                            En ruta · {order.assignedDriverName || 'Otro motorizado'}
+                            {order.assignedDriverName || 'En ruta'}
                           </span>
-                        </button>
+                        </div>
                       ) : null
                     )}
 
                     {order.status === 'entregado' && order.deliveryProofPhoto && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setLightboxState({
                             isOpen: true,
                             imageUrl: order.deliveryProofPhoto!,
                             title: `Entrega ${formatOrderCode(order.orderNumber)}`,
                             subtitle: order.customerName,
-                          })
-                        }
-                        className="carta-m3-press w-full min-h-[42px] rounded-full bg-[#ECEFF5] dark:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 cursor-pointer"
+                          });
+                        }}
+                        className="carta-m3-press w-full min-h-[36px] sm:min-h-[42px] px-2 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[11px] sm:text-xs font-bold text-zinc-700 dark:text-zinc-200 cursor-pointer truncate"
                       >
-                        Ver evidencia fotográfica
+                        Ver evidencia
                       </button>
                     )}
                   </div>
@@ -2331,6 +2556,67 @@ export const DriverModeView: React.FC = () => {
           }}
         />
       )}
+
+      {/* Sheet M3 de detalle al abrir un card (con swipe abajo y swipe desde borde izquierdo para retroceder) */}
+      {inspectedRouted && (() => {
+        const ord = inspectedRouted.order;
+        const pay = formatPaymentBadge(ord.paymentMethod);
+        const statusMeta = getStatusLabel(ord.status);
+        const orderBranch =
+          tenants.find((t) => t.id === ord.tenantId)?.name.replace('Gastro - ', '') ||
+          branchCleanName;
+        const isReadyToPick =
+          ord.status === 'listo' || (ord.status === 'en_ruta' && !ord.assignedDriverId);
+        const isInKitchen =
+          ord.status === 'recibido' || ord.status === 'en_cocina' || ord.status === 'en_horno';
+        const isMineInRoute = ord.status === 'en_ruta' && ord.assignedDriverId === currentUser.id;
+        const isOtherInRoute =
+          ord.status === 'en_ruta' &&
+          Boolean(ord.assignedDriverId) &&
+          ord.assignedDriverId !== currentUser.id;
+
+        return (
+          <DriverOrderDetailSheet
+            order={ord}
+            exactCoords={inspectedRouted.exactCoords}
+            stopNumber={inspectedRouted.stopNumber}
+            distanceBadge={inspectedRouted.distanceBadge}
+            orderBranch={orderBranch}
+            elapsedLabel={formatElapsedCompact(ord.createdAt, nowMs)}
+            statusText={statusMeta.text}
+            statusPillClass={statusMeta.pillClass}
+            paymentLabel={pay.label}
+            paymentClass={pay.cls}
+            PaymentIcon={pay.icon}
+            isTakeaway={isOrderTakeaway(ord)}
+            isReadyToPick={isReadyToPick}
+            isInKitchen={isInKitchen}
+            isMineInRoute={isMineInRoute}
+            isOtherInRoute={isOtherInRoute}
+            darkMap={isDarkResolved}
+            onClose={() => setInspectedOrderId(null)}
+            onCopyCoords={handleCopyCoords}
+            onOpenGoogleMaps={() => handleOpenExternalNav('google', ord)}
+            onOpenWaze={() => handleOpenExternalNav('waze', ord)}
+            onTakeOrder={() => handleTakeOrder(ord)}
+            onOpenRouteMap={() => {
+              setSelectedActiveOrderId(ord.id);
+              setShowPickupBoard(false);
+            }}
+            onOpenProofPhoto={
+              ord.deliveryProofPhoto
+                ? () =>
+                    setLightboxState({
+                      isOpen: true,
+                      imageUrl: ord.deliveryProofPhoto!,
+                      title: `Entrega ${formatOrderCode(ord.orderNumber)}`,
+                      subtitle: ord.customerName,
+                    })
+                : undefined
+            }
+          />
+        );
+      })()}
 
       {/* Lightbox */}
       <ImageLightboxModal
