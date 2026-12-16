@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216080009",
-  "builtAt": "2026-12-16T08:00:09.010Z",
-  "commitSha": "ff4c1ace",
-  "message": "feat(carta,pos): soportar Modo Mesa (QR de Salón) en /carta y selector de destino en QRs de Mesa (release 20261216075538)",
+  "buildId": "20261216081859",
+  "builtAt": "2026-12-16T08:18:59.543Z",
+  "commitSha": "16aec0c8",
+  "message": "fix(carta): fijar sucursal del QR de mesa y ocultar selector 'Más cercano' en Modo Salón (release 20261216080009)",
   "totalFiles": 171,
-  "manifestSha256": "9fb87e47a800f95fb70d9a54f333c8c529896e0c0c572674c2c8140e6779b18f"
+  "manifestSha256": "ed0356a479431180263698d46ef479777a557aadff18eba43253a52833f0aab2"
 }

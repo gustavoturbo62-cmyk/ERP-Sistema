@@ -126,6 +126,31 @@ export interface WorkflowStageConfig {
   emoji: string;
 }
 
+export type KdsOrderTypeFilter = 'mesa' | 'llevar' | 'delivery';
+
+export type KdsOrderStatusFilter = 'recibido' | 'en_cocina' | 'en_horno' | 'listo' | 'en_ruta';
+
+export type KdsColumnColor =
+  | 'zinc'
+  | 'amber'
+  | 'orange'
+  | 'emerald'
+  | 'blue'
+  | 'purple'
+  | 'rose'
+  | 'teal';
+
+export interface KdsColumnConfig {
+  id: string;
+  title: string;
+  emptyText?: string;
+  color: KdsColumnColor;
+  /** Estados de pedido que aparecen en esta columna */
+  statuses: KdsOrderStatusFilter[];
+  /** Modalidades de pedido (mesa, llevar, delivery) que aparecen en esta columna */
+  orderTypes: KdsOrderTypeFilter[];
+}
+
 export interface OperationsWorkflowConfig {
   vertical: BusinessVerticalId;
   moduleLabel: string;
@@ -147,6 +172,8 @@ export interface OperationsWorkflowConfig {
   pickupDispatchLabel: string;
   warningMinutes: number;
   lateMinutes: number;
+  /** Columnas configurables del tablero KDS (1 a 5 columnas con filtro por estado y modalidad) */
+  kdsColumns?: KdsColumnConfig[];
 }
 
 export interface TenantCustomization {

@@ -1,8 +1,11 @@
 import {
   BusinessVerticalId,
+  KdsColumnConfig,
+  KdsOrderTypeFilter,
   OperationsWorkflowConfig,
   TenantCustomization,
 } from '../types/settings';
+import { Order } from '../types/catalog';
 
 export interface BusinessVerticalPreset {
   id: BusinessVerticalId;
@@ -365,6 +368,199 @@ export function getWorkflowPreset(vertical: BusinessVerticalId = 'pizzeria'): Op
   };
 }
 
+export const ALL_KDS_ORDER_TYPES: KdsOrderTypeFilter[] = ['mesa', 'llevar', 'delivery'];
+
+/**
+ * Clasifica un pedido en su modalidad operativa para KDS: mesa, llevar o delivery.
+ */
+export function resolveOrderServiceType(order: Order): KdsOrderTypeFilter {
+  const addr = (order.deliveryAddress || '').toLowerCase().trim();
+  if (
+    order.channel === 'pos-salon' ||
+    order.channel === 'kiosco-salon' ||
+    (order.channel === 'online' && Boolean(order.tableNumber || order.tableId)) ||
+    addr.startsWith('consumo en mesa')
+  ) {
+    return 'mesa';
+  }
+  const isPickupAddress =
+    addr === 'recojo en sucursal' ||
+    addr.startsWith('para llevar') ||
+    addr.startsWith('recojo');
+  if (
+    order.channel === 'pos-delivery' ||
+    (order.channel === 'online' && !order.tableNumber && !order.tableId && !isPickupAddress)
+  ) {
+    return 'delivery';
+  }
+  return 'llevar';
+}
+
+export function buildDefaultKdsColumns(workflow: OperationsWorkflowConfig): KdsColumnConfig[] {
+  return [
+    {
+      id: 'kds-col-1',
+      title: workflow.column1Title || '1. Por Preparar',
+      emptyText: workflow.emptyColumn1Text || 'No hay comandas pendientes en cola',
+      color: 'zinc',
+      statuses: ['recibido'],
+      orderTypes: [...ALL_KDS_ORDER_TYPES],
+    },
+    {
+      id: 'kds-col-2',
+      title: workflow.column2Title || '2. En Proceso',
+      emptyText: workflow.emptyColumn2Text || 'No hay pedidos en preparación ahora',
+      color: 'amber',
+      statuses: workflow.stage2.enabled ? ['en_cocina', 'en_horno'] : ['en_cocina'],
+      orderTypes: [...ALL_KDS_ORDER_TYPES],
+    },
+    {
+      id: 'kds-col-3',
+      title: workflow.column3Title || '3. Listos para Despacho',
+      emptyText: workflow.emptyColumn3Text || 'No hay pedidos esperando entrega o motorizado',
+      color: 'emerald',
+      statuses: ['listo'],
+      orderTypes: [...ALL_KDS_ORDER_TYPES],
+    },
+  ];
+}
+
+export function resolveKdsColumns(workflow: OperationsWorkflowConfig): KdsColumnConfig[] {
+  if (Array.isArray(workflow.kdsColumns) && workflow.kdsColumns.length > 0) {
+    return workflow.kdsColumns.map((col, idx) => ({
+      ...col,
+      id: col.id || `kds-col-${idx + 1}`,
+      title: col.title || `Columna ${idx + 1}`,
+      color: col.color || 'zinc',
+      statuses: Array.isArray(col.statuses) ? col.statuses : [],
+      orderTypes: Array.isArray(col.orderTypes) ? col.orderTypes : [...ALL_KDS_ORDER_TYPES],
+    }));
+  }
+  return buildDefaultKdsColumns(workflow);
+}
+
+export interface KdsBoardLayoutPreset {
+  id: string;
+  name: string;
+  badge: string;
+  description: string;
+  build: (workflow: OperationsWorkflowConfig) => KdsColumnConfig[];
+}
+
+export const KDS_BOARD_LAYOUT_PRESETS: KdsBoardLayoutPreset[] = [
+  {
+    id: 'classic-3',
+    name: 'Flujo Clásico',
+    badge: '3 columnas',
+    description: 'Recibidos → Preparación/Horno → Listos (todos los canales).',
+    build: (wf) => buildDefaultKdsColumns(wf),
+  },
+  {
+    id: 'stages-4',
+    name: 'Por Etapas',
+    badge: '4 columnas',
+    description: 'Separa Recibidos, Preparación, Horno/Empaque y Listos.',
+    build: (wf) => [
+      {
+        id: 'kds-col-1',
+        title: wf.column1Title || '1. Recibidos',
+        emptyText: wf.emptyColumn1Text,
+        color: 'zinc',
+        statuses: ['recibido'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+      {
+        id: 'kds-col-2',
+        title: `2. ${wf.stage1.shortLabel || 'Preparación'}`,
+        emptyText: 'Sin pedidos en preparación',
+        color: 'orange',
+        statuses: ['en_cocina'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+      {
+        id: 'kds-col-3',
+        title: `3. ${wf.stage2.shortLabel || 'Horno / Empaque'}`,
+        emptyText: wf.emptyColumn2Text,
+        color: 'amber',
+        statuses: ['en_horno'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+      {
+        id: 'kds-col-4',
+        title: '4. Listos para Despacho',
+        emptyText: wf.emptyColumn3Text,
+        color: 'emerald',
+        statuses: ['listo'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+    ],
+  },
+  {
+    id: 'by-service-4',
+    name: 'Por Tipo de Pedido',
+    badge: '4 columnas',
+    description: 'Separa Mesa, Para Llevar, Delivery y una columna de Listos.',
+    build: () => [
+      {
+        id: 'kds-col-mesa',
+        title: 'Salón / Mesa',
+        emptyText: 'Sin comandas de mesa pendientes',
+        color: 'blue',
+        statuses: ['recibido', 'en_cocina', 'en_horno'],
+        orderTypes: ['mesa'],
+      },
+      {
+        id: 'kds-col-llevar',
+        title: 'Para Llevar',
+        emptyText: 'Sin pedidos para llevar pendientes',
+        color: 'teal',
+        statuses: ['recibido', 'en_cocina', 'en_horno'],
+        orderTypes: ['llevar'],
+      },
+      {
+        id: 'kds-col-delivery',
+        title: 'Delivery',
+        emptyText: 'Sin pedidos delivery pendientes',
+        color: 'purple',
+        statuses: ['recibido', 'en_cocina', 'en_horno'],
+        orderTypes: ['delivery'],
+      },
+      {
+        id: 'kds-col-listos',
+        title: 'Listos para Entrega',
+        emptyText: 'No hay pedidos listos para despacho',
+        color: 'emerald',
+        statuses: ['listo'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+    ],
+  },
+  {
+    id: 'compact-2',
+    name: 'Ágil / Compacto',
+    badge: '2 columnas',
+    description: 'Solo En Cocina (todos los activos) y Listos para Entrega.',
+    build: () => [
+      {
+        id: 'kds-col-active',
+        title: '1. En Cocina',
+        emptyText: 'No hay pedidos activos en cocina',
+        color: 'amber',
+        statuses: ['recibido', 'en_cocina', 'en_horno'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+      {
+        id: 'kds-col-ready',
+        title: '2. Listos para Despacho',
+        emptyText: 'No hay pedidos listos esperando entrega',
+        color: 'emerald',
+        statuses: ['listo'],
+        orderTypes: [...ALL_KDS_ORDER_TYPES],
+      },
+    ],
+  },
+];
+
 export function resolveOperationsWorkflow(
   customization?: Partial<TenantCustomization> | null
 ): OperationsWorkflowConfig {
@@ -394,5 +590,12 @@ export function resolveOperationsWorkflow(
       typeof custom.lateMinutes === 'number' && custom.lateMinutes > 0
         ? custom.lateMinutes
         : base.lateMinutes,
+    kdsColumns: Array.isArray(custom.kdsColumns) && custom.kdsColumns.length > 0
+      ? custom.kdsColumns.map((col) => ({
+          ...col,
+          statuses: Array.isArray(col.statuses) ? [...col.statuses] : [],
+          orderTypes: Array.isArray(col.orderTypes) ? [...col.orderTypes] : [...ALL_KDS_ORDER_TYPES],
+        }))
+      : undefined,
   };
 }

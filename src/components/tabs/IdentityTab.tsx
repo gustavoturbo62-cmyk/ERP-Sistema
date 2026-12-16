@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { PermissionGate } from '../common/PermissionGate';
-import { Sparkles, RotateCcw, Upload, Image as ImageIcon, Save, Store, Trash2, Workflow, SlidersHorizontal } from 'lucide-react';
+import { Sparkles, RotateCcw, Upload, Image as ImageIcon, Save, Store, Trash2, Workflow } from 'lucide-react';
 import { BusinessVerticalId, OperationsWorkflowConfig } from '../../types/settings';
 import {
   ALL_VERTICAL_LIST,
@@ -9,6 +9,7 @@ import {
   getWorkflowPreset,
   resolveOperationsWorkflow,
 } from '../../utils/businessVerticals';
+import { KdsWorkflowCustomizer } from './KdsWorkflowCustomizer';
 
 type LogoField = 'logoLight' | 'logoDark' | 'storeHeaderLogo' | 'favicon';
 
@@ -720,155 +721,19 @@ export const IdentityTab: React.FC = () => {
             })}
           </div>
 
-          {/* Personalización fina de etiquetas y etapas */}
-          <div className="saas-subcard p-4 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
-              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-white">
-                <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: customization.primaryColor }} />
-                Personalizar Botones, Columnas y Tiempos de Alerta
-              </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={activeWorkflow.stage2.enabled}
-                  onChange={(e) =>
-                    updateWorkflow({
-                      stage2: { ...activeWorkflow.stage2, enabled: e.target.checked },
-                    })
-                  }
-                  className="rounded border-zinc-400 text-amber-500 focus:ring-amber-500"
-                />
-                <span>Usar Etapa Intermedia 2 (ej. Horno / Empaque)</span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Nombre del Módulo (Menú)
-                </label>
-                <input
-                  type="text"
-                  value={activeWorkflow.moduleLabel}
-                  onChange={(e) => updateWorkflow({ moduleLabel: e.target.value })}
-                  placeholder="Ej. Cocina KDS / Monitor de Despacho"
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Botón Etapa 1 (Inicio)
-                </label>
-                <input
-                  type="text"
-                  value={activeWorkflow.stage1.actionLabel}
-                  onChange={(e) =>
-                    updateWorkflow({
-                      stage1: { ...activeWorkflow.stage1, actionLabel: e.target.value },
-                    })
-                  }
-                  placeholder="Ej. Preparar Masa / Iniciar Picking"
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Botón Final (Listo)
-                </label>
-                <input
-                  type="text"
-                  value={activeWorkflow.readyActionLabel}
-                  onChange={(e) => updateWorkflow({ readyActionLabel: e.target.value })}
-                  placeholder="Ej. ¡Pedido Listo! Avisar Despacho ✅"
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-
-              {activeWorkflow.stage2.enabled && (
-                <>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                      Botón Rápido Etapa 2
-                    </label>
-                    <input
-                      type="text"
-                      value={activeWorkflow.stage2.actionLabel}
-                      onChange={(e) =>
-                        updateWorkflow({
-                          stage2: { ...activeWorkflow.stage2, actionLabel: e.target.value },
-                        })
-                      }
-                      placeholder="Ej. Al Horno 🔥 / Empaquetar 📦"
-                      className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                      Etiqueta Estado Etapa 2 (Tracking)
-                    </label>
-                    <input
-                      type="text"
-                      value={activeWorkflow.stage2.statusLabel}
-                      onChange={(e) =>
-                        updateWorkflow({
-                          stage2: { ...activeWorkflow.stage2, statusLabel: e.target.value },
-                        })
-                      }
-                      placeholder="Ej. En Horno a la Leña / Empaquetado"
-                      className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                    />
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Título Columna 2 (En Proceso)
-                </label>
-                <input
-                  type="text"
-                  value={activeWorkflow.column2Title}
-                  onChange={(e) => updateWorkflow({ column2Title: e.target.value })}
-                  placeholder="Ej. 2. En Proceso / 2. Picking y Empaque"
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Alerta Amarilla (Minutos)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={240}
-                  value={activeWorkflow.warningMinutes}
-                  onChange={(e) =>
-                    updateWorkflow({ warningMinutes: Math.max(1, Number(e.target.value) || 12) })
-                  }
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 mb-1.5">
-                  Alerta Roja / Retraso (Minutos)
-                </label>
-                <input
-                  type="number"
-                  min={2}
-                  max={480}
-                  value={activeWorkflow.lateMinutes}
-                  onChange={(e) =>
-                    updateWorkflow({ lateMinutes: Math.max(2, Number(e.target.value) || 20) })
-                  }
-                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-                />
-              </div>
-            </div>
-          </div>
+          {/* Diseñador visual y didáctico del tablero KDS */}
+          <KdsWorkflowCustomizer
+            workflow={activeWorkflow}
+            primaryColor={customization.primaryColor}
+            onUpdateWorkflow={updateWorkflow}
+            onPresetApplied={(presetName) =>
+              dispatchToast(
+                `Plantilla KDS aplicada: ${presetName}`,
+                'Las columnas y reglas de filtrado se guardaron y ya están activas en Cocina KDS.',
+                'success'
+              )
+            }
+          />
         </div>
       </PermissionGate>
     </div>

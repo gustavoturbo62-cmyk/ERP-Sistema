@@ -1,15 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Order } from '../../types/catalog';
+import {
+  KdsColumnColor,
+  KdsColumnConfig,
+  KdsOrderStatusFilter,
+  KdsOrderTypeFilter,
+} from '../../types/settings';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
-import { resolveOperationsWorkflow } from '../../utils/businessVerticals';
+import {
+  resolveKdsColumns,
+  resolveOperationsWorkflow,
+  resolveOrderServiceType,
+} from '../../utils/businessVerticals';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import {
   Flame,
   ChefHat,
   Clock,
   CheckCircle2,
-  Sparkles,
   ShoppingBag,
   Bike,
   UtensilsCrossed,
@@ -17,16 +26,102 @@ import {
   Smartphone,
   QrCode,
   Tag,
+  Truck,
 } from 'lucide-react';
 
-type MobileKdsStage = 'recibido' | 'horno' | 'listo';
+const KDS_COLUMN_STYLES: Record<
+  KdsColumnColor,
+  {
+    header: string;
+    title: string;
+    icon: string;
+    badge: string;
+    mobileActive: string;
+  }
+> = {
+  zinc: {
+    header: 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800',
+    title: 'text-zinc-800 dark:text-zinc-200',
+    icon: 'text-amber-500',
+    badge: 'bg-amber-500/20 text-amber-800 dark:text-amber-300',
+    mobileActive: 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 shadow-sm',
+  },
+  amber: {
+    header: 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-500/30',
+    title: 'text-amber-800 dark:text-amber-300',
+    icon: 'text-amber-500',
+    badge: 'bg-amber-500 text-zinc-950',
+    mobileActive: 'bg-amber-500 text-zinc-950 shadow-sm',
+  },
+  orange: {
+    header: 'bg-orange-50 dark:bg-orange-950/30 border-orange-300 dark:border-orange-500/30',
+    title: 'text-orange-800 dark:text-orange-300',
+    icon: 'text-orange-500',
+    badge: 'bg-orange-500 text-white',
+    mobileActive: 'bg-orange-500 text-white shadow-sm',
+  },
+  emerald: {
+    header: 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-500/30',
+    title: 'text-emerald-800 dark:text-emerald-300',
+    icon: 'text-emerald-500',
+    badge: 'bg-emerald-500 text-zinc-950',
+    mobileActive: 'bg-emerald-500 text-zinc-950 shadow-sm',
+  },
+  blue: {
+    header: 'bg-blue-50 dark:bg-blue-950/30 border-blue-300 dark:border-blue-500/30',
+    title: 'text-blue-800 dark:text-blue-300',
+    icon: 'text-blue-500',
+    badge: 'bg-blue-500 text-white',
+    mobileActive: 'bg-blue-600 text-white shadow-sm',
+  },
+  purple: {
+    header: 'bg-purple-50 dark:bg-purple-950/30 border-purple-300 dark:border-purple-500/30',
+    title: 'text-purple-800 dark:text-purple-300',
+    icon: 'text-purple-500',
+    badge: 'bg-purple-600 text-white',
+    mobileActive: 'bg-purple-600 text-white shadow-sm',
+  },
+  teal: {
+    header: 'bg-teal-50 dark:bg-teal-950/30 border-teal-300 dark:border-teal-500/30',
+    title: 'text-teal-800 dark:text-teal-300',
+    icon: 'text-teal-500',
+    badge: 'bg-teal-500 text-zinc-950',
+    mobileActive: 'bg-teal-500 text-zinc-950 shadow-sm',
+  },
+  rose: {
+    header: 'bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-500/30',
+    title: 'text-rose-800 dark:text-rose-300',
+    icon: 'text-rose-500',
+    badge: 'bg-rose-500 text-white',
+    mobileActive: 'bg-rose-500 text-white shadow-sm',
+  },
+};
+
+const ORDER_TYPE_BADGE_META: Record<
+  KdsOrderTypeFilter,
+  { label: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  mesa: { label: 'Mesa', icon: UtensilsCrossed },
+  llevar: { label: 'Llevar', icon: ShoppingBag },
+  delivery: { label: 'Delivery', icon: Bike },
+};
 
 export const KitchenKDSView: React.FC = () => {
-  const { orders, updateOrderStatus, lastRealtimeSyncAt } = useOrderCatalog();
-  const { activeTenant, branchScope, setBranchScope, tenants, customization } = useSettings();
+  const { orders, updateOrderStatus } = useOrderCatalog();
+  const { activeTenant, branchScope, tenants, customization } = useSettings();
   const workflow = resolveOperationsWorkflow(customization);
+  const kdsColumns = useMemo(() => resolveKdsColumns(workflow), [workflow]);
   const [, setTick] = useState(0);
-  const [mobileStage, setMobileStage] = useState<MobileKdsStage>('recibido');
+  const [activeMobileColId, setActiveMobileColId] = useState<string>(
+    () => kdsColumns[0]?.id || 'kds-col-1'
+  );
+
+  // Asegurar que la pestaña móvil activa siempre corresponda a una columna existente
+  useEffect(() => {
+    if (!kdsColumns.some((c) => c.id === activeMobileColId) && kdsColumns[0]) {
+      setActiveMobileColId(kdsColumns[0].id);
+    }
+  }, [kdsColumns, activeMobileColId]);
 
   // Live timer tick every 10 seconds to update elapsed badges
   useEffect(() => {
@@ -63,13 +158,51 @@ export const KitchenKDSView: React.FC = () => {
     (o) => o.status === 'recibido' && isAwaitingOnlinePayment(o)
   ).length;
 
-  // Active kitchen stages
-  const receivedOrders = branchOrders.filter(
-    (o) => o.status === 'recibido' && !isAwaitingOnlinePayment(o)
-  );
-  const cookingOrders = branchOrders.filter((o) => o.status === 'en_cocina' || o.status === 'en_horno');
-  const readyOrders = branchOrders.filter((o) => o.status === 'listo');
-  const inRouteCount = branchOrders.filter((o) => o.status === 'en_ruta').length;
+  // Filtrar pedidos para cada columna configurada según estado y modalidad (mesa / llevar / delivery)
+  const columnsWithOrders = useMemo(() => {
+    return kdsColumns.map((col) => {
+      const colOrders = branchOrders.filter((o) => {
+        if (o.status === 'recibido' && isAwaitingOnlinePayment(o)) return false;
+        if (!col.statuses.includes(o.status as KdsOrderStatusFilter)) return false;
+        const serviceType = resolveOrderServiceType(o);
+        if (col.orderTypes.length > 0 && !col.orderTypes.includes(serviceType)) return false;
+        return true;
+      });
+      return { col, orders: colOrders };
+    });
+  }, [kdsColumns, branchOrders]);
+
+  const renderColumnIcon = (col: KdsColumnConfig, iconClass: string) => {
+    if (col.orderTypes.length === 1) {
+      if (col.orderTypes[0] === 'mesa') return <UtensilsCrossed className={`w-4 h-4 ${iconClass}`} />;
+      if (col.orderTypes[0] === 'llevar') return <ShoppingBag className={`w-4 h-4 ${iconClass}`} />;
+      if (col.orderTypes[0] === 'delivery') return <Bike className={`w-4 h-4 ${iconClass}`} />;
+    }
+    if (col.statuses.includes('listo') && col.statuses.length === 1) {
+      return <CheckCircle2 className={`w-4 h-4 ${iconClass}`} />;
+    }
+    if (col.statuses.includes('en_ruta') && col.statuses.length === 1) {
+      return <Truck className={`w-4 h-4 ${iconClass}`} />;
+    }
+    if (col.statuses.includes('en_horno')) {
+      return <Flame className={`w-4 h-4 ${iconClass}`} />;
+    }
+    if (col.statuses.includes('en_cocina')) {
+      return <ChefHat className={`w-4 h-4 ${iconClass}`} />;
+    }
+    return <Clock className={`w-4 h-4 ${iconClass}`} />;
+  };
+
+  const desktopGridClass =
+    kdsColumns.length === 1
+      ? 'md:grid-cols-1'
+      : kdsColumns.length === 2
+      ? 'md:grid-cols-2'
+      : kdsColumns.length === 3
+      ? 'md:grid-cols-3'
+      : kdsColumns.length === 4
+      ? 'md:grid-cols-2 xl:grid-cols-4'
+      : 'md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5';
 
   const getBranchShortName = (tenantId: string) => {
     const found = tenants.find((t) => t.id === tenantId);
@@ -87,17 +220,7 @@ export const KitchenKDSView: React.FC = () => {
     return Math.max(1, Math.floor(elapsedMs / (1000 * 60)));
   };
 
-  const isDeliveryChannel = (order: Order) => {
-    const addr = (order.deliveryAddress || '').toLowerCase();
-    const isPickup =
-      addr === 'recojo en sucursal' ||
-      addr.startsWith('para llevar') ||
-      addr.startsWith('consumo en mesa');
-    return (
-      (order.channel === 'online' && !order.tableNumber && !order.tableId && !isPickup) ||
-      order.channel === 'pos-delivery'
-    );
-  };
+  const isDeliveryChannel = (order: Order) => resolveOrderServiceType(order) === 'delivery';
 
   const renderOrderCard = (order: Order) => {
     const elapsed = getElapsedMinutes(order.createdAt);
@@ -393,6 +516,17 @@ export const KitchenKDSView: React.FC = () => {
                 <span>{workflow.pickupDispatchLabel}</span>
               </button>
             ))}
+
+          {order.status === 'en_ruta' && (
+            <button
+              type="button"
+              onClick={() => updateOrderStatus(order.id, 'entregado')}
+              className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Marcar como Entregado ✅</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -409,121 +543,89 @@ export const KitchenKDSView: React.FC = () => {
       )}
 
 
-      {/* Mobile Stage Tabs (Hidden on Desktop md+, tactile 48px height on mobile) */}
-      <div className="grid grid-cols-3 gap-2 md:hidden p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm">
-        <button
-          type="button"
-          onClick={() => setMobileStage('recibido')}
-          className={`min-h-[46px] px-2 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-            mobileStage === 'recibido'
-              ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
-              : 'text-zinc-600 dark:text-zinc-400'
-          }`}
-        >
-          <span>{workflow.mobileTabQueue}</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px]">
-            {receivedOrders.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMobileStage('horno')}
-          className={`min-h-[46px] px-2 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-            mobileStage === 'horno'
-              ? 'bg-amber-500 text-zinc-950 shadow-sm'
-              : 'text-zinc-600 dark:text-zinc-400'
-          }`}
-        >
-          <span>{workflow.mobileTabProgress}</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
-            {cookingOrders.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMobileStage('listo')}
-          className={`min-h-[46px] px-2 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-            mobileStage === 'listo'
-              ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-              : 'text-zinc-600 dark:text-zinc-400'
-          }`}
-        >
-          <span>{workflow.mobileTabReady}</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
-            {readyOrders.length}
-          </span>
-        </button>
+      {/* Mobile Stage Tabs (Dinámicas según columnas configuradas) */}
+      <div className="flex gap-2 overflow-x-auto md:hidden p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm">
+        {columnsWithOrders.map(({ col, orders: colOrders }) => {
+          const style = KDS_COLUMN_STYLES[col.color] || KDS_COLUMN_STYLES.zinc;
+          const isActive = activeMobileColId === col.id;
+          return (
+            <button
+              key={col.id}
+              type="button"
+              onClick={() => setActiveMobileColId(col.id)}
+              className={`flex-1 min-w-[110px] min-h-[46px] px-2.5 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                isActive ? style.mobileActive : 'text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              <span className="truncate max-w-[110px]">{col.title}</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
+                {colOrders.length}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Kanban 3 Columns on Desktop / Active Stage on Mobile */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-5 items-start">
-        {/* Column 1: Recibidos */}
-        <div className={`space-y-3 ${mobileStage !== 'recibido' ? 'hidden md:block' : ''}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <span className="font-bold text-xs uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-500" /> {workflow.column1Title}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-black">
-              {receivedOrders.length}
-            </span>
-          </div>
+      {/* Kanban Dinámico (1 a 5 columnas configurables) */}
+      <div className={`grid grid-cols-1 ${desktopGridClass} gap-4 lg:gap-5 items-start`}>
+        {columnsWithOrders.map(({ col, orders: colOrders }) => {
+          const style = KDS_COLUMN_STYLES[col.color] || KDS_COLUMN_STYLES.zinc;
+          const isFilteredByType = col.orderTypes.length > 0 && col.orderTypes.length < 3;
 
-          <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
-            {receivedOrders.length === 0 ? (
-              <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                {workflow.emptyColumn1Text}
+          return (
+            <div
+              key={col.id}
+              className={`space-y-3 ${activeMobileColId !== col.id ? 'hidden md:block' : ''}`}
+            >
+              <div
+                className={`flex items-center justify-between gap-2 p-3 rounded-xl border ${style.header}`}
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span
+                    className={`font-bold text-xs uppercase tracking-wider flex items-center gap-2 truncate ${style.title}`}
+                  >
+                    {renderColumnIcon(col, style.icon)}
+                    <span className="truncate">{col.title}</span>
+                  </span>
+
+                  {isFilteredByType && (
+                    <div className="flex items-center gap-1">
+                      {col.orderTypes.map((typeKey) => {
+                        const meta = ORDER_TYPE_BADGE_META[typeKey];
+                        const TypeIcon = meta.icon;
+                        return (
+                          <span
+                            key={typeKey}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase bg-white/80 dark:bg-zinc-900/70 text-zinc-700 dark:text-zinc-300 border border-black/10 dark:border-white/10"
+                          >
+                            <TypeIcon className="w-2.5 h-2.5" />
+                            {meta.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-black shrink-0 ${style.badge}`}
+                >
+                  {colOrders.length}
+                </span>
               </div>
-            ) : (
-              receivedOrders.map(renderOrderCard)
-            )}
-          </div>
-        </div>
 
-        {/* Column 2: En Proceso / Preparación */}
-        <div className={`space-y-3 ${mobileStage !== 'horno' ? 'hidden md:block' : ''}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-500/30">
-            <span className="font-bold text-xs uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-2">
-              <Flame className="w-4 h-4 text-amber-500 animate-bounce" /> {workflow.column2Title}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-xs font-black">
-              {cookingOrders.length}
-            </span>
-          </div>
-
-          <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
-            {cookingOrders.length === 0 ? (
-              <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                {workflow.emptyColumn2Text}
+              <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
+                {colOrders.length === 0 ? (
+                  <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
+                    {col.emptyText || 'No hay pedidos en esta columna'}
+                  </div>
+                ) : (
+                  colOrders.map(renderOrderCard)
+                )}
               </div>
-            ) : (
-              cookingOrders.map(renderOrderCard)
-            )}
-          </div>
-        </div>
-
-        {/* Column 3: Listos para Despacho */}
-        <div className={`space-y-3 ${mobileStage !== 'listo' ? 'hidden md:block' : ''}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-500/30">
-            <span className="font-bold text-xs uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-500" /> {workflow.column3Title}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-zinc-950 text-xs font-black">
-              {readyOrders.length}
-            </span>
-          </div>
-
-          <div className="space-y-3 min-h-[260px] md:min-h-[420px]">
-            {readyOrders.length === 0 ? (
-              <div className="p-8 text-center text-zinc-500 dark:text-zinc-400 text-xs border border-dashed border-zinc-300 dark:border-zinc-800 rounded-2xl bg-white/60 dark:bg-zinc-900/50">
-                {workflow.emptyColumn3Text}
-              </div>
-            ) : (
-              readyOrders.map(renderOrderCard)
-            )}
-          </div>
-        </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
