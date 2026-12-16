@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FileText,
   Film,
+  ImageOff,
   MapPin,
   Maximize2,
   Mic,
@@ -745,20 +746,36 @@ export const StandaloneImageCard: React.FC<{
   onPreview?: (url: string) => void;
   onMediaError?: () => void;
 }> = ({ imageUrl, caption, isOut, timeLabel, onPreview, onMediaError }) => {
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    setLoadError(false);
+  }, [imageUrl]);
+
   return (
     <div className="w-[min(80vw,280px)] sm:w-[300px] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/85 dark:border-zinc-800 shadow-sm">
-      <button
-        type="button"
-        onClick={() => onPreview?.(imageUrl)}
-        className="block w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
-      >
-        <img
-          src={imageUrl}
-          alt={caption || 'Imagen adjunta'}
-          onError={() => onMediaError?.()}
-          className="w-full max-h-64 object-cover transition-transform duration-200 hover:scale-[1.02]"
-        />
-      </button>
+      {loadError ? (
+        <div className="h-32 w-full bg-zinc-100 dark:bg-zinc-800/80 flex flex-col items-center justify-center gap-1.5 text-zinc-400 px-3 text-center">
+          <ImageOff className="w-6 h-6" />
+          <span className="text-[11px] font-medium">Imagen expirada o no disponible</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onPreview?.(imageUrl)}
+          className="block w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
+        >
+          <img
+            src={imageUrl}
+            alt={caption || 'Imagen adjunta'}
+            onError={() => {
+              setLoadError(true);
+              onMediaError?.();
+            }}
+            className="w-full max-h-64 object-cover transition-transform duration-200 hover:scale-[1.02]"
+          />
+        </button>
+      )}
       <div className="px-3 py-2 flex items-center justify-between gap-2">
         <span className="text-xs text-zinc-700 dark:text-zinc-200 truncate">
           {caption || 'Imagen'}
