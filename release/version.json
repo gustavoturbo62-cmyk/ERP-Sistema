@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216010227",
-  "builtAt": "2026-12-16T01:02:27.633Z",
-  "commitSha": "bbee29c7",
-  "message": "fix(messages): filtrar y reemplazar conversaciones sincronizadas por cuenta Octuvia activa",
-  "totalFiles": 167,
-  "manifestSha256": "23be7409fbe25b05409e8dd3f86c09ec2a7ff46c047da2b556cc27c1dafa24f9"
+  "buildId": "20261216010747",
+  "builtAt": "2026-12-16T01:07:47.413Z",
+  "commitSha": "1b8d1033",
+  "message": "feat(messages,crm): soporte numero/username en chats, enlace /carta y creacion de pedidos reales",
+  "totalFiles": 168,
+  "manifestSha256": "0a2c8d09f1d1975ad6f5d4a5cde7d335525ff18199d9e0da5fa452f306f3784d"
 }

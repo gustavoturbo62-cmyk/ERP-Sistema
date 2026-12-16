@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
+import { InboxOrderBuilderModal } from '../inbox/InboxOrderBuilderModal';
 import { useRBAC } from '../../context/RBACContext';
 import { Order, OrderStatus } from '../../types/catalog';
 import { InboxNoteItem, InboxTagItem } from '../../types/whatsapp';
@@ -34,6 +35,7 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 
@@ -67,6 +69,7 @@ interface MessageCrmPanelProps {
   onUpdateTags: (nextTags: string[]) => void;
   onToggleBotEnabled: (enabled: boolean) => void;
   onInsertSuggestedReply: (text: string) => void;
+  onSendChatMessage?: (text: string) => void;
 }
 
 type CrmTabId = 'orders' | 'tags_notes' | 'bot';
@@ -160,12 +163,14 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
   onUpdateTags,
   onToggleBotEnabled,
   onInsertSuggestedReply,
+  onSendChatMessage,
 }) => {
   const { customization, activeTenant, dispatchToast } = useSettings();
-  const { customers, orders, upsertCustomer, updateOrderStatus, markOrderPaid } = useOrderCatalog();
+  const { products, customers, orders, createOrder, upsertCustomer, updateOrderStatus, markOrderPaid } = useOrderCatalog();
   const { currentUser } = useRBAC();
 
   const [activeTab, setActiveTab] = useState<CrmTabId>('orders');
+  const [orderBuilderOpen, setOrderBuilderOpen] = useState(false);
 
   // --- TAB 1: PEDIDOS & REGISTRO CLIENTE ---
   const matchedCustomer = useMemo(() => {
@@ -638,17 +643,38 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
                   <Package className="w-3.5 h-3.5 text-zinc-400" />
-                  Pedidos vinculados ({displayedOrders.length})
+                  Pedidos ({displayedOrders.length})
                 </span>
-                <button
-                  type="button"
-                  onClick={handleCreateDemoLinkedOrder}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 whitespace-nowrap shrink-0"
-                  title="Crear pedido de prueba vinculado a este chat"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Pedido prueba</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                      const cartaUrl = `${origin}/carta`;
+                      const msgText = `¡Hola! Puedes ver nuestra carta completa y hacer tu pedido aquí: ${cartaUrl}`;
+                      if (onSendChatMessage) {
+                        onSendChatMessage(msgText);
+                      } else {
+                        onInsertSuggestedReply(msgText);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 whitespace-nowrap shrink-0"
+                    title="Enviar enlace directo de /carta al chat"
+                  >
+                    <UtensilsCrossed className="w-3 h-3" />
+                    <span>/carta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderBuilderOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold text-white shadow-xs hover:opacity-95 whitespace-nowrap shrink-0"
+                    style={{ backgroundColor: customization.primaryColor }}
+                    title="Crear pedido real y guardarlo en el módulo de Pedidos"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Nuevo Pedido</span>
+                  </button>
+                </div>
               </div>
 
               {displayedOrders.length === 0 ? (
@@ -1080,6 +1106,36 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
           </>
         )}
       </div>
+
+      {/* Modal Constructor de Pedidos Reales (guarda directo en Pedidos + KDS + Seguimiento) */}
+      <InboxOrderBuilderModal
+        isOpen={orderBuilderOpen}
+        onClose={() => setOrderBuilderOpen(false)}
+        customerName={matchedCustomer?.fullName || conversation.contactName}
+        customerPhone={matchedCustomer?.whatsapp || conversation.contactPhone}
+        initialAddress={matchedCustomer?.address || ''}
+        products={products}
+        tenantId={activeTenant.id}
+        storefrontUrl={typeof window !== 'undefined' ? `${window.location.origin}/carta` : '/carta'}
+        primaryColor={customization.primaryColor}
+        onCreateOrder={createOrder}
+        onOrderCreatedInChat={(ord, sendLink) => {
+          dispatchToast(
+            'Pedido guardado en Pedidos',
+            `${ord.orderNumber} · Total S/ ${Number(ord.total || 0).toFixed(2)}`,
+            'success'
+          );
+          if (sendLink && onSendChatMessage) {
+            const origin = typeof window !== 'undefined' ? window.location.origin : '';
+            const itemsSummary = ord.items
+              .map((it) => `• ${it.quantity}x ${it.productName}`)
+              .join('\n');
+            onSendChatMessage(
+              `✅ *Pedido ${ord.orderNumber} registrado*\n${itemsSummary}\nTotal: S/ ${Number(ord.total || 0).toFixed(2)}\nSigue tu pedido aquí: ${origin}/carta`
+            );
+          }
+        }}
+      />
     </div>
   );
 };

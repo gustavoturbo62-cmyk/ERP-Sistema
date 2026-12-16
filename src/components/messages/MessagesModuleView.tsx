@@ -580,13 +580,14 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
 
       if (q) {
         const inName = conv.contactName.toLowerCase().includes(q);
+        const inPhone = conv.contactPhone.toLowerCase().includes(q);
         const inSub = conv.contactSubtitle.toLowerCase().includes(q);
         const inMsgs = conv.messages.some(
           (m) =>
             (m.text || '').toLowerCase().includes(q) ||
             (m.mediaFilename || '').toLowerCase().includes(q)
         );
-        if (!inName && !inSub && !inMsgs) return false;
+        if (!inName && !inPhone && !inSub && !inMsgs) return false;
       }
 
       return true;
@@ -632,13 +633,20 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
   const mapServerConversation = (srv: WhatsAppConversation): TestConversation => {
     const ch: MessageChannel =
       srv.channel === 'facebook' || srv.channel === 'instagram' ? srv.channel : 'whatsapp';
+    const rawPhone = String(srv.customerPhone || srv.id || '').trim();
+    const rawName = String(srv.customerName || '').trim();
+    const displayPhoneOrUser =
+      ch === 'instagram' && rawPhone && !rawPhone.startsWith('@') && !/^\+?\d+$/.test(rawPhone)
+        ? `@${rawPhone}`
+        : rawPhone;
+    const contactName = rawName || displayPhoneOrUser || 'Contacto';
     return {
       id: srv.id,
       octuviaConversationId: srv.octuviaConversationId,
       channel: ch,
-      contactName: srv.customerName || srv.customerPhone || 'Contacto',
-      contactPhone: srv.customerPhone || srv.id,
-      contactSubtitle: `${srv.customerPhone || ''} · ${CHANNEL_META[ch].label}`.replace(/^ · /, ''),
+      contactName,
+      contactPhone: displayPhoneOrUser || srv.id,
+      contactSubtitle: `${displayPhoneOrUser || ''} · ${CHANNEL_META[ch].label}`.replace(/^ · /, ''),
       unreadCount: srv.unreadCount || 0,
       isArchived: Boolean(srv.isArchived),
       isAssigned: Boolean(srv.assignedUserId),
@@ -1591,8 +1599,13 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                     {/* Contenido */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[13px] tracking-[-0.01em] text-zinc-950 dark:text-white truncate flex items-center gap-1.5">
+                        <span className="font-semibold text-[13px] tracking-[-0.01em] text-zinc-950 dark:text-white truncate flex items-center gap-1.5 min-w-0">
                           <span className="truncate">{conv.contactName}</span>
+                          {conv.contactPhone && conv.contactPhone !== conv.contactName && (
+                            <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500 truncate max-w-[110px]">
+                              {conv.contactPhone}
+                            </span>
+                          )}
                           {conv.assignedAgentName && (
                             <span className="px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-[9px] font-semibold text-zinc-600 dark:text-zinc-300 shrink-0 truncate max-w-[82px]">
                               {conv.assignedAgentName.split(' ')[0]}
@@ -2334,6 +2347,12 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                 onClose={() => setCrmPanelOpen(false)}
                 onUpdateTags={handleUpdateConversationTags}
                 onToggleBotEnabled={handleToggleConversationBot}
+                onSendChatMessage={(text) => {
+                  if (activeConversation.botEnabled !== false) {
+                    handleToggleConversationBot(false);
+                  }
+                  void appendOutgoingMessage({ text }, { text });
+                }}
                 onInsertSuggestedReply={(text) => {
                   if (activeConversation.botEnabled !== false) {
                     handleToggleConversationBot(false);
