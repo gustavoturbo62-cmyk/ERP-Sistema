@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215182014",
-  "builtAt": "2026-12-15T18:20:14.364Z",
-  "commitSha": "f00c3de5",
-  "message": "fix(whatsapp,updater): respaldo plantilla/enlace WhatsApp fuera de ventana 24h y actualizacion atomica sin cache (release 20261215032332)",
+  "buildId": "20261216001248",
+  "builtAt": "2026-12-16T00:12:48.271Z",
+  "commitSha": "13ec7c92",
+  "message": "feat(messages): menu contextual en lista de chats y burbujas de mensaje",
   "totalFiles": 166,
-  "manifestSha256": "44c4c15a4a7987f488a6742d9bb3df2277a19582d3888a349a0f172095ffe8d5"
+  "manifestSha256": "4c200755bb1d3a999e4ef2eea4f99da51d5dbadb011730b5bf9049690296ef73"
 }

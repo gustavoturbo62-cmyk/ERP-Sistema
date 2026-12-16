@@ -42,11 +42,24 @@ import {
 import { MessageM3Composer } from './MessageM3Composer';
 import { MessageCrmPanel } from './MessageCrmPanel';
 import {
+  MessagesContextMenu,
+  MessageContextMenuItem,
+} from './MessagesContextMenu';
+import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Bot,
+  Check,
   CheckCheck,
+  CheckSquare,
+  Copy,
+  Download,
+  Forward,
   Hand,
   Inbox,
+  Mail,
+  MailOpen,
   PanelRight,
   Pin,
   PinOff,
@@ -55,6 +68,8 @@ import {
   Reply,
   Search,
   SmilePlus,
+  Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 
@@ -95,6 +110,9 @@ interface TestConversation {
   unreadCount: number;
   isArchived: boolean;
   isAssigned: boolean;
+  isPinned?: boolean;
+  assignedAgentId?: string;
+  assignedAgentName?: string;
   tags?: string[];
   botEnabled?: boolean;
   messages: TestChatMessage[];
@@ -324,7 +342,14 @@ export interface MessagesModuleViewProps {
 export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
   onMobilePaneChange,
 }) => {
-  const { customization, activeTenant, isDarkResolved, dispatchToast } = useSettings();
+  const {
+    customization,
+    activeTenant,
+    isDarkResolved,
+    dispatchToast,
+    users,
+    openNoticeModal,
+  } = useSettings();
 
   const [conversations, setConversations] = useState<TestConversation[]>(loadInitialConversations);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -345,6 +370,30 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
   const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ url: string; filename: string } | null>(null);
   const [crmPanelOpen, setCrmPanelOpen] = useState(false);
+
+  // Context menus, selection mode & forward modal
+  const [chatContextMenu, setChatContextMenu] = useState<{
+    x: number;
+    y: number;
+    convId: string;
+  } | null>(null);
+  const [msgContextMenu, setMsgContextMenu] = useState<{
+    x: number;
+    y: number;
+    msg: TestChatMessage;
+  } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
+  const [forwardModalState, setForwardModalState] = useState<{
+    messages: TestChatMessage[];
+    targetIds: string[];
+    search: string;
+  } | null>(null);
+
+  const activeAgents = useMemo(
+    () => users.filter((u) => u.status === 'active'),
+    [users]
+  );
 
   // New chat modal
   const [newChatOpen, setNewChatOpen] = useState(false);
@@ -394,7 +443,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (previewDoc) {
+      if (forwardModalState) {
+        setForwardModalState(null);
+      } else if (chatContextMenu || msgContextMenu) {
+        setChatContextMenu(null);
+        setMsgContextMenu(null);
+      } else if (selectionMode) {
+        setSelectionMode(false);
+        setSelectedMessageIds([]);
+      } else if (previewDoc) {
         setPreviewDoc(null);
       } else if (lightboxImageUrl) {
         setLightboxImageUrl(null);
@@ -433,6 +490,10 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     quickRepliesOpen,
     replyingTo,
     crmPanelOpen,
+    forwardModalState,
+    chatContextMenu,
+    msgContextMenu,
+    selectionMode,
   ]);
 
   // Resolver automáticamente multimedia almacenada en Octuvia Storage (videos, audios, docs, imágenes)
@@ -529,7 +590,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       }
 
       return true;
-    });
+    }).sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
   }, [conversations, channelFilter, searchQuery, listScope]);
 
   const handleSelectConversation = (id: string) => {
@@ -540,6 +601,10 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     setEmojiPickerOpen(false);
     setAttachMenuOpen(false);
     setQuickRepliesOpen(false);
+    setSelectionMode(false);
+    setSelectedMessageIds([]);
+    setChatContextMenu(null);
+    setMsgContextMenu(null);
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
     );
@@ -885,6 +950,241 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     });
   };
 
+  // --- Acciones de menú contextual en lista de chats ---
+  const handleToggleChatUnread = (conv: TestConversation) => {
+    const markUnread = conv.unreadCount === 0;
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conv.id ? { ...c, unreadCount: markUnread ? 1 : 0 } : c
+      )
+    );
+    dispatchToast(
+      markUnread ? 'Marcado como no leído' : 'Marcado como leído',
+      conv.contactName,
+      'info'
+    );
+  };
+
+  const handleAssignChat = (
+    conv: TestConversation,
+    agent: { id: string; name: string } | null
+  ) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conv.id
+          ? {
+              ...c,
+              isAssigned: Boolean(agent),
+              assignedAgentId: agent?.id,
+              assignedAgentName: agent?.name,
+            }
+          : c
+      )
+    );
+    dispatchToast(
+      agent ? `Asignado a ${agent.name}` : 'Chat sin asignar',
+      conv.contactName,
+      'success'
+    );
+  };
+
+  const handleToggleArchiveChat = (conv: TestConversation) => {
+    const nextArchived = !conv.isArchived;
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conv.id ? { ...c, isArchived: nextArchived } : c))
+    );
+    if (selectedId === conv.id && nextArchived && listScope !== 'archived') {
+      setSelectedId(null);
+    }
+    dispatchToast(
+      nextArchived ? 'Chat archivado' : 'Chat desarchivado',
+      conv.contactName,
+      'info'
+    );
+  };
+
+  const handleTogglePinChat = (conv: TestConversation) => {
+    const nextPinned = !conv.isPinned;
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conv.id ? { ...c, isPinned: nextPinned } : c))
+    );
+    dispatchToast(
+      nextPinned ? 'Chat fijado' : 'Chat desfijado',
+      conv.contactName,
+      'info'
+    );
+  };
+
+  const handleDeleteChat = (conv: TestConversation) => {
+    openNoticeModal({
+      title: 'Eliminar conversación',
+      message: `¿Seguro que deseas eliminar el chat con ${conv.contactName}? Esta acción no se puede deshacer.`,
+      tone: 'danger',
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        setConversations((prev) => prev.filter((c) => c.id !== conv.id));
+        if (selectedId === conv.id) {
+          setSelectedId(null);
+        }
+        dispatchToast('Conversación eliminada', conv.contactName, 'info');
+      },
+    });
+  };
+
+  // --- Acciones de menú contextual en burbujas de mensaje ---
+  const handleCopyMessages = async (msgs: TestChatMessage[]) => {
+    if (msgs.length === 0) return;
+    const content = msgs
+      .map((m) => {
+        if (m.text && m.text.trim()) return m.text.trim();
+        if (m.mediaType === 'location' && m.location) {
+          return `${m.location.name || 'Ubicación'} (${m.location.latitude}, ${m.location.longitude})`;
+        }
+        return getMessagePreviewText(m);
+      })
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(content);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = content;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    dispatchToast(
+      msgs.length > 1 ? `${msgs.length} mensajes copiados` : 'Mensaje copiado',
+      'Listo en el portapapeles.',
+      'success'
+    );
+  };
+
+  const handleSaveMessageAs = (msg: TestChatMessage) => {
+    const link = document.createElement('a');
+    if (msg.mediaUrl) {
+      const url = resolveMediaUrl(msg.mediaUrl);
+      const extMap: Record<string, string> = {
+        image: 'jpg',
+        video: 'mp4',
+        audio: 'webm',
+        document: 'pdf',
+      };
+      const ext = extMap[msg.mediaType || ''] || 'bin';
+      link.href = url;
+      link.download = msg.mediaFilename || `archivo-${msg.id}.${ext}`;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      dispatchToast('Descarga iniciada', link.download, 'success');
+      return;
+    }
+
+    const senderLabel =
+      msg.sender === 'agent' ? 'Agente' : activeConversation?.contactName || 'Cliente';
+    const body =
+      msg.text ||
+      (msg.location
+        ? `${msg.location.name || 'Ubicación'}: ${msg.location.address || ''} (${msg.location.latitude}, ${msg.location.longitude})`
+        : getMessagePreviewText(msg));
+    const fileText = `[${formatTime(msg.timestamp)}] ${senderLabel}:\n${body}\n`;
+    const blob = new Blob([fileText], { type: 'text/plain;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    link.href = blobUrl;
+    link.download = `mensaje-${msg.id}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    dispatchToast('Mensaje guardado', `mensaje-${msg.id}.txt`, 'success');
+  };
+
+  const handleDeleteMessages = (msgs: TestChatMessage[]) => {
+    if (!activeConversation || msgs.length === 0) return;
+    const idsToDelete = new Set(msgs.map((m) => m.id));
+    openNoticeModal({
+      title: msgs.length > 1 ? `Eliminar ${msgs.length} mensajes` : 'Eliminar mensaje',
+      message:
+        msgs.length > 1
+          ? `¿Deseas eliminar los ${msgs.length} mensajes seleccionados de esta conversación?`
+          : '¿Deseas eliminar este mensaje de la conversación?',
+      tone: 'danger',
+      confirmLabel: 'Eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConversation.id
+              ? { ...c, messages: c.messages.filter((m) => !idsToDelete.has(m.id)) }
+              : c
+          )
+        );
+        setSelectionMode(false);
+        setSelectedMessageIds([]);
+        dispatchToast(
+          msgs.length > 1 ? 'Mensajes eliminados' : 'Mensaje eliminado',
+          'Actualizado en la conversación.',
+          'info'
+        );
+      },
+    });
+  };
+
+  const handleStartSelection = (msg: TestChatMessage) => {
+    setSelectionMode(true);
+    setSelectedMessageIds([msg.id]);
+  };
+
+  const handleToggleSelectMessage = (msgId: string) => {
+    setSelectedMessageIds((prev) =>
+      prev.includes(msgId) ? prev.filter((id) => id !== msgId) : [...prev, msgId]
+    );
+  };
+
+  const handleOpenForwardModal = (msgs: TestChatMessage[]) => {
+    if (msgs.length === 0) return;
+    setForwardModalState({ messages: msgs, targetIds: [], search: '' });
+  };
+
+  const handleConfirmForward = () => {
+    if (!forwardModalState || forwardModalState.targetIds.length === 0) return;
+    const { messages: msgsToForward, targetIds } = forwardModalState;
+    const nowIso = new Date().toISOString();
+
+    setConversations((prev) =>
+      prev.map((c) => {
+        if (!targetIds.includes(c.id)) return c;
+        const copies: TestChatMessage[] = msgsToForward.map((m, idx) => ({
+          ...m,
+          id: `fwd-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: 'agent',
+          timestamp: nowIso,
+          reactions: undefined,
+          isPinned: false,
+          replyTo: undefined,
+        }));
+        return {
+          ...c,
+          messages: [...c.messages, ...copies],
+        };
+      })
+    );
+
+    dispatchToast(
+      msgsToForward.length > 1 ? 'Mensajes reenviados' : 'Mensaje reenviado',
+      `Enviado a ${targetIds.length} ${targetIds.length === 1 ? 'chat' : 'chats'}.`,
+      'success'
+    );
+    setForwardModalState(null);
+    setSelectionMode(false);
+    setSelectedMessageIds([]);
+  };
+
   const handleAttachmentAction = (action: AttachmentAction) => {
     if (action === 'image') {
       imageInputRef.current?.click();
@@ -1217,6 +1517,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                     key={conv.id}
                     type="button"
                     onClick={() => handleSelectConversation(conv.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMsgContextMenu(null);
+                      setChatContextMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        convId: conv.id,
+                      });
+                    }}
                     className={`w-full text-left px-3.5 py-3 transition-all active:scale-[0.99] flex items-center gap-3 ${
                       isSelected
                         ? 'bg-emerald-500/[0.09] dark:bg-emerald-500/15'
@@ -1245,10 +1554,18 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                     {/* Contenido */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[13px] tracking-[-0.01em] text-zinc-950 dark:text-white truncate">
-                          {conv.contactName}
+                        <span className="font-semibold text-[13px] tracking-[-0.01em] text-zinc-950 dark:text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{conv.contactName}</span>
+                          {conv.assignedAgentName && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-[9px] font-semibold text-zinc-600 dark:text-zinc-300 shrink-0 truncate max-w-[82px]">
+                              {conv.assignedAgentName.split(' ')[0]}
+                            </span>
+                          )}
                         </span>
-                        <span className="text-[11px] tabular-nums text-zinc-400 shrink-0">
+                        <span className="text-[11px] tabular-nums text-zinc-400 shrink-0 inline-flex items-center gap-1">
+                          {conv.isPinned && (
+                            <Pin className="w-3 h-3 text-amber-500 shrink-0" />
+                          )}
                           {timeLabel}
                         </span>
                       </div>
@@ -1437,6 +1754,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                   const isOut = msg.sender === 'agent';
                   const time = formatTime(msg.timestamp);
                   const isStandaloneCard = Boolean(msg.mediaType);
+                  const isMsgSelected = selectedMessageIds.includes(msg.id);
 
                   return (
                     <div
@@ -1444,15 +1762,52 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                       ref={(el) => {
                         msgDomRefs.current[msg.id] = el;
                       }}
-                      className={`group/msg w-full flex flex-col ${isOut ? 'items-end' : 'items-start'}`}
+                      onClick={() => {
+                        if (selectionMode) handleToggleSelectMessage(msg.id);
+                      }}
+                      className={`group/msg w-full flex flex-col transition-colors ${
+                        isOut ? 'items-end' : 'items-start'
+                      } ${
+                        selectionMode
+                          ? `cursor-pointer rounded-2xl px-2 py-1 ${
+                              isMsgSelected
+                                ? 'bg-emerald-500/10 dark:bg-emerald-500/15'
+                                : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.03]'
+                            }`
+                          : ''
+                      }`}
                     >
                       <div
                         className={`relative flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 max-w-[85%] sm:max-w-[76%] min-w-0 ${
                           isOut ? 'items-end sm:flex-row-reverse' : 'items-start sm:flex-row'
                         }`}
                       >
+                        {selectionMode && (
+                          <span
+                            className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                              isMsgSelected
+                                ? 'bg-emerald-500 border-emerald-500 text-white'
+                                : 'border-zinc-300 dark:border-zinc-600 bg-white/80 dark:bg-zinc-900/80'
+                            }`}
+                          >
+                            {isMsgSelected && <Check className="w-3 h-3" />}
+                          </span>
+                        )}
+
                         {/* Contenido del Mensaje */}
-                        <div className="relative max-w-full min-w-0">
+                        <div
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setChatContextMenu(null);
+                            setMsgContextMenu({
+                              x: e.clientX,
+                              y: e.clientY,
+                              msg,
+                            });
+                          }}
+                          className="relative max-w-full min-w-0"
+                        >
                           {/* Quoted Reply (si responde a otro mensaje en card standalone) */}
                           {isStandaloneCard && msg.replyTo && (
                             <button
@@ -1716,6 +2071,73 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                 })}
                 <div ref={messagesEndRef} />
               </div>
+
+              {/* Barra de Selección Múltiple */}
+              {selectionMode && (
+                <div className="shrink-0 px-4 py-2.5 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectionMode(false);
+                        setSelectedMessageIds([]);
+                      }}
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      aria-label="Cancelar selección"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                      {selectedMessageIds.length}{' '}
+                      {selectedMessageIds.length === 1 ? 'seleccionado' : 'seleccionados'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={selectedMessageIds.length === 0}
+                      onClick={() => {
+                        const chosen = activeConversation.messages.filter((m) =>
+                          selectedMessageIds.includes(m.id)
+                        );
+                        void handleCopyMessages(chosen);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-200 dark:hover:bg-zinc-700 disabled:opacity-40 whitespace-nowrap shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedMessageIds.length === 0}
+                      onClick={() => {
+                        const chosen = activeConversation.messages.filter((m) =>
+                          selectedMessageIds.includes(m.id)
+                        );
+                        handleOpenForwardModal(chosen);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-200 dark:hover:bg-zinc-700 disabled:opacity-40 whitespace-nowrap shrink-0"
+                    >
+                      <Forward className="w-3.5 h-3.5" />
+                      <span>Reenviar</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedMessageIds.length === 0}
+                      onClick={() => {
+                        const chosen = activeConversation.messages.filter((m) =>
+                          selectedMessageIds.includes(m.id)
+                        );
+                        handleDeleteMessages(chosen);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 disabled:opacity-40 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Eliminar</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Barra de Respuesta Activa (Reply) */}
               {replyingTo && (
@@ -2103,6 +2525,287 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Menú Contextual de Chat (Lista Izquierda) */}
+      {chatContextMenu && (() => {
+        const targetConv = conversations.find((c) => c.id === chatContextMenu.convId);
+        if (!targetConv) return null;
+        const agentSubItems = [
+          ...(targetConv.isAssigned
+            ? [
+                {
+                  id: 'unassign',
+                  label: 'Sin asignar',
+                  dotColor: '#a1a1aa',
+                  active: !targetConv.assignedAgentId,
+                  onSelect: () => handleAssignChat(targetConv, null),
+                },
+              ]
+            : []),
+          ...activeAgents.map((agent) => ({
+            id: agent.id,
+            label: agent.name,
+            subtitle: agent.roleName,
+            initials: getInitials(agent.name),
+            dotColor: customization.primaryColor,
+            active: targetConv.assignedAgentId === agent.id,
+            onSelect: () => handleAssignChat(targetConv, { id: agent.id, name: agent.name }),
+          })),
+        ];
+
+        const chatItems: MessageContextMenuItem[] = [
+          {
+            id: 'pin-chat',
+            label: targetConv.isPinned ? 'Desfijar chat' : 'Fijar chat',
+            icon: targetConv.isPinned ? (
+              <PinOff className="w-3.5 h-3.5" />
+            ) : (
+              <Pin className="w-3.5 h-3.5" />
+            ),
+            onSelect: () => handleTogglePinChat(targetConv),
+          },
+          {
+            id: 'toggle-unread',
+            label: targetConv.unreadCount > 0 ? 'Marcar como leído' : 'Marcar como no leído',
+            icon:
+              targetConv.unreadCount > 0 ? (
+                <MailOpen className="w-3.5 h-3.5" />
+              ) : (
+                <Mail className="w-3.5 h-3.5" />
+              ),
+            onSelect: () => handleToggleChatUnread(targetConv),
+          },
+          {
+            id: 'assign-agent',
+            label: 'Asignar',
+            icon: <UserCheck className="w-3.5 h-3.5" />,
+            subItems: agentSubItems,
+          },
+          {
+            id: 'archive-chat',
+            label: targetConv.isArchived ? 'Desarchivar' : 'Archivar',
+            icon: targetConv.isArchived ? (
+              <ArchiveRestore className="w-3.5 h-3.5" />
+            ) : (
+              <Archive className="w-3.5 h-3.5" />
+            ),
+            onSelect: () => handleToggleArchiveChat(targetConv),
+          },
+          {
+            id: 'delete-chat',
+            label: 'Eliminar',
+            icon: <Trash2 className="w-3.5 h-3.5" />,
+            dividerBefore: true,
+            danger: true,
+            onSelect: () => handleDeleteChat(targetConv),
+          },
+        ];
+
+        return (
+          <MessagesContextMenu
+            x={chatContextMenu.x}
+            y={chatContextMenu.y}
+            items={chatItems}
+            onClose={() => setChatContextMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Menú Contextual de Burbuja de Mensaje */}
+      {msgContextMenu && (() => {
+        const targetMsg = msgContextMenu.msg;
+        const bubbleItems: MessageContextMenuItem[] = [
+          {
+            id: 'reply',
+            label: 'Responder',
+            icon: <Reply className="w-3.5 h-3.5" />,
+            onSelect: () => handleStartReply(targetMsg),
+          },
+          {
+            id: 'copy',
+            label: 'Copiar',
+            icon: <Copy className="w-3.5 h-3.5" />,
+            onSelect: () => void handleCopyMessages([targetMsg]),
+          },
+          {
+            id: 'forward',
+            label: 'Reenviar',
+            icon: <Forward className="w-3.5 h-3.5" />,
+            onSelect: () => handleOpenForwardModal([targetMsg]),
+          },
+          {
+            id: 'pin',
+            label: targetMsg.isPinned ? 'Desfijar' : 'Fijar',
+            icon: targetMsg.isPinned ? (
+              <PinOff className="w-3.5 h-3.5" />
+            ) : (
+              <Pin className="w-3.5 h-3.5" />
+            ),
+            onSelect: () => void handleTogglePin(targetMsg),
+          },
+          {
+            id: 'select',
+            label: 'Seleccionar',
+            icon: <CheckSquare className="w-3.5 h-3.5" />,
+            onSelect: () => handleStartSelection(targetMsg),
+          },
+          {
+            id: 'save-as',
+            label: 'Guardar como',
+            icon: <Download className="w-3.5 h-3.5" />,
+            onSelect: () => handleSaveMessageAs(targetMsg),
+          },
+          {
+            id: 'delete',
+            label: 'Eliminar',
+            icon: <Trash2 className="w-3.5 h-3.5" />,
+            dividerBefore: true,
+            danger: true,
+            onSelect: () => handleDeleteMessages([targetMsg]),
+          },
+        ];
+
+        return (
+          <MessagesContextMenu
+            x={msgContextMenu.x}
+            y={msgContextMenu.y}
+            items={bubbleItems}
+            quickReactions={QUICK_REACTIONS}
+            activeReactions={targetMsg.reactions || []}
+            onQuickReaction={(emoji) => void handleToggleReaction(targetMsg, emoji)}
+            onClose={() => setMsgContextMenu(null)}
+          />
+        );
+      })()}
+
+      {/* Modal Reenviar Mensaje(s) */}
+      {forwardModalState && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setForwardModalState(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  Reenviar {forwardModalState.messages.length > 1 ? `${forwardModalState.messages.length} mensajes` : 'mensaje'}
+                </h3>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  Selecciona uno o más chats destino.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForwardModalState(null)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                aria-label="Cerrar modal de reenvío"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 pt-3 pb-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={forwardModalState.search}
+                  onChange={(e) =>
+                    setForwardModalState((prev) =>
+                      prev ? { ...prev, search: e.target.value } : null
+                    )
+                  }
+                  placeholder="Buscar contacto..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-1 divide-y divide-zinc-100 dark:divide-zinc-800/70">
+              {conversations
+                .filter((c) => {
+                  const q = forwardModalState.search.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    c.contactName.toLowerCase().includes(q) ||
+                    c.contactSubtitle.toLowerCase().includes(q)
+                  );
+                })
+                .map((c) => {
+                  const chMeta = CHANNEL_META[c.channel];
+                  const isChosen = forwardModalState.targetIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        setForwardModalState((prev) => {
+                          if (!prev) return null;
+                          const exists = prev.targetIds.includes(c.id);
+                          return {
+                            ...prev,
+                            targetIds: exists
+                              ? prev.targetIds.filter((id) => id !== c.id)
+                              : [...prev.targetIds, c.id],
+                          };
+                        })
+                      }
+                      className="w-full px-2.5 py-2.5 flex items-center justify-between gap-3 text-left rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                          style={{ backgroundColor: chMeta.bg, color: chMeta.color }}
+                        >
+                          {getInitials(c.contactName)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
+                            {c.contactName}
+                          </p>
+                          <p className="text-[10px] text-zinc-500 truncate">
+                            {c.contactSubtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                          isChosen
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'border-zinc-300 dark:border-zinc-600'
+                        }`}
+                      >
+                        {isChosen && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setForwardModalState(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={forwardModalState.targetIds.length === 0}
+                onClick={handleConfirmForward}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-40 transition-opacity whitespace-nowrap shrink-0"
+                style={{ backgroundColor: customization.primaryColor }}
+              >
+                Reenviar ({forwardModalState.targetIds.length})
+              </button>
+            </div>
           </div>
         </div>
       )}
