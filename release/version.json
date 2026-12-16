@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216045340",
-  "builtAt": "2026-12-16T04:53:40.642Z",
-  "commitSha": "2c2566a2",
-  "message": "fix(octuvia-media): fallback GET /messages/:id y detalle debug en 404 (release 20261216044434)",
-  "totalFiles": 170,
-  "manifestSha256": "d81865565cd975e123eca58e9145d31056130de40e48e06bc86e9ccc105d9f7a"
+  "buildId": "20261216050112",
+  "builtAt": "2026-12-16T05:01:12.328Z",
+  "commitSha": "90ae64c0",
+  "message": "fix(octuvia-sync): descargar y guardar mediaId en sync de imagenes, audios, videos y documentos (release 20261216045340)",
+  "totalFiles": 171,
+  "manifestSha256": "6f8c50467f11ad94aa0ec0b4d0263db000378df1ff0ca05ccd3627193a8c4c6a"
 }
