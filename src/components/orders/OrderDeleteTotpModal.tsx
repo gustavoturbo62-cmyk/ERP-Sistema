@@ -4,6 +4,7 @@ import { useHR } from '../../context/HRContext';
 import { useRBAC } from '../../context/RBACContext';
 import { useSettings } from '../../context/SettingsContext';
 import { verifyTotpCode, getTotpRemainingSeconds } from '../../utils/totp';
+import { getAuthHeaders } from '../../utils/diskPersistence';
 import {
   ShieldAlert,
   KeyRound,
@@ -88,10 +89,35 @@ export const OrderDeleteTotpModal: React.FC<OrderDeleteTotpModalProps> = ({
 
     try {
       let matchedSource: 'master' | 'personal' | null = null;
+      let serverTimeMs: number | null = null;
 
-      // 1. Check Corporate Master Google Authenticator Secret
-      if (securityPolicy.allowMasterTotpUnlock && securityPolicy.masterTotpSecret) {
-        const masterResult = await verifyTotpCode(securityPolicy.masterTotpSecret, clean, 1);
+      // 0. Validar primero en el servidor (hora NTP exacta del VPS + llaves canónicas de MySQL)
+      try {
+        const resp = await fetch('/api/auth.php', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({ action: 'verify_totp', totpCode: clean }),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (resp.ok) {
+          const data = await resp.json().catch(() => null);
+          if (data && typeof data.serverTimeMs === 'number') {
+            serverTimeMs = data.serverTimeMs;
+          }
+          if (data?.valid && (data.source === 'master' || data.source === 'personal')) {
+            matchedSource = data.source;
+          }
+        }
+      } catch {
+        // Fallback local si el servidor no responde
+      }
+
+      const referenceTs = serverTimeMs ?? Date.now();
+
+      // 1. Check Corporate Master Google Authenticator Secret (usando hora del servidor si disponible, ±60s)
+      if (!matchedSource && securityPolicy.allowMasterTotpUnlock && securityPolicy.masterTotpSecret) {
+        const masterResult = await verifyTotpCode(securityPolicy.masterTotpSecret, clean, 2, referenceTs);
         if (masterResult.valid) {
           matchedSource = 'master';
         }
@@ -101,7 +127,7 @@ export const OrderDeleteTotpModal: React.FC<OrderDeleteTotpModalProps> = ({
       if (!matchedSource && securityPolicy.allowPersonalTotpUnlock && currentUser) {
         const profile = getEmployeeProfile(currentUser);
         if (profile.totpEnabled && profile.personalTotpSecret) {
-          const personalResult = await verifyTotpCode(profile.personalTotpSecret, clean, 1);
+          const personalResult = await verifyTotpCode(profile.personalTotpSecret, clean, 2, referenceTs);
           if (personalResult.valid) {
             matchedSource = 'personal';
           }
@@ -109,7 +135,9 @@ export const OrderDeleteTotpModal: React.FC<OrderDeleteTotpModalProps> = ({
       }
 
       if (!matchedSource) {
-        setError('Código inválido o expirado. Verifica los 6 dígitos vigentes en Google Authenticator.');
+        setError(
+          'Código inválido o expirado. Verifica que tu Google Authenticator esté vinculado al QR vigente en RRHH → Seguridad TOTP.'
+        );
         setShakeKey((k) => k + 1);
         setIsVerifying(false);
         inputRef.current?.focus();

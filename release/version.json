@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216071419",
-  "builtAt": "2026-12-16T07:14:19.769Z",
-  "commitSha": "ab05b0cb",
-  "message": "feat(coach-ia): botones rápidos de acciones WhatsApp (Carta CTA, Pedido, Menú, GPS, Asesor) y resolución automática de {{carta_url}} (release 20261216065601)",
+  "buildId": "20261216072627",
+  "builtAt": "2026-12-16T07:26:27.367Z",
+  "commitSha": "a6e8507b",
+  "message": "feat(agent): mover Simulador Unificado a pestaña dedicada y quitar botones duplicados de Flujos y Agente IA (release 20261216071419)",
   "totalFiles": 171,
-  "manifestSha256": "759dca6a4fbc0441dc3b1a1b68eaec3efdb83b1b96269f5ca4a8afaa86b5d821"
+  "manifestSha256": "92b335b0d4d7a88ac15559aed36078ced206c988ecf5fcaa695a9f37b9e70caa"
 }

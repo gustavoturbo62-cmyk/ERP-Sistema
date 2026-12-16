@@ -127,6 +127,73 @@ if (($input['action'] ?? '') === 'logout') {
     sendResponse(['success' => true, 'loggedOut' => true]);
 }
 
+// --- Verificación TOTP (Google Authenticator) en servidor con reloj NTP exacto ---
+if (($input['action'] ?? '') === 'verify_totp') {
+    $token = requestToken();
+    $sessionPayload = $token !== '' ? verifyToken($token) : null;
+    if ($sessionPayload === null) {
+        sendResponse(['success' => false, 'valid' => false, 'error' => 'Sesión no autenticada'], 401);
+    }
+
+    $candidateTotp = isset($input['totpCode']) ? preg_replace('/\D/', '', (string)$input['totpCode']) : '';
+    if (strlen($candidateTotp) !== 6) {
+        sendResponse([
+            'success'      => true,
+            'valid'        => false,
+            'source'       => null,
+            'serverTimeMs' => time() * 1000,
+        ]);
+    }
+
+    $uid = (string)($sessionPayload['uid'] ?? '');
+    $matchedSource = null;
+
+    $hrRaw = kvGet($pdo, 'gastro_erp_hr_v1');
+    if ($hrRaw !== null) {
+        $hrData = json_decode($hrRaw, true);
+        if (is_array($hrData)) {
+            $hrPolicy = is_array($hrData['securityPolicy'] ?? null)
+                ? $hrData['securityPolicy']
+                : (is_array($hrData['settings'] ?? null) ? $hrData['settings'] : []);
+
+            $allowMaster = array_key_exists('allowMasterTotpUnlock', $hrPolicy)
+                ? !empty($hrPolicy['allowMasterTotpUnlock'])
+                : true;
+            $masterSecret = trim((string)($hrPolicy['masterTotpSecret'] ?? ''));
+
+            if ($allowMaster && $masterSecret !== '' && khVerifyTotpCode($masterSecret, $candidateTotp, 2)) {
+                $matchedSource = 'master';
+            }
+
+            if ($matchedSource === null) {
+                $allowPersonal = array_key_exists('allowPersonalTotpUnlock', $hrPolicy)
+                    ? !empty($hrPolicy['allowPersonalTotpUnlock'])
+                    : true;
+                if ($allowPersonal) {
+                    $profiles = is_array($hrData['profiles'] ?? null) ? $hrData['profiles'] : [];
+                    foreach ($profiles as $prof) {
+                        if (!is_array($prof)) continue;
+                        if ($uid !== '' && (string)($prof['userId'] ?? '') !== $uid) continue;
+                        if (!empty($prof['totpEnabled']) && !empty($prof['personalTotpSecret'])) {
+                            if (khVerifyTotpCode((string)$prof['personalTotpSecret'], $candidateTotp, 2)) {
+                                $matchedSource = 'personal';
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    sendResponse([
+        'success'      => true,
+        'valid'        => $matchedSource !== null,
+        'source'       => $matchedSource,
+        'serverTimeMs' => time() * 1000,
+    ]);
+}
+
 // --- Rate limiting estricto en login (IP + credencial) ---
 $authMaxAttempts = max(3, min(20, (int)($securityConfig['loginMaxAttempts'] ?? 5)));
 $authWindowSeconds = max(60, min(7200, ((int)($securityConfig['loginLockoutMinutes'] ?? 15)) * 60));
@@ -332,7 +399,9 @@ if (!empty($securityConfig['requireAdminTotp']) && isAdministrativeRole($pdo, $r
                     break;
                 }
             }
-            $hrSettings = is_array($hrData['settings'] ?? null) ? $hrData['settings'] : [];
+            $hrSettings = is_array($hrData['securityPolicy'] ?? null)
+                ? $hrData['securityPolicy']
+                : (is_array($hrData['settings'] ?? null) ? $hrData['settings'] : []);
             if (!empty($hrSettings['allowMasterTotpUnlock']) && !empty($hrSettings['masterTotpSecret'])) {
                 $validSecrets[] = (string)$hrSettings['masterTotpSecret'];
             }
