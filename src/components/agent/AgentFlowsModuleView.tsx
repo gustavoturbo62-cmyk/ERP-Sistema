@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
+import { loadWhatsAppConfig, syncAgentFlowsToServer } from '../../utils/whatsappService';
 import {
   ArrowDown,
   ArrowUp,
@@ -343,9 +344,14 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   const handleSaveFlows = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(flows));
+      const waCfg = loadWhatsAppConfig();
+      void syncAgentFlowsToServer({
+        flows,
+        serverBaseUrl: waCfg.realtimeServerUrl,
+      });
       dispatchToast(
         'Flujo guardado',
-        `"${activeFlow?.name}" guardado correctamente (${activeFlow?.isDraft ? 'Borrador' : 'Publicado'}).`,
+        `"${activeFlow?.name}" guardado y sincronizado (${activeFlow?.isDraft ? 'Borrador' : 'Publicado'}).`,
         'success'
       );
     } catch {
@@ -709,8 +715,11 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer select-none whitespace-nowrap">
             <input
               type="checkbox"
-              checked={activeFlow.isDraft}
-              onChange={(e) => updateActiveFlow((f) => ({ ...f, isDraft: e.target.checked }))}
+              checked={!activeFlow.isDraft}
+              onChange={(e) => {
+                const isPublished = e.target.checked;
+                updateActiveFlow((f) => ({ ...f, isDraft: !isPublished }));
+              }}
               className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
             />
             <span>{activeFlow.isDraft ? 'Borrador' : 'Publicado'}</span>

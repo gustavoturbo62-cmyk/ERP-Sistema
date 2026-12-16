@@ -1417,6 +1417,50 @@ export async function deleteServerWhatsAppConversation(params: {
   }
 }
 
+export async function setWhatsAppControlMode(params: {
+  conversationId: string;
+  customerPhone?: string;
+  mode: 'bot' | 'human';
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/control-mode');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({
+        conversationId: params.conversationId,
+        customerPhone: params.customerPhone || '',
+        mode: params.mode,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), error: data?.error };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Error de red' };
+  }
+}
+
+export async function syncAgentFlowsToServer(params: {
+  flows: unknown[];
+  serverBaseUrl?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = buildWhatsAppEndpoint(params.serverBaseUrl, '/api/whatsapp/agent-flows');
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ flows: params.flows }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: Boolean(resp.ok && data?.ok), error: data?.error };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Error de red' };
+  }
+}
+
 export async function testMetaConnection(
   creds: WhatsAppMetaCredentials,
   serverBaseUrl?: string

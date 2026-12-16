@@ -17,6 +17,7 @@ import {
   sendOctuviaMessagePin,
   sendOctuviaMessageReaction,
   sendOctuviaTypingIndicator,
+  setWhatsAppControlMode,
   syncOctuviaConversations,
 } from '../../utils/whatsappService';
 import { resolveMediaUrl } from '../../utils/serverUrl';
@@ -1311,6 +1312,13 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       setAttachMenuOpen(false);
       setQuickRepliesOpen(false);
     }
+    const waConfig = loadWhatsAppConfig();
+    void setWhatsAppControlMode({
+      conversationId: activeConversation.id,
+      customerPhone: activeConversation.contactPhone,
+      mode: enabled ? 'bot' : 'human',
+      serverBaseUrl: waConfig.realtimeServerUrl,
+    });
     dispatchToast(
       enabled ? 'Bot activado' : 'Has tomado el control',
       enabled

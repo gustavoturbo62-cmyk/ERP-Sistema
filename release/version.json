@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216011752",
-  "builtAt": "2026-12-16T01:17:52.074Z",
-  "commitSha": "4af3de41",
-  "message": "feat(messages): tiempo real SSE, mensajes interactivos Octuvia, sin chats de prueba y badge sincronizado",
+  "buildId": "20261216012934",
+  "builtAt": "2026-12-16T01:29:34.977Z",
+  "commitSha": "0ebd9a7f",
+  "message": "fix(messages,agent,bot): control-mode en servidor, flujos publicados y parseo [interactive]",
   "totalFiles": 168,
-  "manifestSha256": "07ea5e7cb6295bff06822999d60da29c08caa865bea188b0093da3a7dd94aab0"
+  "manifestSha256": "8b35cafe18f974b1fb3afad94dc1445845f74b41f7e8e883ea0c08e65f82e64f"
 }

@@ -5830,7 +5830,66 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               ? null
               : wantsMultimodalAi
                 ? { useAiAgent: true, nodeInstruction: '' }
-                : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+                : (() => {
+                    const agentFlows = Array.isArray(state.config?.agentFlows)
+                      ? state.config.agentFlows
+                      : null;
+                    if (agentFlows && agentFlows.length > 0) {
+                      const ch = conv.channel || 'whatsapp';
+                      const textLower = String(batch.userText || '').trim().toLowerCase();
+                      const publishedFlows = agentFlows.filter(
+                        (f) => f && !f.isDraft && (f.channel === 'all' || f.channel === ch)
+                      );
+                      const matchedFlow =
+                        publishedFlows.find((f) => {
+                          if (f.trigger === 'any') return true;
+                          const kws = String(f.keywords || '')
+                            .split(',')
+                            .map((k) => k.trim().toLowerCase())
+                            .filter(Boolean);
+                          return kws.length === 0 || kws.some((k) => textLower.includes(k));
+                        }) || null;
+
+                      if (matchedFlow && Array.isArray(matchedFlow.steps) && matchedFlow.steps.length > 0) {
+                        const toBotReply = (st) => {
+                          const baseText = String(st.body || st.title || '').trim();
+                          if (st.type === 'cta_url' && st.ctaUrl) {
+                            return {
+                              text: baseText || st.ctaLabel || 'Abrir enlace',
+                              interactiveType: 'cta_url',
+                              ctaLabel: String(st.ctaLabel || 'Abrir enlace').slice(0, 20),
+                              ctaUrl: st.ctaUrl,
+                              options: [],
+                            };
+                          }
+                          if ((st.type === 'buttons' || st.type === 'list') && Array.isArray(st.options) && st.options.length > 0) {
+                            return {
+                              text: baseText || 'Selecciona una opción:',
+                              interactiveType: st.type === 'list' ? 'list' : 'buttons',
+                              listButtonText: st.listButtonText || 'Ver opciones',
+                              options: st.options.map((opt, i) => ({
+                                id: String(opt.id || `opt_${i + 1}`),
+                                label: String(opt.label || `Opción ${i + 1}`).slice(0, 24),
+                              })),
+                            };
+                          }
+                          return { text: baseText || '¡Hola!', interactiveType: 'text', options: [] };
+                        };
+
+                        const first = toBotReply(matchedFlow.steps[0]);
+                        if (matchedFlow.steps.length > 1) {
+                          first._extraFlowReplies = matchedFlow.steps.slice(1).map(toBotReply);
+                        }
+                        return first;
+                      }
+
+                      // Si hay flujos configurados pero ninguno publicado/coincidente y no está en carta_only/IA, no responder
+                      if (state.config?.botMode !== 'carta_only' && !aiCfg.enabled) {
+                        return null;
+                      }
+                    }
+                    return safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+                  })();
             if (batch.capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
               flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${batch.capturedContact.sharedPhone}).\n\n${flowReply.text}`;
             }
@@ -6704,6 +6763,66 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           customerAccounts: Array.isArray(state.customerAccounts) ? state.customerAccounts : [],
         })
       );
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3B. Pausar o reactivar el bot manualmente en una conversación específica
+  if (pathname === '/api/whatsapp/control-mode' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { conversationId = '', customerPhone = '', mode = 'human' } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const nextMode = mode === 'bot' ? 'bot' : 'human';
+      const cleanId = String(conversationId || '').trim();
+      const cleanPhone = normalizePhone(customerPhone);
+      let updatedConv = null;
+
+      for (const conv of Object.values(state.conversations)) {
+        const matchId = cleanId && (conv.id === cleanId || conv.octuviaConversationId === cleanId);
+        const matchPhone = cleanPhone && normalizePhone(conv.customerPhone) === cleanPhone;
+        if (matchId || matchPhone) {
+          conv.controlMode = nextMode;
+          if (nextMode === 'human') {
+            conv.pausedUntil = null;
+          }
+          updatedConv = conv;
+        }
+      }
+
+      if (updatedConv) {
+        persistState();
+        if (typeof broadcastSseEvent === 'function') {
+          broadcastSseEvent({
+            action: 'whatsapp_message',
+            branchId: updatedConv.branchId || 'all',
+            conversation: updatedConv,
+          });
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, mode: nextMode, updated: Boolean(updatedConv) }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return true;
+  }
+
+  // 3C. Guardar flujos del módulo Agente -> Flujos
+  if (pathname === '/api/whatsapp/agent-flows' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const { flows } = JSON.parse(rawBuf.toString('utf8') || '{}');
+      if (!state.config || typeof state.config !== 'object') state.config = {};
+      if (Array.isArray(flows)) {
+        state.config.agentFlows = flows;
+        persistState();
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, count: Array.isArray(flows) ? flows.length : 0 }));
     } catch (err) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
@@ -9667,11 +9786,12 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (msgResp && msgResp.ok) {
             const msgData = await msgResp.json().catch(() => ({}));
             const rawMsgs = Array.isArray(msgData?.data) ? msgData.data : [];
-            const seenIds = new Set(conv.messages.map((m) => m.id));
+            const byId = new Map(conv.messages.map((m) => [m.id, m]));
             for (const rm of rawMsgs) {
               const mid = String(rm?.id || '').trim();
-              if (!mid || seenIds.has(mid)) continue;
-              seenIds.add(mid);
+              if (!mid) continue;
+              const existingMsg = byId.get(mid);
+              if (existingMsg && existingMsg.text !== '[interactive]') continue;
               const content = rm?.content || {};
               const mType = String(rm?.type || 'text').toLowerCase();
               const isIn = String(rm?.direction || '').toLowerCase() === 'inbound';
@@ -9690,8 +9810,11 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               let txt = content?.text?.body || syncMedia?.caption || content?.caption || '';
               let loc = null;
               let interactiveExtra = {};
-              const rawInteractive = content?.interactive || rm?.interactive;
-              if (mType === 'interactive' && rawInteractive) {
+              const rawInteractive =
+                content?.interactive ||
+                rm?.interactive ||
+                (mType === 'interactive' && content && typeof content === 'object' ? content : null);
+              if ((mType === 'interactive' || rawInteractive) && rawInteractive) {
                 const normInt = normalizeOctuviaInteractive(rawInteractive);
                 if (normInt) {
                   if (!txt && normInt.body) txt = normInt.body;
@@ -9734,7 +9857,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 txt = `Ubicación compartida: ${loc.name || loc.address || `${loc.lat}, ${loc.lng}`}`;
               }
               if (!txt && !syncMediaUrl) txt = `[${mType}]`;
-              conv.messages.push({
+              const builtMsg = {
                 id: mid,
                 sender: isIn ? 'customer' : 'agent',
                 senderName: isIn ? conv.customerName : 'Octuvia',
@@ -9747,7 +9870,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 ...(syncMedia?.mediaFilename ? { mediaFilename: syncMedia.mediaFilename } : {}),
                 ...(syncMedia?.isSticker ? { isSticker: true } : {}),
                 ...(loc ? { location: loc } : {}),
-              });
+              };
+              if (existingMsg) {
+                Object.assign(existingMsg, builtMsg);
+              } else {
+                conv.messages.push(builtMsg);
+                byId.set(mid, builtMsg);
+              }
             }
             conv.messages.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
             if (conv.messages.length > MAX_MESSAGES_PER_CHAT) {
