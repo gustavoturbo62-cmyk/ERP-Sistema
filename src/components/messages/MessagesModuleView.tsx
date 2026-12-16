@@ -590,7 +590,13 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       }
 
       return true;
-    }).sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0));
+    }).sort((a, b) => {
+      const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      const aLast = a.messages[a.messages.length - 1]?.timestamp;
+      const bLast = b.messages[b.messages.length - 1]?.timestamp;
+      return Date.parse(bLast || '0') - Date.parse(aLast || '0');
+    });
   }, [conversations, channelFilter, searchQuery, listScope]);
 
   const handleSelectConversation = (id: string) => {
@@ -693,8 +699,39 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         ? serverState.conversations
         : [];
 
-      if (serverConvs.length > 0) {
-        const mapped = serverConvs.map(mapServerConversation);
+      if (syncRes.ok && Array.isArray(syncRes.conversations)) {
+        const mapped = syncRes.conversations.map(mapServerConversation);
+        setConversations((prev) => {
+          const prevById = new Map<string, TestConversation>();
+          for (const p of prev) prevById.set(p.id, p);
+
+          const mergedSynced = mapped.map((item) => {
+            const old = prevById.get(item.id);
+            if (!old) return item;
+            return {
+              ...item,
+              isPinned: old.isPinned,
+              isArchived: old.isArchived,
+              assignedAgentId: old.assignedAgentId,
+              assignedAgentName: old.assignedAgentName,
+              isAssigned: old.isAssigned || item.isAssigned,
+            };
+          });
+
+          const localOnly = prev.filter(
+            (p) => p.id.startsWith('msg-test-') || p.id.startsWith('local-')
+          );
+          return [...mergedSynced, ...localOnly];
+        });
+        dispatchToast(
+          'Octuvia sincronizado',
+          mapped.length > 0
+            ? `${mapped.length} conversación(es) actualizadas desde Octuvia.`
+            : 'No hay conversaciones aún en esta cuenta de Octuvia.',
+          mapped.length > 0 ? 'success' : 'info'
+        );
+      } else if (Array.isArray(serverState?.conversations) && serverState.conversations.length > 0) {
+        const mapped = serverState.conversations.map(mapServerConversation);
         setConversations((prev) => {
           const mapById = new Map<string, TestConversation>();
           for (const item of mapped) mapById.set(item.id, item);
@@ -705,7 +742,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         });
         dispatchToast(
           'Octuvia sincronizado',
-          `${mapped.length} conversación(es) actualizadas desde Octuvia.`,
+          `${mapped.length} conversación(es) cargadas del servidor.`,
           'success'
         );
       } else if (syncRes.ok) {

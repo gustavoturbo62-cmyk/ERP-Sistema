@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216002017",
-  "builtAt": "2026-12-16T00:20:17.431Z",
-  "commitSha": "df7f0d90",
-  "message": "fix(storage,sse): proteger include public-cache-lib y evitar bucle 404 de /realtime/stream",
+  "buildId": "20261216010227",
+  "builtAt": "2026-12-16T01:02:27.633Z",
+  "commitSha": "bbee29c7",
+  "message": "fix(messages): filtrar y reemplazar conversaciones sincronizadas por cuenta Octuvia activa",
   "totalFiles": 167,
-  "manifestSha256": "4fa8d01a85aa8a796e6ef640a3bc571418d21537e4d85db3ce9f383d4faddcdb"
+  "manifestSha256": "23be7409fbe25b05409e8dd3f86c09ec2a7ff46c047da2b556cc27c1dafa24f9"
 }

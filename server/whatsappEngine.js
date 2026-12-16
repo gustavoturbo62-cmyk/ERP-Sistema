@@ -9578,13 +9578,20 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (replayed > 0) {
             persistState();
           }
+          const allConvs = Object.values(state.conversations);
+          const scopedConvs = cleanAcc
+            ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
+            : allConvs;
+          scopedConvs.sort(
+            (a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0)
+          );
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(
             JSON.stringify({
               ok: true,
               imported: replayed,
               source: 'events',
-              conversations: Object.values(state.conversations),
+              conversations: scopedConvs,
             })
           );
           return true;
@@ -9720,12 +9727,19 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (importedCount > 0) {
         persistState();
       }
+      const allConvs = Object.values(state.conversations);
+      const scopedConvs = cleanAcc
+        ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
+        : allConvs;
+      scopedConvs.sort(
+        (a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0)
+      );
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ok: true,
           imported: importedCount,
-          conversations: Object.values(state.conversations),
+          conversations: scopedConvs,
         })
       );
     } catch (err) {
