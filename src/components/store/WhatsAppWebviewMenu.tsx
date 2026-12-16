@@ -1763,9 +1763,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   );
 
   const completeOnboarding = useCallback(() => {
+    stopGeoWatch();
+    setIsLocating(false);
     setOnboardingCompleted(true);
     setOnboardingOpen(false);
-  }, []);
+  }, [stopGeoWatch]);
 
   const isDeliveryBlockedByCoverage =
     deliveryType === 'delivery' && Boolean(userCoords) && deliveryComputation.isOutOfRange;
@@ -4253,7 +4255,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   }`
             }`}
           >
-            {/* Header del Modal */}
+            {/* Header del Modal (oculto en delivery_location porque usa mapa a pantalla completa con barra flotante) */}
+            {onboardingStep !== 'delivery_location' && (
             <div
               className={`px-5 pb-3.5 border-b flex items-center justify-between gap-3 shrink-0 ${
                 onboardingStep !== 'mode'
@@ -4315,9 +4318,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   >
                     {onboardingStep === 'mode'
                       ? `¡Bienvenido a ${brandName}!`
-                      : onboardingStep === 'delivery_location'
-                        ? '¿Dónde te entregamos?'
-                        : 'Elige tu local de recojo'}
+                      : 'Elige tu local de recojo'}
                   </h2>
                   <p
                     className={`text-[11px] font-medium truncate ${
@@ -4328,9 +4329,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                   >
                     {onboardingStep === 'mode'
                       ? 'Elige cómo deseas recibir tu pedido para empezar'
-                      : onboardingStep === 'delivery_location'
-                        ? 'Detectamos el local más cercano y validamos cobertura'
-                        : 'Sin costo de envío · Selecciona la sede más cómoda'}
+                      : 'Sin costo de envío · Selecciona la sede más cómoda'}
                   </p>
                 </div>
               </div>
@@ -4345,9 +4344,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 </button>
               )}
             </div>
+            )}
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+            <div
+              className={
+                onboardingStep === 'delivery_location'
+                  ? 'flex-1 min-h-0 flex flex-col overflow-hidden relative'
+                  : 'flex-1 overflow-y-auto px-5 py-4 space-y-3.5'
+              }
+            >
               {onboardingStep === 'mode' && (
                 <div className="space-y-3">
                   <button
@@ -4405,149 +4411,91 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               )}
 
               {onboardingStep === 'delivery_location' && (
-                <div className="space-y-3.5">
-                  {/* Botón principal de geolocalización con contexto claro */}
-                  <button
-                    type="button"
-                    disabled={isLocating}
-                    onClick={() => {
-                      hasManualBranchSelectionRef.current = false;
-                      requestUserLocation(false);
-                    }}
-                    style={{ backgroundColor: primaryColor }}
-                    className="w-full h-12 px-4 rounded-2xl text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press disabled:opacity-60 whitespace-nowrap"
-                  >
-                    {isLocating ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                        <span>Detectando tu ubicación...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Navigation className="w-4 h-4 shrink-0" />
-                        <span>
-                          {userCoords ? 'Actualizar mi ubicación GPS' : 'Activar mi ubicación GPS'}
-                        </span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Resultado de cobertura y local detectado */}
-                  {userCoords && !isDeliveryBlockedByCoverage && (
-                    <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
-                      <div className="flex items-start gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-black text-emerald-800 dark:text-emerald-200">
-                            ¡Llegamos a tu ubicación!
-                          </div>
-                          <div className="text-[11px] font-semibold text-emerald-700/90 dark:text-emerald-300 mt-0.5">
-                            Local asignado: <strong>{currentBranch?.name}</strong>
-                            {activeBranchDistanceInfo?.distanceKm !== null &&
-                              activeBranchDistanceInfo?.distanceKm !== undefined &&
-                              ` (${activeBranchDistanceInfo.distanceKm.toFixed(1)} km)`}{' '}
-                            · Envío:{' '}
-                            <strong>
-                              {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
-                            </strong>
-                          </div>
+                <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
+                  {/* Área del Mapa a pantalla completa (Google Maps con respaldo automático Leaflet) */}
+                  <div className="relative flex-1 min-h-0 w-full bg-zinc-100 dark:bg-zinc-950">
+                    <React.Suspense
+                      fallback={
+                        <div className="w-full h-full bg-zinc-200/70 dark:bg-zinc-800/70 flex items-center justify-center text-xs font-semibold text-zinc-500">
+                          Cargando mapa...
                         </div>
-                      </div>
+                      }
+                    >
+                      <LazyAddressPinMap
+                        lat={userCoords?.lat ?? defaultBranchCoords.lat}
+                        lng={userCoords?.lng ?? defaultBranchCoords.lng}
+                        accentColor={primaryColor}
+                        centerPinMode
+                        hideHint
+                        showZoomControls={false}
+                        heightClassName="h-full"
+                        roundedClassName="rounded-none border-0"
+                        onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
+                      />
+                    </React.Suspense>
 
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200 block">
-                          Tu dirección detectada (puedes añadir N° o dpto):
-                        </label>
-                        <input
-                          type="text"
-                          value={address}
-                          onChange={(e) => {
-                            userEditedAddressRef.current = true;
-                            setAddress(e.target.value);
-                          }}
-                          placeholder="Ej. Av. Pedro de la Gasca 999"
-                          className="w-full h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-emerald-500/30 text-xs font-semibold text-zinc-900 dark:text-white outline-none focus:border-emerald-600"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Alerta: Fuera de zona de cobertura */}
-                  {isDeliveryBlockedByCoverage && (
-                    <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-2.5">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-black text-rose-800 dark:text-rose-200">
-                            Ubicación fuera de zona de cobertura
-                          </div>
-                          <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-0.5 leading-snug">
-                            {deliveryComputation.matchedBracketLabel || 'Esta dirección excede nuestro radio de entrega.'} Puedes marcar otra dirección en el mapa o pedir para <strong>Recojo en tienda</strong>.
-                          </p>
+                    {/* Barra Flotante Superior: Volver + Buscador + Aviso de cobertura en 1 línea */}
+                    <div className="pointer-events-none absolute top-0 inset-x-0 z-[500] px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] space-y-2">
+                      {/* Buscador flotante */}
+                      <div className="pointer-events-auto flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/90 dark:border-zinc-700/90 shadow-lg backdrop-blur-md">
+                        <button
+                          type="button"
+                          onClick={() => setOnboardingStep('mode')}
+                          aria-label="Volver a elegir tipo de entrega"
+                          className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 carta-m3-press"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <div className="relative flex-1 flex items-center min-w-0">
+                          <Search className="w-4 h-4 text-zinc-400 absolute left-2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={mapSearchQuery}
+                            onChange={(e) => {
+                              setShowManualMap(true);
+                              setMapSearchQuery(e.target.value);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSearchManualAddress(mapSearchQuery, true);
+                              }
+                            }}
+                            placeholder="Buscar calle, urbanización o referencia..."
+                            autoComplete="off"
+                            className="w-full h-9 pl-8 pr-8 bg-transparent text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                          />
+                          {isSearchingAddress ? (
+                            <Loader2 className="w-4 h-4 text-zinc-400 animate-spin absolute right-1.5" />
+                          ) : mapSearchQuery ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMapSearchQuery('');
+                                setMapSearchResults([]);
+                              }}
+                              aria-label="Limpiar búsqueda"
+                              className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 absolute right-1"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          ) : null}
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeliveryType('recojo');
-                          setPickupBranchChosen(false);
-                          setOnboardingStep('pickup_branch');
-                        }}
-                        className="w-full h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap carta-m3-press"
-                      >
-                        <Store className="w-3.5 h-3.5 shrink-0" />
-                        <span>Cambiar a Recojo en tienda</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {geoError && (
-                    <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-medium text-amber-800 dark:text-amber-200 leading-snug">
-                      {geoError} <strong>No pasa nada:</strong> busca tu dirección abajo o marca tu cuadra en el mapa.
-                    </div>
-                  )}
-
-                  {/* Buscador estilo inDrive con autocompletado en vivo + Pin manual en el mapa */}
-                  <div className="pt-1 space-y-2.5">
-                    <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800">
-                      <div className="relative flex items-center">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={mapSearchQuery}
-                          onChange={(e) => {
-                            setShowManualMap(true);
-                            setMapSearchQuery(e.target.value);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              void handleSearchManualAddress(mapSearchQuery, true);
-                            }
-                          }}
-                          placeholder="Buscar dirección, avenida o referencia..."
-                          autoComplete="off"
-                          className="w-full h-11 pl-9 pr-9 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white outline-none focus:border-zinc-500 shadow-2xs"
-                        />
-                        {isSearchingAddress ? (
-                          <Loader2 className="w-4 h-4 text-zinc-400 animate-spin absolute right-3" />
-                        ) : mapSearchQuery ? (
+                        {onboardingCompleted && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setMapSearchQuery('');
-                              setMapSearchResults([]);
-                            }}
-                            aria-label="Limpiar búsqueda"
-                            className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 absolute right-2"
+                            onClick={() => setOnboardingOpen(false)}
+                            aria-label="Cerrar"
+                            className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center shrink-0"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-4 h-4" />
                           </button>
-                        ) : null}
+                        )}
                       </div>
 
+                      {/* Dropdown flotante de sugerencias */}
                       {mapSearchResults.length > 0 && (
-                        <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-md">
+                        <div className="pointer-events-auto rounded-2xl bg-white/98 dark:bg-zinc-900/98 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-2xl max-h-60 overflow-y-auto backdrop-blur-md">
                           {mapSearchResults.map((res, rIdx) => (
                             <button
                               key={`${res.suggestion.id}_${rIdx}`}
@@ -4594,24 +4542,131 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         </div>
                       )}
 
-                      {(showManualMap || userCoords) && (
-                        <React.Suspense
-                          fallback={
-                            <div className="h-[34dvh] min-h-[220px] max-h-[420px] rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
-                              Cargando mapa...
-                            </div>
-                          }
-                        >
-                          <LazyAddressPinMap
-                            lat={userCoords?.lat ?? defaultBranchCoords.lat}
-                            lng={userCoords?.lng ?? defaultBranchCoords.lng}
-                            accentColor={primaryColor}
-                            heightClassName="h-[34dvh] min-h-[220px] max-h-[420px]"
-                            onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
-                          />
-                        </React.Suspense>
+                      {/* Aviso compacto de cobertura en 1 sola línea */}
+                      {userCoords && !isDeliveryBlockedByCoverage && (
+                        <div className="pointer-events-auto flex justify-center">
+                          <div className="inline-flex items-center gap-1.5 max-w-full px-3 py-1.5 rounded-full bg-emerald-600/95 text-white text-[11px] font-bold shadow-md backdrop-blur-xs">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">
+                              {currentBranch?.name}
+                              {activeBranchDistanceInfo?.distanceKm !== null &&
+                                activeBranchDistanceInfo?.distanceKm !== undefined &&
+                                ` (${activeBranchDistanceInfo.distanceKm.toFixed(1)} km)`}{' '}
+                              · Envío {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {isDeliveryBlockedByCoverage && (
+                        <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-rose-600/95 text-white text-[11px] font-bold shadow-md backdrop-blur-xs">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Fuera de cobertura</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeliveryType('recojo');
+                              setPickupBranchChosen(false);
+                              setOnboardingStep('pickup_branch');
+                            }}
+                            className="px-2.5 py-0.5 rounded-full bg-white text-rose-700 text-[10px] font-black whitespace-nowrap shrink-0 carta-m3-press"
+                          >
+                            Recojo en tienda
+                          </button>
+                        </div>
+                      )}
+
+                      {geoError && !isDeliveryBlockedByCoverage && (
+                        <div className="pointer-events-auto flex justify-center">
+                          <div className="inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full bg-amber-500/95 text-zinc-950 text-[10px] font-bold shadow-md">
+                            <span className="truncate">Mueve el mapa o busca tu dirección arriba</span>
+                          </div>
+                        </div>
                       )}
                     </div>
+
+                    {/* Etiqueta guía sutil + Botón Flotante GPS */}
+                    <div className="pointer-events-none absolute left-3 right-3 bottom-5 z-[500] flex items-end justify-between gap-2">
+                      <div className="px-2.5 py-1 rounded-full bg-zinc-950/75 text-white text-[10px] font-bold backdrop-blur-xs shadow-sm">
+                        Mueve el mapa para ubicar el pin
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isLocating}
+                        onClick={() => {
+                          hasManualBranchSelectionRef.current = false;
+                          requestUserLocation(false);
+                        }}
+                        aria-label="Usar mi ubicación GPS"
+                        title="Usar mi ubicación GPS"
+                        className="pointer-events-auto w-11 h-11 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700 text-zinc-800 dark:text-white shadow-lg flex items-center justify-center shrink-0 carta-m3-press disabled:opacity-60"
+                      >
+                        {isLocating ? (
+                          <Loader2 className="w-5 h-5 animate-spin" style={{ color: primaryColor }} />
+                        ) : (
+                          <Navigation className="w-5 h-5" style={{ color: primaryColor }} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Panel Inferior Compacto: Dirección + Referencia + Confirmar */}
+                  <div className="relative z-[510] -mt-3 rounded-t-[24px] bg-white dark:bg-zinc-900 border-t border-zinc-200/80 dark:border-zinc-800 shadow-[0_-8px_28px_rgba(0,0,0,0.14)] px-4 pt-2.5 pb-[max(0.9rem,env(safe-area-inset-bottom,0px))] space-y-2.5 shrink-0">
+                    <div className="w-9 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+
+                    <div className="space-y-2">
+                      <div className="relative flex items-center">
+                        <MapPin
+                          className="w-4 h-4 absolute left-3 shrink-0 pointer-events-none"
+                          style={{ color: primaryColor }}
+                        />
+                        <input
+                          type="text"
+                          value={address}
+                          onChange={(e) => {
+                            userEditedAddressRef.current = true;
+                            setAddress(e.target.value);
+                          }}
+                          placeholder="Dirección exacta (calle, N° o Mz/Lt)"
+                          className="w-full h-10 pl-9 pr-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
+                        />
+                      </div>
+
+                      <input
+                        type="text"
+                        value={reference}
+                        onChange={(e) => setReference(e.target.value)}
+                        placeholder="Referencia (ej. portón negro, piso 2, frente al parque)"
+                        className="w-full h-10 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        isDeliveryBlockedByCoverage ||
+                        (!userCoords && address.trim().length < 4)
+                      }
+                      onClick={completeOnboarding}
+                      style={{ backgroundColor: primaryColor }}
+                      className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <span>
+                        {isDeliveryBlockedByCoverage
+                          ? 'Ubicación fuera de cobertura'
+                          : !userCoords && address.trim().length < 4
+                            ? isLocating
+                              ? 'Detectando ubicación...'
+                              : 'Mueve el mapa o escribe tu dirección'
+                            : 'Ir a la carta'}
+                      </span>
+                      {!isDeliveryBlockedByCoverage &&
+                        (Boolean(userCoords) || address.trim().length >= 4) && (
+                          <ArrowRight className="w-4 h-4 shrink-0" />
+                        )}
+                    </button>
                   </div>
                 </div>
               )}
@@ -4698,50 +4753,27 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               )}
             </div>
 
-            {/* Footer CTA del Modal */}
-            {onboardingStep !== 'mode' && (
+            {/* Footer CTA del Modal (solo en pickup_branch; delivery_location lo integra en su sheet inferior) */}
+            {onboardingStep === 'pickup_branch' && (
               <div className="px-5 py-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom,0px))] border-t border-zinc-100 dark:border-zinc-800/80 bg-zinc-50/70 dark:bg-zinc-950/60 shrink-0">
-                {onboardingStep === 'delivery_location' ? (
-                  <button
-                    type="button"
-                    disabled={isLocating || !userCoords || isDeliveryBlockedByCoverage}
-                    onClick={completeOnboarding}
-                    style={{ backgroundColor: primaryColor }}
-                    className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <span>
-                      {isLocating
-                        ? 'Detectando ubicación...'
-                        : !userCoords
-                          ? 'Activa o marca tu ubicación para continuar'
-                          : isDeliveryBlockedByCoverage
-                            ? 'Ubicación fuera de cobertura'
-                            : 'Ir a la carta'}
-                    </span>
-                    {!isLocating && userCoords && !isDeliveryBlockedByCoverage && (
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isLocating || !pickupBranchChosen || !selectedTenantId}
-                    onClick={completeOnboarding}
-                    style={{ backgroundColor: primaryColor }}
-                    className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <span>
-                      {isLocating
-                        ? 'Detectando local más cercano...'
-                        : !pickupBranchChosen
-                          ? 'Elige un local para continuar'
-                          : `Ir a la carta · ${currentBranch?.name || 'Local'}`}
-                    </span>
-                    {!isLocating && pickupBranchChosen && selectedTenantId && (
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={isLocating || !pickupBranchChosen || !selectedTenantId}
+                  onClick={completeOnboarding}
+                  style={{ backgroundColor: primaryColor }}
+                  className="w-full h-12 px-4 rounded-full text-white text-sm font-black inline-flex items-center justify-center gap-2 shadow-md carta-m3-press whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span>
+                    {isLocating
+                      ? 'Detectando local más cercano...'
+                      : !pickupBranchChosen
+                        ? 'Elige un local para continuar'
+                        : `Ir a la carta · ${currentBranch?.name || 'Local'}`}
+                  </span>
+                  {!isLocating && pickupBranchChosen && selectedTenantId && (
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  )}
+                </button>
               </div>
             )}
           </div>
