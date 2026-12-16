@@ -17,9 +17,12 @@ import {
   BlockAdvancedOptions,
   StoreAnimationType,
   getOptimalContrastHex,
+  isBlockVisibleOnViewport,
+  toggleViewportVisibility,
 } from '../../types/storeBuilder';
 import { ElementorBasicWidgetsInspector } from './ElementorBasicWidgetsInspector';
 import { ElementorAdvancedWidgetsInspector } from './ElementorAdvancedWidgetsInspector';
+import { ElementorStoriesInspector } from './ElementorStoriesInspector';
 import {
   WidgetInspectorShell,
   InspectorTab,
@@ -1386,41 +1389,96 @@ const DeviceVisibilityChecks: React.FC<{
   onlyMobile: boolean;
   onlyTablet: boolean;
   onlyDesktop: boolean;
+  isHidden?: boolean;
+  onChangeHidden?: (hidden: boolean) => void;
   onChange: (partial: {
     onlyMobile?: boolean;
     onlyTablet?: boolean;
     onlyDesktop?: boolean;
   }) => void;
-}> = ({ onlyMobile, onlyTablet, onlyDesktop, onChange }) => {
+}> = ({ onlyMobile, onlyTablet, onlyDesktop, isHidden = false, onChangeHidden, onChange }) => {
+  const visState = { onlyMobile, onlyTablet, onlyDesktop };
+  const showMobile = !isHidden && isBlockVisibleOnViewport(visState, 'mobile');
+  const showTablet = !isHidden && isBlockVisibleOnViewport(visState, 'tablet');
+  const showDesktop = !isHidden && isBlockVisibleOnViewport(visState, 'desktop');
+  const allVisible = showMobile && showTablet && showDesktop;
+
   const items = [
-    { key: 'onlyMobile' as const, label: 'Móvil', active: onlyMobile, Icon: Smartphone },
-    { key: 'onlyTablet' as const, label: 'Tablet', active: onlyTablet, Icon: Tablet },
-    { key: 'onlyDesktop' as const, label: 'PC', active: onlyDesktop, Icon: Monitor },
+    { vp: 'mobile' as const, label: 'Móvil', visible: showMobile, Icon: Smartphone },
+    { vp: 'tablet' as const, label: 'Tablet', visible: showTablet, Icon: Tablet },
+    { vp: 'desktop' as const, label: 'PC', visible: showDesktop, Icon: Monitor },
   ];
+
+  const handleToggle = (vp: 'mobile' | 'tablet' | 'desktop') => {
+    if (isHidden) {
+      onChangeHidden?.(false);
+      onChange({
+        onlyMobile: vp === 'mobile',
+        onlyTablet: vp === 'tablet',
+        onlyDesktop: vp === 'desktop',
+      });
+      return;
+    }
+    const { next, allHidden } = toggleViewportVisibility(visState, vp);
+    if (allHidden) {
+      if (onChangeHidden) {
+        onChangeHidden(true);
+        onChange(next);
+      }
+      return;
+    }
+    onChange(next);
+  };
+
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-          Visibilidad exclusiva
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+          Mostrar / Ocultar en Dispositivos
         </span>
-        <span className="text-[10px] text-zinc-500">
-          {!onlyMobile && !onlyTablet && !onlyDesktop ? 'Todos' : 'Filtrado'}
-        </span>
+        {!allVisible ? (
+          <button
+            type="button"
+            onClick={() => {
+              onChangeHidden?.(false);
+              onChange({ onlyMobile: false, onlyTablet: false, onlyDesktop: false });
+            }}
+            className="text-[10px] font-bold text-rose-400 hover:text-rose-300 transition-colors"
+          >
+            Mostrar en todos
+          </button>
+        ) : (
+          <span className="text-[10px] text-emerald-400 font-semibold">Visible en todos</span>
+        )}
       </div>
       <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0d0f16] border border-[#232736]">
-        {items.map(({ key, label, active, Icon }) => (
+        {items.map(({ vp, label, visible, Icon }) => (
           <button
-            key={key}
+            key={vp}
             type="button"
-            onClick={() => onChange({ [key]: !active })}
-            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all ${
-              active
-                ? 'bg-rose-500 text-white shadow-xs'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+            onClick={() => handleToggle(vp)}
+            title={visible ? `Ocultar en ${label}` : `Mostrar en ${label}`}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all border ${
+              visible
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-xs'
+                : 'bg-[#151824] border-transparent text-zinc-500 hover:text-zinc-300 hover:bg-white/5 line-through decoration-rose-400/70'
             }`}
           >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span>{label}</span>
+            <span className="flex items-center gap-1">
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+            </span>
+            <span className="text-[9px] font-semibold flex items-center gap-0.5 no-underline">
+              {visible ? (
+                <>
+                  <Eye className="w-2.5 h-2.5" /> Visible
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-2.5 h-2.5 text-rose-400" /> Oculto
+                </>
+              )}
+            </span>
           </button>
         ))}
       </div>
@@ -1632,6 +1690,11 @@ export const ElementorBuilderSidebar: React.FC = () => {
         return {
           label: 'Formulario / Leads',
           icon: <Mail className="w-4 h-4 text-emerald-400" />,
+        };
+      case 'stories':
+        return {
+          label: 'Historias / Estados',
+          icon: <Sparkles className="w-4 h-4 text-pink-400" />,
         };
     }
   };
@@ -3445,6 +3508,63 @@ export const ElementorBuilderSidebar: React.FC = () => {
                     onlyMobile={selectedBlock.onlyMobile}
                     onlyTablet={selectedBlock.onlyTablet}
                     onlyDesktop={selectedBlock.onlyDesktop}
+                    isHidden={Boolean(selectedBlock.advanced.isHidden)}
+                    onChangeHidden={hidden =>
+                      updateBlock(selectedBlock.id, prev => ({
+                        ...prev,
+                        advanced: { ...prev.advanced, isHidden: hidden },
+                      }))
+                    }
+                    onChange={partial =>
+                      updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
+                    }
+                  />
+                  <AdvancedOptionsAccordion value={value} onChange={onChange} />
+                </>
+              )}
+            />
+          )}
+
+          {selectedBlock.type === 'stories' && (
+            <ElementorStoriesInspector
+              block={selectedBlock}
+              activeTab={inspectorTab}
+              viewport={previewViewport}
+              onChangeViewport={setPreviewViewport}
+              products={products}
+              onPatch={partial =>
+                updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
+              }
+              renderDeviceVisibility={() => (
+                <DeviceVisibilityChecks
+                  onlyMobile={selectedBlock.onlyMobile}
+                  onlyTablet={selectedBlock.onlyTablet}
+                  onlyDesktop={selectedBlock.onlyDesktop}
+                  isHidden={Boolean(selectedBlock.advanced.isHidden)}
+                  onChangeHidden={hidden =>
+                    updateBlock(selectedBlock.id, prev => ({
+                      ...prev,
+                      advanced: { ...prev.advanced, isHidden: hidden },
+                    }))
+                  }
+                  onChange={partial =>
+                    updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
+                  }
+                />
+              )}
+              renderAdvanced={(value, onChange) => (
+                <>
+                  <DeviceVisibilityChecks
+                    onlyMobile={selectedBlock.onlyMobile}
+                    onlyTablet={selectedBlock.onlyTablet}
+                    onlyDesktop={selectedBlock.onlyDesktop}
+                    isHidden={Boolean(selectedBlock.advanced.isHidden)}
+                    onChangeHidden={hidden =>
+                      updateBlock(selectedBlock.id, prev => ({
+                        ...prev,
+                        advanced: { ...prev.advanced, isHidden: hidden },
+                      }))
+                    }
                     onChange={partial =>
                       updateBlock(selectedBlock.id, prev => ({ ...prev, ...partial } as StoreBlock))
                     }
@@ -3647,6 +3767,8 @@ export const ElementorBuilderSidebar: React.FC = () => {
                         ? blk.title || 'Contador'
                         : blk.type === 'lead_form'
                         ? blk.title || 'Formulario'
+                        : blk.type === 'stories'
+                        ? `${blk.visualStyle === 'whatsapp' ? 'WhatsApp' : blk.visualStyle === 'telegram' ? 'Telegram' : 'Instagram'} • ${blk.stories.length} historias`
                         : ('title' in blk && blk.title) || 'Activo';
 
                     const isHidden = Boolean(blk.advanced.isHidden);
@@ -3777,6 +3899,7 @@ export const ElementorBuilderSidebar: React.FC = () => {
                     ['faq', 'Acordeón FAQ', 'Preguntas frecuentes', 'border-violet-500/30'],
                     ['countdown', 'Contador', 'Reloj oferta limitada', 'border-amber-500/30'],
                     ['lead_form', 'Formulario', 'Captura leads al CRM', 'border-emerald-500/30'],
+                    ['stories', 'Historias / Estados', 'Instagram, WhatsApp, Telegram', 'border-pink-500/30'],
                     ['slider', 'Slider Hero', '3 vistas + Enlace/Prod.', 'border-amber-500/30'],
                     ['categories', 'Categorías', 'Pills, Cards, Círculos', 'border-emerald-500/30'],
                     ['product_grid', 'Productos', 'Parrilla o Carrusel', 'border-blue-500/30'],

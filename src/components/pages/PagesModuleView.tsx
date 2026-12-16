@@ -76,6 +76,7 @@ const BLOCK_LABELS: Record<StoreBlock['type'], string> = {
   faq: 'Preguntas (FAQ)',
   countdown: 'Contador',
   lead_form: 'Formulario',
+  stories: 'Historias / Estados',
 };
 
 const QUICK_INSERT_OPTIONS: { type: StoreBlock['type']; label: string }[] = [
@@ -88,6 +89,7 @@ const QUICK_INSERT_OPTIONS: { type: StoreBlock['type']; label: string }[] = [
   { type: 'faq', label: 'FAQ' },
   { type: 'countdown', label: 'Contador' },
   { type: 'lead_form', label: 'Formulario' },
+  { type: 'stories', label: 'Historias' },
   { type: 'video', label: 'Video' },
 ];
 

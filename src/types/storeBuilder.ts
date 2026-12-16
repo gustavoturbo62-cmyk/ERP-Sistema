@@ -495,6 +495,59 @@ export interface LeadFormBlockConfig extends BlockDeviceVisibility {
   advanced: BlockAdvancedOptions;
 }
 
+export type StoriesVisualStyle = 'instagram' | 'whatsapp' | 'telegram';
+
+export interface StorySlideItem {
+  id: string;
+  mediaType: 'image' | 'text';
+  imageUrl?: string;
+  headline?: string;
+  caption?: string;
+  bgGradient?: string;
+  durationSec: number;
+  ctaLabel?: string;
+  actionType: 'none' | 'url' | 'product' | 'whatsapp';
+  linkUrl?: string;
+  productId?: string;
+  whatsappNumber?: string;
+  whatsappMessage?: string;
+}
+
+export interface StoryCircleItem {
+  id: string;
+  name: string;
+  avatarUrl: string;
+  badgeText?: string;
+  timestampLabel?: string;
+  isHighlight?: boolean;
+  slides: StorySlideItem[];
+}
+
+export interface StoriesBlockConfig extends BlockDeviceVisibility {
+  type: 'stories';
+  id: string;
+  title?: string;
+  subtitle?: string;
+  visualStyle: StoriesVisualStyle;
+  avatarSizeMobile: 'sm' | 'md' | 'lg';
+  avatarSizeTablet: 'sm' | 'md' | 'lg';
+  avatarSizeDesktop: 'sm' | 'md' | 'lg';
+  alignMobile: TextAlignOption;
+  alignTablet: TextAlignOption;
+  alignDesktop: TextAlignOption;
+  showLabels: boolean;
+  showTimestamp: boolean;
+  showCountBadge: boolean;
+  ringThicknessPx: number;
+  customRingColor?: string;
+  bgColor?: string;
+  textColor?: string;
+  borderRadiusPx: number;
+  autoplaySeconds: number;
+  stories: StoryCircleItem[];
+  advanced: BlockAdvancedOptions;
+}
+
 export type StoreBlock =
   | SliderBlockConfig
   | CategoriesBlockConfig
@@ -510,7 +563,8 @@ export type StoreBlock =
   | SpacerBlockConfig
   | FaqBlockConfig
   | CountdownBlockConfig
-  | LeadFormBlockConfig;
+  | LeadFormBlockConfig
+  | StoriesBlockConfig;
 
 export type StoreBlockType = StoreBlock['type'];
 
@@ -1154,4 +1208,38 @@ export function isBlockVisibleOnViewport(
   if (viewport === 'mobile') return block.onlyMobile;
   if (viewport === 'tablet') return block.onlyTablet;
   return block.onlyDesktop;
+}
+
+export function toggleViewportVisibility(
+  current: BlockDeviceVisibility,
+  target: BuilderViewport
+): { next: BlockDeviceVisibility; allHidden: boolean } {
+  const visMobile = isBlockVisibleOnViewport(current, 'mobile');
+  const visTablet = isBlockVisibleOnViewport(current, 'tablet');
+  const visDesktop = isBlockVisibleOnViewport(current, 'desktop');
+
+  const nextMobile = target === 'mobile' ? !visMobile : visMobile;
+  const nextTablet = target === 'tablet' ? !visTablet : visTablet;
+  const nextDesktop = target === 'desktop' ? !visDesktop : visDesktop;
+
+  if (nextMobile && nextTablet && nextDesktop) {
+    return {
+      next: { onlyMobile: false, onlyTablet: false, onlyDesktop: false },
+      allHidden: false,
+    };
+  }
+  if (!nextMobile && !nextTablet && !nextDesktop) {
+    return {
+      next: { onlyMobile: false, onlyTablet: false, onlyDesktop: false },
+      allHidden: true,
+    };
+  }
+  return {
+    next: {
+      onlyMobile: nextMobile,
+      onlyTablet: nextTablet,
+      onlyDesktop: nextDesktop,
+    },
+    allHidden: false,
+  };
 }

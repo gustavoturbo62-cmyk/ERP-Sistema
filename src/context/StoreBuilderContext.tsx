@@ -19,6 +19,7 @@ import {
   FaqBlockConfig,
   CountdownBlockConfig,
   LeadFormBlockConfig,
+  StoriesBlockConfig,
   CustomPage,
   StoreHeaderTemplate,
   StoreHeaderSource,
@@ -550,6 +551,166 @@ export function createDefaultBlock(type: StoreBlockType): StoreBlock {
       bgColor: '',
       accentColor: '',
       borderRadiusPx: 20,
+      advanced: {
+        paddingTop: 8,
+        paddingBottom: 8,
+        marginBottom: 12,
+        animation: 'fade-in',
+      },
+    };
+    return block;
+  }
+
+  if (type === 'stories') {
+    const block: StoriesBlockConfig = {
+      type: 'stories',
+      id: uid,
+      onlyMobile: false,
+      onlyTablet: false,
+      onlyDesktop: false,
+      title: 'Historias & Promos del Día',
+      subtitle: 'Toca una historia para ver las novedades y promociones activas',
+      visualStyle: 'instagram',
+      avatarSizeMobile: 'md',
+      avatarSizeTablet: 'md',
+      avatarSizeDesktop: 'md',
+      alignMobile: 'left',
+      alignTablet: 'left',
+      alignDesktop: 'left',
+      showLabels: true,
+      showTimestamp: true,
+      showCountBadge: true,
+      ringThicknessPx: 3,
+      customRingColor: '',
+      bgColor: '',
+      textColor: '',
+      borderRadiusPx: 20,
+      autoplaySeconds: 5,
+      stories: [
+        {
+          id: `${uid}-st-1`,
+          name: 'Horno 430°C',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=400&q=80',
+          badgeText: 'NUEVO',
+          timestampLabel: 'Hace 15 min',
+          isHighlight: false,
+          slides: [
+            {
+              id: `${uid}-st-1-s1`,
+              mediaType: 'image',
+              imageUrl:
+                'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=900&q=85',
+              headline: 'Masa fermentada 48 horas',
+              caption: 'Recién salida de nuestro horno de leña con bordes crujientes.',
+              durationSec: 5,
+              ctaLabel: 'Ver Promo',
+              actionType: 'product',
+              productId: 'prod-combo-pareja',
+            },
+            {
+              id: `${uid}-st-1-s2`,
+              mediaType: 'text',
+              headline: '🔥 2x1 en Pizzas Clásicas',
+              caption: 'Válido hoy de 6:00 PM a 9:00 PM en delivery y recojo en tienda.',
+              bgGradient: 'linear-gradient(135deg, #f43f5e 0%, #f59e0b 100%)',
+              durationSec: 5,
+              ctaLabel: 'Pedir ahora',
+              actionType: 'none',
+            },
+          ],
+        },
+        {
+          id: `${uid}-st-2`,
+          name: 'Combos 2x1',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=400&q=80',
+          badgeText: '2x1',
+          timestampLabel: 'Hace 1 h',
+          isHighlight: true,
+          slides: [
+            {
+              id: `${uid}-st-2-s1`,
+              mediaType: 'image',
+              imageUrl:
+                'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=900&q=85',
+              headline: 'Combo Pareja Especial',
+              caption: 'Pizza grande artesanal + 2 bebidas heladas + pan al ajo.',
+              durationSec: 5,
+              ctaLabel: 'Ver Combo',
+              actionType: 'product',
+              productId: 'prod-combo-pareja',
+            },
+          ],
+        },
+        {
+          id: `${uid}-st-3`,
+          name: 'Delivery Express',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&w=400&q=80',
+          badgeText: '',
+          timestampLabel: 'Hace 2 h',
+          isHighlight: false,
+          slides: [
+            {
+              id: `${uid}-st-3-s1`,
+              mediaType: 'image',
+              imageUrl:
+                'https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&w=900&q=85',
+              headline: 'Envío gratis desde S/ 85',
+              caption: 'Llegamos en 25-35 minutos con bolsa térmica sellada.',
+              durationSec: 5,
+              ctaLabel: 'Escribir por WhatsApp',
+              actionType: 'whatsapp',
+              whatsappMessage: 'Hola, quiero consultar la cobertura de delivery gratis.',
+            },
+          ],
+        },
+        {
+          id: `${uid}-st-4`,
+          name: 'Postres',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=400&q=80',
+          badgeText: 'DULCE',
+          timestampLabel: 'Hoy',
+          isHighlight: false,
+          slides: [
+            {
+              id: `${uid}-st-4-s1`,
+              mediaType: 'image',
+              imageUrl:
+                'https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=900&q=85',
+              headline: 'Tiramisú & Calzone Nutella',
+              caption: 'El cierre perfecto para tu pedido nocturno.',
+              durationSec: 5,
+              ctaLabel: '',
+              actionType: 'none',
+            },
+          ],
+        },
+        {
+          id: `${uid}-st-5`,
+          name: 'En Vivo',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=400&q=80',
+          badgeText: 'LIVE',
+          timestampLabel: 'Ahora',
+          isHighlight: false,
+          slides: [
+            {
+              id: `${uid}-st-5-s1`,
+              mediaType: 'image',
+              imageUrl:
+                'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=900&q=85',
+              headline: 'Cocina abierta toda la noche',
+              caption: 'Preparando cada orden al instante con ingredientes frescos.',
+              durationSec: 5,
+              ctaLabel: '',
+              actionType: 'none',
+            },
+          ],
+        },
+      ],
       advanced: {
         paddingTop: 8,
         paddingBottom: 8,

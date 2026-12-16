@@ -21,6 +21,7 @@ import {
   BuilderViewport,
   StoreAnimationType,
 } from '../../types/storeBuilder';
+import { StoriesBlockWidget } from './StoriesBlockWidget';
 import {
   ChevronLeft,
   ChevronRight,
@@ -6537,6 +6538,18 @@ export const StoreBlockRenderer: React.FC<{
           themeMode={themeMode}
           accentColor={accentColor}
           onSubmitLead={onSubmitLead}
+        />
+      );
+    case 'stories':
+      return (
+        <StoriesBlockWidget
+          block={block}
+          viewport={viewport}
+          themeMode={themeMode}
+          accentColor={accentColor}
+          products={products}
+          onSelectProduct={prod => onSelectProduct(prod)}
+          onCtaClick={onCtaClick}
         />
       );
     case 'columns':

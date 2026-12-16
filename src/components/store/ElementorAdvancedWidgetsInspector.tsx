@@ -240,6 +240,7 @@ export const ElementorAdvancedWidgetsInspector: React.FC<AdvancedInspectorProps>
                         ['video', 'Video'],
                         ['button', 'Botón'],
                         ['lead_form', 'Formulario'],
+                        ['stories', 'Historias'],
                       ] as const
                     ).map(([type, lbl]) => (
                       <button

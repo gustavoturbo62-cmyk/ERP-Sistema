@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216173501",
-  "builtAt": "2026-12-16T17:35:01.607Z",
-  "commitSha": "b22cb60a",
-  "message": "fix(storage,whatsapp): mover claves pesadas a IndexedDB para evitar QuotaExceededError y omitir 404 en dev local (release 20261216172555)",
+  "buildId": "20261216183037",
+  "builtAt": "2026-12-16T18:30:37.223Z",
+  "commitSha": "52aeb948",
+  "message": "fix(messages,inbox): eliminar márgenes blancos forzados en modo compacto móvil (release 20261216173501)",
   "totalFiles": 173,
-  "manifestSha256": "3f7d7ec73fd568223ab2c611aead87b8e7099270f47da2dd924ec3a5174436be"
+  "manifestSha256": "652ebc5f2c37302ffc1e91b6cd7a2d535a9846d0e089da3caea28d5b175490a4"
 }

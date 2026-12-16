@@ -1683,6 +1683,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     faq: 'Preguntas Frecuentes',
     countdown: 'Contador Regresivo',
     lead_form: 'Formulario',
+    stories: 'Historias / Estados',
   };
 
   const headerLogoUrl =
