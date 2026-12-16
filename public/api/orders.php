@@ -66,7 +66,7 @@ function ensureOrderExtendedColumns(PDO $pdo): bool {
     static $hasExtended = null;
     if ($hasExtended !== null) return $hasExtended;
     $dbKey = defined('DB_NAME') ? (string)DB_NAME : 'default';
-    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_orders_ext_v1_' . md5($dbKey) . '.ok';
+    $flagFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'kh_schema_orders_ext_v2_' . md5($dbKey) . '.ok';
     if (@is_file($flagFile)) {
         $hasExtended = true;
         return true;
@@ -75,10 +75,13 @@ function ensureOrderExtendedColumns(PDO $pdo): bool {
         $colsStmt = $pdo->query("SHOW COLUMNS FROM orders");
         $existingCols = $colsStmt ? array_column($colsStmt->fetchAll(), 'Field') : [];
         $needed = [
-            'customer_phone'   => "ADD COLUMN customer_phone VARCHAR(40) NULL AFTER customer_name",
-            'delivery_address' => "ADD COLUMN delivery_address TEXT NULL AFTER customer_phone",
-            'payment_method'   => "ADD COLUMN payment_method VARCHAR(40) NULL AFTER delivery_address",
-            'payment_status'   => "ADD COLUMN payment_status VARCHAR(30) NULL AFTER payment_method",
+            'customer_phone'     => "ADD COLUMN customer_phone VARCHAR(40) NULL AFTER customer_name",
+            'delivery_address'   => "ADD COLUMN delivery_address TEXT NULL AFTER customer_phone",
+            'delivery_reference' => "ADD COLUMN delivery_reference VARCHAR(500) NULL AFTER delivery_address",
+            'delivery_lat'       => "ADD COLUMN delivery_lat DECIMAL(10,7) NULL AFTER delivery_reference",
+            'delivery_lng'       => "ADD COLUMN delivery_lng DECIMAL(10,7) NULL AFTER delivery_lat",
+            'payment_method'     => "ADD COLUMN payment_method VARCHAR(40) NULL AFTER delivery_lng",
+            'payment_status'     => "ADD COLUMN payment_status VARCHAR(30) NULL AFTER payment_method",
         ];
         $alters = [];
         foreach ($needed as $col => $sqlPart) {
@@ -358,6 +361,15 @@ switch ($method) {
         $customerName = isset($input['customer_name']) && is_string($input['customer_name']) ? substr(trim($input['customer_name']), 0, 120) : 'Cliente General';
         $customerPhone = isset($input['customer_phone']) && is_string($input['customer_phone']) ? substr(trim($input['customer_phone']), 0, 40) : '';
         $deliveryAddress = isset($input['delivery_address']) && is_string($input['delivery_address']) ? substr(trim($input['delivery_address']), 0, 500) : '';
+        $deliveryReference = isset($input['delivery_reference']) && is_string($input['delivery_reference'])
+            ? substr(trim($input['delivery_reference']), 0, 500)
+            : (isset($input['order']['deliveryReference']) && is_string($input['order']['deliveryReference'])
+                ? substr(trim($input['order']['deliveryReference']), 0, 500)
+                : '');
+        $rawLat = $input['delivery_lat'] ?? ($input['order']['deliveryLat'] ?? null);
+        $rawLng = $input['delivery_lng'] ?? ($input['order']['deliveryLng'] ?? null);
+        $deliveryLat = (is_numeric($rawLat) && abs((float)$rawLat) <= 90 && abs((float)$rawLat) > 0.0001) ? round((float)$rawLat, 6) : null;
+        $deliveryLng = (is_numeric($rawLng) && abs((float)$rawLng) <= 180 && abs((float)$rawLng) > 0.0001) ? round((float)$rawLng, 6) : null;
         $paymentMethod = isset($input['payment_method']) && is_string($input['payment_method']) ? substr(trim($input['payment_method']), 0, 40) : 'efectivo';
         $paymentStatus = isset($input['payment_status']) && is_string($input['payment_status']) ? substr(trim($input['payment_status']), 0, 30) : 'pendiente';
         $total = isset($input['total']) ? max(0.0, floatval($input['total'])) : 0.00;
@@ -408,28 +420,31 @@ switch ($method) {
             if ($hasExtCols) {
                 if ($admin !== null) {
                     $stmt = $pdo->prepare("
-                        INSERT INTO orders (id, tenant_id, order_number, channel, status, customer_name, customer_phone, delivery_address, payment_method, payment_status, total, created_at)
-                        VALUES (:id, :tenant_id, :order_number, :channel, :status, :customer_name, :customer_phone, :delivery_address, :payment_method, :payment_status, :total, NOW())
-                        ON DUPLICATE KEY UPDATE status = VALUES(status), payment_status = VALUES(payment_status), total = VALUES(total), updated_at = NOW()
+                        INSERT INTO orders (id, tenant_id, order_number, channel, status, customer_name, customer_phone, delivery_address, delivery_reference, delivery_lat, delivery_lng, payment_method, payment_status, total, created_at)
+                        VALUES (:id, :tenant_id, :order_number, :channel, :status, :customer_name, :customer_phone, :delivery_address, :delivery_reference, :delivery_lat, :delivery_lng, :payment_method, :payment_status, :total, NOW())
+                        ON DUPLICATE KEY UPDATE status = VALUES(status), payment_status = VALUES(payment_status), delivery_lat = COALESCE(VALUES(delivery_lat), delivery_lat), delivery_lng = COALESCE(VALUES(delivery_lng), delivery_lng), total = VALUES(total), updated_at = NOW()
                     ");
                 } else {
                     $stmt = $pdo->prepare("
-                        INSERT INTO orders (id, tenant_id, order_number, channel, status, customer_name, customer_phone, delivery_address, payment_method, payment_status, total, created_at)
-                        VALUES (:id, :tenant_id, :order_number, :channel, :status, :customer_name, :customer_phone, :delivery_address, :payment_method, :payment_status, :total, NOW())
+                        INSERT INTO orders (id, tenant_id, order_number, channel, status, customer_name, customer_phone, delivery_address, delivery_reference, delivery_lat, delivery_lng, payment_method, payment_status, total, created_at)
+                        VALUES (:id, :tenant_id, :order_number, :channel, :status, :customer_name, :customer_phone, :delivery_address, :delivery_reference, :delivery_lat, :delivery_lng, :payment_method, :payment_status, :total, NOW())
                     ");
                 }
                 $stmt->execute([
-                    ':id'               => $orderId,
-                    ':tenant_id'        => $tenantId,
-                    ':order_number'     => $orderNumber,
-                    ':channel'          => $channel,
-                    ':status'           => $status,
-                    ':customer_name'    => $customerName,
-                    ':customer_phone'   => $customerPhone,
-                    ':delivery_address' => $deliveryAddress,
-                    ':payment_method'   => $paymentMethod,
-                    ':payment_status'   => $paymentStatus,
-                    ':total'            => $total,
+                    ':id'                 => $orderId,
+                    ':tenant_id'          => $tenantId,
+                    ':order_number'       => $orderNumber,
+                    ':channel'            => $channel,
+                    ':status'             => $status,
+                    ':customer_name'      => $customerName,
+                    ':customer_phone'     => $customerPhone,
+                    ':delivery_address'   => $deliveryAddress,
+                    ':delivery_reference' => $deliveryReference !== '' ? $deliveryReference : null,
+                    ':delivery_lat'       => $deliveryLat,
+                    ':delivery_lng'       => $deliveryLng,
+                    ':payment_method'     => $paymentMethod,
+                    ':payment_status'     => $paymentStatus,
+                    ':total'              => $total,
                 ]);
             } else {
                 if ($admin !== null) {
@@ -511,6 +526,13 @@ switch ($method) {
                 'updatedAt'       => gmdate('c'),
             ];
             $kvOrder['id'] = $orderId;
+            if ($deliveryLat !== null && $deliveryLng !== null) {
+                $kvOrder['deliveryLat'] = $deliveryLat;
+                $kvOrder['deliveryLng'] = $deliveryLng;
+            }
+            if ($deliveryReference !== '' && empty($kvOrder['deliveryReference'])) {
+                $kvOrder['deliveryReference'] = $deliveryReference;
+            }
             if ($admin === null) {
                 $kvOrder['channel'] = 'online';
                 $kvOrder['status'] = 'recibido';
@@ -541,6 +563,13 @@ switch ($method) {
             if (isset($input['order']) && is_array($input['order'])) {
                 $kvOrder = $input['order'];
                 $kvOrder['id'] = $orderId;
+            if ($deliveryLat !== null && $deliveryLng !== null) {
+                $kvOrder['deliveryLat'] = $deliveryLat;
+                $kvOrder['deliveryLng'] = $deliveryLng;
+            }
+            if ($deliveryReference !== '' && empty($kvOrder['deliveryReference'])) {
+                $kvOrder['deliveryReference'] = $deliveryReference;
+            }
                 if ($admin === null) {
                     $kvOrder['channel'] = 'online';
                     $kvOrder['status'] = 'recibido';

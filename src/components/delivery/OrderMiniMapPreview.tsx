@@ -113,8 +113,8 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
             <div className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 via-black/30 to-transparent" />
 
-            {/* Pin exacto en el centro (50%, 50%) */}
-            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center">
+            {/* Pin exacto con su punto inferior centrado al píxel (50%, 50%) */}
+            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[calc(100%-5px)] flex flex-col items-center">
               <div className="w-8 h-8 rounded-full bg-rose-600 text-white border-2 border-white shadow-lg flex items-center justify-center">
                 <MapPin className="w-4 h-4 fill-white/25" />
               </div>

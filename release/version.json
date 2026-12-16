@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216082847",
-  "builtAt": "2026-12-16T08:28:47.404Z",
-  "commitSha": "6aa4205f",
-  "message": "feat(kds): diseñador visual de columnas KDS con filtros por modalidad (mesa, llevar, delivery) y estado (release 20261216081859)",
+  "buildId": "20261216084010",
+  "builtAt": "2026-12-16T08:40:10.737Z",
+  "commitSha": "eb4d3525",
+  "message": "fix(kds): ocultar botón negro de Etapa 1 cuando está vacío o desactivado y mostrar un solo botón Listo a ancho completo (release 20261216082847)",
   "totalFiles": 171,
-  "manifestSha256": "3273524b590ba9bcee8389fa3003cfc05c169e0923b859adaea55770344eabf7"
+  "manifestSha256": "ad2aeabaed64dfd29365213af95fbe27a69bc0773bef6582c82545a46e18eebd"
 }

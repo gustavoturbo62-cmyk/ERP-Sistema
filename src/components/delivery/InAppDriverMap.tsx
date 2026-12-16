@@ -47,12 +47,21 @@ export function extractExactOrderCoords(order: Order | null | undefined): [numbe
     Math.abs(lng) <= 180 &&
     (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001);
 
+  const rawLat = order.deliveryLat ?? (order as unknown as { delivery_lat?: unknown }).delivery_lat;
+  const rawLng = order.deliveryLng ?? (order as unknown as { delivery_lng?: unknown }).delivery_lng;
   if (
-    typeof order.deliveryLat === 'number' &&
-    typeof order.deliveryLng === 'number' &&
-    isValidLatLng(order.deliveryLat, order.deliveryLng)
+    rawLat !== null &&
+    rawLat !== undefined &&
+    rawLat !== '' &&
+    rawLng !== null &&
+    rawLng !== undefined &&
+    rawLng !== ''
   ) {
-    return [order.deliveryLat, order.deliveryLng];
+    const parsedLat = Number(rawLat);
+    const parsedLng = Number(rawLng);
+    if (isValidLatLng(parsedLat, parsedLng)) {
+      return [parsedLat, parsedLng];
+    }
   }
 
   const haystacks = [order.deliveryReference, order.deliveryAddress].filter(
@@ -123,7 +132,7 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const hasCenteredOnceRef = useRef(false);
+  const lastFittedKeyRef = useRef<string>('');
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -258,9 +267,9 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
       const ordCode = order.orderNumber.startsWith('#') ? order.orderNumber : `#${order.orderNumber}`;
       const pinIcon = L.divIcon({
         className: 'kh-map-order-pin',
-        html: `<div style="padding:4px 8px;border-radius:9999px;background:#10b981;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 4px 12px rgba(16,185,129,0.38);white-space:nowrap;">${ordCode}</div>`,
-        iconSize: [56, 26],
-        iconAnchor: [28, 13],
+        html: `<div style="position:relative;transform:translate(-50%,-50%);display:inline-flex;padding:4px 8px;border-radius:9999px;background:#10b981;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 4px 12px rgba(16,185,129,0.38);white-space:nowrap;">${ordCode}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
       });
       const marker = L.marker(coords, { icon: pinIcon }).addTo(group);
       if (onSelectOrder) {
@@ -269,32 +278,33 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
     });
 
     // 5. Active order destination + 70m arrival geofence (solo si tiene GPS exacto)
-    if (activeOrder) {
-      const destCoords = extractExactOrderCoords(activeOrder);
-      if (destCoords) {
-        L.circle(destCoords, {
-          radius: 70,
-          color: '#ef4444',
-          weight: 1.5,
-          fillColor: '#ef4444',
-          fillOpacity: 0.1,
-          dashArray: '4 4',
-        }).addTo(group);
+    const activeDestCoords = extractExactOrderCoords(activeOrder);
+    if (activeOrder && activeDestCoords) {
+      L.circle(activeDestCoords, {
+        radius: 70,
+        color: '#ef4444',
+        weight: 1.5,
+        fillColor: '#ef4444',
+        fillOpacity: 0.1,
+        dashArray: '4 4',
+      }).addTo(group);
 
-        const activeCode = activeOrder.orderNumber.startsWith('#')
-          ? activeOrder.orderNumber
-          : `#${activeOrder.orderNumber}`;
-        const destIcon = L.divIcon({
-          className: 'kh-map-dest-pin',
-          html: `<div style="display:flex;flex-direction:column;align-items:center;">
-            <div style="padding:4px 9px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 6px 16px rgba(239,68,68,0.4);white-space:nowrap;">${activeOrder.customerName.split(' ')[0]} · ${activeCode}</div>
-            <div style="width:10px;height:10px;border-radius:9999px;background:#ef4444;border:2px solid #fff;margin-top:2px;"></div>
-          </div>`,
-          iconSize: [120, 42],
-          iconAnchor: [60, 38],
-        });
-        L.marker(destCoords, { icon: destIcon }).addTo(group);
-      }
+      const activeCode = activeOrder.orderNumber.startsWith('#')
+        ? activeOrder.orderNumber
+        : `#${activeOrder.orderNumber}`;
+      const safeCustomerFirst = String(activeOrder.customerName || 'Cliente')
+        .split(' ')[0]
+        .replace(/[<>"'&]/g, '');
+      const destIcon = L.divIcon({
+        className: 'kh-map-dest-pin',
+        html: `<div style="position:relative;transform:translate(-50%,calc(-100% + 5px));display:inline-flex;flex-direction:column;align-items:center;pointer-events:auto;">
+          <div style="padding:4px 9px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 6px 16px rgba(239,68,68,0.4);white-space:nowrap;">${safeCustomerFirst} · ${activeCode}</div>
+          <div style="width:10px;height:10px;border-radius:9999px;background:#ef4444;border:2px solid #fff;margin-top:2px;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      L.marker(activeDestCoords, { icon: destIcon, zIndexOffset: 800 }).addTo(group);
     }
 
     // 6. Fleet drivers (for Control Tower)
@@ -342,14 +352,32 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
       L.marker(driverLocation, { icon: driverIcon, zIndexOffset: 1000 }).addTo(group);
     }
 
-    // Auto-fit once on initial load or when active route changes
-    if (!hasCenteredOnceRef.current) {
-      hasCenteredOnceRef.current = true;
-      if (route && route.coordinates.length > 1) {
-        map.fitBounds(L.latLngBounds(route.coordinates), {
-          paddingTopLeft: [36, 80],
-          paddingBottomRight: [36, Math.max(80, bottomOffsetPx + 32)],
-        });
+    // Auto-encuadrar al cambiar de pedido activo, recibir su ruta o detectar destino exacto
+    const hasMatchingRoute =
+      Boolean(route && route.coordinates.length > 1) &&
+      (!activeOrder || route?.orderId === activeOrder.id);
+    const fitKey = activeOrder
+      ? `order:${activeOrder.id}:${activeDestCoords ? activeDestCoords.join(',') : 'none'}:${hasMatchingRoute ? 'routed' : 'direct'}`
+      : driverLocation
+      ? 'driver'
+      : 'init';
+
+    if (lastFittedKeyRef.current !== fitKey) {
+      lastFittedKeyRef.current = fitKey;
+      const fitPadding = {
+        paddingTopLeft: [36, 80] as [number, number],
+        paddingBottomRight: [36, Math.max(80, bottomOffsetPx + 32)] as [number, number],
+        maxZoom: 17,
+      };
+      if (hasMatchingRoute && route) {
+        const pts: [number, number][] = [...route.coordinates];
+        if (activeDestCoords) pts.push(activeDestCoords);
+        if (driverLocation) pts.push(driverLocation);
+        map.fitBounds(L.latLngBounds(pts), fitPadding);
+      } else if (activeDestCoords && driverLocation) {
+        map.fitBounds(L.latLngBounds([driverLocation, activeDestCoords]), fitPadding);
+      } else if (activeDestCoords) {
+        map.setView(activeDestCoords, 16.5, { animate: true });
       } else if (driverLocation) {
         map.setView(driverLocation, 15.5, { animate: false });
       }
@@ -374,11 +402,21 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
   const handleRecenter = () => {
     const map = mapRef.current;
     if (!map) return;
+    const activeDestCoords = extractExactOrderCoords(activeOrder);
+    const fitPadding = {
+      paddingTopLeft: [36, 80] as [number, number],
+      paddingBottomRight: [36, Math.max(80, bottomOffsetPx + 32)] as [number, number],
+      maxZoom: 17,
+    };
     if (route && route.coordinates.length > 1) {
-      map.fitBounds(L.latLngBounds(route.coordinates), {
-        paddingTopLeft: [36, 80],
-        paddingBottomRight: [36, Math.max(80, bottomOffsetPx + 32)],
-      });
+      const pts: [number, number][] = [...route.coordinates];
+      if (activeDestCoords) pts.push(activeDestCoords);
+      if (driverLocation) pts.push(driverLocation);
+      map.fitBounds(L.latLngBounds(pts), fitPadding);
+    } else if (activeDestCoords && driverLocation) {
+      map.fitBounds(L.latLngBounds([driverLocation, activeDestCoords]), fitPadding);
+    } else if (activeDestCoords) {
+      map.flyTo(activeDestCoords, 16.5, { duration: 0.45 });
     } else if (driverLocation) {
       map.flyTo(driverLocation, 16, { duration: 0.45 });
     } else {

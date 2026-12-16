@@ -2055,6 +2055,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               customer_name: created.customerName,
               customer_phone: created.customerPhone,
               delivery_address: created.deliveryAddress,
+              delivery_reference: created.deliveryReference || '',
+              delivery_lat: typeof created.deliveryLat === 'number' ? created.deliveryLat : null,
+              delivery_lng: typeof created.deliveryLng === 'number' ? created.deliveryLng : null,
               payment_method: created.paymentMethod,
               payment_status: created.paymentStatus,
               culqi_reference: paymentRef || '',
@@ -3229,46 +3232,78 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           </button>
                         </div>
 
-                        {/* Coordenadas GPS exactas capturadas */}
+                        {/* Coordenadas GPS exactas capturadas + Mapa interactivo para ajustar pin */}
                         {userCoords ? (
-                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-zinc-900/90 border border-emerald-500/25 text-[11px]">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              <span className="font-mono font-bold text-zinc-800 dark:text-zinc-100 truncate tabular-nums">
-                                {userCoords.lat.toFixed(6)}, {userCoords.lng.toFixed(6)}
-                              </span>
-                              {geoAccuracy !== null && (
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 tabular-nums ${
-                                    geoAccuracy <= 35
-                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                      : geoAccuracy <= 150
-                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                  }`}
-                                >
-                                  ±{geoAccuracy} m
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-zinc-900/90 border border-emerald-500/25 text-[11px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="font-mono font-bold text-zinc-800 dark:text-zinc-100 truncate tabular-nums">
+                                  {userCoords.lat.toFixed(6)}, {userCoords.lng.toFixed(6)}
                                 </span>
-                              )}
+                                {geoAccuracy !== null && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 tabular-nums ${
+                                      geoAccuracy <= 35
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : geoAccuracy <= 150
+                                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                    }`}
+                                  >
+                                    ±{geoAccuracy} m
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    `${userCoords.lat.toFixed(6)}, ${userCoords.lng.toFixed(6)}`,
+                                    'Coordenadas GPS'
+                                  )
+                                }
+                                aria-label="Copiar coordenadas GPS"
+                                className="p-1 rounded-md text-zinc-500 hover:text-zinc-800 dark:hover:text-white shrink-0"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyText(
-                                  `${userCoords.lat.toFixed(6)}, ${userCoords.lng.toFixed(6)}`,
-                                  'Coordenadas GPS'
-                                )
+                            <React.Suspense
+                              fallback={
+                                <div className="h-36 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
+                                  Cargando mapa...
+                                </div>
                               }
-                              aria-label="Copiar coordenadas GPS"
-                              className="p-1 rounded-md text-zinc-500 hover:text-zinc-800 dark:hover:text-white shrink-0"
                             >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
+                              <LazyAddressPinMap
+                                lat={userCoords.lat}
+                                lng={userCoords.lng}
+                                accentColor={primaryColor}
+                                onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
+                              />
+                            </React.Suspense>
                           </div>
                         ) : (
-                          <p className="text-[11px] text-rose-700 dark:text-rose-300 font-medium leading-snug">
-                            Pulsa <strong>Detectar GPS</strong> y permite el acceso a tu <strong>ubicación precisa</strong> para colocar tus coordenadas exactas.
-                          </p>
+                          <div className="space-y-2">
+                            <p className="text-[11px] text-rose-700 dark:text-rose-300 font-medium leading-snug">
+                              Pulsa <strong>Detectar GPS</strong> o marca tu ubicación exacta en el mapa para que el motorizado llegue sin desvíos.
+                            </p>
+                            <React.Suspense
+                              fallback={
+                                <div className="h-36 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
+                                  Cargando mapa...
+                                </div>
+                              }
+                            >
+                              <LazyAddressPinMap
+                                lat={defaultBranchCoords.lat}
+                                lng={defaultBranchCoords.lng}
+                                accentColor={primaryColor}
+                                onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
+                              />
+                            </React.Suspense>
+                          </div>
                         )}
 
                         {geoError && (

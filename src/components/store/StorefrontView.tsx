@@ -1704,6 +1704,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
           tenants={tenants}
           deliveryType={deliveryType}
           deliveryAddress={deliveryAddress}
+          deliveryCoords={userCoords}
           resolvedDeliveryFee={resolvedDeliveryFee}
           onOpenLocationModal={() => setIsLocationModalOpen(true)}
           onOrderConfirmed={orderData => {

@@ -708,6 +708,17 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const discount = Number.isFinite(Number(o.discount)) ? Number(o.discount) : 0;
     const total = Number.isFinite(Number(o.total)) ? Number(o.total) : Math.max(0, subtotal + deliveryFee - discount);
 
+    const rawLat = o.deliveryLat ?? o.delivery_lat;
+    const rawLng = o.deliveryLng ?? o.delivery_lng;
+    const parsedLat = rawLat !== null && rawLat !== undefined && rawLat !== '' ? Number(rawLat) : NaN;
+    const parsedLng = rawLng !== null && rawLng !== undefined && rawLng !== '' ? Number(rawLng) : NaN;
+    const hasValidCoords =
+      Number.isFinite(parsedLat) &&
+      Number.isFinite(parsedLng) &&
+      Math.abs(parsedLat) <= 90 &&
+      Math.abs(parsedLng) <= 180 &&
+      (Math.abs(parsedLat) > 0.0001 || Math.abs(parsedLng) > 0.0001);
+
     return {
       ...o,
       id: String(o.id || `ord_${Date.now()}`),
@@ -718,7 +729,8 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
       customerName: String(o.customerName || 'Cliente'),
       customerPhone: String(o.customerPhone || ''),
       deliveryAddress: String(o.deliveryAddress || 'Recojo en Sucursal'),
-      deliveryReference: String(o.deliveryReference || ''),
+      deliveryReference: String(o.deliveryReference || o.delivery_reference || ''),
+      ...(hasValidCoords ? { deliveryLat: parsedLat, deliveryLng: parsedLng } : {}),
       paymentMethod: o.paymentMethod || 'yape_plin',
       paymentStatus: o.paymentStatus || 'pendiente',
       subtotal,
@@ -1640,6 +1652,9 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
             customer_name: newOrder.customerName,
             customer_phone: newOrder.customerPhone,
             delivery_address: newOrder.deliveryAddress,
+            delivery_reference: newOrder.deliveryReference || '',
+            delivery_lat: typeof newOrder.deliveryLat === 'number' ? newOrder.deliveryLat : null,
+            delivery_lng: typeof newOrder.deliveryLng === 'number' ? newOrder.deliveryLng : null,
             payment_method: newOrder.paymentMethod,
             payment_status: newOrder.paymentStatus,
             total: newOrder.total,

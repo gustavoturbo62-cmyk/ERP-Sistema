@@ -55,6 +55,7 @@ interface StoreCheckoutPageProps {
   tenants: Tenant[];
   deliveryType: 'delivery' | 'pickup';
   deliveryAddress: string;
+  deliveryCoords?: { lat: number; lng: number } | null;
   resolvedDeliveryFee: number;
   onOpenLocationModal: () => void;
   onOrderConfirmed: (orderData: {
@@ -88,6 +89,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
   tenants,
   deliveryType,
   deliveryAddress,
+  deliveryCoords = null,
   resolvedDeliveryFee,
   onOpenLocationModal,
   onOrderConfirmed,
@@ -625,7 +627,29 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
         : deliveryType === 'delivery'
         ? deliveryAddress.trim()
         : `Para Llevar — Recojo en ${activeTenant.name}`,
-      deliveryReference: isTableQrMode ? undefined : deliveryReference.trim() || undefined,
+      deliveryReference: isTableQrMode
+        ? undefined
+        : [
+            deliveryReference.trim(),
+            deliveryType === 'delivery' &&
+            deliveryCoords &&
+            Number.isFinite(deliveryCoords.lat) &&
+            Number.isFinite(deliveryCoords.lng)
+              ? `GPS: https://maps.google.com/?q=${deliveryCoords.lat.toFixed(6)},${deliveryCoords.lng.toFixed(6)}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
+      ...(deliveryType === 'delivery' &&
+      !isTableQrMode &&
+      deliveryCoords &&
+      Number.isFinite(deliveryCoords.lat) &&
+      Number.isFinite(deliveryCoords.lng)
+        ? {
+            deliveryLat: Number(deliveryCoords.lat.toFixed(6)),
+            deliveryLng: Number(deliveryCoords.lng.toFixed(6)),
+          }
+        : {}),
       tableId: qrTableContext?.tableId,
       tableNumber: qrTableContext?.tableName,
       paymentMethod,
