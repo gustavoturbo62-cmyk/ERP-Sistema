@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216081859",
-  "builtAt": "2026-12-16T08:18:59.543Z",
-  "commitSha": "16aec0c8",
-  "message": "fix(carta): fijar sucursal del QR de mesa y ocultar selector 'Más cercano' en Modo Salón (release 20261216080009)",
+  "buildId": "20261216082847",
+  "builtAt": "2026-12-16T08:28:47.404Z",
+  "commitSha": "6aa4205f",
+  "message": "feat(kds): diseñador visual de columnas KDS con filtros por modalidad (mesa, llevar, delivery) y estado (release 20261216081859)",
   "totalFiles": 171,
-  "manifestSha256": "ed0356a479431180263698d46ef479777a557aadff18eba43253a52833f0aab2"
+  "manifestSha256": "3273524b590ba9bcee8389fa3003cfc05c169e0923b859adaea55770344eabf7"
 }

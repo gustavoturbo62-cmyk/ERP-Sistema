@@ -422,40 +422,62 @@ export const KitchenKDSView: React.FC = () => {
 
         {/* Tactile Action Controls (min-h-[48px] for touch screens & single-line text) */}
         <div className="pt-2 flex items-center gap-2">
-          {order.status === 'recibido' && (
-            <>
-              <button
-                type="button"
-                onClick={() => updateOrderStatus(order.id, 'en_cocina')}
-                className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
-              >
-                <ChefHat className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>{workflow.stage1.actionLabel}</span>
-              </button>
-              {workflow.stage2.enabled ? (
-                <button
-                  type="button"
-                  onClick={() => updateOrderStatus(order.id, 'en_horno')}
-                  className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
-                >
-                  <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
-                  <span>{workflow.stage2.actionLabel}</span>
-                </button>
-              ) : (
+          {order.status === 'recibido' && (() => {
+            const showStage1 =
+              workflow.stage1.enabled && workflow.stage1.actionLabel.trim().length > 0;
+            const showStage2 =
+              workflow.stage2.enabled && workflow.stage2.actionLabel.trim().length > 0;
+
+            if (!showStage1 && !showStage2) {
+              return (
                 <button
                   type="button"
                   onClick={() => updateOrderStatus(order.id, 'listo')}
-                  className="min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                  className="w-full min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{workflow.readyShortLabel}</span>
+                  <span>{workflow.readyActionLabel || workflow.readyShortLabel || 'Listo ✅'}</span>
                 </button>
-              )}
-            </>
-          )}
+              );
+            }
+
+            return (
+              <>
+                {showStage1 && (
+                  <button
+                    type="button"
+                    onClick={() => updateOrderStatus(order.id, 'en_cocina')}
+                    className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                  >
+                    <ChefHat className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{workflow.stage1.actionLabel}</span>
+                  </button>
+                )}
+                {showStage2 ? (
+                  <button
+                    type="button"
+                    onClick={() => updateOrderStatus(order.id, 'en_horno')}
+                    className="flex-1 min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                  >
+                    <Flame className="w-4 h-4 fill-zinc-950 shrink-0" />
+                    <span>{workflow.stage2.actionLabel}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => updateOrderStatus(order.id, 'listo')}
+                    className="min-h-[48px] whitespace-nowrap shrink-0 py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98]"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{workflow.readyShortLabel}</span>
+                  </button>
+                )}
+              </>
+            );
+          })()}
 
           {order.status === 'en_cocina' && (
-            workflow.stage2.enabled ? (
+            workflow.stage2.enabled && (workflow.stage2.fromStage1ActionLabel || workflow.stage2.actionLabel).trim().length > 0 ? (
               <>
                 <button
                   type="button"

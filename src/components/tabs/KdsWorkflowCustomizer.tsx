@@ -274,8 +274,10 @@ export const KdsWorkflowCustomizer: React.FC<KdsWorkflowCustomizerProps> = ({
     const warnings: string[] = [];
     const requiredStatuses: { id: KdsOrderStatusFilter; label: string }[] = [
       { id: 'recibido', label: 'Recibido' },
-      { id: 'en_cocina', label: workflow.stage1.shortLabel || 'En Cocina' },
-      ...(workflow.stage2.enabled
+      ...(workflow.stage1.enabled && workflow.stage1.actionLabel.trim().length > 0
+        ? [{ id: 'en_cocina' as KdsOrderStatusFilter, label: workflow.stage1.shortLabel || 'En Cocina' }]
+        : []),
+      ...(workflow.stage2.enabled && workflow.stage2.actionLabel.trim().length > 0
         ? [{ id: 'en_horno' as KdsOrderStatusFilter, label: workflow.stage2.shortLabel || 'En Horno' }]
         : []),
       { id: 'listo', label: 'Listo' },
@@ -300,7 +302,15 @@ export const KdsWorkflowCustomizer: React.FC<KdsWorkflowCustomizerProps> = ({
     }
 
     return warnings;
-  }, [columns, workflow.stage1.shortLabel, workflow.stage2.enabled, workflow.stage2.shortLabel]);
+  }, [
+    columns,
+    workflow.stage1.enabled,
+    workflow.stage1.actionLabel,
+    workflow.stage1.shortLabel,
+    workflow.stage2.enabled,
+    workflow.stage2.actionLabel,
+    workflow.stage2.shortLabel,
+  ]);
 
   const describeColumnRule = (col: KdsColumnConfig) => {
     if (col.statuses.length === 0) {
@@ -644,19 +654,34 @@ export const KdsWorkflowCustomizer: React.FC<KdsWorkflowCustomizerProps> = ({
               <ChefHat className="w-3.5 h-3.5 text-amber-500" />
               3. Textos de Botones y Etapas
             </span>
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={workflow.stage2.enabled}
-                onChange={(e) =>
-                  onUpdateWorkflow({
-                    stage2: { ...workflow.stage2, enabled: e.target.checked },
-                  })
-                }
-                className="rounded border-zinc-400 text-amber-500 focus:ring-amber-500"
-              />
-              <span>Usar Etapa Intermedia 2 (ej. Horno / Empaque)</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={workflow.stage1.enabled}
+                  onChange={(e) =>
+                    onUpdateWorkflow({
+                      stage1: { ...workflow.stage1, enabled: e.target.checked },
+                    })
+                  }
+                  className="rounded border-zinc-400 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Usar Botón Etapa 1</span>
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={workflow.stage2.enabled}
+                  onChange={(e) =>
+                    onUpdateWorkflow({
+                      stage2: { ...workflow.stage2, enabled: e.target.checked },
+                    })
+                  }
+                  className="rounded border-zinc-400 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Usar Etapa 2 (Horno / Empaque)</span>
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -673,22 +698,24 @@ export const KdsWorkflowCustomizer: React.FC<KdsWorkflowCustomizerProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
-                Botón Etapa 1 (Inicio)
-              </label>
-              <input
-                type="text"
-                value={workflow.stage1.actionLabel}
-                onChange={(e) =>
-                  onUpdateWorkflow({
-                    stage1: { ...workflow.stage1, actionLabel: e.target.value },
-                  })
-                }
-                placeholder="Ej. Preparar Masa"
-                className="w-full px-3 py-2 rounded-xl saas-input text-xs"
-              />
-            </div>
+            {workflow.stage1.enabled && (
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
+                  Botón Etapa 1 (Inicio)
+                </label>
+                <input
+                  type="text"
+                  value={workflow.stage1.actionLabel}
+                  onChange={(e) =>
+                    onUpdateWorkflow({
+                      stage1: { ...workflow.stage1, actionLabel: e.target.value },
+                    })
+                  }
+                  placeholder="Dejar vacío para ocultar botón"
+                  className="w-full px-3 py-2 rounded-xl saas-input text-xs"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
