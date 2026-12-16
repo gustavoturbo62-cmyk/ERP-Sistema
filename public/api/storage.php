@@ -300,6 +300,7 @@ if ($method === 'GET') {
                 'kh_orders_list',
                 'kh_catalog_products',
                 'kh_whatsapp_config_v1',
+                'kh_agent_flows_v1',
                 'kh_whatsapp_conversations_v1',
                 'kh_whatsapp_logs_v1',
                 'kh_inbox_tags_v1',

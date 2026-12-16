@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216072627",
-  "builtAt": "2026-12-16T07:26:27.367Z",
-  "commitSha": "a6e8507b",
-  "message": "feat(agent): mover Simulador Unificado a pestaña dedicada y quitar botones duplicados de Flujos y Agente IA (release 20261216071419)",
+  "buildId": "20261216072940",
+  "builtAt": "2026-12-16T07:29:40.784Z",
+  "commitSha": "0001512d",
+  "message": "fix(totp): validar Google Authenticator en servidor con hora NTP y corregir lectura de securityPolicy (release 20261216072627)",
   "totalFiles": 171,
-  "manifestSha256": "92b335b0d4d7a88ac15559aed36078ced206c988ecf5fcaa695a9f37b9e70caa"
+  "manifestSha256": "90fe124cb0f17fed1fe1c94990375d24b6233f9c468b75f1d6d3e8817d32b7e9"
 }

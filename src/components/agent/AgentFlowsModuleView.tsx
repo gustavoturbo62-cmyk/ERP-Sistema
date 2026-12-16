@@ -361,6 +361,30 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
     }
   }, [activeSubmodule]);
 
+  // Hidratar flujos en vivo cuando MySQL / otro navegador sincronice kh_agent_flows_v1
+  useEffect(() => {
+    const refreshFromStorage = () => {
+      const fresh = loadInitialFlows();
+      setFlows(fresh);
+      setActiveFlowId((curr) => (fresh.some((f) => f.id === curr) ? curr : fresh[0]?.id || DEFAULT_FLOWS[0].id));
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (!ev.key || ev.key === STORAGE_KEY) refreshFromStorage();
+    };
+    const onServerSync = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (!detail?.key || detail.key === STORAGE_KEY) refreshFromStorage();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('kh-server-sync', onServerSync);
+    window.addEventListener('kh-storage-hydrated', refreshFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('kh-server-sync', onServerSync);
+      window.removeEventListener('kh-storage-hydrated', refreshFromStorage);
+    };
+  }, []);
+
   const handleUpdateWaConfigFromSim = (
     updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
   ) => {
