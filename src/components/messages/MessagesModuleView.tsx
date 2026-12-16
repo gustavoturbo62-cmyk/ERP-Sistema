@@ -613,6 +613,17 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         }
         const existing = prev[idx];
         const isCurrentlyOpen = selectedId === existing.id;
+        const lastIncomingMsg = incoming.messages[incoming.messages.length - 1];
+        const isNewCustomerMsg =
+          lastIncomingMsg &&
+          lastIncomingMsg.sender === 'customer' &&
+          incoming.messages.length > existing.messages.length;
+        const nextUnread = isCurrentlyOpen
+          ? 0
+          : Math.max(
+              incoming.unreadCount || 0,
+              isNewCustomerMsg ? (existing.unreadCount || 0) + 1 : existing.unreadCount || 0
+            );
         const merged: TestConversation = {
           ...incoming,
           isPinned: existing.isPinned,
@@ -620,7 +631,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           assignedAgentId: existing.assignedAgentId,
           assignedAgentName: existing.assignedAgentName,
           isAssigned: existing.isAssigned || incoming.isAssigned,
-          unreadCount: isCurrentlyOpen ? 0 : incoming.unreadCount || existing.unreadCount,
+          unreadCount: nextUnread,
         };
         const next = [...prev];
         next[idx] = merged;
@@ -1653,6 +1664,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
             ) : (
               visibleConversations.map((conv) => {
                 const isSelected = activeConversation?.id === conv.id;
+                const hasUnread = conv.unreadCount > 0;
                 const chMeta = CHANNEL_META[conv.channel];
                 const lastMsg = conv.messages[conv.messages.length - 1];
                 const timeLabel = lastMsg ? formatTime(lastMsg.timestamp) : '';
@@ -1671,12 +1683,20 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                         convId: conv.id,
                       });
                     }}
-                    className={`w-full text-left px-3.5 py-3 transition-all active:scale-[0.99] flex items-center gap-3 ${
+                    className={`relative w-full text-left px-3.5 py-3 transition-all active:scale-[0.99] flex items-center gap-3 ${
                       isSelected
                         ? 'bg-emerald-500/[0.09] dark:bg-emerald-500/15'
+                        : hasUnread
+                        ? 'bg-emerald-500/[0.05] dark:bg-emerald-500/[0.08] hover:bg-emerald-500/[0.09]'
                         : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/70'
                     }`}
                   >
+                    {hasUnread && !isSelected && (
+                      <span
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                        style={{ backgroundColor: chMeta.color }}
+                      />
+                    )}
                     {/* Avatar circular con badge de canal */}
                     <div className="relative shrink-0">
                       <div
@@ -1688,6 +1708,13 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                       >
                         {getInitials(conv.contactName)}
                       </div>
+                      {hasUnread && (
+                        <span
+                          className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-zinc-950 animate-pulse"
+                          style={{ backgroundColor: chMeta.color }}
+                          title="Mensaje nuevo sin leer"
+                        />
+                      )}
                       <span
                         className="absolute -bottom-0.5 -right-0.5 px-1 py-[1px] rounded-full text-[8px] font-extrabold text-white ring-2 ring-white dark:ring-zinc-950 leading-none"
                         style={{ backgroundColor: chMeta.color }}
@@ -1712,7 +1739,11 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                             </span>
                           )}
                         </span>
-                        <span className="text-[11px] tabular-nums text-zinc-400 shrink-0 inline-flex items-center gap-1">
+                        <span
+                          className={`text-[11px] tabular-nums shrink-0 inline-flex items-center gap-1 ${
+                            hasUnread ? 'font-bold text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'
+                          }`}
+                        >
                           {conv.isPinned && (
                             <Pin className="w-3 h-3 text-amber-500 shrink-0" />
                           )}
@@ -1721,15 +1752,23 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate leading-snug">
+                        <p
+                          className={`text-xs truncate leading-snug ${
+                            hasUnread
+                              ? 'font-semibold text-zinc-900 dark:text-zinc-100'
+                              : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
                           {getMessagePreviewText(lastMsg)}
                         </p>
-                        {conv.unreadCount > 0 && (
-                          <span
-                            className="min-w-[18px] h-[18px] px-1.5 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums"
-                            style={{ backgroundColor: chMeta.color }}
-                          >
-                            {conv.unreadCount}
+                        {hasUnread && (
+                          <span className="inline-flex items-center gap-1 shrink-0">
+                            <span
+                              className="px-1.5 py-[1px] rounded-full text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs"
+                              style={{ backgroundColor: chMeta.color }}
+                            >
+                              Nuevo · {conv.unreadCount}
+                            </span>
                           </span>
                         )}
                       </div>

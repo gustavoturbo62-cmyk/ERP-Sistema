@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216012934",
-  "builtAt": "2026-12-16T01:29:34.977Z",
-  "commitSha": "0ebd9a7f",
-  "message": "fix(messages,agent,bot): control-mode en servidor, flujos publicados y parseo [interactive]",
+  "buildId": "20261216014330",
+  "builtAt": "2026-12-16T01:43:30.472Z",
+  "commitSha": "03d3629c",
+  "message": "feat(messages): distintivo visual Nuevo y contador en chats con mensajes sin leer",
   "totalFiles": 168,
-  "manifestSha256": "8b35cafe18f974b1fb3afad94dc1445845f74b41f7e8e883ea0c08e65f82e64f"
+  "manifestSha256": "cb43854532de338ac700a459016d1962243a117ed8c5c33c6a7576baa8e7e6fe"
 }
