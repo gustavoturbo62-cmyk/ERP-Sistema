@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216051340",
-  "builtAt": "2026-12-16T05:13:40.910Z",
-  "commitSha": "d9a26f6a",
-  "message": "chore(server): diagnostico muestra mensajes guardados como [image] y su formato en Octuvia",
+  "buildId": "20261216052452",
+  "builtAt": "2026-12-16T05:24:52.976Z",
+  "commitSha": "988ee1a6",
+  "message": "feat(octuvia-media): usar URL directa media.octuvia.com sin duplicar en disco local y reparar mensajes [image] en sync (release 20261216051340)",
   "totalFiles": 171,
   "files": [
     {
@@ -852,8 +852,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "c8ce0adf190dc0a8787d62a2b7219ac54a57e3954382458b7c826ed2a0441815",
-      "size": 436070
+      "sha256": "d13e90135b82d84977e00cf7efb2925f455fe9e99f5d1ae3b588a1420cf0f0dd",
+      "size": 436862
     },
     {
       "path": "sw.js",

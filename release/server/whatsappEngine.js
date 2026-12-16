@@ -5938,6 +5938,20 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                               typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
                             };
                           }
+                          if (st.type === 'ai_agent') {
+                            return {
+                              useAiAgent: true,
+                              nodeInstruction: String(st.aiPrompt || st.body || '').trim(),
+                            };
+                          }
+                          if (st.type === 'handoff') {
+                            applySmartHumanPause(conv);
+                            return {
+                              text: String(st.body || '').trim() || 'Te estamos transfiriendo con un asesor humano en este momento.',
+                              interactiveType: 'text',
+                              options: [],
+                            };
+                          }
                           const baseText = String(st.body || st.title || '').trim();
                           if (st.type === 'cta_url' && st.ctaUrl) {
                             const rawCtaUrl = String(st.ctaUrl).trim();
@@ -6030,7 +6044,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                             }
                             queue.push(built);
                           }
-                          if (cursor.type === 'buttons' || cursor.type === 'list') {
+                          if (cursor.type === 'buttons' || cursor.type === 'list' || cursor.type === 'ai_agent' || cursor.type === 'handoff') {
                             break;
                           }
                           if (cursor.type === 'cta_url') {
@@ -6055,7 +6069,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                       }
 
                       // Si hay flujos configurados pero ninguno publicado/coincidente y no está en carta_only/IA, no responder
-                      if (state.config?.botMode !== 'carta_only' && !aiCfg.enabled) {
+                      if (state.config?.orderMode !== 'carta_only' && !aiCfg.enabled) {
                         return null;
                       }
                     }

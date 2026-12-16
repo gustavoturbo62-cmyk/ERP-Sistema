@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216051340",
-  "builtAt": "2026-12-16T05:13:40.910Z",
-  "commitSha": "d9a26f6a",
-  "message": "chore(server): diagnostico muestra mensajes guardados como [image] y su formato en Octuvia",
+  "buildId": "20261216052452",
+  "builtAt": "2026-12-16T05:24:52.976Z",
+  "commitSha": "988ee1a6",
+  "message": "feat(octuvia-media): usar URL directa media.octuvia.com sin duplicar en disco local y reparar mensajes [image] en sync (release 20261216051340)",
   "totalFiles": 171,
-  "manifestSha256": "35c6fb680cf31fefe95bdfaf755cd8b09f732b22cea829436043ae95399e1103"
+  "manifestSha256": "9ce6eb793c879a45c66d437f3a9af1676ef6049f6372253757bf7b1f1785add4"
 }
