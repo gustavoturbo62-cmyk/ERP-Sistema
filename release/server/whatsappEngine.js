@@ -2516,6 +2516,244 @@ function tryZeroCostCartaOnlyRoute({ conv, userText, mediaType, isSticker, confi
   };
 }
 
+/**
+ * Motor unificado de evaluación de flujos publicados (Agente -> Flujos).
+ * Usado de forma idéntica por WhatsApp real, Messenger/IG y el Simulador Unificado.
+ */
+function evaluatePublishedAgentFlows({
+  agentFlows,
+  conv,
+  userText,
+  buttonId,
+  config,
+  mutateConv = true,
+}) {
+  const cfg = config || state.config || {};
+  const flows = Array.isArray(agentFlows)
+    ? agentFlows
+    : Array.isArray(cfg.agentFlows)
+      ? cfg.agentFlows
+      : [];
+  if (flows.length === 0) return null;
+
+  const ch = (conv && conv.channel) || 'whatsapp';
+  const textLower = String(userText || '').trim().toLowerCase();
+  const btnId = String(buttonId || '').trim();
+  const publishedFlows = flows.filter(
+    (f) => f && !f.isDraft && (f.channel === 'all' || f.channel === ch)
+  );
+  if (publishedFlows.length === 0) return null;
+
+  const parseKeywords = (f) =>
+    String(f.keywords || '')
+      .split(',')
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+
+  const isNewSession = () => {
+    const customerMsgs = Array.isArray(conv?.messages)
+      ? conv.messages.filter((m) => m && m.sender === 'customer')
+      : [];
+    if (customerMsgs.length <= 1) return true;
+    const prevMsg = customerMsgs[customerMsgs.length - 2];
+    const prevTs = prevMsg?.timestamp ? Date.parse(prevMsg.timestamp) : 0;
+    if (!Number.isFinite(prevTs) || prevTs <= 0) return false;
+    const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+    return Date.now() - prevTs > SIX_HOURS_MS;
+  };
+
+  let matchedFlow = null;
+  let entryStep = null;
+
+  // 1. Si el cliente tocó un botón o lista de un flujo publicado, ir directo al paso destino
+  if (btnId.startsWith('flowbtn_') || btnId.startsWith('flowlist_')) {
+    const isList = btnId.startsWith('flowlist_');
+    const parts = btnId.split('_');
+    const idxStr = parts.pop();
+    const srcId = parts.slice(1).join('_');
+    for (const f of publishedFlows) {
+      if (!Array.isArray(f.steps)) continue;
+      const stepMap = new Map(f.steps.map((s) => [s.id, s]));
+      const srcStep = stepMap.get(srcId);
+      if (srcStep) {
+        matchedFlow = f;
+        const targetId = isList ? srcStep?.listTargets?.[idxStr] : srcStep?.buttonTargets?.[idxStr];
+        if (targetId && stepMap.has(targetId)) {
+          entryStep = stepMap.get(targetId);
+        }
+        break;
+      }
+    }
+  }
+
+  // 2. Coincidencia específica por palabras clave o primer mensaje de sesión
+  if (!matchedFlow) {
+    matchedFlow =
+      publishedFlows.find((f) => {
+        const kws = parseKeywords(f);
+        if (f.trigger === 'keywords') {
+          return kws.length > 0 && kws.some((k) => textLower.includes(k));
+        }
+        if (f.trigger === 'first_message') {
+          if (isNewSession()) return true;
+          return kws.length > 0 && kws.some((k) => textLower.includes(k));
+        }
+        return false;
+      }) || null;
+  }
+
+  // 3. Coincidencia general (any / fallback / keywords vacío)
+  if (!matchedFlow) {
+    matchedFlow =
+      publishedFlows.find((f) => {
+        if (f.trigger === 'any' || f.trigger === 'fallback') return true;
+        if (f.trigger === 'keywords') {
+          return parseKeywords(f).length === 0;
+        }
+        return false;
+      }) || null;
+  }
+
+  if (!matchedFlow || !Array.isArray(matchedFlow.steps) || matchedFlow.steps.length === 0) {
+    return null;
+  }
+
+  const stepById = new Map(matchedFlow.steps.map((s) => [s.id, s]));
+  const storeBase = String(cfg.storefrontBaseUrl || state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+    .trim()
+    .replace(/\/+$/, '');
+
+  const toBotReply = (st) => {
+    if (st.type === 'typing') {
+      return {
+        _isTypingOnly: true,
+        typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
+      };
+    }
+    if (st.type === 'crm_tag') {
+      return { _isSilentAction: true, crmTag: String(st.crmTag || '').trim() };
+    }
+    if (st.type === 'ai_agent') {
+      return {
+        useAiAgent: true,
+        nodeInstruction: String(st.aiPrompt || st.body || '').trim(),
+      };
+    }
+    if (st.type === 'handoff') {
+      if (mutateConv) applySmartHumanPause(conv);
+      return {
+        text: String(st.body || '').trim() || 'Te estamos transfiriendo con un asesor humano en este momento.',
+        interactiveType: 'text',
+        options: [],
+        _handoffTriggered: true,
+      };
+    }
+    const baseText = String(st.body || st.title || '').trim();
+    if (st.type === 'cta_url' && st.ctaUrl) {
+      const rawCtaUrl = String(st.ctaUrl).trim();
+      let resolvedCtaUrl = rawCtaUrl;
+      if (/^\{\{\s*(?:carta_url|link_carta)\s*\}\}$/i.test(rawCtaUrl)) {
+        resolvedCtaUrl = buildPersonalizedCartaUrl(conv, storeBase);
+      } else if (/^\{\{\s*(?:link_tienda|tienda_url)\s*\}\}$/i.test(rawCtaUrl)) {
+        resolvedCtaUrl = buildPersonalizedStoreUrl(conv, storeBase);
+      } else if (rawCtaUrl.startsWith('/')) {
+        resolvedCtaUrl = buildPersonalizedStoreUrl(conv, `${storeBase}${rawCtaUrl}`);
+      } else if (!/^https?:\/\//i.test(resolvedCtaUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(resolvedCtaUrl)) {
+        resolvedCtaUrl = `https://${resolvedCtaUrl}`;
+      }
+      resolvedCtaUrl = resolveSafeCtaUrl(resolvedCtaUrl, conv);
+      return {
+        text: stripLooseUrlsForCta(baseText, 'Toca el botón de abajo para continuar 👇'),
+        interactiveType: 'cta_url',
+        ctaLabel: String(st.ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
+        ctaUrl: resolvedCtaUrl,
+        options: [],
+      };
+    }
+    if (st.type === 'buttons' && Array.isArray(st.buttons) && st.buttons.length > 0) {
+      const cleanBtns = st.buttons.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 3);
+      if (cleanBtns.length > 0) {
+        return {
+          text: baseText || 'Selecciona una opción:',
+          interactiveType: 'buttons',
+          options: cleanBtns.map((label, i) => ({
+            id: `flowbtn_${st.id}_${i}`,
+            label: label.slice(0, 20),
+          })),
+        };
+      }
+    }
+    if (st.type === 'list' && Array.isArray(st.listItems) && st.listItems.length > 0) {
+      const cleanItems = st.listItems.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 10);
+      if (cleanItems.length > 0) {
+        return {
+          text: baseText || 'Elige una opción:',
+          interactiveType: 'list',
+          listButtonText: String(st.listButtonText || 'Ver opciones').slice(0, 20),
+          options: cleanItems.map((label, i) => ({
+            id: `flowlist_${st.id}_${i}`,
+            label: label.slice(0, 24),
+          })),
+        };
+      }
+    }
+    if (st.type === 'location') {
+      const locText = [st.locationName, st.locationAddress].filter(Boolean).join(' — ');
+      return { text: locText || baseText || '📍 Ubicación de nuestra tienda', interactiveType: 'text', options: [] };
+    }
+    return { text: baseText || '¡Hola!', interactiveType: 'text', options: [] };
+  };
+
+  if (!entryStep) {
+    entryStep =
+      (matchedFlow.startNextStepId && stepById.get(matchedFlow.startNextStepId)) ||
+      matchedFlow.steps[0];
+  }
+
+  const queue = [];
+  const visited = new Set();
+  let cursor = entryStep;
+  let pendingTypingSec = 0;
+  while (cursor && !visited.has(cursor.id) && queue.length < 10) {
+    visited.add(cursor.id);
+    const built = toBotReply(cursor);
+    if (built._isTypingOnly) {
+      pendingTypingSec += built.typingSeconds;
+    } else if (!built._isSilentAction) {
+      if (pendingTypingSec > 0) {
+        built._typingSeconds = pendingTypingSec;
+        pendingTypingSec = 0;
+      }
+      built._matchedFlowId = matchedFlow.id;
+      built._matchedFlowName = matchedFlow.name;
+      queue.push(built);
+    }
+    if (cursor.type === 'buttons' || cursor.type === 'list' || cursor.type === 'ai_agent' || cursor.type === 'handoff') {
+      break;
+    }
+    if (cursor.type === 'cta_url') {
+      cursor = cursor.ctaNextStepId ? stepById.get(cursor.ctaNextStepId) : null;
+    } else if (cursor.nextStepId && stepById.has(cursor.nextStepId)) {
+      cursor = stepById.get(cursor.nextStepId);
+    } else {
+      const curIdx = matchedFlow.steps.findIndex((s) => s.id === cursor.id);
+      cursor =
+        curIdx >= 0 && curIdx + 1 < matchedFlow.steps.length && cursor.nextStepId === undefined
+          ? matchedFlow.steps[curIdx + 1]
+          : null;
+    }
+  }
+
+  if (queue.length === 0) return null;
+  const first = queue[0];
+  if (queue.length > 1) {
+    first._extraFlowReplies = queue.slice(1);
+  }
+  first._matchedFlowId = matchedFlow.id;
+  first._matchedFlowName = matchedFlow.name;
+  return first;
+}
+
 function applySmartHumanPause(conv, customMinutes = null) {
   if (!conv) return;
   conv.controlMode = 'human';
@@ -4452,62 +4690,34 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
         let reply = null;
         let stateMutated = false;
         if (decision.action === 'bot_flow') {
-          const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+          let flowReply = evaluatePublishedAgentFlows({
             conv,
             userText,
-            mediaType,
-            isSticker: false,
+            buttonId,
+            config: state.config,
           });
-          if (zeroCostCarta) {
-            reply = zeroCostCarta.reply;
+          if (!flowReply) {
+            const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+              conv,
+              userText,
+              mediaType,
+              isSticker: false,
+            });
+            if (zeroCostCarta) {
+              reply = zeroCostCarta.reply;
+            }
           }
-          const flowReply = reply ? null : safeBuildBotReply(conv, userText, buttonId);
+          if (!reply && !flowReply) {
+            const aiCfgLocal = state.config?.aiAgent || {};
+            if (aiCfgLocal.enabled) {
+              flowReply = { useAiAgent: true, nodeInstruction: '' };
+            } else {
+              flowReply = safeBuildBotReply(conv, userText, buttonId);
+            }
+          }
           if (flowReply && flowReply.useAiAgent) {
             try {
-              // Enrutador costo $0 en el simulador cuando orderMode === 'carta_only'
-      const simZeroCost = tryZeroCostCartaOnlyRoute({
-        conv: simConv,
-        userText,
-        mediaType: payload.mediaType || null,
-        isSticker: false,
-        config: simState.config,
-        catalog: simState.catalog,
-      });
-      if (simZeroCost) {
-        const simReply = simZeroCost.reply;
-        simConv.messages.push({
-          id: `sim_bot_${Date.now()}`,
-          sender: 'bot',
-          text: simReply.text,
-          timestamp: new Date().toISOString(),
-        });
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            replyText: simReply.text,
-            toolTrace: [
-              {
-                tool: 'enrutador_carta_cero_costo',
-                args: { reason: simZeroCost.detection.reason, matchedTerm: simZeroCost.detection.matchedTerm || '' },
-                resultSummary: `Interceptado en <1ms (costo $0, sin invocar Gemini) → Botón /carta (${simReply.ctaUrl})`,
-              },
-            ],
-            cart: simConv.cart || [],
-            handoffTriggered: false,
-            interactiveReply: {
-              interactiveType: 'cta_url',
-              ctaLabel: simReply.ctaLabel,
-              ctaUrl: simReply.ctaUrl,
-              footerText: simReply.footerText,
-              options: [],
-            },
-          })
-        );
-        return true;
-      }
-
-      const aiRes = await runAiAgentTurn({
+              const aiRes = await runAiAgentTurn({
                 conv,
                 userText,
                 mediaData: null,
@@ -5879,202 +6089,51 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               }
             }
 
+            let flowReply = null;
             if (!reply) {
-              const zeroCostCarta = tryZeroCostCartaOnlyRoute({
-                conv,
-                userText: batch.userText,
-                mediaType: batch.mediaType,
-                isSticker: batch.isSticker,
-              });
-              if (zeroCostCarta) {
-                reply = zeroCostCarta.reply;
-                appendLog({
-                  direction: 'outbound',
-                  channelType: 'chatbot_flow',
-                  branchId: conv.branchId || branchId,
-                  toPhone: fromPhone,
-                  summary: `[Carta-Only $0 · ${zeroCostCarta.detection.reason}] Enviado botón /carta sin invocar IA`,
-                  status: 'sent',
+              if (wantsMultimodalAi) {
+                flowReply = { useAiAgent: true, nodeInstruction: '' };
+              } else {
+                // 1. Motor unificado: evaluar primero los Flujos publicados (Agente -> Flujos)
+                const matchedFlowReply = evaluatePublishedAgentFlows({
+                  conv,
+                  userText: batch.capturedContact ? 'hola' : batch.userText,
+                  buttonId: batch.buttonId,
+                  config: state.config,
                 });
+                if (matchedFlowReply) {
+                  flowReply = matchedFlowReply;
+                } else {
+                  // 2. Si ningún flujo publicado coincidió, evaluar Enrutador Carta-Only ($0)
+                  const zeroCostCarta = tryZeroCostCartaOnlyRoute({
+                    conv,
+                    userText: batch.userText,
+                    mediaType: batch.mediaType,
+                    isSticker: batch.isSticker,
+                  });
+                  if (zeroCostCarta) {
+                    reply = zeroCostCarta.reply;
+                    appendLog({
+                      direction: 'outbound',
+                      channelType: 'chatbot_flow',
+                      branchId: conv.branchId || branchId,
+                      toPhone: fromPhone,
+                      summary: `[Carta-Only $0 · ${zeroCostCarta.detection.reason}] Enviado botón /carta sin invocar IA`,
+                      status: 'sent',
+                    });
+                  } else if (aiCfg.enabled) {
+                    // 3. Si Agente IA está activo, responder con el Agente IA entrenado
+                    flowReply = { useAiAgent: true, nodeInstruction: '' };
+                  } else {
+                    const hasAgentFlows =
+                      Array.isArray(state.config?.agentFlows) && state.config.agentFlows.length > 0;
+                    flowReply = hasAgentFlows
+                      ? null
+                      : safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
+                  }
+                }
               }
             }
-
-            const flowReply = reply
-              ? null
-              : wantsMultimodalAi
-                ? { useAiAgent: true, nodeInstruction: '' }
-                : (() => {
-                    const agentFlows = Array.isArray(state.config?.agentFlows)
-                      ? state.config.agentFlows
-                      : null;
-                    if (agentFlows && agentFlows.length > 0) {
-                      const ch = conv.channel || 'whatsapp';
-                      const textLower = String(batch.userText || '').trim().toLowerCase();
-                      const publishedFlows = agentFlows.filter(
-                        (f) => f && !f.isDraft && (f.channel === 'all' || f.channel === ch)
-                      );
-                      const matchedFlow =
-                        publishedFlows.find((f) => {
-                          if (f.trigger === 'any' || f.trigger === 'fallback') return true;
-                          if (f.trigger === 'first_message') {
-                            const inboundCount = Array.isArray(conv.messages)
-                              ? conv.messages.filter((m) => m.sender === 'customer').length
-                              : 0;
-                            return inboundCount <= 1;
-                          }
-                          const kws = String(f.keywords || '')
-                            .split(',')
-                            .map((k) => k.trim().toLowerCase())
-                            .filter(Boolean);
-                          return kws.length === 0 || kws.some((k) => textLower.includes(k));
-                        }) || null;
-
-                      if (matchedFlow && Array.isArray(matchedFlow.steps) && matchedFlow.steps.length > 0) {
-                        const stepById = new Map(matchedFlow.steps.map((s) => [s.id, s]));
-                        const toBotReply = (st) => {
-                          if (st.type === 'typing') {
-                            return {
-                              _isTypingOnly: true,
-                              typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
-                            };
-                          }
-                          if (st.type === 'ai_agent') {
-                            return {
-                              useAiAgent: true,
-                              nodeInstruction: String(st.aiPrompt || st.body || '').trim(),
-                            };
-                          }
-                          if (st.type === 'handoff') {
-                            applySmartHumanPause(conv);
-                            return {
-                              text: String(st.body || '').trim() || 'Te estamos transfiriendo con un asesor humano en este momento.',
-                              interactiveType: 'text',
-                              options: [],
-                            };
-                          }
-                          const baseText = String(st.body || st.title || '').trim();
-                          if (st.type === 'cta_url' && st.ctaUrl) {
-                            const rawCtaUrl = String(st.ctaUrl).trim();
-                            const storeBase = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com').trim().replace(/\/+$/, '');
-                            let resolvedCtaUrl = rawCtaUrl;
-                            if (/^\{\{\s*(?:carta_url|link_carta)\s*\}\}$/i.test(rawCtaUrl)) {
-                              resolvedCtaUrl = buildPersonalizedCartaUrl(conv, storeBase);
-                            } else if (/^\{\{\s*(?:link_tienda|tienda_url)\s*\}\}$/i.test(rawCtaUrl)) {
-                              resolvedCtaUrl = buildPersonalizedStoreUrl(conv, storeBase);
-                            } else if (rawCtaUrl.startsWith('/')) {
-                              resolvedCtaUrl = buildPersonalizedStoreUrl(conv, `${storeBase}${rawCtaUrl}`);
-                            } else if (!/^https?:\/\//i.test(resolvedCtaUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(resolvedCtaUrl)) {
-                              resolvedCtaUrl = `https://${resolvedCtaUrl}`;
-                            }
-                            resolvedCtaUrl = resolveSafeCtaUrl(resolvedCtaUrl, conv);
-                            return {
-                              text: stripLooseUrlsForCta(baseText, 'Toca el botón de abajo para continuar 👇'),
-                              interactiveType: 'cta_url',
-                              ctaLabel: String(st.ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
-                              ctaUrl: resolvedCtaUrl,
-                              options: [],
-                            };
-                          }
-                          if (st.type === 'buttons' && Array.isArray(st.buttons) && st.buttons.length > 0) {
-                            const cleanBtns = st.buttons.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 3);
-                            if (cleanBtns.length > 0) {
-                              return {
-                                text: baseText || 'Selecciona una opción:',
-                                interactiveType: 'buttons',
-                                options: cleanBtns.map((label, i) => ({
-                                  id: `flowbtn_${st.id}_${i}`,
-                                  label: label.slice(0, 20),
-                                })),
-                              };
-                            }
-                          }
-                          if (st.type === 'list' && Array.isArray(st.listItems) && st.listItems.length > 0) {
-                            const cleanItems = st.listItems.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 10);
-                            if (cleanItems.length > 0) {
-                              return {
-                                text: baseText || 'Elige una opción:',
-                                interactiveType: 'list',
-                                listButtonText: String(st.listButtonText || 'Ver opciones').slice(0, 20),
-                                options: cleanItems.map((label, i) => ({
-                                  id: `flowlist_${st.id}_${i}`,
-                                  label: label.slice(0, 24),
-                                })),
-                              };
-                            }
-                          }
-                          return { text: baseText || '¡Hola!', interactiveType: 'text', options: [] };
-                        };
-
-                        let entryStep = null;
-                        const btnId = String(batch.buttonId || '').trim();
-                        if (btnId.startsWith('flowbtn_')) {
-                          const parts = btnId.split('_');
-                          const idxStr = parts.pop();
-                          const srcId = parts.slice(1).join('_');
-                          const srcStep = stepById.get(srcId);
-                          const targetId = srcStep?.buttonTargets?.[idxStr];
-                          if (targetId && stepById.has(targetId)) entryStep = stepById.get(targetId);
-                        } else if (btnId.startsWith('flowlist_')) {
-                          const parts = btnId.split('_');
-                          const idxStr = parts.pop();
-                          const srcId = parts.slice(1).join('_');
-                          const srcStep = stepById.get(srcId);
-                          const targetId = srcStep?.listTargets?.[idxStr];
-                          if (targetId && stepById.has(targetId)) entryStep = stepById.get(targetId);
-                        }
-                        if (!entryStep) {
-                          entryStep =
-                            (matchedFlow.startNextStepId && stepById.get(matchedFlow.startNextStepId)) ||
-                            matchedFlow.steps[0];
-                        }
-
-                        const queue = [];
-                        const visited = new Set();
-                        let cursor = entryStep;
-                        let pendingTypingSec = 0;
-                        while (cursor && !visited.has(cursor.id) && queue.length < 10) {
-                          visited.add(cursor.id);
-                          const built = toBotReply(cursor);
-                          if (built._isTypingOnly) {
-                            pendingTypingSec += built.typingSeconds;
-                          } else {
-                            if (pendingTypingSec > 0) {
-                              built._typingSeconds = pendingTypingSec;
-                              pendingTypingSec = 0;
-                            }
-                            queue.push(built);
-                          }
-                          if (cursor.type === 'buttons' || cursor.type === 'list' || cursor.type === 'ai_agent' || cursor.type === 'handoff') {
-                            break;
-                          }
-                          if (cursor.type === 'cta_url') {
-                            cursor = cursor.ctaNextStepId ? stepById.get(cursor.ctaNextStepId) : null;
-                          } else if (cursor.nextStepId && stepById.has(cursor.nextStepId)) {
-                            cursor = stepById.get(cursor.nextStepId);
-                          } else {
-                            const curIdx = matchedFlow.steps.findIndex((s) => s.id === cursor.id);
-                            cursor = curIdx >= 0 && curIdx + 1 < matchedFlow.steps.length && cursor.nextStepId === undefined
-                              ? matchedFlow.steps[curIdx + 1]
-                              : null;
-                          }
-                        }
-
-                        if (queue.length > 0) {
-                          const first = queue[0];
-                          if (queue.length > 1) {
-                            first._extraFlowReplies = queue.slice(1);
-                          }
-                          return first;
-                        }
-                      }
-
-                      // Si hay flujos configurados pero ninguno publicado/coincidente y no está en carta_only/IA, no responder
-                      if (state.config?.orderMode !== 'carta_only' && !aiCfg.enabled) {
-                        return null;
-                      }
-                    }
-                    return safeBuildBotReply(conv, batch.capturedContact ? 'hola' : batch.userText, batch.buttonId);
-                  })();
             if (batch.capturedContact && flowReply && flowReply.text && !flowReply.useAiAgent) {
               flowReply.text = `✅ ¡Gracias! Guardamos tu celular (+${batch.capturedContact.sharedPhone}).\n\n${flowReply.text}`;
             }
@@ -7039,7 +7098,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
-      if (payload.config) state.config = payload.config;
+      if (payload.config) {
+        const prevFlows = Array.isArray(state.config?.agentFlows) ? state.config.agentFlows : undefined;
+        state.config = {
+          ...payload.config,
+          agentFlows: Array.isArray(payload.config.agentFlows) ? payload.config.agentFlows : prevFlows,
+        };
+      }
       if (typeof payload.brandName === 'string') state.brandName = payload.brandName;
       if (payload.companyProfile && typeof payload.companyProfile === 'object') {
         state.companyProfile = payload.companyProfile;
@@ -7595,8 +7660,19 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         timestamp: new Date().toISOString(),
       });
 
+      const mergedConfig = {
+        ...(state.config || {}),
+        ...(payload.config || {}),
+        agentFlows: Array.isArray(payload.agentFlows)
+          ? payload.agentFlows
+          : Array.isArray(payload.config?.agentFlows)
+            ? payload.config.agentFlows
+            : Array.isArray(state.config?.agentFlows)
+              ? state.config.agentFlows
+              : [],
+      };
       const simState = {
-        config: payload.config || state.config,
+        config: mergedConfig,
         brandName: payload.brandName || state.brandName || 'GastroERP',
         companyProfile: payload.companyProfile || state.companyProfile || null,
         geminiConfig: payload.geminiConfig || state.geminiConfig,
@@ -7605,7 +7681,77 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         orders: Array.isArray(payload.orders) ? [...payload.orders] : [...state.orders],
       };
 
-      // Enrutador costo $0 en el simulador cuando orderMode === 'carta_only'
+      const toInteractivePayload = (r) => {
+        if (!r || !r.interactiveType || r.interactiveType === 'text') return undefined;
+        return {
+          interactiveType: r.interactiveType,
+          ctaLabel: r.ctaLabel,
+          ctaUrl: r.ctaUrl,
+          listButtonText: r.listButtonText,
+          headerText: r.headerText,
+          footerText: r.footerText,
+          options: Array.isArray(r.options) ? r.options : [],
+        };
+      };
+
+      // 1. Motor unificado: evaluar primero los Flujos publicados (exactamente igual que WhatsApp real)
+      const simButtonId = String(payload.buttonId || '').trim();
+      const simFlowReply = evaluatePublishedAgentFlows({
+        agentFlows: mergedConfig.agentFlows,
+        conv: simConv,
+        userText,
+        buttonId: simButtonId,
+        config: mergedConfig,
+        mutateConv: false,
+      });
+
+      if (simFlowReply && !simFlowReply.useAiAgent) {
+        const extraReplies = Array.isArray(simFlowReply._extraFlowReplies)
+          ? simFlowReply._extraFlowReplies.map((r) => ({
+              text: String(r.text || ''),
+              interactiveReply: toInteractivePayload(r),
+            }))
+          : [];
+        simConv.messages.push({
+          id: `sim_bot_${Date.now()}`,
+          sender: 'bot',
+          text: String(simFlowReply.text || ''),
+          timestamp: new Date().toISOString(),
+        });
+        for (const extra of extraReplies) {
+          if (extra.text) {
+            simConv.messages.push({
+              id: `sim_bot_ext_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              sender: 'bot',
+              text: extra.text,
+              timestamp: new Date().toISOString(),
+            });
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            replyText: String(simFlowReply.text || ''),
+            extraReplies,
+            sourceType: 'flow',
+            sourceLabel: `Flujo: ${simFlowReply._matchedFlowName || 'Publicado'}`,
+            toolTrace: [
+              {
+                tool: 'motor_flujos_unificado',
+                args: { flowId: simFlowReply._matchedFlowId || '', buttonId: simButtonId || undefined },
+                resultSummary: `Ejecutado flujo publicado "${simFlowReply._matchedFlowName || 'Flujo'}" (idéntico a WhatsApp real)`,
+              },
+            ],
+            cart: simConv.cart || [],
+            handoffTriggered: Boolean(simFlowReply._handoffTriggered),
+            interactiveReply: toInteractivePayload(simFlowReply),
+          })
+        );
+        return true;
+      }
+
+      // 2. Si el flujo derivó a IA (ai_agent) o ningún flujo coincidió, evaluar Carta-Only ($0)
       const simZeroCost = tryZeroCostCartaOnlyRoute({
         conv: simConv,
         userText,
@@ -7627,6 +7773,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           JSON.stringify({
             ok: true,
             replyText: simReply.text,
+            sourceType: 'carta_only',
+            sourceLabel: 'Carta-Only ($0)',
             toolTrace: [
               {
                 tool: 'enrutador_carta_cero_costo',
@@ -7648,11 +7796,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         return true;
       }
 
+      // 3. Ejecutar Agente IA entrenado (con instrucción del nodo si vino desde un flujo)
       const aiRes = await runAiAgentTurn({
         conv: simConv,
         userText,
         location: payload.location || null,
         state: simState,
+        nodeInstruction: simFlowReply?.nodeInstruction || '',
       });
 
       if (!aiRes.ok) {
@@ -7673,6 +7823,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         JSON.stringify({
           ok: true,
           replyText: aiRes.replyText,
+          sourceType: simFlowReply?.useAiAgent ? 'flow_ai' : 'ai_agent',
+          sourceLabel: simFlowReply?.useAiAgent
+            ? `Flujo (${simFlowReply._matchedFlowName || 'Publicado'}) → Agente IA`
+            : 'Agente IA (Entrenador)',
           toolTrace: aiRes.toolTrace || [],
           cart: simConv.cart || [],
           createdOrder: aiRes.createdOrder || undefined,

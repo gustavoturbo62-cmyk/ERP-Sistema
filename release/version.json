@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216052452",
-  "builtAt": "2026-12-16T05:24:52.976Z",
-  "commitSha": "988ee1a6",
-  "message": "feat(octuvia-media): usar URL directa media.octuvia.com sin duplicar en disco local y reparar mensajes [image] en sync (release 20261216051340)",
-  "totalFiles": 171,
-  "manifestSha256": "9ce6eb793c879a45c66d437f3a9af1676ef6049f6372253757bf7b1f1785add4"
+  "buildId": "20261216063013",
+  "builtAt": "2026-12-16T06:30:13.330Z",
+  "commitSha": "312f2851",
+  "message": "fix(agent,whatsapp): soportar pasos ai_agent/handoff en agentFlows y corregir orderMode carta_only (release 20261216052452)",
+  "totalFiles": 172,
+  "manifestSha256": "686fbbca9887ef8d15a2c1918178ea0e0b554b4e71e34c1d4aa872b2675dc52d"
 }

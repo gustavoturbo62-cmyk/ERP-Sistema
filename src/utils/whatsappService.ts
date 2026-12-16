@@ -855,6 +855,16 @@ export function serializeOrdersForWhatsAppAi(orders: Order[]) {
   }));
 }
 
+export function loadStoredAgentFlows(): unknown[] {
+  try {
+    const raw = localStorage.getItem('kh_agent_flows_v1');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function syncWhatsAppConfigToServer(params: {
   config: WhatsAppModuleConfig;
   products: Product[];
@@ -908,13 +918,18 @@ export async function syncWhatsAppConfigToServer(params: {
   } catch {
     localFacturaloConfig = undefined;
   }
+  const storedAgentFlows = loadStoredAgentFlows();
+  const configWithFlows =
+    storedAgentFlows.length > 0
+      ? { ...params.config, agentFlows: storedAgentFlows }
+      : params.config;
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
-        config: params.config,
+        config: configWithFlows,
         brandName: params.brandName || '',
         companyProfile: params.companyProfile,
         facturaloConfig: localFacturaloConfig,
@@ -958,6 +973,7 @@ export async function syncWhatsAppConfigToServer(params: {
 
 export async function simulateWhatsAppAiTurn(params: {
   config: WhatsAppModuleConfig;
+  agentFlows?: unknown[];
   geminiConfig?: Pick<GeminiAiConfig, 'apiKey' | 'defaultModel' | 'temperature'>;
   brandName: string;
   companyProfile?: WhatsAppCompanyProfile;
@@ -965,6 +981,7 @@ export async function simulateWhatsAppAiTurn(params: {
   customerPhone: string;
   customerName: string;
   userText: string;
+  buttonId?: string;
   location?: { lat: number; lng: number };
   products: Product[];
   branches: Array<{
@@ -987,6 +1004,9 @@ export async function simulateWhatsAppAiTurn(params: {
 }): Promise<{
   ok: boolean;
   replyText: string;
+  extraReplies?: Array<{ text: string; interactiveReply?: WhatsAppAiInteractiveReply }>;
+  sourceType?: 'flow' | 'flow_ai' | 'carta_only' | 'ai_agent' | 'legacy_bot';
+  sourceLabel?: string;
   toolTrace: WhatsAppAiToolTrace[];
   cart: Array<{ productId: string; productName: string; unitPrice: number; quantity: number; sizeName?: string }>;
   createdOrder?: { orderNumber: string; total: number; branchId: string; deliveryAddress: string; paymentMethod: string };
@@ -996,6 +1016,7 @@ export async function simulateWhatsAppAiTurn(params: {
   error?: string;
 }> {
   const endpoint = buildWhatsAppEndpoint(params.config.realtimeServerUrl, '/api/whatsapp/ai-simulate');
+  const resolvedFlows = Array.isArray(params.agentFlows) ? params.agentFlows : loadStoredAgentFlows();
   try {
     const resp = await fetch(endpoint, {
       method: 'POST',
@@ -1006,11 +1027,13 @@ export async function simulateWhatsAppAiTurn(params: {
         customerPhone: params.customerPhone,
         customerName: params.customerName,
         userText: params.userText,
+        buttonId: params.buttonId,
         location: params.location,
         reset: params.reset,
         brandName: params.brandName,
         companyProfile: params.companyProfile,
         config: params.config,
+        agentFlows: resolvedFlows,
         geminiConfig: params.geminiConfig,
         branches: params.branches,
         catalog: serializeProductsForWhatsAppAi(params.products),
@@ -1022,6 +1045,9 @@ export async function simulateWhatsAppAiTurn(params: {
       return {
         ok: true,
         replyText: String(data.replyText || ''),
+        extraReplies: Array.isArray(data.extraReplies) ? data.extraReplies : undefined,
+        sourceType: data.sourceType || undefined,
+        sourceLabel: typeof data.sourceLabel === 'string' ? data.sourceLabel : undefined,
         toolTrace: Array.isArray(data.toolTrace) ? data.toolTrace : [],
         cart: Array.isArray(data.cart) ? data.cart : [],
         createdOrder: data.createdOrder,

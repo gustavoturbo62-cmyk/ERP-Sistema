@@ -30,6 +30,8 @@ interface SimulatorMessage {
   id: string;
   sender: 'customer' | 'bot';
   text: string;
+  sourceType?: 'flow' | 'flow_ai' | 'carta_only' | 'ai_agent' | 'legacy_bot';
+  sourceLabel?: string;
   toolTrace?: WhatsAppAiToolTrace[];
   interactiveReply?: WhatsAppAiInteractiveReply;
   timestamp: string;
@@ -39,6 +41,7 @@ interface WhatsAppSimulatorDrawerProps {
   open: boolean;
   onClose: () => void;
   config: WhatsAppModuleConfig;
+  agentFlows?: unknown[];
   onUpdateConfig?: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
   onSyncConfig?: (nextConfig: WhatsAppModuleConfig) => void;
 }
@@ -54,6 +57,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
   open,
   onClose,
   config,
+  agentFlows,
   onUpdateConfig,
   onSyncConfig,
 }) => {
@@ -75,7 +79,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
     {
       id: 'sim_welcome',
       sender: 'bot',
-      text: `¡Hola! Soy el simulador en vivo del Agente IA de *${customization.appName}*. Pregúntame por productos, sub-opciones, horarios, pagos o arma un pedido. Si algo no te convence, pulsa "Corregir respuesta" para entrenarme al instante.`,
+      text: `¡Hola! Soy el simulador unificado de *${customization.appName}* (mismo motor que WhatsApp real: evalúa primero tus Flujos publicados y luego el Agente IA entrenado). Si algo no te convence, pulsa "Corregir respuesta" para entrenarme al instante.`,
       timestamp: new Date().toISOString(),
     },
   ]);
@@ -179,7 +183,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
     ]);
   };
 
-  const handleSend = async (textOverride?: string) => {
+  const handleSend = async (textOverride?: string, buttonId?: string) => {
     const text = (textOverride ?? input).trim();
     if (!text || isLoading) return;
     setInput('');
@@ -195,6 +199,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
     const res = await simulateWhatsAppAiTurn({
       config,
+      agentFlows,
       geminiConfig: {
         apiKey: geminiConfig.apiKey,
         defaultModel: geminiConfig.defaultModel,
@@ -206,6 +211,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
       customerPhone: '51999888777',
       customerName: 'Cliente Simulador',
       userText: text,
+      buttonId,
       products,
       branches: branchPayload,
       orders,
@@ -214,15 +220,35 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
     setIsLoading(false);
     setCart(res.cart || []);
 
-    const botMsg: SimulatorMessage = {
-      id: `b_${Date.now()}`,
-      sender: 'bot',
-      text: res.replyText,
-      toolTrace: res.toolTrace,
-      interactiveReply: res.interactiveReply,
-      timestamp: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, botMsg]);
+    const nowTs = new Date().toISOString();
+    const botMsgs: SimulatorMessage[] = [
+      {
+        id: `b_${Date.now()}`,
+        sender: 'bot',
+        text: res.replyText,
+        sourceType: res.sourceType,
+        sourceLabel: res.sourceLabel,
+        toolTrace: res.toolTrace,
+        interactiveReply: res.interactiveReply,
+        timestamp: nowTs,
+      },
+    ];
+    if (Array.isArray(res.extraReplies) && res.extraReplies.length > 0) {
+      res.extraReplies.forEach((extra, idx) => {
+        if (extra.text || extra.interactiveReply) {
+          botMsgs.push({
+            id: `b_${Date.now()}_ext_${idx}`,
+            sender: 'bot',
+            text: extra.text || '',
+            sourceType: res.sourceType,
+            sourceLabel: res.sourceLabel,
+            interactiveReply: extra.interactiveReply,
+            timestamp: nowTs,
+          });
+        }
+      });
+    }
+    setMessages((prev) => [...prev, ...botMsgs]);
 
     if (res.createdOrder) {
       dispatchToast(
@@ -256,10 +282,10 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-zinc-900 dark:text-white truncate">
-                Simulador Agente IA
+                Simulador Unificado
               </h3>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                Prueba real contra catálogo, stock y Base de Conocimiento
+                Idéntico a WhatsApp real · Flujos + Agente IA + Entrenador
               </p>
             </div>
           </div>
@@ -327,6 +353,19 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
             return (
               <div key={msg.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                {!isUser && msg.sourceLabel && (
+                  <span
+                    className={`mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-tight ${
+                      msg.sourceType === 'flow'
+                        ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                        : msg.sourceType === 'carta_only'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                    }`}
+                  >
+                    {msg.sourceLabel}
+                  </span>
+                )}
                 <div
                   className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs whitespace-pre-wrap leading-relaxed shadow-xs ${
                     isUser
@@ -370,7 +409,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                               key={opt.id}
                               type="button"
                               disabled={isLoading}
-                              onClick={() => void handleSend(opt.label)}
+                              onClick={() => void handleSend(opt.label, opt.id)}
                               className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50 transition-colors shadow-xs text-center"
                             >
                               {opt.label}
@@ -392,7 +431,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                                 key={opt.id}
                                 type="button"
                                 disabled={isLoading}
-                                onClick={() => void handleSend(opt.label)}
+                                onClick={() => void handleSend(opt.label, opt.id)}
                                 className="w-full text-left px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 disabled:opacity-50 transition-colors"
                               >
                                 <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
