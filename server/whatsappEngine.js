@@ -794,6 +794,10 @@ function resolveSafeCtaUrl(rawUrl, conv = null) {
   };
   let url = String(rawUrl || '').trim();
   if (!url || /\{\{[^}]*\}\}/.test(url)) return defaultCarta();
+  // Dominios de ejemplo que quedaron sin editar en el constructor de flujos → Carta Webview
+  if (/^(?:https?:\/\/)?(?:www\.)?(?:tuempresa\.com|example\.com|tu-?dominio\.com)(?:[/?#]|$)/i.test(url)) {
+    return defaultCarta();
+  }
   if (url.startsWith('/')) url = `${storeBase}${url}`;
   if (!/^https?:\/\//i.test(url) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(url)) url = `https://${url}`;
   if (/^http:\/\//i.test(url)) url = url.replace(/^http:\/\//i, 'https://');
@@ -5934,6 +5938,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                             } else if (!/^https?:\/\//i.test(resolvedCtaUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(resolvedCtaUrl)) {
                               resolvedCtaUrl = `https://${resolvedCtaUrl}`;
                             }
+                            resolvedCtaUrl = resolveSafeCtaUrl(resolvedCtaUrl, conv);
                             return {
                               text: stripLooseUrlsForCta(baseText, 'Toca el botón de abajo para continuar 👇'),
                               interactiveType: 'cta_url',

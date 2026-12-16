@@ -240,8 +240,8 @@ const DEFAULT_FLOWS: AgentFlow[] = [
         type: 'cta_url',
         title: 'Botón Enlace CTA',
         body: 'Explora nuestra carta completa y haz tu pedido al instante.',
-        ctaLabel: 'Abrir Catálogo',
-        ctaUrl: 'https://tuempresa.com/catalogo',
+        ctaLabel: 'Abrir Carta',
+        ctaUrl: '{{carta_url}}',
       },
     ],
   },
@@ -462,7 +462,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
         type === 'text'
           ? 'Escribe aquí la respuesta del bot...'
           : type === 'cta_url'
-          ? 'Haz clic en el enlace para continuar.'
+          ? 'Para una atención más rápida haz tu pedido por nuestra Carta 👇'
           : type === 'buttons'
           ? 'Elige una de las siguientes opciones:'
           : type === 'list'
@@ -470,7 +470,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           : type === 'handoff'
           ? 'Te estamos transfiriendo con un asesor humano en este momento.'
           : '',
-      ...(type === 'cta_url' ? { ctaLabel: 'Abrir Enlace', ctaUrl: 'https://tuempresa.com' } : {}),
+      ...(type === 'cta_url' ? { ctaLabel: 'Abrir Carta', ctaUrl: '{{carta_url}}' } : {}),
       ...(type === 'buttons' ? { buttons: ['Opción 1', 'Opción 2'] } : {}),
       ...(type === 'list'
         ? { listButtonText: 'Ver opciones', listItems: ['Opción A', 'Opción B'] }

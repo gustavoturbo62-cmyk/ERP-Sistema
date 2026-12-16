@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216031453",
-  "builtAt": "2026-12-16T03:14:53.277Z",
-  "commitSha": "b425128c",
-  "message": "fix(agent,whatsapp): resolver {{carta_url}} a Webview /carta y boton rapido en flujos (release 20261216030418)",
+  "buildId": "20261216031847",
+  "builtAt": "2026-12-16T03:18:47.927Z",
+  "commitSha": "a81f482c",
+  "message": "fix(whatsapp): cta_url nunca con url vacia (fallback a /carta) y sin enlaces sueltos en texto (release 20261216031453)",
   "totalFiles": 168,
-  "manifestSha256": "b389cb7423b70af47dbcda2f30acb0470720ffca0a37874aae2c9fdd512f0f80"
+  "manifestSha256": "2acfa4d70bc415df386cc6ce3dd47cf1e986de2aa3d8f2e9b69868efb83c135c"
 }
