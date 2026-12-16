@@ -89,5 +89,38 @@ async function call(url, key) {
       else if (r.status !== 200) console.log('Respuesta:', short(r.body));
     }
   }
+  console.log('\n=== MENSAJES GUARDADOS COMO TEXTO [image]/[video]/[audio]/[document]/Imagen ===');
+  const placeholderRe = /^\s*(\[(image|video|audio|document|sticker|file|voice|ptt)\]|imagen|video|audio|documento)\s*$/i;
+  const flagged = [];
+  for (const conv of Object.values(state.conversations || {})) {
+    for (const m of conv?.messages || []) {
+      if (m && placeholderRe.test(String(m.text || ''))) flagged.push({ conv, m });
+    }
+  }
+  flagged.sort((a, b) => Date.parse(b.m.timestamp || 0) - Date.parse(a.m.timestamp || 0));
+  console.log(`Encontrados: ${flagged.length} (mostrando los 3 más recientes)`);
+  const seenConvs = new Set();
+  for (const { conv, m } of flagged.slice(0, 3)) {
+    console.log('------------------------------------------------------------');
+    console.log('Chat:', conv.customerName || conv.customerPhone, '| convKey:', conv.id, '| cuenta:', conv.octuviaAccountId || '-', '| convOctuvia:', conv.octuviaConversationId || '-');
+    console.log('Guardado en servidor:', short(m, 500));
+    const key = keyList[0];
+    if (String(m.id).startsWith('msg_')) {
+      const r = await call(`${API}/messages/${encodeURIComponent(m.id)}`, key);
+      console.log(`GET /messages/${m.id} ->`, r.status, short(r.body, 900));
+    }
+    if (conv.octuviaConversationId && !seenConvs.has(conv.octuviaConversationId)) {
+      seenConvs.add(conv.octuviaConversationId);
+      const r = await call(`${API}/conversations/${encodeURIComponent(conv.octuviaConversationId)}/messages?limit=25`, key);
+      const list = Array.isArray(r.body?.data) ? r.body.data : [];
+      const hit = list.find((x) => String(x?.id) === String(m.id));
+      const anyImage = list.find((x) => /image|video|audio|document|sticker/i.test(String(x?.type || '')));
+      console.log(`GET /conversations/.../messages -> ${r.status} | mismo id en hilo: ${hit ? 'SÍ' : 'NO'}`);
+      if (hit) console.log('Mensaje en Octuvia (mismo id):', short(hit, 1200));
+      if (anyImage && anyImage !== hit) console.log('Ejemplo de multimedia en Octuvia:', short(anyImage, 1200));
+      if (!hit && !anyImage && r.status !== 200) console.log('Respuesta:', short(r.body));
+    }
+  }
+
   console.log('\n=== FIN: copia todo este texto y envíalo ===');
 })();

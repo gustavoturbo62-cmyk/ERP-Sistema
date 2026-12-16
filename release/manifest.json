@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216050112",
-  "builtAt": "2026-12-16T05:01:12.328Z",
-  "commitSha": "90ae64c0",
-  "message": "fix(octuvia-sync): descargar y guardar mediaId en sync de imagenes, audios, videos y documentos (release 20261216045340)",
+  "buildId": "20261216050522",
+  "builtAt": "2026-12-16T05:05:22.110Z",
+  "commitSha": "839a5e49",
+  "message": "chore(server): script de diagnostico de multimedia Octuvia",
   "totalFiles": 171,
   "files": [
     {
@@ -827,8 +827,8 @@
     },
     {
       "path": "server/diag-octuvia-media.js",
-      "sha256": "7c4e22bd87dcab5f41a939c3a7c3ab240bcc9fbb0d359527a6858662daaea19d",
-      "size": 4703
+      "sha256": "ada970cd0936b944691f8002febcfacefb48fa2af87bb03a33179f0d67aee315",
+      "size": 6871
     },
     {
       "path": "server/package.json",
