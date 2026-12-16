@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216025541",
-  "builtAt": "2026-12-16T02:55:41.668Z",
-  "commitSha": "55d602d3",
-  "message": "fix(agent,bot): soportar trigger first_message/fallback en agentFlows y activar autoReplyEnabled (release 20261216023652)",
+  "buildId": "20261216030418",
+  "builtAt": "2026-12-16T03:04:18.057Z",
+  "commitSha": "c918650f",
+  "message": "fix(whatsapp,agent): unificar botones cta_url sin enlaces sueltos en cabecera o cuerpo (release 20261216025541)",
   "totalFiles": 168,
-  "manifestSha256": "64b8ec5b7b625b015bf9c5b38208f737718f42e3b825ad415e1627b0834376d5"
+  "manifestSha256": "430758c1a3f9377381ba9ad06767bf75ff3fca4a60354bd27d673c4fd8b3961a"
 }

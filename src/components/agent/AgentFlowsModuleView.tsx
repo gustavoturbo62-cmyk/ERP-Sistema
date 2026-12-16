@@ -1061,16 +1061,30 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      URL de destino
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        URL de destino
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateStep(selectedStep.id, {
+                            ctaLabel: selectedStep.ctaLabel || 'Abrir Carta',
+                            ctaUrl: '{{carta_url}}',
+                          })
+                        }
+                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Usar Carta Webview
+                      </button>
+                    </div>
                     <input
                       type="url"
                       value={selectedStep.ctaUrl || ''}
                       onChange={(e) =>
                         handleUpdateStep(selectedStep.id, { ctaUrl: e.target.value })
                       }
-                      placeholder="https://tuempresa.com/catalogo"
+                      placeholder="https://tuempresa.com/carta"
                       className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
                     />
                     <p className="mt-1 text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">

@@ -5892,7 +5892,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                             const rawCtaUrl = String(st.ctaUrl).trim();
                             const storeBase = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com').trim().replace(/\/+$/, '');
                             let resolvedCtaUrl = rawCtaUrl;
-                            if (/^\{\{\s*(?:link_tienda|tienda_url|carta_url|link_carta)\s*\}\}$/i.test(rawCtaUrl)) {
+                            if (/^\{\{\s*(?:carta_url|link_carta)\s*\}\}$/i.test(rawCtaUrl)) {
+                              resolvedCtaUrl = buildPersonalizedCartaUrl(conv, storeBase);
+                            } else if (/^\{\{\s*(?:link_tienda|tienda_url)\s*\}\}$/i.test(rawCtaUrl)) {
                               resolvedCtaUrl = buildPersonalizedStoreUrl(conv, storeBase);
                             } else if (rawCtaUrl.startsWith('/')) {
                               resolvedCtaUrl = buildPersonalizedStoreUrl(conv, `${storeBase}${rawCtaUrl}`);
