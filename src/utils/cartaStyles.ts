@@ -3,6 +3,7 @@ import {
   CartaCategoryStyle,
   CartaStyleId,
 } from '../types/settings';
+import { ProductCategoryItem } from '../types/catalog';
 
 export interface CartaStylePresetOption {
   id: CartaStyleId;
@@ -168,4 +169,31 @@ export function sortCategoriesByCartaOrder<T extends { id: string }>(
     if (ra !== rb) return ra - rb;
     return 0;
   });
+}
+
+export function loadStoredProductCategories(): ProductCategoryItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem('kh_product_categories_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter(
+        (item): item is ProductCategoryItem =>
+          Boolean(item && typeof item === 'object' && typeof item.id === 'string')
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+export function hasCustomCategoryIconDesign(cat?: Partial<ProductCategoryItem> | null): boolean {
+  if (!cat) return false;
+  if (cat.iconType === 'svg' && Boolean(cat.iconSvg?.trim())) return true;
+  if (cat.iconType === 'image' && Boolean(cat.iconImageUrl?.trim())) return true;
+  if (cat.iconType === 'emoji' && Boolean(cat.icon?.trim())) return true;
+  if (!cat.iconType && Boolean(cat.icon?.trim())) return true;
+  return false;
 }

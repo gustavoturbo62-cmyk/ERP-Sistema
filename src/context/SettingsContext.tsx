@@ -1846,6 +1846,46 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     customization.logoLight,
   ]);
 
+  // Dynamically sync browser tab title (document.title) with configured brand name / SEO title
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const brandName = (
+      customization.appName?.trim() ||
+      companyInfo.commercialName?.trim() ||
+      ''
+    ).trim();
+    const rawMetaTitle = customization.seoConfig?.metaTitle?.trim() || '';
+    const isDefaultPlaceholder = /^gastro\s+restaurante\b/i.test(rawMetaTitle);
+    const hasCustomBrand =
+      Boolean(brandName) && !/^gastro\s*(restaurante|erp)$/i.test(brandName);
+
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    const isCartaRoute = pathname === '/carta' || pathname.startsWith('/carta/') || pathname.startsWith('/wa-menu');
+    const isAdminRoute = matchesConfiguredAdminLocation();
+
+    if (isCartaRoute && brandName) {
+      document.title = `${brandName} · Carta Digital`;
+      return;
+    }
+    if (isAdminRoute && brandName) {
+      document.title = `${brandName} · Panel ERP`;
+      return;
+    }
+
+    const resolvedTitle =
+      rawMetaTitle && !(hasCustomBrand && isDefaultPlaceholder)
+        ? rawMetaTitle
+        : brandName;
+    if (resolvedTitle) {
+      document.title = resolvedTitle;
+    }
+  }, [
+    customization.appName,
+    customization.seoConfig?.metaTitle,
+    customization.securityConfig,
+    companyInfo.commercialName,
+  ]);
+
   // Compute aggregated or single-branch operational profile
   const currentBranchProfile: BranchOperationalProfile = React.useMemo(() => {
     if (branchScope === 'consolidated') {

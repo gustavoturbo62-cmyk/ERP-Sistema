@@ -37,9 +37,15 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
 import { useBenefits } from '../../context/BenefitsContext';
-import { Order, OrderItem, PaymentMethod, Product } from '../../types/catalog';
+import { Order, OrderItem, PaymentMethod, Product, ProductCategoryItem } from '../../types/catalog';
 import { CartaStyleId } from '../../types/settings';
-import { resolveCartaConfig, sortCategoriesByCartaOrder } from '../../utils/cartaStyles';
+import {
+  hasCustomCategoryIconDesign,
+  loadStoredProductCategories,
+  resolveCartaConfig,
+  sortCategoriesByCartaOrder,
+} from '../../utils/cartaStyles';
+import { CategoryIconBadge } from '../common/CategoryIconBadge';
 import { ProductCustomizerModal } from '../common/ProductCustomizerModal';
 import {
   resolveProductAvailability,
@@ -403,6 +409,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     () => resolveCartaConfig(customization.cartaConfig),
     [customization.cartaConfig]
   );
+
+  const [storedCategories, setStoredCategories] = useState<ProductCategoryItem[]>(
+    loadStoredProductCategories
+  );
+
+  useEffect(() => {
+    const sync = () => setStoredCategories(loadStoredProductCategories());
+    window.addEventListener('storage', sync);
+    window.addEventListener('kh:categories-updated', sync);
+    window.addEventListener('kh:disk-hydrated', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('kh:categories-updated', sync);
+      window.removeEventListener('kh:disk-hydrated', sync);
+    };
+  }, []);
   const { allCustomerAccounts } = useStoreCustomer();
   const { validateCoupon, registerCouponUsage } = useBenefits();
 
@@ -1151,7 +1173,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   }, [products]);
 
   const activeCategories = useMemo(() => {
-    const usedIds = Array.from(new Set(visibleProducts.map((p) => p.category).filter(Boolean)));
+    const usedSet = new Set(visibleProducts.map((p) => p.category).filter(Boolean));
     const defaultLabels: Record<string, string> = {
       pizzas: 'Pizzas',
       combos: 'Combos',
@@ -1159,12 +1181,46 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       bebidas: 'Bebidas',
       postres: 'Postres',
     };
-    const mapped = usedIds.map((catId) => ({
-      id: catId,
-      name: defaultLabels[catId] || catId.charAt(0).toUpperCase() + catId.slice(1).replace(/[-_]/g, ' '),
-    }));
+    const storedById = new Map<string, ProductCategoryItem>();
+    for (const sc of storedCategories) {
+      storedById.set(sc.id, sc);
+    }
+
+    // Respetar el orden base de las categorías definidas en Productos y luego agregar las que solo existan en productos
+    const orderedIds: string[] = [];
+    for (const sc of storedCategories) {
+      if (sc.enabled !== false && usedSet.has(sc.id)) {
+        orderedIds.push(sc.id);
+      }
+    }
+    for (const catId of usedSet) {
+      if (!orderedIds.includes(catId)) {
+        const def = storedById.get(catId);
+        if (!def || def.enabled !== false) {
+          orderedIds.push(catId);
+        }
+      }
+    }
+
+    const mapped = orderedIds.map((catId) => {
+      const def = storedById.get(catId);
+      return {
+        id: catId,
+        name:
+          def?.name?.trim() ||
+          defaultLabels[catId] ||
+          catId.charAt(0).toUpperCase() + catId.slice(1).replace(/[-_]/g, ' '),
+        imageUrl: def?.imageUrl,
+        icon: def?.icon,
+        iconType: def?.iconType,
+        iconSvg: def?.iconSvg,
+        iconImageUrl: def?.iconImageUrl,
+        iconColor: def?.iconColor,
+        iconBgColor: def?.iconBgColor,
+      };
+    });
     return sortCategoriesByCartaOrder(mapped, cartaConfig.categoryOrder);
-  }, [visibleProducts, cartaConfig.categoryOrder]);
+  }, [visibleProducts, storedCategories, cartaConfig.categoryOrder]);
 
   const categorySliderItems = useMemo(() => {
     const firstImageByCat = new Map<string, string>();
@@ -1176,10 +1232,29 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     const items = activeCategories.map((c) => ({
       id: c.id,
       name: c.name,
-      image: firstImageByCat.get(c.id) || '',
+      image: c.imageUrl || firstImageByCat.get(c.id) || '',
+      icon: c.icon,
+      iconType: c.iconType,
+      iconSvg: c.iconSvg,
+      iconImageUrl: c.iconImageUrl,
+      iconColor: c.iconColor,
+      iconBgColor: c.iconBgColor,
     }));
     if (cartaConfig.showAllCategoryTab) {
-      return [{ id: 'all', name: 'Todos', image: '' }, ...items];
+      return [
+        {
+          id: 'all',
+          name: 'Todos',
+          image: '',
+          icon: undefined,
+          iconType: undefined,
+          iconSvg: undefined,
+          iconImageUrl: undefined,
+          iconColor: undefined,
+          iconBgColor: undefined,
+        },
+        ...items,
+      ];
     }
     return items;
   }, [activeCategories, visibleProducts, cartaConfig.showAllCategoryTab]);
@@ -1820,6 +1895,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   }, [drawerOpen, isDeliveryBlockedByCoverage, selectedTenantId, initialPhone, deliveryComputation.matchedBracketLabel]);
 
   const brandName = customization.appName || companyInfo.commercialName || 'Carta Express';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && brandName) {
+      document.title = `${brandName} · Carta Digital`;
+    }
+  }, [brandName]);
   const brandLogoUrl = customization.logoLight || customization.logoDark || '';
   const cartaHeaderLogoUrl =
     customization.favicon?.trim() ||
@@ -2632,6 +2713,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               const isActive = selectedCategory === cat.id;
 
               if (cartaConfig.categoryStyle === 'underline') {
+                const useCustomIcon = hasCustomCategoryIconDesign(cat);
                 return (
                   <button
                     key={cat.id}
@@ -2646,18 +2728,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       touchAction: 'manipulation',
                       ...(isActive ? { borderColor: primaryColor, color: primaryColor } : {}),
                     }}
-                    className={`snap-start shrink-0 px-3 py-2.5 border-b-[2.5px] text-xs leading-none whitespace-nowrap transition-colors select-none ${
+                    className={`snap-start shrink-0 px-3 py-2 border-b-[2.5px] text-xs leading-none whitespace-nowrap inline-flex items-center gap-1.5 transition-colors select-none ${
                       isActive
                         ? 'font-black'
                         : 'border-transparent text-zinc-500 dark:text-zinc-400 font-bold hover:text-zinc-900 dark:hover:text-white'
                     }`}
                   >
-                    {cat.name}
+                    {useCustomIcon && (
+                      <CategoryIconBadge category={cat} alt="" size="xs" className="shrink-0" />
+                    )}
+                    <span>{cat.name}</span>
                   </button>
                 );
               }
 
               if (cartaConfig.categoryStyle === 'cards-mini') {
+                const useCustomIcon = hasCustomCategoryIconDesign(cat);
                 return (
                   <button
                     key={cat.id}
@@ -2680,36 +2766,45 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         : 'bg-white dark:bg-zinc-900 border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold'
                     }`}
                   >
-                    <span
-                      className={`relative w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
-                      }`}
-                    >
-                      {cat.image ? (
-                        <SmartImage
-                          src={cat.image}
-                          alt=""
-                          width={40}
-                          height={40}
-                          targetWidth={96}
-                          sizes="40px"
-                          loading="eager"
-                          fetchPriority="auto"
-                          wrapperClassName="relative w-full h-full overflow-hidden rounded-xl"
-                          imgClassName="w-full h-full object-cover"
-                          skeletonClassName="rounded-xl"
-                          fallback={
-                            <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
-                          }
-                        />
-                      ) : cat.id === 'all' ? (
-                        <LayoutGrid className="w-4 h-4" />
-                      ) : (
-                        <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
-                      )}
-                    </span>
+                    {useCustomIcon ? (
+                      <CategoryIconBadge
+                        category={cat}
+                        alt=""
+                        size="md"
+                        className="w-10 h-10 rounded-xl shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className={`relative w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0 ${
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        {cat.image ? (
+                          <SmartImage
+                            src={cat.image}
+                            alt=""
+                            width={40}
+                            height={40}
+                            targetWidth={96}
+                            sizes="40px"
+                            loading="eager"
+                            fetchPriority="auto"
+                            wrapperClassName="relative w-full h-full overflow-hidden rounded-xl"
+                            imgClassName="w-full h-full object-cover"
+                            skeletonClassName="rounded-xl"
+                            fallback={
+                              <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                            }
+                          />
+                        ) : cat.id === 'all' ? (
+                          <LayoutGrid className="w-4 h-4" />
+                        ) : (
+                          <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                        )}
+                      </span>
+                    )}
                     <span className="text-[11px] leading-none whitespace-nowrap max-w-[76px] truncate">
                       {cat.name}
                     </span>
@@ -2718,6 +2813,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               }
 
               if (cartaConfig.categoryStyle === 'pills-solid') {
+                const useCustomIcon = hasCustomCategoryIconDesign(cat);
                 return (
                   <button
                     key={cat.id}
@@ -2734,17 +2830,21 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         ? { backgroundColor: primaryColor, borderColor: primaryColor, color: '#ffffff' }
                         : {}),
                     }}
-                    className={`snap-start shrink-0 h-9 px-3.5 rounded-full border text-xs leading-none whitespace-nowrap carta-m3-press transition-colors select-none ${
+                    className={`snap-start shrink-0 h-9 px-3 rounded-full border text-xs leading-none whitespace-nowrap inline-flex items-center gap-1.5 carta-m3-press transition-colors select-none ${
                       isActive
                         ? 'font-extrabold shadow-xs'
                         : 'bg-zinc-100/90 dark:bg-zinc-800/90 border-transparent text-zinc-700 dark:text-zinc-200 font-bold'
                     }`}
                   >
-                    {cat.name}
+                    {useCustomIcon && (
+                      <CategoryIconBadge category={cat} alt="" size="xs" className="shrink-0" />
+                    )}
+                    <span>{cat.name}</span>
                   </button>
                 );
               }
 
+              const useCustomIcon = hasCustomCategoryIconDesign(cat);
               return (
                 <button
                   key={cat.id}
@@ -2767,36 +2867,45 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       : 'bg-white dark:bg-zinc-900 border-zinc-200/85 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 font-bold'
                   }`}
                 >
-                  <span
-                    className={`relative w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
-                    }`}
-                  >
-                    {cat.image ? (
-                      <SmartImage
-                        src={cat.image}
-                        alt=""
-                        width={28}
-                        height={28}
-                        targetWidth={96}
-                        sizes="28px"
-                        loading="eager"
-                        fetchPriority="auto"
-                        wrapperClassName="relative w-full h-full overflow-hidden rounded-full"
-                        imgClassName="w-full h-full object-cover"
-                        skeletonClassName="rounded-full"
-                        fallback={
-                          <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
-                        }
-                      />
-                    ) : cat.id === 'all' ? (
-                      <LayoutGrid className="w-3.5 h-3.5" />
-                    ) : (
-                      <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
-                    )}
-                  </span>
+                  {useCustomIcon ? (
+                    <CategoryIconBadge
+                      category={cat}
+                      alt=""
+                      size="sm"
+                      className="w-7 h-7 rounded-full shrink-0"
+                    />
+                  ) : (
+                    <span
+                      className={`relative w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#EEF1F6] dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {cat.image ? (
+                        <SmartImage
+                          src={cat.image}
+                          alt=""
+                          width={28}
+                          height={28}
+                          targetWidth={96}
+                          sizes="28px"
+                          loading="eager"
+                          fetchPriority="auto"
+                          wrapperClassName="relative w-full h-full overflow-hidden rounded-full"
+                          imgClassName="w-full h-full object-cover"
+                          skeletonClassName="rounded-full"
+                          fallback={
+                            <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                          }
+                        />
+                      ) : cat.id === 'all' ? (
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                      ) : (
+                        <span className="text-xs font-black">{cat.name.charAt(0).toUpperCase()}</span>
+                      )}
+                    </span>
+                  )}
                   <span className="text-xs leading-none whitespace-nowrap">{cat.name}</span>
                 </button>
               );

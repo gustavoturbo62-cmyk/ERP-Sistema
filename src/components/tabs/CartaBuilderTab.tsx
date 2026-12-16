@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { PermissionGate } from '../common/PermissionGate';
+import { CategoryIconBadge } from '../common/CategoryIconBadge';
+import { ProductCategoryItem } from '../../types/catalog';
 import {
   CartaBuilderConfig,
   CartaCategoryStyle,
@@ -10,6 +12,8 @@ import {
 import {
   CARTA_CATEGORY_STYLES,
   CARTA_STYLE_PRESETS,
+  hasCustomCategoryIconDesign,
+  loadStoredProductCategories,
   resolveCartaConfig,
   sortCategoriesByCartaOrder,
 } from '../../utils/cartaStyles';
@@ -200,6 +204,21 @@ export const CartaBuilderTab: React.FC = () => {
 
   const [previewScreen, setPreviewScreen] = useState<PreviewScreen>('welcome');
   const [draggedCatId, setDraggedCatId] = useState<string | null>(null);
+  const [storedCategories, setStoredCategories] = useState<ProductCategoryItem[]>(
+    loadStoredProductCategories
+  );
+
+  useEffect(() => {
+    const sync = () => setStoredCategories(loadStoredProductCategories());
+    window.addEventListener('storage', sync);
+    window.addEventListener('kh:categories-updated', sync);
+    window.addEventListener('kh:disk-hydrated', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('kh:categories-updated', sync);
+      window.removeEventListener('kh:disk-hydrated', sync);
+    };
+  }, []);
 
   const primaryColor = customization.primaryColor || '#f97316';
   const brandName = customization.appName || 'Carta Digital';
@@ -234,36 +253,61 @@ export const CartaBuilderTab: React.FC = () => {
     patchCartaConfig({ categoryStyle: styleId });
   };
 
-  // Discover real categories from catalog products (same source as /carta)
+  // Discover real categories from Products (kh_product_categories_v1) + catalog products
   const orderedCategories = useMemo(() => {
     const visible = (products || []).filter((p) => !p.hideInStorefront);
     const countMap = new Map<string, number>();
-    const imageMap = new Map<string, string>();
+    const productImageMap = new Map<string, string>();
 
     for (const p of visible) {
       if (!p.category) continue;
       countMap.set(p.category, (countMap.get(p.category) || 0) + 1);
-      if (p.imageUrl && !imageMap.has(p.category)) {
-        imageMap.set(p.category, p.imageUrl);
+      if (p.imageUrl && !productImageMap.has(p.category)) {
+        productImageMap.set(p.category, p.imageUrl);
       }
     }
 
+    const storedById = new Map<string, ProductCategoryItem>();
+    for (const sc of storedCategories) {
+      storedById.set(sc.id, sc);
+    }
+
+    const orderedIds: string[] = [];
+    for (const sc of storedCategories) {
+      if (sc.enabled !== false && (countMap.has(sc.id) || countMap.size === 0)) {
+        orderedIds.push(sc.id);
+      }
+    }
+    for (const id of countMap.keys()) {
+      if (!orderedIds.includes(id)) orderedIds.push(id);
+    }
+
     const baseIds =
-      countMap.size > 0
-        ? Array.from(countMap.keys())
+      orderedIds.length > 0
+        ? orderedIds
         : ['pizzas', 'combos', 'entradas', 'bebidas', 'postres'];
 
-    const items = baseIds.map((catId) => ({
-      id: catId,
-      name:
-        DEFAULT_CAT_LABELS[catId] ||
-        catId.charAt(0).toUpperCase() + catId.slice(1).replace(/[-_]/g, ' '),
-      count: countMap.get(catId) || 0,
-      image: imageMap.get(catId) || '',
-    }));
+    const items = baseIds.map((catId) => {
+      const def = storedById.get(catId);
+      return {
+        id: catId,
+        name:
+          def?.name?.trim() ||
+          DEFAULT_CAT_LABELS[catId] ||
+          catId.charAt(0).toUpperCase() + catId.slice(1).replace(/[-_]/g, ' '),
+        count: countMap.get(catId) || 0,
+        image: def?.imageUrl || productImageMap.get(catId) || '',
+        icon: def?.icon,
+        iconType: def?.iconType,
+        iconSvg: def?.iconSvg,
+        iconImageUrl: def?.iconImageUrl,
+        iconColor: def?.iconColor,
+        iconBgColor: def?.iconBgColor,
+      };
+    });
 
     return sortCategoriesByCartaOrder(items, cartaConfig.categoryOrder);
-  }, [products, cartaConfig.categoryOrder]);
+  }, [products, storedCategories, cartaConfig.categoryOrder]);
 
   const moveCategory = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -316,7 +360,21 @@ export const CartaBuilderTab: React.FC = () => {
   const previewCategoryList = useMemo(() => {
     const list = orderedCategories.slice(0, 4);
     if (cartaConfig.showAllCategoryTab) {
-      return [{ id: 'all', name: 'Todos', image: '', count: 0 }, ...list];
+      return [
+        {
+          id: 'all',
+          name: 'Todos',
+          image: '',
+          count: 0,
+          icon: undefined,
+          iconType: undefined,
+          iconSvg: undefined,
+          iconImageUrl: undefined,
+          iconColor: undefined,
+          iconBgColor: undefined,
+        },
+        ...list,
+      ];
     }
     return list;
   }, [orderedCategories, cartaConfig.showAllCategoryTab]);
@@ -656,17 +714,19 @@ export const CartaBuilderTab: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         {previewCategoryList.map((cat, idx) => {
                           const isActive = idx === 0;
+                          const useCustomIcon = hasCustomCategoryIconDesign(cat);
                           if (cartaConfig.categoryStyle === 'underline') {
                             return (
                               <span
                                 key={cat.id}
-                                className={`px-2.5 py-1.5 text-[10px] font-bold whitespace-nowrap border-b-2 ${
+                                className={`px-2.5 py-1.5 text-[10px] font-bold whitespace-nowrap border-b-2 inline-flex items-center gap-1 ${
                                   isActive
                                     ? 'text-zinc-950 dark:text-white'
                                     : 'border-transparent text-zinc-500'
                                 }`}
                                 style={isActive ? { borderColor: primaryColor } : undefined}
                               >
+                                {useCustomIcon && <CategoryIconBadge category={cat} alt="" size="xs" />}
                                 {cat.name}
                               </span>
                             );
@@ -682,9 +742,15 @@ export const CartaBuilderTab: React.FC = () => {
                                 }`}
                                 style={isActive ? { backgroundColor: primaryColor } : undefined}
                               >
-                                <span className="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 flex items-center justify-center text-[9px] font-black">
-                                  {cat.id === 'all' ? <LayoutGrid className="w-3 h-3" /> : cat.name.charAt(0)}
-                                </span>
+                                {useCustomIcon ? (
+                                  <CategoryIconBadge category={cat} alt="" size="sm" className="w-6 h-6 rounded-lg" />
+                                ) : cat.image ? (
+                                  <img src={cat.image} alt="" className="w-6 h-6 rounded-lg object-cover" />
+                                ) : (
+                                  <span className="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 flex items-center justify-center text-[9px] font-black">
+                                    {cat.id === 'all' ? <LayoutGrid className="w-3 h-3" /> : cat.name.charAt(0)}
+                                  </span>
+                                )}
                                 <span className="text-[9px] font-bold truncate max-w-[48px]">
                                   {cat.name}
                                 </span>
@@ -695,13 +761,14 @@ export const CartaBuilderTab: React.FC = () => {
                             return (
                               <span
                                 key={cat.id}
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 ${
                                   isActive
                                     ? 'text-white'
                                     : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
                                 }`}
                                 style={isActive ? { backgroundColor: primaryColor } : undefined}
                               >
+                                {useCustomIcon && <CategoryIconBadge category={cat} alt="" size="xs" />}
                                 {cat.name}
                               </span>
                             );
@@ -716,9 +783,15 @@ export const CartaBuilderTab: React.FC = () => {
                               }`}
                               style={isActive ? { backgroundColor: primaryColor } : undefined}
                             >
-                              <span className="w-5 h-5 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center text-[8px]">
-                                {cat.id === 'all' ? <LayoutGrid className="w-2.5 h-2.5" /> : cat.name.charAt(0)}
-                              </span>
+                              {useCustomIcon ? (
+                                <CategoryIconBadge category={cat} alt="" size="xs" className="w-5 h-5 rounded-full" />
+                              ) : cat.image ? (
+                                <img src={cat.image} alt="" className="w-5 h-5 rounded-full object-cover" />
+                              ) : (
+                                <span className="w-5 h-5 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center text-[8px]">
+                                  {cat.id === 'all' ? <LayoutGrid className="w-2.5 h-2.5" /> : cat.name.charAt(0)}
+                                </span>
+                              )}
                               {cat.name}
                             </span>
                           );
@@ -1174,7 +1247,9 @@ export const CartaBuilderTab: React.FC = () => {
                     <span className="w-5 h-5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-[10px] font-bold text-zinc-500 dark:text-zinc-400 flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>
-                    {cat.image ? (
+                    {hasCustomCategoryIconDesign(cat) ? (
+                      <CategoryIconBadge category={cat} alt={cat.name} size="md" className="shrink-0" />
+                    ) : cat.image ? (
                       <img
                         src={cat.image}
                         alt={cat.name}

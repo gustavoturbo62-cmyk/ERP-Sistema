@@ -400,6 +400,7 @@
             var img = document.getElementById('kh-splash-favicon');
 
             if (titleEl && brandName) titleEl.textContent = brandName;
+            if (brandName) document.title = brandName;
             if (subEl) {
               subEl.textContent = isAdmin
                 ? 'Iniciando Panel ERP...'

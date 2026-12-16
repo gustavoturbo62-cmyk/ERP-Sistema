@@ -245,16 +245,40 @@ export function applyStoreSeoAndOpenGraph(params: {
   if (typeof document === 'undefined') return;
   const { seo, companyName, phone, address, logoUrl, topProducts = [] } = params;
 
-  const title = seo.metaTitle?.trim() || companyName;
+  const isDefaultBrandPlaceholder = (val?: string) =>
+    Boolean(val && /^gastro\s+restaurante\b/i.test(val.trim()));
+  const cleanCompanyName = companyName?.trim() || '';
+  const hasCustomBrand =
+    Boolean(cleanCompanyName) &&
+    !/^gastro\s*(restaurante|erp)$/i.test(cleanCompanyName);
+
+  const rawMetaTitle = seo.metaTitle?.trim() || '';
+  const title =
+    rawMetaTitle && !(hasCustomBrand && isDefaultBrandPlaceholder(rawMetaTitle))
+      ? rawMetaTitle
+      : cleanCompanyName || rawMetaTitle;
+
   const description = seo.metaDescription?.trim() || seo.aiBrandSummary?.trim() || '';
-  const ogTitle = seo.ogTitle?.trim() || title;
+
+  const rawOgTitle = seo.ogTitle?.trim() || '';
+  const ogTitle =
+    rawOgTitle && !(hasCustomBrand && isDefaultBrandPlaceholder(rawOgTitle))
+      ? rawOgTitle
+      : title;
+
+  const rawOgSiteName = seo.ogSiteName?.trim() || '';
+  const ogSiteName =
+    rawOgSiteName && !(hasCustomBrand && isDefaultBrandPlaceholder(rawOgSiteName))
+      ? rawOgSiteName
+      : cleanCompanyName || rawOgSiteName;
+
   const ogDesc = seo.ogDescription?.trim() || description;
   const ogImage = seo.ogImage?.trim() || logoUrl || '';
   const canonical =
     seo.canonicalUrl?.trim() ||
     (typeof window !== 'undefined' ? window.location.origin : '');
 
-  document.title = title;
+  if (title) document.title = title;
   if (description) upsertMeta('name', 'description', description);
   if (seo.keywords?.trim()) upsertMeta('name', 'keywords', seo.keywords.trim());
   upsertMeta('name', 'robots', seo.robotsIndex ? 'index, follow' : 'noindex, nofollow');
@@ -271,11 +295,11 @@ export function applyStoreSeoAndOpenGraph(params: {
   }
 
   // Open Graph & Social Sharing
-  upsertMeta('property', 'og:title', ogTitle);
+  if (ogTitle) upsertMeta('property', 'og:title', ogTitle);
   if (ogDesc) upsertMeta('property', 'og:description', ogDesc);
   if (ogImage) upsertMeta('property', 'og:image', ogImage);
   upsertMeta('property', 'og:type', seo.ogType || 'website');
-  upsertMeta('property', 'og:site_name', seo.ogSiteName?.trim() || companyName);
+  if (ogSiteName) upsertMeta('property', 'og:site_name', ogSiteName);
   upsertMeta('property', 'og:locale', seo.locale || 'es_PE');
 
   // Twitter / X Cards

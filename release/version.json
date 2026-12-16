@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216165127",
-  "builtAt": "2026-12-16T16:51:27.566Z",
-  "commitSha": "c9eae13a",
-  "message": "feat(delivery): rediseño Material Design 3 en app de motorizado, opción Todos los locales, tema claro/oscuro local por usuario, mapa sin cabecera y cards colapsables con expansión >5 pedidos (release 20261216085559)",
+  "buildId": "20261216170035",
+  "builtAt": "2026-12-16T17:00:35.705Z",
+  "commitSha": "f8d4fa08",
+  "message": "feat(chat,carta): agregar 3 estilos de chat (Telegram, Messenger, Workspace) y nueva pestaña Constructor de Carta con 3 estilos, estilos y orden de categorías (release 20261216165127)",
   "totalFiles": 173,
-  "manifestSha256": "51bc00a34a5e7c6af5174db9827cbb2573d304a6bb8741853a80a5b2cb4d5efe"
+  "manifestSha256": "1dcea1e49edec5675ff451c9e71c7dea4e72aa615a1c7ce7c437244c6c1c69e0"
 }
