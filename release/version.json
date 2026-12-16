@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216023652",
-  "builtAt": "2026-12-16T02:36:52.911Z",
-  "commitSha": "2b39133e",
-  "message": "fix(agent,bot): soportar trigger first_message/fallback en agentFlows y activar autoReplyEnabled",
+  "buildId": "20261216025541",
+  "builtAt": "2026-12-16T02:55:41.668Z",
+  "commitSha": "55d602d3",
+  "message": "fix(agent,bot): soportar trigger first_message/fallback en agentFlows y activar autoReplyEnabled (release 20261216023652)",
   "totalFiles": 168,
-  "manifestSha256": "744a96bb11b629613229f0251da2fb6daae72d732bfc0a5a79277b97d3f4df10"
+  "manifestSha256": "64b8ec5b7b625b015bf9c5b38208f737718f42e3b825ad415e1627b0834376d5"
 }

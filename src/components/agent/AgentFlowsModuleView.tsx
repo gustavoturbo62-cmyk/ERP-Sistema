@@ -593,6 +593,13 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 ? `Se asignó la etiqueta #${step.crmTag || 'Lead'} al chat.`
                 : step.type === 'ai_agent'
                 ? `🤖 [IA]: ${step.body || step.aiPrompt || 'Respuesta generada automáticamente.'}`
+                : step.type === 'cta_url'
+                ? (step.body || step.title)
+                    .replace(/https?:\/\/[^\s]+/gi, '')
+                    .replace(/\bwww\.[^\s]+/gi, '')
+                    .replace(/\{\{\s*(?:link_tienda|tienda_url|carta_url|link_carta)\s*\}\}/gi, '')
+                    .replace(/[:\-–—]\s*$/g, '')
+                    .trim() || 'Toca el botón de abajo para continuar 👇'
                 : step.body || step.title,
             ctaLabel: step.type === 'cta_url' ? step.ctaLabel : undefined,
             ctaUrl: step.type === 'cta_url' ? step.ctaUrl : undefined,
@@ -1040,10 +1047,11 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 <>
                   <div>
                     <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Texto del botón CTA
+                      Texto del botón CTA (máx. 20)
                     </label>
                     <input
                       type="text"
+                      maxLength={20}
                       value={selectedStep.ctaLabel || ''}
                       onChange={(e) =>
                         handleUpdateStep(selectedStep.id, { ctaLabel: e.target.value })
@@ -1065,6 +1073,9 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                       placeholder="https://tuempresa.com/catalogo"
                       className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
                     />
+                    <p className="mt-1 text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                      Se envía como botón nativo dentro de WhatsApp. Cualquier link suelto en la cabecera o texto se limpia automáticamente.
+                    </p>
                   </div>
                 </>
               )}

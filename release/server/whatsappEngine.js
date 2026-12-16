@@ -754,6 +754,28 @@ function checkOctuviaSignature(rawBodyStr, headers, signingSecret) {
   return match ? { ok: true } : { ok: false, reason: 'mismatch' };
 }
 
+function stripLooseUrlsForCta(rawText, fallbackText = 'Toca el botón de abajo para continuar 👇') {
+  const cleaned = String(rawText || '')
+    .replace(/https?:\/\/[^\s]+/gi, '')
+    .replace(/\bwww\.[^\s]+/gi, '')
+    .replace(/\{\{\s*(?:link_tienda|tienda_url|carta_url|link_carta)\s*\}\}/gi, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[:\-–—]\s*$/g, '')
+    .trim();
+  return cleaned || fallbackText;
+}
+
+function stripLooseUrlsFromHeader(rawHeader) {
+  return String(rawHeader || '')
+    .replace(/https?:\/\/[^\s]+/gi, '')
+    .replace(/\bwww\.[^\s]+/gi, '')
+    .replace(/\{\{\s*(?:link_tienda|tienda_url|carta_url|link_carta)\s*\}\}/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/[:\-–—]\s*$/g, '')
+    .trim();
+}
+
 function normalizeOctuviaInteractive(interactive) {
   if (!interactive || typeof interactive !== 'object') return null;
   const rawType = String(interactive.type || '').toLowerCase();
@@ -835,12 +857,14 @@ function normalizeOctuviaInteractive(interactive) {
       (interactive.action?.parameters && typeof interactive.action.parameters === 'object'
         ? interactive.action.parameters
         : {});
-    const displayText = String(ctaSrc.display_text || ctaSrc.label || 'Abrir Tienda').slice(0, 20);
+    const displayText = String(ctaSrc.display_text || ctaSrc.label || 'Abrir Tienda').trim().slice(0, 20) || 'Abrir Tienda';
     const url = String(ctaSrc.url || '').trim();
+    const cleanHeader = stripLooseUrlsFromHeader(headerText);
+    const cleanBody = stripLooseUrlsForCta(bodyText, 'Toca el botón de abajo para continuar 👇');
     return {
       type: 'cta_url',
-      ...(headerText ? { header: headerText.slice(0, 60) } : {}),
-      body: bodyText.slice(0, 1024),
+      ...(cleanHeader ? { header: cleanHeader.slice(0, 60) } : {}),
+      body: cleanBody.slice(0, 1024),
       ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
       cta_url: {
         display_text: displayText,
@@ -860,10 +884,10 @@ function normalizeOctuviaInteractive(interactive) {
           : [];
     const cards = rawCards.slice(0, 10).map((card, idx) => {
       const imgUrl = String(card?.header?.url || card?.header?.image?.link || card?.imageUrl || '').trim();
-      const cardBody = String(card?.body?.text || card?.body || card?.bodyText || '').slice(0, 160);
+      const cardBody = stripLooseUrlsForCta(card?.body?.text || card?.body || card?.bodyText || '', '').slice(0, 160);
       const btnText = String(
         card?.cta_url?.display_text || card?.action?.parameters?.display_text || card?.buttonText || 'Ver más'
-      ).slice(0, 20);
+      ).trim().slice(0, 20) || 'Ver más';
       const btnUrl = String(
         card?.cta_url?.url || card?.action?.parameters?.url || card?.url || ''
       ).trim();
@@ -876,7 +900,7 @@ function normalizeOctuviaInteractive(interactive) {
     });
     return {
       type: 'carousel',
-      body: bodyText.slice(0, 1024),
+      body: stripLooseUrlsForCta(bodyText, 'Explora nuestras opciones').slice(0, 1024),
       carousel: { cards },
     };
   }
@@ -1174,31 +1198,22 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
 
-function stripLooseUrlsForCta(rawText) {
-  const cleaned = String(rawText || '')
-    .replace(/https?:\/\/[^\s]+/gi, '')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[:\-–—]\s*$/g, '')
-    .trim();
-  return cleaned || 'Toca el botón de abajo para continuar 👇';
-}
-
   if (interactiveType === 'cta_url' && extra && extra.ctaUrl) {
     let cleanUrl = String(extra.ctaUrl).trim();
     if (cleanUrl && !/^https?:\/\//i.test(cleanUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleanUrl)) {
       cleanUrl = `https://${cleanUrl}`;
     }
     if (/^https?:\/\//i.test(cleanUrl)) {
-      const cleanLabel = String(extra.ctaLabel || 'Ver tienda').slice(0, 20);
-      const cleanBody = stripLooseUrlsForCta(text || 'Toca el botón para abrir la carta');
+      const cleanLabel = String(extra.ctaLabel || 'Ver tienda').trim().slice(0, 20) || 'Ver tienda';
+      const cleanHeader = stripLooseUrlsFromHeader(extra.headerText);
+      const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇');
       const ctaRes = await sendMetaGraphPayload(creds, {
         to: cleanTo,
         type: 'interactive',
         ...replyPatch,
         interactive: {
           type: 'cta_url',
-          ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+          ...(cleanHeader ? { header: { type: 'text', text: cleanHeader.slice(0, 60) } } : {}),
           body: { text: cleanBody.slice(0, 1024) },
           ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
           action: {
@@ -5874,11 +5889,21 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                           }
                           const baseText = String(st.body || st.title || '').trim();
                           if (st.type === 'cta_url' && st.ctaUrl) {
+                            const rawCtaUrl = String(st.ctaUrl).trim();
+                            const storeBase = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com').trim().replace(/\/+$/, '');
+                            let resolvedCtaUrl = rawCtaUrl;
+                            if (/^\{\{\s*(?:link_tienda|tienda_url|carta_url|link_carta)\s*\}\}$/i.test(rawCtaUrl)) {
+                              resolvedCtaUrl = buildPersonalizedStoreUrl(conv, storeBase);
+                            } else if (rawCtaUrl.startsWith('/')) {
+                              resolvedCtaUrl = buildPersonalizedStoreUrl(conv, `${storeBase}${rawCtaUrl}`);
+                            } else if (!/^https?:\/\//i.test(resolvedCtaUrl) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(resolvedCtaUrl)) {
+                              resolvedCtaUrl = `https://${resolvedCtaUrl}`;
+                            }
                             return {
-                              text: baseText || st.ctaLabel || 'Abrir enlace',
+                              text: stripLooseUrlsForCta(baseText, 'Toca el botón de abajo para continuar 👇'),
                               interactiveType: 'cta_url',
-                              ctaLabel: String(st.ctaLabel || 'Abrir enlace').slice(0, 20),
-                              ctaUrl: st.ctaUrl,
+                              ctaLabel: String(st.ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
+                              ctaUrl: resolvedCtaUrl,
                               options: [],
                             };
                           }
@@ -7992,22 +8017,18 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             ...(replyToMessageId ? { context: { message_id: replyToMessageId } } : {}),
           });
         } else if (ctaUrl && /^https?:\/\//i.test(String(ctaUrl).trim())) {
-          result = await sendMetaGraphPayload(creds, {
-            to: effectiveTo,
-            type: 'interactive',
-            interactive: {
-              type: 'cta_url',
-              body: { text: String(text || 'Abre el enlace para continuar:').slice(0, 1024) },
-              action: {
-                name: 'cta_url',
-                parameters: {
-                  display_text: String(ctaLabel || 'Abrir enlace').slice(0, 20),
-                  url: String(ctaUrl).trim(),
-                },
-              },
-            },
-            ...(replyToMessageId ? { context: { message_id: replyToMessageId } } : {}),
-          });
+          result = await sendInteractiveOrText(
+            creds,
+            effectiveTo,
+            stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇'),
+            'cta_url',
+            [],
+            replyToMessageId,
+            {
+              ctaUrl: String(ctaUrl).trim(),
+              ctaLabel: String(ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
+            }
+          );
         } else {
           result =
             mediaUrl && mediaType
@@ -8038,7 +8059,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           id: outgoingMsgId,
           sender: 'agent',
           senderName: 'Asesor',
-          text: String(cleanCaption || (persistedMediaUrl ? '' : text || mediaFilename || mediaType || '')),
+          text: ctaUrl
+            ? stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇')
+            : String(cleanCaption || (persistedMediaUrl ? '' : text || mediaFilename || mediaType || '')),
           timestamp: nowIso,
           status: result.ok ? 'sent' : 'failed',
           ...(result.ok ? {} : { errorMessage: result.error || 'Error al enviar mensaje por WhatsApp API' }),
