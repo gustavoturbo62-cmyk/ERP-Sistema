@@ -4727,6 +4727,9 @@ function evaluateGpsAgainstBranches(lat, lng) {
 async function downloadOctuviaMediaAsBase64(creds, mediaUrl, fallbackMimeType) {
   const cleanUrl = String(mediaUrl || '').trim();
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return null;
+  if (isDirectOctuviaCdnUrl(cleanUrl)) {
+    return cleanUrl;
+  }
   const apiKey = String(creds?.octuviaApiKey || '').trim();
   try {
     const isOctuviaOrigin = /^https:\/\/api\.octuvia\.com\//i.test(cleanUrl);
@@ -4963,10 +4966,18 @@ function extractOctuviaMessageMedia(obj) {
   return null;
 }
 
+function isDirectOctuviaCdnUrl(url) {
+  return /^https:\/\/media\.octuvia\.com\//i.test(String(url || '').trim());
+}
+
 async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename, msgId, mediaId = null, accountId = null, probeOut = null) {
   let cleanUrl = normalizeOctuviaCandidateUrl(mediaUrl) || '';
   if (cleanUrl.startsWith('data:')) {
     return saveDataUrlMediaToDisk(cleanUrl, mediaType, mediaFilename, msgId) || cleanUrl;
+  }
+  // Usar directamente el almacenamiento CDN de Octuvia (media.octuvia.com) sin duplicar en disco local
+  if (isDirectOctuviaCdnUrl(cleanUrl)) {
+    return cleanUrl;
   }
 
   const apiKey = String(creds?.octuviaApiKey || '').trim();
@@ -5086,6 +5097,9 @@ async function cacheOctuviaMediaToDisk(creds, mediaUrl, mediaType, mediaFilename
   }
 
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) return null;
+  if (isDirectOctuviaCdnUrl(cleanUrl)) {
+    return cleanUrl;
+  }
   try {
     const isOctuviaOrigin = /^https:\/\/api\.octuvia\.com\//i.test(cleanUrl);
     const headers = isOctuviaOrigin && apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
@@ -6776,6 +6790,17 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
                 );
                 debugProbe.push(...probeOut);
                 if (recoveredUrl) {
+                  if (isDirectOctuviaCdnUrl(recoveredUrl)) {
+                    octuviaMediaMissingCache.delete(safeName);
+                    if (foundMsg && (foundMsg.mediaUrl !== recoveredUrl || foundMsg.mediaUnavailable)) {
+                      foundMsg.mediaUrl = recoveredUrl;
+                      foundMsg.mediaUnavailable = false;
+                      persistState();
+                    }
+                    res.writeHead(302, { Location: recoveredUrl, 'Cache-Control': 'public, max-age=3600' });
+                    res.end();
+                    return true;
+                  }
                   const recBase = path.basename(decodeURIComponent(recoveredUrl.split('?')[0]));
                   const recPath = path.join(OCTUVIA_MEDIA_DIR, recBase);
                   if (fs.existsSync(recPath)) {
@@ -10108,11 +10133,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               const mid = String(rm?.id || '').trim();
               if (!mid) continue;
               const existingMsg = byId.get(mid);
-              if (
+              const existingNeedsMediaRepair = Boolean(
                 existingMsg &&
-                existingMsg.text !== '[interactive]' &&
-                !(existingMsg.mediaType && !existingMsg.mediaUrl)
-              ) {
+                  (existingMsg.text === '[interactive]' ||
+                    (existingMsg.mediaType &&
+                      (!existingMsg.mediaUrl || /\/octuvia-media\//i.test(String(existingMsg.mediaUrl)))) ||
+                    /^\s*(\[(image|video|audio|document|sticker|file|voice|ptt)\]|imagen|video|audio|documento)\s*$/i.test(
+                      String(existingMsg.text || '')
+                    ))
+              );
+              if (existingMsg && !existingNeedsMediaRepair) {
                 continue;
               }
               const content = rm?.content || {};

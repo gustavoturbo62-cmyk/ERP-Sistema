@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216050522",
-  "builtAt": "2026-12-16T05:05:22.110Z",
-  "commitSha": "839a5e49",
-  "message": "chore(server): script de diagnostico de multimedia Octuvia",
+  "buildId": "20261216051340",
+  "builtAt": "2026-12-16T05:13:40.910Z",
+  "commitSha": "d9a26f6a",
+  "message": "chore(server): diagnostico muestra mensajes guardados como [image] y su formato en Octuvia",
   "totalFiles": 171,
   "files": [
     {
@@ -852,8 +852,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "89ab0814593d29947f89e81585280aadf0be5e8f545d44084c93262b36d2e947",
-      "size": 434665
+      "sha256": "c8ce0adf190dc0a8787d62a2b7219ac54a57e3954382458b7c826ed2a0441815",
+      "size": 436070
     },
     {
       "path": "sw.js",

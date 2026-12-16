@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216050522",
-  "builtAt": "2026-12-16T05:05:22.110Z",
-  "commitSha": "839a5e49",
-  "message": "chore(server): script de diagnostico de multimedia Octuvia",
+  "buildId": "20261216051340",
+  "builtAt": "2026-12-16T05:13:40.910Z",
+  "commitSha": "d9a26f6a",
+  "message": "chore(server): diagnostico muestra mensajes guardados como [image] y su formato en Octuvia",
   "totalFiles": 171,
-  "manifestSha256": "ad995f8e251b1156634ab06113e7e16cb19ddb90eb9fde06462264b01e59ef5a"
+  "manifestSha256": "35c6fb680cf31fefe95bdfaf755cd8b09f732b22cea829436043ae95399e1103"
 }
