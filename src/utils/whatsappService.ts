@@ -2647,6 +2647,16 @@ export async function notifyOrderStatusViaWhatsApp(params: {
   const hasLocalCreds = hasActiveWhatsAppCredentials(creds);
   const endpoint = buildWhatsAppEndpoint(config.realtimeServerUrl, '/api/whatsapp/send-template');
 
+  // En Vite dev local (puerto 5173) sin servidor remoto configurado, /api/whatsapp/* no existe: omitir sin 404 en consola
+  if (
+    typeof window !== 'undefined' &&
+    window.location.port === '5173' &&
+    endpoint.startsWith('/api/')
+  ) {
+    inFlightOrderStatusNotifications.delete(dedupKey);
+    return { ok: true, skipped: true };
+  }
+
   const tryPhpFallback = async (): Promise<boolean> => {
     try {
       const phpResp = await fetch('/api/carta-wa.php?action=status_notify', {

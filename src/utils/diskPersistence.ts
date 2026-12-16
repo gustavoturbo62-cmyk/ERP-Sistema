@@ -918,7 +918,11 @@ const ORDERS_KEY = 'kh_orders_list';
 const IDB_PREFERRED_KEYS = new Set<string>([
   'kh_media_gallery_v1',
   'gastro_erp_checkpoint_v3',
+  'kh_whatsapp_logs_v1',
+  'kh_whatsapp_conversations_v1',
+  'kh_driver_fleet_v1',
 ]);
+const quotaWarnedKeys = new Set<string>();
 
 function writeLocalWithQuotaFallback(key: string, value: string, warnOnFallback: boolean): void {
   if (IDB_PREFERRED_KEYS.has(key)) {
@@ -970,6 +974,14 @@ function writeLocalWithQuotaFallback(key: string, value: string, warnOnFallback:
         if (Array.isArray(parsed)) {
           const pruned = parsed.slice(0, 100).map((o: any) => ({
             ...o,
+            pickupProofPhoto:
+              typeof o?.pickupProofPhoto === 'string' && o.pickupProofPhoto.startsWith('data:')
+                ? ''
+                : o.pickupProofPhoto,
+            deliveryProofPhoto:
+              typeof o?.deliveryProofPhoto === 'string' && o.deliveryProofPhoto.startsWith('data:')
+                ? ''
+                : o.deliveryProofPhoto,
             items: Array.isArray(o.items)
               ? o.items.map((i: any) => ({
                   ...i,
@@ -985,10 +997,10 @@ function writeLocalWithQuotaFallback(key: string, value: string, warnOnFallback:
       } catch {
         // memoryMirror, IndexedDB y MySQL conservan todos los pedidos
       }
-    } else if (warnOnFallback) {
+    } else if (warnOnFallback && !quotaWarnedKeys.has(key)) {
+      quotaWarnedKeys.add(key);
       console.info(
-        `[Storage] localStorage quota reached for "${key}". Persisted via memory mirror & IndexedDB.`,
-        err
+        `[Storage] "${key}" guardado en IndexedDB (cuota de localStorage alcanzada).`
       );
     }
   }

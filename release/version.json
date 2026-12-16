@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216172024",
-  "builtAt": "2026-12-16T17:20:24.592Z",
-  "commitSha": "2d6214e8",
-  "message": "fix(delivery): limpiar cabecera de app de motorizado y corregir conflicto 409 en kh_driver_fleet_v1 (release 20261216170616)",
+  "buildId": "20261216172555",
+  "builtAt": "2026-12-16T17:25:55.251Z",
+  "commitSha": "1cd2ae8e",
+  "message": "feat(delivery): gestos nativos para retroceder, sheet M3 al abrir card, grilla 2 columnas moderna y píldora de mapa sin transparencia (release 20261216172024)",
   "totalFiles": 173,
-  "manifestSha256": "8a82acc3e7f6f0f4d4e6afac488d0f159e7b335938604ff8fae66492cc6601b8"
+  "manifestSha256": "68992ce017a227151fba2762b272410680ac293a2a2b7e4e46303bd4d394328b"
 }
