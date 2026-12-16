@@ -768,46 +768,46 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
         >
           {/* Left: Branding & Branch Selector */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div
-              className={`h-10 w-10 ${
-                isM3Station ? 'rounded-2xl' : 'rounded-xl'
-              } flex items-center justify-center font-black text-lg shadow-sm shrink-0 overflow-hidden ${
-                customization.favicon
-                  ? isM3Station
-                    ? 'm3-surface-lowest border border-[var(--m3-outline-variant)]'
-                    : 'bg-erp-subcard border border-erp-border'
-                  : 'text-white'
-              }`}
-              style={customization.favicon ? undefined : { backgroundColor: customization.primaryColor }}
-            >
-              {customization.favicon ? (
-                <img
-                  src={customization.favicon}
-                  alt="Logo"
-                  className="w-7 h-7 object-contain rounded-lg"
-                />
-              ) : isCashierRole ? (
-                '🍕'
-              ) : isDeliveryRole ? (
-                <Bike className="w-5 h-5 text-white" />
-              ) : (
-                <Flame className="w-5 h-5 text-white" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <h1
-                className={
-                  isM3Station
-                    ? 'text-sm sm:text-[15px] font-bold tracking-tight text-[var(--m3-on-surface)] truncate'
-                    : 'text-xs sm:text-sm font-black text-zinc-950 dark:text-white uppercase tracking-tight truncate'
-                }
+            {!isDeliveryRole && (
+              <div
+                className={`h-10 w-10 ${
+                  isM3Station ? 'rounded-2xl' : 'rounded-xl'
+                } flex items-center justify-center font-black text-lg shadow-sm shrink-0 overflow-hidden ${
+                  customization.favicon
+                    ? isM3Station
+                      ? 'm3-surface-lowest border border-[var(--m3-outline-variant)]'
+                      : 'bg-erp-subcard border border-erp-border'
+                    : 'text-white'
+                }`}
+                style={customization.favicon ? undefined : { backgroundColor: customization.primaryColor }}
               >
-                {isCashierRole
-                  ? 'Punto de Venta POS'
-                  : isDeliveryRole
-                  ? 'Motorizado & Delivery'
-                  : 'Terminal Cocina & Horno KDS'}
-              </h1>
+                {customization.favicon ? (
+                  <img
+                    src={customization.favicon}
+                    alt="Logo"
+                    className="w-7 h-7 object-contain rounded-lg"
+                  />
+                ) : isCashierRole ? (
+                  '🍕'
+                ) : (
+                  <Flame className="w-5 h-5 text-white" />
+                )}
+              </div>
+            )}
+            <div className="min-w-0">
+              {!isDeliveryRole && (
+                <h1
+                  className={
+                    isM3Station
+                      ? 'text-sm sm:text-[15px] font-bold tracking-tight text-[var(--m3-on-surface)] truncate'
+                      : 'text-xs sm:text-sm font-black text-zinc-950 dark:text-white uppercase tracking-tight truncate'
+                  }
+                >
+                  {isCashierRole
+                    ? 'Punto de Venta POS'
+                    : 'Terminal Cocina & Horno KDS'}
+                </h1>
+              )}
 
               {/* Branch Badge / M3 Selector (incluye "Todos los locales" para Delivery) */}
               {isCashierRole || (!isDeliveryRole && allowedStationTenants.length <= 1) ? (
@@ -828,7 +828,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     onClick={() => setIsStationTenantMenuOpen((v) => !v)}
                     className={
                       isDeliveryRole
-                        ? 'mt-0.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] text-[11px] font-bold hover:brightness-95 transition-all max-w-[220px] cursor-pointer'
+                        ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] text-xs font-bold hover:brightness-95 transition-all max-w-[230px] cursor-pointer'
                         : 'flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors truncate max-w-[200px]'
                     }
                   >

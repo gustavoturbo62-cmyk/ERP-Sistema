@@ -36,11 +36,7 @@ import {
   sendAgentWhatsAppReply,
   WHATSAPP_CONVERSATIONS_KEY,
 } from '../../utils/whatsappService';
-import {
-  getRealtimeStatusSnapshot,
-  RealtimeStatusSnapshot,
-  syncStorageNow,
-} from '../../utils/diskPersistence';
+import { syncStorageNow } from '../../utils/diskPersistence';
 import { resolveMediaUrl } from '../../utils/serverUrl';
 import {
   AlertCircle,
@@ -71,7 +67,6 @@ import {
   CheckCheck,
   Plus,
   Copy,
-  RefreshCw,
 } from 'lucide-react';
 
 type DriverHomeTab = 'activos' | 'listos' | 'cocina' | 'entregados';
@@ -413,31 +408,10 @@ export const DriverModeView: React.FC = () => {
   const [homeTab, setHomeTab] = useState<DriverHomeTab>('activos');
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
 
-  // Estado real de sincronización en tiempo real (SSE / polling) + sincronización inmediata al entrar
-  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatusSnapshot>(() =>
-    getRealtimeStatusSnapshot()
-  );
-  const [isManualSyncing, setIsManualSyncing] = useState(false);
-
+  // Sincronización inmediata al entrar
   useEffect(() => {
-    const onRealtimeStatus = (ev: Event) => {
-      const detail = (ev as CustomEvent<RealtimeStatusSnapshot>).detail;
-      if (detail) setRealtimeStatus(detail);
-    };
-    window.addEventListener('kh:realtime-status', onRealtimeStatus);
     void syncStorageNow(false);
-    return () => window.removeEventListener('kh:realtime-status', onRealtimeStatus);
   }, []);
-
-  const handleManualSync = useCallback(async () => {
-    if (isManualSyncing) return;
-    setIsManualSyncing(true);
-    const ok = await syncStorageNow(true);
-    setIsManualSyncing(false);
-    if (!ok) {
-      dispatchToast('Sin conexión al servidor', 'Revisa tu señal o la configuración del servidor.', 'warning');
-    }
-  }, [isManualSyncing, dispatchToast]);
 
   // In-app WhatsApp chat state for active order (conectado en vivo a Bandeja Omnicanal)
   const [chatExpanded, setChatExpanded] = useState(false);
@@ -1929,61 +1903,11 @@ export const DriverModeView: React.FC = () => {
   // ============================================================================
   // PANTALLA 1: DESPACHO MOTORIZADO — Material Design 3 (Superficies tonales, Chips M3, Cards elevadas)
   // ============================================================================
-  const dispatchScopeTitle =
-    branchScope === 'consolidated' ? 'Todos los locales' : branchCleanName;
-
   return (
     <div className="relative isolate w-full h-full flex flex-col overflow-y-auto overscroll-contain bg-[#F4F6FA] dark:bg-[#0F1115] select-none [-webkit-tap-highlight-color:transparent]">
       {/* App Bar M3 tonal */}
-      <header className="shrink-0 bg-[#F8FAFD] dark:bg-[#161920] border-b border-black/5 dark:border-white/6 px-4 pt-3.5 pb-3.5">
-        <div className="max-w-5xl mx-auto space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="text-[17px] sm:text-lg font-extrabold tracking-[-0.02em] text-zinc-950 dark:text-white truncate">
-                Despacho · {dispatchScopeTitle}
-              </h1>
-              <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate">
-                Ordenado por cercanía entre paradas · GPS exacto
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleManualSync()}
-              disabled={isManualSyncing}
-              className={`carta-m3-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-bold cursor-pointer shrink-0 ${
-                realtimeStatus.mode === 'offline'
-                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                  : realtimeStatus.mode === 'connecting'
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                    : 'bg-[#D7F5E5] dark:bg-emerald-500/20 text-[#0F6E3E] dark:text-emerald-300'
-              }`}
-              title="Tocar para sincronizar pedidos ahora"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  realtimeStatus.mode === 'offline'
-                    ? 'bg-rose-500'
-                    : realtimeStatus.mode === 'connecting'
-                      ? 'bg-amber-500'
-                      : 'bg-emerald-500'
-                }`}
-              />
-              <span>
-                {isManualSyncing
-                  ? 'Sincronizando...'
-                  : realtimeStatus.mode === 'sse'
-                    ? 'En vivo'
-                    : realtimeStatus.mode === 'polling'
-                      ? 'Sincronizado'
-                      : realtimeStatus.mode === 'connecting'
-                        ? 'Conectando...'
-                        : 'Sin conexión'}
-              </span>
-              <RefreshCw className={`w-3 h-3 ${isManualSyncing ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
+      <header className="shrink-0 bg-[#F8FAFD] dark:bg-[#161920] border-b border-black/5 dark:border-white/6 px-4 py-3">
+        <div className="max-w-5xl mx-auto">
           {/* M3 Segmented Button Bar: Disponible / Descanso / Salida */}
           <div className="grid grid-cols-3 rounded-full overflow-hidden border border-zinc-300/80 dark:border-zinc-700/80 bg-[#EEF2F8] dark:bg-[#1E222B]">
             <button

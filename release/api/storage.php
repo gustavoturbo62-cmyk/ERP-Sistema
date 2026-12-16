@@ -601,7 +601,7 @@ if ($method === 'POST' || $method === 'DELETE') {
     $forceWrite = !empty($input['force']);
 
     // Control de concurrencia optimista: impedir que una caché local vieja pise datos más nuevos del servidor
-    $serverMergedKeys = ['kh_orders_list', 'kh_whatsapp_conversations_v1'];
+    $serverMergedKeys = ['kh_orders_list', 'kh_whatsapp_conversations_v1', 'kh_driver_fleet_v1'];
     $publicMergedKeys = [
         'kh_customers_crm_v1',
         'kh_store_customer_accounts_v1',
@@ -624,6 +624,96 @@ if ($method === 'POST' || $method === 'DELETE') {
                 ], 409);
             }
             sendResponse(['success' => true, 'rev' => $currentMeta['rev'], 'unchanged' => true]);
+        }
+    }
+
+    // Fusión inteligente de telemetría y estados de motorizados (`kh_driver_fleet_v1`)
+    // Evita conflictos 409 cuando delivery-location.php y storage.php (o varios motorizados) escriben en paralelo
+    if ($key === 'kh_driver_fleet_v1' && !$forceWrite) {
+        $existingRaw = kvGet($pdo, 'kh_driver_fleet_v1');
+        $existing = $existingRaw ? json_decode($existingRaw, true) : [];
+        $incoming = is_array($input['data']) ? $input['data'] : json_decode($data, true);
+        if (is_array($incoming)) {
+            $existingDrivers = isset($existing['drivers']) && is_array($existing['drivers']) ? $existing['drivers'] : [];
+            $incomingDrivers = isset($incoming['drivers']) && is_array($incoming['drivers']) ? $incoming['drivers'] : [];
+            $mergedDrivers = $existingDrivers;
+            foreach ($incomingDrivers as $did => $drv) {
+                if (!is_array($drv)) continue;
+                $didStr = (string)$did;
+                if (!isset($mergedDrivers[$didStr]) || !is_array($mergedDrivers[$didStr])) {
+                    $mergedDrivers[$didStr] = $drv;
+                } else {
+                    $prevDrv = $mergedDrivers[$didStr];
+                    $prevTs = strtotime((string)($prevDrv['updatedAt'] ?? '')) ?: 0;
+                    $nextTs = strtotime((string)($drv['updatedAt'] ?? '')) ?: 0;
+                    if ($nextTs >= $prevTs) {
+                        $mergedDrivers[$didStr] = array_merge($prevDrv, $drv);
+                    } else {
+                        $mergedDrivers[$didStr] = array_merge($drv, $prevDrv);
+                    }
+                }
+            }
+
+            $existingBreaks = isset($existing['breaks']) && is_array($existing['breaks']) ? $existing['breaks'] : [];
+            $incomingBreaks = isset($incoming['breaks']) && is_array($incoming['breaks']) ? $incoming['breaks'] : [];
+            $breakMap = [];
+            foreach ($existingBreaks as $brk) {
+                if (is_array($brk) && isset($brk['id'])) {
+                    $breakMap[(string)$brk['id']] = $brk;
+                }
+            }
+            foreach ($incomingBreaks as $brk) {
+                if (!is_array($brk) || !isset($brk['id'])) continue;
+                $bid = (string)$brk['id'];
+                if (!isset($breakMap[$bid])) {
+                    $breakMap[$bid] = $brk;
+                } else {
+                    $oldB = $breakMap[$bid];
+                    $preferNew = !empty($brk['endedAt']) && empty($oldB['endedAt']);
+                    $breakMap[$bid] = $preferNew ? array_merge($oldB, $brk) : array_merge($brk, $oldB);
+                }
+            }
+            $mergedBreaks = array_values($breakMap);
+            usort($mergedBreaks, function ($a, $b) {
+                return strcmp((string)($a['startedAt'] ?? ''), (string)($b['startedAt'] ?? ''));
+            });
+            if (count($mergedBreaks) > 400) {
+                $mergedBreaks = array_slice($mergedBreaks, -400);
+            }
+
+            $existingTrails = isset($existing['trails']) && is_array($existing['trails']) ? $existing['trails'] : [];
+            $incomingTrails = isset($incoming['trails']) && is_array($incoming['trails']) ? $incoming['trails'] : [];
+            $mergedTrails = $existingTrails;
+            foreach ($incomingTrails as $tKey => $pts) {
+                if (!is_array($pts)) continue;
+                $prevPts = isset($mergedTrails[$tKey]) && is_array($mergedTrails[$tKey]) ? $mergedTrails[$tKey] : [];
+                $ptMap = [];
+                foreach ($prevPts as $pt) {
+                    if (is_array($pt) && isset($pt['timestamp'])) {
+                        $ptMap[(string)$pt['timestamp']] = $pt;
+                    }
+                }
+                foreach ($pts as $pt) {
+                    if (is_array($pt) && isset($pt['timestamp'])) {
+                        $ptMap[(string)$pt['timestamp']] = $pt;
+                    }
+                }
+                ksort($ptMap);
+                $combined = array_values($ptMap);
+                if (count($combined) > 600) {
+                    $combined = array_slice($combined, -600);
+                }
+                $mergedTrails[$tKey] = $combined;
+            }
+            if (count($mergedTrails) > 30) {
+                $mergedTrails = array_slice($mergedTrails, -30, null, true);
+            }
+
+            $data = json_encode([
+                'drivers' => $mergedDrivers,
+                'breaks'  => $mergedBreaks,
+                'trails'  => $mergedTrails,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
     }
 

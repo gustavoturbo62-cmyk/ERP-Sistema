@@ -133,12 +133,13 @@ try {
         'trails'  => $trails,
     ];
 
-    kvSet($pdo, DRIVER_FLEET_KV_KEY, json_encode($nextSnap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $newRev = kvSet($pdo, DRIVER_FLEET_KV_KEY, json_encode($nextSnap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
     sendResponse([
         'success'   => true,
         'driverId'  => $driverId,
         'updatedAt' => $timestamp,
+        'rev'       => $newRev,
     ]);
 } catch (Throwable $e) {
     error_log('[GastroERP delivery-location.php] ' . $e->getMessage());

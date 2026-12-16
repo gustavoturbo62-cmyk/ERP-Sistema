@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216170035",
-  "builtAt": "2026-12-16T17:00:35.705Z",
-  "commitSha": "f8d4fa08",
-  "message": "feat(chat,carta): agregar 3 estilos de chat (Telegram, Messenger, Workspace) y nueva pestaña Constructor de Carta con 3 estilos, estilos y orden de categorías (release 20261216165127)",
+  "buildId": "20261216170616",
+  "builtAt": "2026-12-16T17:06:16.720Z",
+  "commitSha": "54464eec",
+  "message": "fix(carta,seo): sincronizar diseño/iconos de categorías desde Productos en /carta y Constructor de Carta, y corregir título dinámico de página (release 20261216170035)",
   "totalFiles": 173,
-  "manifestSha256": "1dcea1e49edec5675ff451c9e71c7dea4e72aa615a1c7ce7c437244c6c1c69e0"
+  "manifestSha256": "b66b0d4b6c47a4d488917aa4b6d4b2d2e73ddb64627dfe31920c7f27b244d5d8"
 }

@@ -1153,7 +1153,9 @@ function enqueueServerSync(
           const buildPost = (includeAuth: boolean, revOverride?: number) => {
             const baseRev = revOverride !== undefined ? revOverride : serverRevisions.get(key);
             const payloadObj: Record<string, unknown> = { data: op.value };
-            if (typeof baseRev === 'number') {
+            // kh_driver_fleet_v1 se fusiona en el servidor (también escrito por delivery-location.php);
+            // omitir baseRev evita 409 Conflict espurios en consola.
+            if (typeof baseRev === 'number' && key !== 'kh_driver_fleet_v1') {
               payloadObj.baseRev = baseRev;
             }
             return fetch(`/api/storage/${encodeURIComponent(key)}`, {
