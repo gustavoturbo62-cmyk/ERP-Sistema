@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216074007",
-  "builtAt": "2026-12-16T07:40:07.872Z",
-  "commitSha": "34e5d6f8",
-  "message": "fix(agent-flows): persistir y sincronizar kh_agent_flows_v1 en MySQL entre navegadores y dispositivos (release 20261216072940)",
+  "buildId": "20261216075538",
+  "builtAt": "2026-12-16T07:55:38.340Z",
+  "commitSha": "697d5461",
+  "message": "feat(carta): buscador de direcciones en vivo estilo inDrive con autocompletado Mapbox/Photon/Nominatim (release 20261216074007)",
   "totalFiles": 171,
-  "manifestSha256": "4d0cfbeaf96c38570ca27712fa29791c4292a1e5f8355fe1366caad8ee4abc5e"
+  "manifestSha256": "207b674a3090cc5f33bd2a692d6d19d76a7f4c537386f4dd597b773dfd510dde"
 }

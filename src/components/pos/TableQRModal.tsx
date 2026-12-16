@@ -13,13 +13,18 @@ interface TableQRModalProps {
   initialTableId?: string | null;
 }
 
-export function buildTableQrUrl(tenantId: string, tableId: string): string {
+export function buildTableQrUrl(
+  tenantId: string,
+  tableId: string,
+  target: 'carta' | 'tienda' = 'carta'
+): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const params = new URLSearchParams({
     sucursal: tenantId,
     mesa: tableId,
   });
-  return `${origin}/?${params.toString()}`;
+  const basePath = target === 'carta' ? '/carta' : '/';
+  return `${origin}${basePath}?${params.toString()}`;
 }
 
 export const TableQRModal: React.FC<TableQRModalProps> = ({
@@ -33,6 +38,7 @@ export const TableQRModal: React.FC<TableQRModalProps> = ({
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [selectedTableId, setSelectedTableId] = useState<string>('all');
+  const [qrTarget, setQrTarget] = useState<'carta' | 'tienda'>('carta');
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -65,7 +71,7 @@ export const TableQRModal: React.FC<TableQRModalProps> = ({
 
     Promise.all(
       tables.map(async (tbl) => {
-        const url = buildTableQrUrl(tenant.id, tbl.id);
+        const url = buildTableQrUrl(tenant.id, tbl.id, qrTarget);
         const dataUrl = await QRCode.toDataURL(url, {
           width: 420,
           margin: 2,
@@ -98,10 +104,10 @@ export const TableQRModal: React.FC<TableQRModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, tables, tenant.id, dispatchToast]);
+  }, [isOpen, tables, tenant.id, qrTarget, dispatchToast]);
 
   const handleCopyLink = async (tbl: RestaurantTable) => {
-    const url = buildTableQrUrl(tenant.id, tbl.id);
+    const url = buildTableQrUrl(tenant.id, tbl.id, qrTarget);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(tbl.id);
@@ -282,7 +288,7 @@ export const TableQRModal: React.FC<TableQRModalProps> = ({
                 Códigos QR de Mesas — {tenant.name}
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                Al escanear, el cliente entra directo a esta sucursal y mesa con pago exclusivo vía Culqi.
+                Al escanear, el cliente entra directo a esta sucursal y mesa sin pedir ubicación ni delivery.
               </p>
             </div>
           </div>
@@ -326,25 +332,52 @@ export const TableQRModal: React.FC<TableQRModalProps> = ({
             ))}
           </div>
 
-          <button
-            type="button"
-            disabled={isGenerating || displayedTables.length === 0}
-            onClick={() => handlePrintCards(displayedTables)}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm"
-          >
-            <Printer className="w-4 h-4" />
-            <span>
-              {selectedTableId === 'all'
-                ? `Imprimir Todos (${displayedTables.length})`
-                : 'Imprimir Tarjeta QR'}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700">
+              <button
+                type="button"
+                onClick={() => setQrTarget('carta')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all ${
+                  qrTarget === 'carta'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                Carta Rápida (/carta)
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrTarget('tienda')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all ${
+                  qrTarget === 'tienda'
+                    ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                Tienda Web (/)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isGenerating || displayedTables.length === 0}
+              onClick={() => handlePrintCards(displayedTables)}
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm"
+            >
+              <Printer className="w-4 h-4" />
+              <span>
+                {selectedTableId === 'all'
+                  ? `Imprimir Todos (${displayedTables.length})`
+                  : 'Imprimir Tarjeta QR'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Cards Grid */}
         <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {displayedTables.map((tbl) => {
-            const url = buildTableQrUrl(tenant.id, tbl.id);
+            const url = buildTableQrUrl(tenant.id, tbl.id, qrTarget);
             const qrSrc = qrMap[tbl.id];
             const isCopied = copiedId === tbl.id;
 

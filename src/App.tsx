@@ -450,7 +450,10 @@ export function App() {
     currentPath.startsWith('/wa-menu/');
   const webviewMenuSearch =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const webviewBranchId = webviewMenuSearch?.get('branch') || null;
+  const webviewBranchId =
+    webviewMenuSearch?.get('branch') || webviewMenuSearch?.get('sucursal') || null;
+  const webviewTableId =
+    webviewMenuSearch?.get('mesa') || webviewMenuSearch?.get('table') || null;
   const webviewPhone =
     webviewMenuSearch?.get('phone') || webviewMenuSearch?.get('wa_phone') || null;
   const webviewName =
@@ -545,6 +548,7 @@ export function App() {
                   <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
                     <WhatsAppWebviewMenu
                       initialBranchId={webviewBranchId}
+                      initialTableId={webviewTableId}
                       initialPhone={webviewPhone}
                       initialName={webviewName}
                       initialChatId={webviewChatId}
@@ -603,6 +607,7 @@ export function App() {
                       ) : isWebviewMenuRoute ? (
                         <WhatsAppWebviewMenu
                           initialBranchId={webviewBranchId}
+                          initialTableId={webviewTableId}
                           initialPhone={webviewPhone}
                           initialName={webviewName}
                           initialChatId={webviewChatId}

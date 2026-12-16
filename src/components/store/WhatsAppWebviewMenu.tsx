@@ -99,6 +99,7 @@ const CartaProductCardSkeleton: React.FC = () => (
 
 interface WhatsAppWebviewMenuProps {
   initialBranchId?: string | null;
+  initialTableId?: string | null;
   initialPhone?: string | null;
   initialName?: string | null;
   initialChatId?: string | null;
@@ -348,13 +349,14 @@ CartaProductCard.displayName = 'CartaProductCard';
 
 export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialBranchId,
+  initialTableId,
   initialPhone,
   initialName,
   initialChatId,
   initialAddress,
   initialMode,
 }) => {
-  const { products, createOrder, customers } = useOrderCatalog();
+  const { products, createOrder, customers, tables } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
   const { allCustomerAccounts } = useStoreCustomer();
   const { validateCoupon, registerCouponUsage } = useBenefits();
@@ -388,6 +390,31 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     () => availableTenants.find((t) => t.id === selectedTenantId) || activeTenant,
     [availableTenants, selectedTenantId, activeTenant]
   );
+
+  // Modo QR de Mesa (Salón): /carta?sucursal=...&mesa=...
+  const matchedQrTable = useMemo(() => {
+    const raw = String(initialTableId || '').trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    return (
+      tables.find(
+        (t) =>
+          (t.tenantId === selectedTenantId || !selectedTenantId) &&
+          (t.id.toLowerCase() === lower || t.name.toLowerCase() === lower)
+      ) ||
+      tables.find((t) => t.id.toLowerCase() === lower || t.name.toLowerCase() === lower) ||
+      null
+    );
+  }, [tables, initialTableId, selectedTenantId]);
+
+  const qrTableLabel = useMemo(() => {
+    if (matchedQrTable) return matchedQrTable.name;
+    const raw = String(initialTableId || '').trim();
+    if (!raw) return '';
+    return /^mesa/i.test(raw) ? raw : `Mesa ${raw}`;
+  }, [matchedQrTable, initialTableId]);
+
+  const isTableQrMode = Boolean(initialTableId && qrTableLabel);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -441,10 +468,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'comanda' | 'entrega_pago'>('comanda');
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(() =>
-    Boolean(initialDraft.onboardingCompleted)
+    Boolean(initialTableId || initialDraft.onboardingCompleted)
   );
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(
-    () => !initialDraft.onboardingCompleted
+    () => !initialTableId && !initialDraft.onboardingCompleted
   );
   const [onboardingStep, setOnboardingStep] = useState<
     'mode' | 'delivery_location' | 'pickup_branch'
@@ -508,6 +535,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
   }, [drawerOpen, cart.length, selectedTenantId, initialPhone]);
   const [deliveryType, setDeliveryType] = useState<'delivery' | 'recojo'>(() => {
+    if (initialTableId) return 'recojo';
     const normMode = String(initialMode || '').toLowerCase();
     if (normMode === 'pickup' || normMode === 'recojo') return 'recojo';
     if (normMode === 'delivery') return 'delivery';
@@ -1955,10 +1983,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
 
       const resolvedPhone = (customerPhoneInput.trim() || formatDisplayPhone(initialPhone) || '').replace(/\s+/g, '');
-      const resolvedName = customerName.trim() || matchedAccountName || 'Cliente WhatsApp';
+      const resolvedName =
+        customerName.trim() ||
+        matchedAccountName ||
+        (isTableQrMode ? `Cliente ${qrTableLabel}` : 'Cliente WhatsApp');
       const branchLabel = currentBranch?.name || brandName;
-      const resolvedAddress =
-        deliveryType === 'recojo' ? `Para Llevar — Recojo en ${branchLabel}` : address.trim();
+      const resolvedAddress = isTableQrMode
+        ? `Consumo en Mesa — ${qrTableLabel} (${branchLabel})`
+        : deliveryType === 'recojo'
+          ? `Para Llevar — Recojo en ${branchLabel}`
+          : address.trim();
       const cleanManualRef = reference
         .replace(/(?:^|\s*·\s*)GPS:\s*https?:\/\/[^\s·]+/gi, '')
         .trim();
@@ -1980,6 +2014,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
           ...(customerEmail.trim() ? { customerEmail: customerEmail.trim() } : {}),
           deliveryAddress: resolvedAddress,
+          ...(isTableQrMode
+            ? {
+                tableId: matchedQrTable?.id || initialTableId || undefined,
+                tableNumber: qrTableLabel,
+              }
+            : {}),
           deliveryReference: resolvedRef || undefined,
           ...(deliveryType === 'delivery' && userCoords
             ? { deliveryLat: userCoords.lat, deliveryLng: userCoords.lng }
@@ -2393,31 +2433,40 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => openOnboardingModal('mode')}
-              aria-label="Cambiar modo de entrega o ubicación"
-              className={`h-9 max-w-[175px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 carta-m3-press border transition-colors ${
-                deliveryType === 'recojo' || (userCoords && !isDeliveryBlockedByCoverage)
-                  ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-white dark:bg-zinc-900 border-zinc-200/90 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs'
-              }`}
-            >
-              {deliveryType === 'recojo' ? (
+            {isTableQrMode ? (
+              <div
+                className="h-9 max-w-[190px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 border bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300"
+              >
                 <Store className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Truck className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="truncate">
-                {deliveryType === 'recojo'
-                  ? `Recojo · ${currentBranch?.name || 'Local'}`
-                  : address.trim()
-                    ? `Delivery · ${address.trim()}`
-                    : userCoords
-                      ? `Delivery · ${currentBranch?.name || 'OK'}`
-                      : 'Elegir entrega'}
-              </span>
-            </button>
+                <span className="truncate">{qrTableLabel} · Salón</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openOnboardingModal('mode')}
+                aria-label="Cambiar modo de entrega o ubicación"
+                className={`h-9 max-w-[175px] px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1.5 shrink-0 carta-m3-press border transition-colors ${
+                  deliveryType === 'recojo' || (userCoords && !isDeliveryBlockedByCoverage)
+                    ? 'bg-emerald-500/12 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-white dark:bg-zinc-900 border-zinc-200/90 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-2xs'
+                }`}
+              >
+                {deliveryType === 'recojo' ? (
+                  <Store className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Truck className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {deliveryType === 'recojo'
+                    ? `Recojo · ${currentBranch?.name || 'Local'}`
+                    : address.trim()
+                      ? `Delivery · ${address.trim()}`
+                      : userCoords
+                        ? `Delivery · ${currentBranch?.name || 'OK'}`
+                        : 'Elegir entrega'}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* M3 Search Bar (Surface Container High Pill) */}
@@ -3013,44 +3062,60 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               ) : (
                 /* PASO 2: ENTREGA Y PAGO (Material Design 3 espacioso y ergonómico) */
                 <div className="space-y-4">
-                  {/* Botones Delivery o Recojo en local (M3 Segmented Pill) */}
-                  <div className="bg-white dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 p-1.5 grid grid-cols-2 gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
-                    <button
-                      type="button"
-                      data-track-label="Entrega: Delivery"
-                      onClick={() => {
-                        setDeliveryType('delivery');
-                        setPaymentError(null);
-                      }}
-                      className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
-                        deliveryType === 'delivery'
-                          ? 'text-white shadow-sm'
-                          : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                      }`}
-                      style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
-                    >
-                      <Truck className="w-4 h-4 shrink-0" />
-                      <span className="truncate">Delivery</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-track-label="Entrega: Recojo"
-                      onClick={() => {
-                        setDeliveryType('recojo');
-                        setPaymentError(null);
-                        setInvalidField(null);
-                      }}
-                      className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
-                        deliveryType === 'recojo'
-                          ? 'text-white shadow-sm'
-                          : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                      }`}
-                      style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
-                    >
-                      <Store className="w-4 h-4 shrink-0" />
-                      <span className="truncate">Recojo en local</span>
-                    </button>
-                  </div>
+                  {/* Botones Delivery / Recojo o Banner de Mesa QR (Salón) */}
+                  {isTableQrMode ? (
+                    <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-2xl p-3.5 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <Store className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-emerald-800 dark:text-emerald-200">
+                          Pedido en Salón · {qrTableLabel}
+                        </p>
+                        <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 truncate">
+                          {currentBranch?.name || brandName} · Sin costo de envío, llega directo a tu mesa
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 p-1.5 grid grid-cols-2 gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                      <button
+                        type="button"
+                        data-track-label="Entrega: Delivery"
+                        onClick={() => {
+                          setDeliveryType('delivery');
+                          setPaymentError(null);
+                        }}
+                        className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
+                          deliveryType === 'delivery'
+                            ? 'text-white shadow-sm'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                        style={deliveryType === 'delivery' ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <Truck className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Delivery</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-track-label="Entrega: Recojo"
+                        onClick={() => {
+                          setDeliveryType('recojo');
+                          setPaymentError(null);
+                          setInvalidField(null);
+                        }}
+                        className={`h-12 px-3 rounded-full text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-w-0 ${
+                          deliveryType === 'recojo'
+                            ? 'text-white shadow-sm'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                        style={deliveryType === 'recojo' ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <Store className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Recojo en local</span>
+                      </button>
+                    </div>
+                  )}
 
                   {/* Datos del cliente (Material Design 3 campos amplios) */}
                   <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
