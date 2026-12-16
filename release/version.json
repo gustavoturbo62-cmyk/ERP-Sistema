@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216043357",
-  "builtAt": "2026-12-16T04:33:57.960Z",
-  "commitSha": "85f44d43",
-  "message": "fix(messages): mostrar estado limpio cuando imagen adjunta devuelve 404 sin romper vista ampliada (release)",
+  "buildId": "20261216043804",
+  "builtAt": "2026-12-16T04:38:04.243Z",
+  "commitSha": "3fd38258",
+  "message": "fix(octuvia-media,messages): permitir retry=1 en vivo y reducir cache negativa a 30s (release 20261216043357)",
   "totalFiles": 170,
-  "manifestSha256": "a1eda77d3efc171cbfaf7bdace38e7f475dde529d9cb35d5c129b82846242215"
+  "manifestSha256": "c0ca09c93711b7ac75f29a0a4f0f451d62d8d1aa8be7a4ad9cd9d81da9d8f7d3"
 }

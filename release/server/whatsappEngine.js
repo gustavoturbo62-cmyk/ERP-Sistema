@@ -6687,13 +6687,18 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const forceRetry = /(?:^|[?&])retry=1(?:&|$)/.test(String(req.url || ''));
       const cachedMissUntil = forceRetry ? 0 : octuviaMediaMissingCache.get(safeName) || 0;
       const isNegativeCached = cachedMissUntil > Date.now();
-      if (!fs.existsSync(resolvedFilePath) && !isNegativeCached && baseId && baseId.startsWith('msg_')) {
+      if (!fs.existsSync(resolvedFilePath) && !isNegativeCached && baseId) {
         try {
           let foundConv = null;
           let foundMsg = null;
           for (const conv of Object.values(state.conversations || {})) {
             if (!conv || !Array.isArray(conv.messages)) continue;
-            const m = conv.messages.find((item) => item && item.id === baseId);
+            const m = conv.messages.find(
+              (item) =>
+                item &&
+                (item.id === baseId ||
+                  (typeof item.mediaUrl === 'string' && item.mediaUrl.includes(safeName)))
+            );
             if (m) {
               foundConv = conv;
               foundMsg = m;
@@ -6703,7 +6708,11 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (foundMsg?.mediaUnavailable && !forceRetry) {
             octuviaMediaMissingCache.set(safeName, Date.now() + 24 * 60 * 60 * 1000);
           } else {
-            const resolvedCreds = resolveCredentials(foundConv?.branchId || null, null);
+            const resolvedCreds = resolveCredentials(
+              foundConv?.branchId || null,
+              foundConv?.phoneNumberId || null,
+              foundConv?.octuviaAccountId || null
+            );
             const apiKey = String(
               resolvedCreds?.creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || ''
             ).trim();

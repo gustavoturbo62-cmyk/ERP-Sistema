@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216043357",
-  "builtAt": "2026-12-16T04:33:57.960Z",
-  "commitSha": "85f44d43",
-  "message": "fix(messages): mostrar estado limpio cuando imagen adjunta devuelve 404 sin romper vista ampliada (release)",
+  "buildId": "20261216043804",
+  "builtAt": "2026-12-16T04:38:04.243Z",
+  "commitSha": "3fd38258",
+  "message": "fix(octuvia-media,messages): permitir retry=1 en vivo y reducir cache negativa a 30s (release 20261216043357)",
   "totalFiles": 170,
   "files": [
     {
@@ -847,8 +847,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "a2db4d4f29f8f55cff09ebb8ca8b5893152a244135d4495e2fe33357ba8e6b72",
-      "size": 432230
+      "sha256": "3b1995a27e5883bd82363e3c54a657cc7fd0ebf0186c4858be480d6c8d17ec70",
+      "size": 432477
     },
     {
       "path": "sw.js",
