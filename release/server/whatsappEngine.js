@@ -7331,35 +7331,40 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (convPhoneNorm && !sendTargets.includes(convPhoneNorm)) sendTargets.push(convPhoneNorm);
           if (cleanPhone && !sendTargets.includes(cleanPhone)) sendTargets.push(cleanPhone);
 
-          const ticketImageDataUrl =
-            typeof body.ticketImageDataUrl === 'string' && body.ticketImageDataUrl.startsWith('data:image/')
-              ? body.ticketImageDataUrl
-              : '';
           const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#+/, '');
-          const ticketCaption = `✅ *Pedido #${cleanOrderCode} confirmado*\nHola *${resolvedName}*, aquí tienes el detalle de tu ticket. Ya lo enviamos a cocina y te avisaremos cada etapa por aquí.`;
+          const storeBaseUrl = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+            .trim()
+            .replace(/\/+$/, '');
+          const phoneDigitsOnly = String(resolvedPhone || '').replace(/\D+/g, '');
+          const fallbackK = phoneDigitsOnly.length >= 4 ? `?k=${phoneDigitsOnly.slice(-4)}` : '';
+          const publicOrderUrl = resolveSafeCtaUrl(
+            typeof body.publicOrderUrl === 'string' && body.publicOrderUrl.trim()
+              ? body.publicOrderUrl.trim()
+              : `${storeBaseUrl}/pedido/${encodeURIComponent(cleanOrderCode)}${fallbackK}`,
+            conv
+          );
+          const orderTotalFormatted = Number(finalOrder.total || subtotal).toFixed(2);
+          const orderCtaText = [
+            `✅ *Pedido #${cleanOrderCode} confirmado*`,
+            `Hola *${resolvedName}*, ya enviamos tu pedido a cocina (*Total: S/ ${orderTotalFormatted}*).`,
+            '',
+            'Toca el botón de abajo para ver tu ticket digital y seguir la preparación en vivo 👇',
+          ].join('\n');
           const ticketMsgId = `wv_conf_${Date.now()}`;
 
           let lastSendRes = null;
-          let sentAsImage = false;
-          if (ticketImageDataUrl) {
-            for (const dest of sendTargets) {
-              try {
-                lastSendRes = await sendMediaMessage(creds, dest, {
-                  mediaType: 'image',
-                  mediaUrl: ticketImageDataUrl,
-                  mediaFilename: `ticket-${cleanOrderCode || 'pedido'}.jpg`,
-                  caption: ticketCaption,
-                });
-                if (lastSendRes?.ok) {
-                  whatsappSent = true;
-                  sentAsImage = true;
-                  break;
-                }
-                whatsappError = lastSendRes?.error || whatsappError;
-              } catch (imgErr) {
-                whatsappError = imgErr instanceof Error ? imgErr.message : String(imgErr || whatsappError);
-              }
+          let sentAsCta = false;
+          for (const dest of sendTargets) {
+            lastSendRes = await sendInteractiveOrText(creds, dest, orderCtaText, 'cta_url', [], null, {
+              ctaLabel: 'Ver mi pedido',
+              ctaUrl: publicOrderUrl,
+            });
+            if (lastSendRes?.ok) {
+              whatsappSent = true;
+              sentAsCta = true;
+              break;
             }
+            whatsappError = lastSendRes?.error || whatsappError;
           }
 
           if (!whatsappSent) {
@@ -7412,26 +7417,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           }
 
           const finalTicketMsgId = lastSendRes?.messageId || ticketMsgId;
-          const persistedTicketImgUrl =
-            sentAsImage && ticketImageDataUrl
-              ? saveDataUrlMediaToDisk(
-                  ticketImageDataUrl,
-                  'image',
-                  `ticket-${cleanOrderCode || 'pedido'}.jpg`,
-                  finalTicketMsgId
-                ) || ticketImageDataUrl
-              : undefined;
-
           conv.messages.push({
             id: finalTicketMsgId,
             sender: 'bot',
             senderName: 'Bot Carta Express',
-            text: sentAsImage ? ticketCaption : confirmText,
-            ...(sentAsImage && persistedTicketImgUrl
+            text: sentAsCta ? orderCtaText : confirmText,
+            ...(sentAsCta
               ? {
-                  mediaType: 'image',
-                  mediaUrl: persistedTicketImgUrl,
-                  mediaFilename: `ticket-${cleanOrderCode || 'pedido'}.jpg`,
+                  interactiveType: 'cta_url',
+                  ctaLabel: 'Ver mi pedido',
+                  ctaUrl: publicOrderUrl,
                 }
               : {}),
             timestamp: nowIso,

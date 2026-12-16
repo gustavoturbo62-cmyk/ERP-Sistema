@@ -53,6 +53,8 @@ const loadWhatsAppWebviewMenu = () =>
   import('./components/store/WhatsAppWebviewMenu').then(m => ({ default: m.WhatsAppWebviewMenu }));
 const loadPublicInvoiceView = () =>
   import('./components/billing/PublicInvoiceView').then(m => ({ default: m.PublicInvoiceView }));
+const loadPublicOrderView = () =>
+  import('./components/store/PublicOrderView').then(m => ({ default: m.PublicOrderView }));
 
 const MainLayout = lazyWithRetry(loadMainLayout);
 const LoginScreen = lazyWithRetry(loadLoginScreen);
@@ -68,6 +70,7 @@ const LazyStoreBuilderProvider = lazyWithRetry(loadStoreBuilderProvider);
 const InboxAppView = lazyWithRetry(loadInboxAppView);
 const WhatsAppWebviewMenu = lazyWithRetry(loadWhatsAppWebviewMenu);
 const PublicInvoiceView = lazyWithRetry(loadPublicInvoiceView);
+const PublicOrderView = lazyWithRetry(loadPublicOrderView);
 
 /**
  * Dispara en paralelo la descarga del chunk JS correspondiente a la ruta inicial
@@ -390,6 +393,7 @@ export function App() {
         p.startsWith('/carta') ||
         p.startsWith('/wa-menu') ||
         p.startsWith('/comprobante') ||
+        p.startsWith('/pedido') ||
         sessionStorage.getItem('kh_install_status_ok') === '1' ||
         Boolean(localStorage.getItem('gastro_erp_settings_v3'))
       ) {
@@ -430,6 +434,9 @@ export function App() {
 
   const publicInvoiceMatch = currentPath.match(/^\/comprobante\/([^/]+)\/?$/);
   const publicInvoiceRef = publicInvoiceMatch ? decodeURIComponent(publicInvoiceMatch[1]) : null;
+
+  const publicOrderMatch = currentPath.match(/^\/pedido\/([^/]+)\/?$/);
+  const publicOrderRef = publicOrderMatch ? decodeURIComponent(publicOrderMatch[1]) : null;
 
   const payOrderMatch = currentPath.match(/^\/pagar\/([^/]+)\/?$/);
   const payOrderId =
@@ -472,6 +479,16 @@ export function App() {
       <ErrorBoundary>
         <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
           <PublicInvoiceView invoiceRef={publicInvoiceRef} />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
+  if (publicOrderRef) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<BrandBootSplash pathname={currentPath} />}>
+          <PublicOrderView orderNumber={publicOrderRef} />
         </Suspense>
       </ErrorBoundary>
     );

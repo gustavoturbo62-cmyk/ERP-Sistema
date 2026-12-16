@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216034320",
-  "builtAt": "2026-12-16T03:43:20.206Z",
-  "commitSha": "66555e30",
-  "message": "fix(messages): boton Carta Webview nativo cta_url en Mensajes como en la Bandeja anterior, sin enlaces sueltos",
-  "totalFiles": 169,
-  "manifestSha256": "9d670f403de687004c37fe028a2ab995dd341ce76947396aec57d810b58d9c0b"
+  "buildId": "20261216035407",
+  "builtAt": "2026-12-16T03:54:07.338Z",
+  "commitSha": "f80e15eb",
+  "message": "feat(carta,whatsapp): enviar imagen del ticket del sistema con respaldo en texto y reordenar totales (release 20261216034320)",
+  "totalFiles": 170,
+  "manifestSha256": "2a6069af009042df889506a70b0df4c6c3906679b0187b14dc08a7d6fdc6d0eb"
 }

@@ -199,6 +199,101 @@ function khOrdersBroadcastChange(): void {
 
 switch ($method) {
     case 'GET':
+        if (isset($_GET['public_order']) && trim((string)$_GET['public_order']) !== '') {
+            $rawOrderNum = trim((string)$_GET['public_order']);
+            $normTarget = strtoupper(ltrim($rawOrderNum, '#'));
+            $kParam = isset($_GET['k']) ? preg_replace('/\D+/', '', (string)$_GET['k']) : '';
+
+            $foundOrder = null;
+            try {
+                $rawKv = kvGet($pdo, 'kh_orders_list');
+                $list = $rawKv ? json_decode($rawKv, true) : [];
+                if (is_array($list)) {
+                    foreach ($list as $ord) {
+                        if (!is_array($ord)) continue;
+                        $num = strtoupper(ltrim((string)($ord['orderNumber'] ?? ''), '#'));
+                        $oid = strtoupper((string)($ord['id'] ?? ''));
+                        if ($num === $normTarget || $oid === $normTarget) {
+                            $foundOrder = $ord;
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[GastroERP orders.php] public_order kvGet: ' . $e->getMessage());
+            }
+
+            // Sincronizar estado y motorizado en vivo desde tabla SQL orders si existe
+            try {
+                $sqlStmt = $pdo->prepare(
+                    "SELECT id, order_number, tenant_id, channel, status, customer_name, customer_phone, delivery_address, payment_method, payment_status, total, assigned_driver_name, dispatched_at, delivered_at, created_at
+                     FROM orders
+                     WHERE UPPER(REPLACE(order_number, '#', '')) = :num OR UPPER(id) = :oid
+                     ORDER BY created_at DESC LIMIT 1"
+                );
+                $sqlStmt->execute([':num' => $normTarget, ':oid' => $normTarget]);
+                $sqlRow = $sqlStmt->fetch();
+                if ($sqlRow) {
+                    if ($foundOrder === null) {
+                        $itemsStmt = $pdo->prepare("SELECT * FROM order_items WHERE order_id = ?");
+                        $itemsStmt->execute([$sqlRow['id']]);
+                        $sqlItems = $itemsStmt->fetchAll() ?: [];
+                        $foundOrder = [
+                            'id' => $sqlRow['id'],
+                            'orderNumber' => $sqlRow['order_number'],
+                            'tenantId' => $sqlRow['tenant_id'],
+                            'channel' => $sqlRow['channel'],
+                            'status' => $sqlRow['status'],
+                            'customerName' => $sqlRow['customer_name'],
+                            'customerPhone' => $sqlRow['customer_phone'],
+                            'deliveryAddress' => $sqlRow['delivery_address'],
+                            'paymentMethod' => $sqlRow['payment_method'],
+                            'paymentStatus' => $sqlRow['payment_status'],
+                            'total' => (float)$sqlRow['total'],
+                            'assignedDriverName' => $sqlRow['assigned_driver_name'] ?? null,
+                            'createdAt' => $sqlRow['created_at'],
+                            'items' => array_map(function ($it) {
+                                return [
+                                    'productId' => $it['product_id'] ?? '',
+                                    'productName' => $it['product_name'] ?? 'Producto',
+                                    'quantity' => (int)($it['quantity'] ?? 1),
+                                    'unitPrice' => (float)($it['unit_price'] ?? 0),
+                                    'totalPrice' => (float)($it['unit_price'] ?? 0) * (int)($it['quantity'] ?? 1),
+                                ];
+                            }, $sqlItems),
+                        ];
+                    } else {
+                        if (!empty($sqlRow['status'])) $foundOrder['status'] = $sqlRow['status'];
+                        if (!empty($sqlRow['payment_status'])) $foundOrder['paymentStatus'] = $sqlRow['payment_status'];
+                        if (!empty($sqlRow['assigned_driver_name'])) $foundOrder['assignedDriverName'] = $sqlRow['assigned_driver_name'];
+                        if (!empty($sqlRow['dispatched_at'])) $foundOrder['dispatchedAt'] = $sqlRow['dispatched_at'];
+                        if (!empty($sqlRow['delivered_at'])) $foundOrder['deliveredAt'] = $sqlRow['delivered_at'];
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[GastroERP orders.php] public_order sql: ' . $e->getMessage());
+            }
+
+            if ($foundOrder === null) {
+                sendResponse(['success' => false, 'error' => 'Pedido no encontrado'], 404);
+            }
+
+            $phoneDigits = preg_replace('/\D+/', '', (string)($foundOrder['customerPhone'] ?? ''));
+            $last4 = strlen($phoneDigits) >= 4 ? substr($phoneDigits, -4) : $phoneDigits;
+            $hasValidKey = $kParam !== '' && $last4 !== '' && hash_equals($last4, substr($kParam, -4));
+            if (!$hasValidKey) {
+                if ($phoneDigits !== '') {
+                    $foundOrder['customerPhone'] = '••••' . $last4;
+                }
+                if (!empty($foundOrder['deliveryAddress'])) {
+                    $foundOrder['deliveryAddress'] = 'Dirección registrada (oculta por privacidad)';
+                }
+                unset($foundOrder['deliveryReference']);
+            }
+
+            sendResponse(['success' => true, 'data' => $foundOrder]);
+        }
+
         if ($admin === null) {
             sendResponse(['success' => false, 'error' => 'No autorizado'], 401);
         }

@@ -63,7 +63,6 @@ import {
   BehaviorCaptureController,
   startWebviewBehaviorCapture,
 } from '../../utils/webviewBehavior';
-import { generateOrderTicketImageDataUrl } from '../../utils/ticketImageGenerator';
 import {
   buildWhatsAppOrderSummary,
   buildWhatsAppSendUrl,
@@ -1884,13 +1883,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const targetPhoneForBot = String(resolvedWaChatId || initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
-          const ticketImageDataUrl = await generateOrderTicketImageDataUrl(finalOrder, currentBranch).catch(
-            () => null
-          );
           const waCfg = loadWhatsAppConfig();
+          const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#/, '');
+          const phoneDigitsOnly = String(resolvedPhone || '').replace(/\D+/g, '');
+          const kToken = phoneDigitsOnly.length >= 4 ? phoneDigitsOnly.slice(-4) : '';
+          const baseOrigin = String(
+            waCfg.storefrontBaseUrl || (typeof window !== 'undefined' ? window.location.origin : '')
+          ).replace(/\/+$/, '');
+          const publicOrderUrl = `${baseOrigin}/pedido/${encodeURIComponent(cleanOrderCode)}${kToken ? `?k=${kToken}` : ''}`;
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 12000);
+          const timer = window.setTimeout(() => ctrl.abort(), 8000);
           const nodeResp = await fetch(endpoint, {
             method: 'POST',
             signal: ctrl.signal,
@@ -1910,7 +1913,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               paymentStatus: finalOrder.paymentStatus,
               paymentReference: paymentRef,
               summaryText: summaryTextForBusinessApi,
-              ...(ticketImageDataUrl ? { ticketImageDataUrl } : {}),
+              publicOrderUrl,
               confirmedOrder: finalOrder,
               items: cart.map((it) => ({
                 id: it.itemId,
