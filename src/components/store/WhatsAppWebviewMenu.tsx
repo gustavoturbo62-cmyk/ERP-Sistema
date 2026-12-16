@@ -58,6 +58,7 @@ import {
   evaluateBranchCoverage,
   findBestBranchForPoint,
 } from '../../utils/geofence';
+import { getMapboxSettings, isMapboxTokenValid } from '../../utils/mapboxConfig';
 import { trackWebviewEvent } from '../../utils/webviewMetrics';
 import {
   BehaviorCaptureController,
@@ -450,10 +451,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   >('mode');
   const [mapSearchQuery, setMapSearchQuery] = useState('');
   const [mapSearchResults, setMapSearchResults] = useState<
-    Array<{ label: string; lat: number; lng: number }>
+    Array<{ title: string; subtitle: string; label: string; lat: number; lng: number; distanceKm: number }>
   >([]);
   const [isSearchingAddress, setIsSearchingAddress] = useState(false);
-  const [showManualMap, setShowManualMap] = useState(false);
+  const [showManualMap, setShowManualMap] = useState(true);
+  const mapSearchAbortRef = useRef<AbortController | null>(null);
+  const suppressAutoSearchRef = useRef(false);
   const [pickupBranchChosen, setPickupBranchChosen] = useState<boolean>(false);
   const [invalidField, setInvalidField] = useState<'address' | 'operationCode' | null>(null);
   const addressInputRef = useRef<HTMLInputElement>(null);
@@ -1470,58 +1473,233 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, [currentBranch, availableTenants]);
 
-  const handleSearchManualAddress = useCallback(async () => {
-    const q = mapSearchQuery.trim();
-    if (q.length < 3) return;
-    setIsSearchingAddress(true);
-    setMapSearchResults([]);
-    try {
-      const { lat, lng } = defaultBranchCoords;
-      const viewbox = `${(lng - 0.18).toFixed(4)},${(lat + 0.18).toFixed(4)},${(lng + 0.18).toFixed(4)},${(lat - 0.18).toFixed(4)}`;
-      const resp = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=pe&limit=4&viewbox=${viewbox}&accept-language=es`
-      );
-      if (resp.ok) {
-        const rows = (await resp.json()) as Array<{
-          display_name?: string;
-          lat?: string;
-          lon?: string;
-        }>;
-        const parsed = rows
-          .map((r) => ({
-            label: String(r.display_name || '')
-              .split(',')
-              .slice(0, 3)
-              .join(',')
-              .trim(),
-            lat: Number(r.lat),
-            lng: Number(r.lon),
-          }))
-          .filter((r) => r.label && Number.isFinite(r.lat) && Number.isFinite(r.lng));
-        setMapSearchResults(parsed);
+  const handleSearchManualAddress = useCallback(
+    async (queryOverride?: string, isExplicitSubmit = false) => {
+      const q = (queryOverride ?? mapSearchQuery).trim();
+      if (q.length < 3) {
+        setMapSearchResults([]);
+        setIsSearchingAddress(false);
+        return;
+      }
+
+      if (mapSearchAbortRef.current) {
+        mapSearchAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      mapSearchAbortRef.current = controller;
+
+      setIsSearchingAddress(true);
+      try {
+        const { lat, lng } = defaultBranchCoords;
+        let parsed: Array<{
+          title: string;
+          subtitle: string;
+          label: string;
+          lat: number;
+          lng: number;
+          distanceKm: number;
+        }> = [];
+
+        // 1. Mapbox Geocoding (autocompletado rápido estilo inDrive si hay token configurado)
+        const mb = getMapboxSettings();
+        if (mb.enabled && isMapboxTokenValid(mb.accessToken)) {
+          try {
+            const mbResp = await fetch(
+              `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?access_token=${encodeURIComponent(mb.accessToken.trim())}&country=pe&language=es&proximity=${lng},${lat}&autocomplete=true&limit=6&types=address,poi,neighborhood,locality,place`,
+              { signal: controller.signal }
+            );
+            if (mbResp.ok) {
+              const mbData = (await mbResp.json()) as {
+                features?: Array<{
+                  text?: string;
+                  place_name?: string;
+                  center?: [number, number];
+                }>;
+              };
+              parsed = (mbData.features || [])
+                .map((f) => {
+                  const fLng = Number(f.center?.[0]);
+                  const fLat = Number(f.center?.[1]);
+                  const full = String(f.place_name || '').trim();
+                  const parts = full.split(',').map((p) => p.trim()).filter(Boolean);
+                  const title = String(f.text || parts[0] || '').trim();
+                  const subtitle = parts.slice(1, 3).join(', ');
+                  const label = parts.slice(0, 3).join(', ') || title;
+                  return {
+                    title,
+                    subtitle,
+                    label,
+                    lat: fLat,
+                    lng: fLng,
+                    distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
+                  };
+                })
+                .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+            }
+          } catch (err) {
+            if ((err as Error)?.name === 'AbortError') return;
+          }
+        }
+
+        // 2. Photon (autocompletado OSM veloz y tolerante a errores, gratis)
         if (parsed.length === 0) {
+          try {
+            const phResp = await fetch(
+              `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${lat}&lon=${lng}&limit=6&lang=es`,
+              { signal: controller.signal }
+            );
+            if (phResp.ok) {
+              const phData = (await phResp.json()) as {
+                features?: Array<{
+                  geometry?: { coordinates?: [number, number] };
+                  properties?: {
+                    name?: string;
+                    street?: string;
+                    housenumber?: string;
+                    district?: string;
+                    city?: string;
+                    county?: string;
+                    countrycode?: string;
+                  };
+                }>;
+              };
+              parsed = (phData.features || [])
+                .filter((f) => {
+                  const cc = String(f.properties?.countrycode || '').toUpperCase();
+                  return !cc || cc === 'PE';
+                })
+                .map((f) => {
+                  const fLng = Number(f.geometry?.coordinates?.[0]);
+                  const fLat = Number(f.geometry?.coordinates?.[1]);
+                  const p = f.properties || {};
+                  const streetFull = [p.street, p.housenumber].filter(Boolean).join(' ').trim();
+                  const title = (p.name || streetFull || '').trim();
+                  const subParts = [
+                    p.name && streetFull && p.name !== streetFull ? streetFull : '',
+                    p.district || p.county || '',
+                    p.city || '',
+                  ].filter(Boolean);
+                  const subtitle = subParts.slice(0, 2).join(', ');
+                  const label = [title, subtitle].filter(Boolean).join(', ');
+                  return {
+                    title,
+                    subtitle,
+                    label,
+                    lat: fLat,
+                    lng: fLng,
+                    distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
+                  };
+                })
+                .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+            }
+          } catch (err) {
+            if ((err as Error)?.name === 'AbortError') return;
+          }
+        }
+
+        // 3. Respaldo Nominatim si no hubo resultados
+        if (parsed.length === 0) {
+          const viewbox = `${(lng - 0.18).toFixed(4)},${(lat + 0.18).toFixed(4)},${(lng + 0.18).toFixed(4)},${(lat - 0.18).toFixed(4)}`;
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=pe&limit=5&viewbox=${viewbox}&accept-language=es`,
+            { signal: controller.signal }
+          );
+          if (resp.ok) {
+            const rows = (await resp.json()) as Array<{
+              display_name?: string;
+              lat?: string;
+              lon?: string;
+            }>;
+            parsed = rows
+              .map((r) => {
+                const parts = String(r.display_name || '')
+                  .split(',')
+                  .map((p) => p.trim())
+                  .filter(Boolean);
+                const fLat = Number(r.lat);
+                const fLng = Number(r.lon);
+                const title = parts[0] || '';
+                const subtitle = parts.slice(1, 3).join(', ');
+                return {
+                  title,
+                  subtitle,
+                  label: parts.slice(0, 3).join(', '),
+                  lat: fLat,
+                  lng: fLng,
+                  distanceKm: calculateHaversineKm(fLat, fLng, lat, lng),
+                };
+              })
+              .filter((r) => r.title && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+          }
+        }
+
+        if (controller.signal.aborted) return;
+
+        // Ordenar por cercanía a la sucursal y deduplicar etiquetas iguales
+        const seen = new Set<string>();
+        const uniqueSorted = parsed
+          .sort((a, b) => a.distanceKm - b.distanceKm)
+          .filter((item) => {
+            const key = item.label.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .slice(0, 5);
+
+        setMapSearchResults(uniqueSorted);
+        if (isExplicitSubmit && uniqueSorted.length === 0) {
           setGeoError('No encontramos esa dirección. Intenta incluir el distrito o marca tu cuadra en el mapa.');
-        } else {
+        } else if (uniqueSorted.length > 0) {
           setGeoError(null);
         }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+        if (isExplicitSubmit) {
+          setGeoError('No se pudo buscar la dirección. Marca tu ubicación directamente en el mapa.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingAddress(false);
+        }
       }
-    } catch {
-      setGeoError('No se pudo buscar la dirección. Marca tu ubicación directamente en el mapa.');
-    } finally {
-      setIsSearchingAddress(false);
+    },
+    [mapSearchQuery, defaultBranchCoords]
+  );
+
+  // Autocompletado en vivo mientras el cliente escribe (estilo inDrive, debounce 280ms)
+  useEffect(() => {
+    if (suppressAutoSearchRef.current) {
+      suppressAutoSearchRef.current = false;
+      return;
     }
-  }, [mapSearchQuery, defaultBranchCoords]);
+    const q = mapSearchQuery.trim();
+    if (q.length < 3) {
+      if (mapSearchAbortRef.current) mapSearchAbortRef.current.abort();
+      setMapSearchResults([]);
+      setIsSearchingAddress(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void handleSearchManualAddress(q, false);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [mapSearchQuery, handleSearchManualAddress]);
 
   const handleSelectManualPin = useCallback(
     (lat: number, lng: number, explicitLabel?: string) => {
       const fixedLat = Number(lat.toFixed(6));
       const fixedLng = Number(lng.toFixed(6));
+      stopGeoWatch();
+      setIsLocating(false);
       hasManualBranchSelectionRef.current = false;
       setUserCoords({ lat: fixedLat, lng: fixedLng });
       setGeoAccuracy(null);
       setGeoError(null);
       setMapSearchResults([]);
       if (explicitLabel) {
+        suppressAutoSearchRef.current = true;
+        setMapSearchQuery(explicitLabel);
         userEditedAddressRef.current = true;
         setAddress(explicitLabel);
       } else {
@@ -1529,7 +1707,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         void reverseGeocodeAddress(fixedLat, fixedLng);
       }
     },
-    [reverseGeocodeAddress]
+    [reverseGeocodeAddress, stopGeoWatch]
   );
 
   const openOnboardingModal = useCallback(
@@ -3905,59 +4083,78 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     </div>
                   )}
 
-                  {/* Plan B: Buscador de dirección + Pin manual en el mapa */}
+                  {/* Buscador estilo inDrive con autocompletado en vivo + Pin manual en el mapa */}
                   <div className="pt-1 space-y-2.5">
-                    {!showManualMap && !userCoords ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowManualMap(true)}
-                        className="w-full py-2.5 px-3 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 inline-flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <MapPin className="w-3.5 h-3.5" />
-                        <span>¿Sin GPS o pides para otra dirección? Buscar en el mapa</span>
-                      </button>
-                    ) : (
-                      <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={mapSearchQuery}
-                            onChange={(e) => setMapSearchQuery(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void handleSearchManualAddress();
-                              }
-                            }}
-                            placeholder="Escribe tu calle, avenida o referencia..."
-                            className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white outline-none focus:border-zinc-500"
-                          />
+                    <div className="space-y-2.5 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800">
+                      <div className="relative flex items-center">
+                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={mapSearchQuery}
+                          onChange={(e) => {
+                            setShowManualMap(true);
+                            setMapSearchQuery(e.target.value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleSearchManualAddress(mapSearchQuery, true);
+                            }
+                          }}
+                          placeholder="Buscar dirección, avenida o referencia..."
+                          autoComplete="off"
+                          className="w-full h-11 pl-9 pr-9 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white outline-none focus:border-zinc-500 shadow-2xs"
+                        />
+                        {isSearchingAddress ? (
+                          <Loader2 className="w-4 h-4 text-zinc-400 animate-spin absolute right-3" />
+                        ) : mapSearchQuery ? (
                           <button
                             type="button"
-                            disabled={isSearchingAddress || mapSearchQuery.trim().length < 3}
-                            onClick={() => void handleSearchManualAddress()}
-                            className="h-10 px-3 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold whitespace-nowrap shrink-0 disabled:opacity-45"
+                            onClick={() => {
+                              setMapSearchQuery('');
+                              setMapSearchResults([]);
+                            }}
+                            aria-label="Limpiar búsqueda"
+                            className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 absolute right-2"
                           >
-                            {isSearchingAddress ? '...' : 'Buscar'}
+                            <X className="w-3.5 h-3.5" />
                           </button>
+                        ) : null}
+                      </div>
+
+                      {mapSearchResults.length > 0 && (
+                        <div className="rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-md">
+                          {mapSearchResults.map((res, rIdx) => (
+                            <button
+                              key={`${res.lat}_${res.lng}_${rIdx}`}
+                              type="button"
+                              onClick={() => handleSelectManualPin(res.lat, res.lng, res.label)}
+                              className="w-full px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-left flex items-center gap-2.5 transition-colors"
+                            >
+                              <div className="w-7 h-7 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                <MapPin className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                                  {res.title}
+                                </p>
+                                {res.subtitle && (
+                                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                                    {res.subtitle}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+                                {res.distanceKm < 1
+                                  ? `${Math.round(res.distanceKm * 1000)} m`
+                                  : `${res.distanceKm.toFixed(1)} km`}
+                              </span>
+                            </button>
+                          ))}
                         </div>
+                      )}
 
-                        {mapSearchResults.length > 0 && (
-                          <div className="space-y-1">
-                            {mapSearchResults.map((res, rIdx) => (
-                              <button
-                                key={rIdx}
-                                type="button"
-                                onClick={() => handleSelectManualPin(res.lat, res.lng, res.label)}
-                                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 hover:border-emerald-500 text-left text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-2"
-                              >
-                                <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span className="truncate">{res.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
+                      {(showManualMap || userCoords) && (
                         <React.Suspense
                           fallback={
                             <div className="h-36 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 flex items-center justify-center text-xs text-zinc-500">
@@ -3972,8 +4169,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             onPinChange={(lat, lng) => handleSelectManualPin(lat, lng)}
                           />
                         </React.Suspense>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

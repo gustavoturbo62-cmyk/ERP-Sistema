@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216072940",
-  "builtAt": "2026-12-16T07:29:40.784Z",
-  "commitSha": "0001512d",
-  "message": "fix(totp): validar Google Authenticator en servidor con hora NTP y corregir lectura de securityPolicy (release 20261216072627)",
+  "buildId": "20261216074007",
+  "builtAt": "2026-12-16T07:40:07.872Z",
+  "commitSha": "34e5d6f8",
+  "message": "fix(agent-flows): persistir y sincronizar kh_agent_flows_v1 en MySQL entre navegadores y dispositivos (release 20261216072940)",
   "totalFiles": 171,
-  "manifestSha256": "90fe124cb0f17fed1fe1c94990375d24b6233f9c468b75f1d6d3e8817d32b7e9"
+  "manifestSha256": "4d0cfbeaf96c38570ca27712fa29791c4292a1e5f8355fe1366caad8ee4abc5e"
 }
