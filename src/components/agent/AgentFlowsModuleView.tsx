@@ -50,7 +50,7 @@ const WhatsAppModuleView = lazyWithRetry(() =>
   import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
 );
 
-type AgentSubmoduleId = 'flows' | 'wa_ai' | 'wa_tracking' | 'wa_metrics';
+type AgentSubmoduleId = 'flows' | 'wa_ai' | 'simulator' | 'wa_tracking' | 'wa_metrics';
 
 export interface AgentFlowsModuleViewProps {
   onOpenMessages?: () => void;
@@ -352,15 +352,14 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   const [scriptText, setScriptText] = useState('');
   const [scriptError, setScriptError] = useState<string | null>(null);
 
-  // Unified simulator drawer state (shared engine with Agente IA & real WhatsApp)
-  const [simulatorOpen, setSimulatorOpen] = useState(false);
+  // Unified simulator tab state (shared engine with Flujos, Agente IA & real WhatsApp)
   const [waConfigForSim, setWaConfigForSim] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
 
   useEffect(() => {
-    if (simulatorOpen) {
+    if (activeSubmodule === 'simulator') {
       setWaConfigForSim(loadWhatsAppConfig());
     }
-  }, [simulatorOpen]);
+  }, [activeSubmodule]);
 
   const handleUpdateWaConfigFromSim = (
     updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
@@ -582,12 +581,13 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
 
   return (
     <div className="w-full h-full flex flex-col bg-zinc-50 dark:bg-zinc-950 rounded-none lg:rounded-2xl border-0 lg:border border-zinc-200/80 dark:border-zinc-800 overflow-hidden">
-      {/* SUBMÓDULOS DE AGENTE: Flujos | Agente IA | Seguimiento | Métricas Carta */}
+      {/* SUBMÓDULOS DE AGENTE: Flujos | Agente IA | Simulador | Seguimiento | Métricas Carta */}
       <div className="shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 px-3 sm:px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'flows', label: 'Flujos', icon: Layers },
             { id: 'wa_ai', label: 'Agente IA', icon: BrainCircuit },
+            { id: 'simulator', label: 'Simulador', icon: Play },
             { id: 'wa_tracking', label: 'Seguimiento', icon: BellRing },
             { id: 'wa_metrics', label: 'Métricas Carta', icon: BarChart3 },
           ] as const
@@ -613,7 +613,18 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
         })}
       </div>
 
-      {activeSubmodule !== 'flows' ? (
+      {activeSubmodule === 'simulator' ? (
+        <div className="flex-1 min-h-0 p-3 sm:p-5 overflow-hidden">
+          <WhatsAppSimulatorDrawer
+            embedded
+            open
+            config={waConfigForSim}
+            agentFlows={flows}
+            onUpdateConfig={handleUpdateWaConfigFromSim}
+            onSyncConfig={handleSyncWaConfigFromSim}
+          />
+        </div>
+      ) : activeSubmodule !== 'flows' ? (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
           <Suspense
             fallback={
@@ -738,7 +749,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           </div>
         </div>
 
-        {/* Derecha: Borrador + Simulador + Guardar + Eliminar */}
+        {/* Derecha: Borrador + Guardar + Eliminar */}
         <div className="flex items-center gap-2 shrink-0">
           <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer select-none whitespace-nowrap">
             <input
@@ -752,19 +763,6 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
             />
             <span>{activeFlow.isDraft ? 'Borrador' : 'Publicado'}</span>
           </label>
-
-          <button
-            type="button"
-            onClick={() => setSimulatorOpen((o) => !o)}
-            className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              simulatorOpen
-                ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-transparent'
-                : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Play className="w-3.5 h-3.5" />
-            <span>Simulador</span>
-          </button>
 
           <button
             type="button"
@@ -940,7 +938,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
         {/* ==================================================================
          * INSPECTOR LATERAL DE PASO SELECCIONADO
          * ================================================================== */}
-        {selectedStep && !simulatorOpen && (
+        {selectedStep && (
           <aside className="w-80 sm:w-96 shrink-0 border-l border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col min-h-0 shadow-xl lg:shadow-none fixed lg:static inset-y-0 right-0 z-30">
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -1249,17 +1247,6 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           </aside>
         )}
 
-        {/* ==================================================================
-         * SIMULADOR UNIFICADO (Flujos + Agente IA + Entrenador)
-         * ================================================================== */}
-        <WhatsAppSimulatorDrawer
-          open={simulatorOpen}
-          onClose={() => setSimulatorOpen(false)}
-          config={waConfigForSim}
-          agentFlows={flows}
-          onUpdateConfig={handleUpdateWaConfigFromSim}
-          onSyncConfig={handleSyncWaConfigFromSim}
-        />
       </div>
 
       {/* ====================================================================

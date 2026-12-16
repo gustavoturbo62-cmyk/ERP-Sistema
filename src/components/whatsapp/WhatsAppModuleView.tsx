@@ -35,7 +35,6 @@ import {
   WhatsAppNodePresetKey,
 } from './WhatsAppFlowCanvas';
 import { WhatsAppAiKnowledgePanel } from './WhatsAppAiKnowledgePanel';
-import { WhatsAppSimulatorDrawer } from './WhatsAppSimulatorDrawer';
 import { WebviewMetricsPanel } from './WebviewMetricsPanel';
 
 type WorkspaceSection = 'canvas' | 'ai' | 'tracking' | 'metrics';
@@ -65,7 +64,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
   const [internalSection, setInternalSection] = useState<WorkspaceSection>('canvas');
   const section: WorkspaceSection = externalSection ?? internalSection;
   const setSection = setInternalSection;
-  const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [config, setConfig] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
 
   useEffect(() => {
@@ -450,15 +448,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
 
         {/* Acciones rápidas */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSimulatorOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 shadow-xs"
-            style={{ backgroundColor: '#7c3aed' }}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Probar Bot
-          </button>
           {onOpenInbox && (
             <button
               type="button"
@@ -488,15 +477,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
-            onClick={() => setSimulatorOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 shadow-xs"
-            style={{ backgroundColor: '#7c3aed' }}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Probar Bot
-          </button>
-          <button
-            type="button"
             onClick={handleSaveAndSyncServer}
             disabled={isSyncingServer}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 shadow-xs"
@@ -523,7 +503,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
           onAddNode={handleAddCustomNode}
           onDeleteNode={handleDeleteNode}
           onRestoreDefaults={handleRestoreDefaultFlows}
-          onTestBot={() => setSimulatorOpen(true)}
           onOpenInbox={onOpenInbox}
           onSaveAndSync={handleSaveAndSyncServer}
           isSyncing={isSyncingServer}
@@ -828,7 +807,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
         <WhatsAppAiKnowledgePanel
           config={config}
           onUpdateConfig={updateConfig}
-          onOpenSimulator={() => setSimulatorOpen(true)}
         />
       )}
 
@@ -1195,14 +1173,6 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
           </div>
         </div>
       )}
-      {/* SIMULADOR EN VIVO DEL AGENTE IA */}
-      <WhatsAppSimulatorDrawer
-        open={simulatorOpen}
-        onClose={() => setSimulatorOpen(false)}
-        config={config}
-        onUpdateConfig={updateConfig}
-        onSyncConfig={(nextConfig) => void handleSyncServer(nextConfig)}
-      />
     </div>
   );
 };

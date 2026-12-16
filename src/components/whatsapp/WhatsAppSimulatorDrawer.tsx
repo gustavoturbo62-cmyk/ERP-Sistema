@@ -38,8 +38,9 @@ interface SimulatorMessage {
 }
 
 interface WhatsAppSimulatorDrawerProps {
-  open: boolean;
-  onClose: () => void;
+  open?: boolean;
+  onClose?: () => void;
+  embedded?: boolean;
   config: WhatsAppModuleConfig;
   agentFlows?: unknown[];
   onUpdateConfig?: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
@@ -54,8 +55,9 @@ const QUICK_PROMPTS = [
 ];
 
 export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = ({
-  open,
+  open = true,
   onClose,
+  embedded = false,
   config,
   agentFlows,
   onUpdateConfig,
@@ -86,7 +88,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  if (!open) return null;
+  if (!embedded && !open) return null;
 
   const branchPayload = serializeBranchesForWhatsAppAi(tenants);
   const companyProfile = buildWhatsAppCompanyProfile(companyInfo, customization);
@@ -265,14 +267,14 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
   const cartTotal = cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
 
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end"
-      onClick={onClose}
-    >
+  const content = (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col"
+        className={
+          embedded
+            ? 'w-full max-w-3xl mx-auto h-full bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs flex flex-col overflow-hidden'
+            : 'w-full max-w-md h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col'
+        }
       >
         {/* Drawer Header */}
         <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
@@ -295,18 +297,21 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
               type="button"
               onClick={handleReset}
               title="Reiniciar conversación"
-              className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-3.5 h-3.5" />
+              {embedded && <span>Reiniciar</span>}
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Cerrar simulador"
-              className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {!embedded && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Cerrar simulador"
+                className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -577,6 +582,16 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
           </button>
         </form>
       </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end"
+      onClick={onClose}
+    >
+      {content}
     </div>
   );
 };

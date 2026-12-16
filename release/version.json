@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216065601",
-  "builtAt": "2026-12-16T06:56:01.287Z",
-  "commitSha": "38cc5819",
-  "message": "fix(whatsapp-ai): definir safeArgs en herramienta enviar_interaccion_whatsapp (release 20261216065307)",
-  "totalFiles": 172,
-  "manifestSha256": "72d06f005456ef0cec37b359140bfe35628c59fd6372fe1ec231f3963a8f0482"
+  "buildId": "20261216071419",
+  "builtAt": "2026-12-16T07:14:19.769Z",
+  "commitSha": "ab05b0cb",
+  "message": "feat(coach-ia): botones rápidos de acciones WhatsApp (Carta CTA, Pedido, Menú, GPS, Asesor) y resolución automática de {{carta_url}} (release 20261216065601)",
+  "totalFiles": 171,
+  "manifestSha256": "759dca6a4fbc0441dc3b1a1b68eaec3efdb83b1b96269f5ca4a8afaa86b5d821"
 }

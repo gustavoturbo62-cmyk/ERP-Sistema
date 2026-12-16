@@ -56,7 +56,7 @@ import {
 interface WhatsAppAiKnowledgePanelProps {
   config: WhatsAppModuleConfig;
   onUpdateConfig: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
-  onOpenSimulator: () => void;
+  onOpenSimulator?: () => void;
 }
 
 const CATEGORY_LABELS: Record<WhatsAppKnowledgeCategory, string> = {
@@ -499,15 +499,17 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
             />
             Agente IA Activo
           </label>
-          <button
-            type="button"
-            onClick={onOpenSimulator}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-xs whitespace-nowrap shrink-0"
-            style={{ backgroundColor: customization.primaryColor }}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Probar Agente IA
-          </button>
+          {onOpenSimulator && (
+            <button
+              type="button"
+              onClick={onOpenSimulator}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-xs whitespace-nowrap shrink-0"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Probar Agente IA
+            </button>
+          )}
         </div>
       </div>
 
