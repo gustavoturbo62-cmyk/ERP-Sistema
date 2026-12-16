@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216172555",
-  "builtAt": "2026-12-16T17:25:55.251Z",
-  "commitSha": "1cd2ae8e",
-  "message": "feat(delivery): gestos nativos para retroceder, sheet M3 al abrir card, grilla 2 columnas moderna y píldora de mapa sin transparencia (release 20261216172024)",
+  "buildId": "20261216173501",
+  "builtAt": "2026-12-16T17:35:01.607Z",
+  "commitSha": "b22cb60a",
+  "message": "fix(storage,whatsapp): mover claves pesadas a IndexedDB para evitar QuotaExceededError y omitir 404 en dev local (release 20261216172555)",
   "totalFiles": 173,
-  "manifestSha256": "68992ce017a227151fba2762b272410680ac293a2a2b7e4e46303bd4d394328b"
+  "manifestSha256": "3f7d7ec73fd568223ab2c611aead87b8e7099270f47da2dd924ec3a5174436be"
 }

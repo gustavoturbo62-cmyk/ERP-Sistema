@@ -2422,7 +2422,7 @@ details.kh-details-smooth[open]::details-content {
   --erp-radius-control: 0.5rem;
 }
 
-:root[data-density="compact"] .saas-card {
+:root[data-density="compact"] .saas-card:not(.p-0):not(.\!p-0) {
   padding: 0.875rem;
 }
 

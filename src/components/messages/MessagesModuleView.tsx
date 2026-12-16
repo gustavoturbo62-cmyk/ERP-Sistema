@@ -1599,12 +1599,12 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       />
 
       {/* Workspace Mensajes Full-Height */}
-      <div className="relative saas-card !rounded-none lg:!rounded-2xl !border-0 lg:!border overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-full bg-white dark:bg-zinc-950">
+      <div className="relative saas-card !p-0 !rounded-none lg:!rounded-2xl !border-0 lg:!border overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-full bg-white dark:bg-zinc-950">
         {/* COLUMNA IZQUIERDA: FILTROS + LISTA */}
         <div
           className={`${
             activeConversation ? 'hidden lg:flex' : 'flex'
-          } lg:col-span-4 xl:col-span-3 border-r border-zinc-200/80 dark:border-zinc-800/80 flex-col min-h-0 h-full bg-white dark:bg-zinc-950`}
+          } lg:col-span-4 xl:col-span-3 lg:border-r border-zinc-200/80 dark:border-zinc-800/80 flex-col min-h-0 h-full bg-white dark:bg-zinc-950`}
         >
           {/* Cabecera translúcida de la lista */}
           <div className="shrink-0 px-3 pt-3 pb-2.5 space-y-2.5 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-800/70">

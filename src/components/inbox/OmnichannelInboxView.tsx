@@ -2606,7 +2606,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   return (
     <div className="w-full h-full">
       {/* Workspace Omnicanal Full-Height (Apple Design + Responsive tipo WhatsApp) */}
-      <div className="relative saas-card !rounded-none lg:!rounded-2xl !border-0 lg:!border overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-full bg-white dark:bg-zinc-950">
+      <div className="relative saas-card !p-0 !rounded-none lg:!rounded-2xl !border-0 lg:!border overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-full bg-white dark:bg-zinc-950">
         {/* COLUMNA IZQUIERDA: FILTROS + CONVERSACIONES */}
         <div
           className={`${
