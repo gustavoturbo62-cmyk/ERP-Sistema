@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216084738",
-  "builtAt": "2026-12-16T08:47:38.687Z",
-  "commitSha": "2228e22f",
-  "message": "fix(delivery,carta): guardar coordenadas GPS exactas en pedidos de carta/tienda y corregir pin y auto-enfoque en mapa de motorizado (release 20261216084010)",
+  "buildId": "20261216085559",
+  "builtAt": "2026-12-16T08:55:59.612Z",
+  "commitSha": "59dfc071",
+  "message": "fix(delivery): crear endpoint PHP /api/delivery-location.php y rewrite para eliminar error 405 en telemetría GPS del motorizado (release 20261216084738)",
   "totalFiles": 172,
-  "manifestSha256": "84469360986e884c3744259cbf77b9a6141ec1a2ed53a203c0711cf19012b109"
+  "manifestSha256": "05a615fe0b4803b396a85f2a20c1a66c986ae1689ec5fdf74c3bd10df9b4a957"
 }

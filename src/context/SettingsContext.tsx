@@ -915,8 +915,10 @@ interface SettingsContextType {
   confirmDiscardAndNavigate: () => void;
   cancelNavigation: () => void;
 
-  // Resolved theme state
+  // Resolved theme state + per-user local override (never overwrites global DB theme)
   isDarkResolved: boolean;
+  localThemeOverride: 'light' | 'dark' | null;
+  setLocalThemeOverride: (mode: 'light' | 'dark' | null) => void;
 
   // Customization
   customization: TenantCustomization;
@@ -1044,6 +1046,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
   );
   const [systemMetrics] = useState<SystemMetrics>(DEFAULT_SYSTEM_METRICS);
 
+  const [localThemeOverride, setLocalThemeOverride] = useState<'light' | 'dark' | null>(null);
   const [isDarkResolved, setIsDarkResolved] = useState<boolean>(
     customization.themePreference === 'dark'
   );
@@ -1671,6 +1674,8 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
     const computeDark = () => {
+      if (localThemeOverride === 'dark') return true;
+      if (localThemeOverride === 'light') return false;
       if (customization.themePreference === 'dark') return true;
       if (customization.themePreference === 'light') return false;
       return mediaQuery.matches;
@@ -1821,6 +1826,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     mediaQuery.addEventListener('change', handleSystemChange);
     return () => mediaQuery.removeEventListener('change', handleSystemChange);
   }, [
+    localThemeOverride,
     customization.themePreference,
     customization.accentColorLight,
     customization.accentColorDark,
@@ -2504,6 +2510,8 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
         confirmDiscardAndNavigate,
         cancelNavigation,
         isDarkResolved,
+        localThemeOverride,
+        setLocalThemeOverride,
         customization,
         updateCustomization,
         resetCustomizationToDefaults,

@@ -259,6 +259,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
     isSaving,
     saveAllSettings,
     isDarkResolved,
+    setLocalThemeOverride,
     logoutSession,
     users,
     updateUser,
@@ -273,6 +274,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   const [isProfileOffcanvasOpen, setIsProfileOffcanvasOpen] = useState(false);
   const [profileOffcanvasView, setProfileOffcanvasView] = useState<'summary' | 'edit'>('summary');
   const [opsMenuOpen, setOpsMenuOpen] = useState(false);
+  const [driverRouteFullscreen, setDriverRouteFullscreen] = useState(false);
   const opsDropdownDesktopRef = useRef<HTMLDivElement>(null);
   const opsDropdownMobileRef = useRef<HTMLDivElement>(null);
 
@@ -684,6 +686,42 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       currentUser.roleName.toLowerCase().includes('delivery') ||
       currentUser.roleName.toLowerCase().includes('repart'));
 
+  // Modo claro/oscuro exclusivo por usuario en el App de Motorizado (no altera el tema global)
+  useEffect(() => {
+    if (!isDeliveryRole || !currentUser?.id) {
+      setLocalThemeOverride(null);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`kh_driver_local_theme_v1::${currentUser.id}`);
+      if (saved === 'light' || saved === 'dark') {
+        setLocalThemeOverride(saved);
+      } else {
+        setLocalThemeOverride(null);
+      }
+    } catch {
+      setLocalThemeOverride(null);
+    }
+    return () => setLocalThemeOverride(null);
+  }, [isDeliveryRole, currentUser?.id, setLocalThemeOverride]);
+
+  // Ocultar cabecera superior cuando el motorizado está en la vista de mapa en ruta (pantalla completa M3)
+  useEffect(() => {
+    if (!isDeliveryRole) {
+      setDriverRouteFullscreen(false);
+      return;
+    }
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ fullscreen?: boolean }>).detail;
+      setDriverRouteFullscreen(Boolean(detail?.fullscreen));
+    };
+    window.addEventListener('kh:driver-route-fullscreen', handler);
+    return () => {
+      window.removeEventListener('kh:driver-route-fullscreen', handler);
+      setDriverRouteFullscreen(false);
+    };
+  }, [isDeliveryRole]);
+
   const occupiedTablesCount = orders.filter(
     (o) =>
       o.tenantId === activeTenant.id &&
@@ -694,10 +732,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
   // If user is Cajero, Cocinero, or Motorizado Delivery, display their isolated terminal station
   if (isCashierRole || isKitchenRole || isDeliveryRole) {
+    const isM3Station = isCashierRole || isDeliveryRole;
+    const hideStationHeader = isDeliveryRole && driverRouteFullscreen;
+    const driverSelectableTenants =
+      allowedStationTenants.length > 0 ? allowedStationTenants : tenants;
+
     return (
       <div
         className={`w-full h-dvh flex flex-col antialiased overflow-hidden ${
-          isCashierRole
+          isM3Station
             ? 'pos-m3-scope m3-surface'
             : 'erp-shell-surface text-zinc-900 dark:text-zinc-100'
         }`}
@@ -713,23 +756,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
           lowStockCount={liveLowStockCount}
         />
 
-        {/* Dedicated Operational Station Top Bar (Material Design 3 Top App Bar for POS) */}
+        {/* Dedicated Operational Station Top Bar (Material Design 3 Top App Bar for POS & Delivery; oculta en mapa en ruta) */}
+        {!hideStationHeader && (
         <header
           className={
-            isCashierRole
+            isM3Station
               ? 'min-h-[60px] sm:min-h-[68px] px-3 sm:px-5 lg:px-6 py-2 m3-surface-low border-b border-[var(--m3-outline-variant)] flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30'
               : 'h-14 sm:h-16 px-2.5 sm:px-6 border-b border-erp-border bg-erp-card flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-sm z-30'
           }
-          style={isCashierRole ? { paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' } : undefined}
+          style={isM3Station ? { paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' } : undefined}
         >
           {/* Left: Branding & Branch Selector */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div
               className={`h-10 w-10 ${
-                isCashierRole ? 'rounded-2xl' : 'rounded-xl'
+                isM3Station ? 'rounded-2xl' : 'rounded-xl'
               } flex items-center justify-center font-black text-lg shadow-sm shrink-0 overflow-hidden ${
                 customization.favicon
-                  ? isCashierRole
+                  ? isM3Station
                     ? 'm3-surface-lowest border border-[var(--m3-outline-variant)]'
                     : 'bg-erp-subcard border border-erp-border'
                   : 'text-white'
@@ -753,7 +797,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             <div className="min-w-0">
               <h1
                 className={
-                  isCashierRole
+                  isM3Station
                     ? 'text-sm sm:text-[15px] font-bold tracking-tight text-[var(--m3-on-surface)] truncate'
                     : 'text-xs sm:text-sm font-black text-zinc-950 dark:text-white uppercase tracking-tight truncate'
                 }
@@ -761,12 +805,12 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 {isCashierRole
                   ? 'Punto de Venta POS'
                   : isDeliveryRole
-                  ? 'Terminal Motorizado & Delivery'
+                  ? 'Motorizado & Delivery'
                   : 'Terminal Cocina & Horno KDS'}
               </h1>
 
-              {/* Branch Badge (Locked in POS or when user has a single assigned branch) */}
-              {isCashierRole || allowedStationTenants.length <= 1 ? (
+              {/* Branch Badge / M3 Selector (incluye "Todos los locales" para Delivery) */}
+              {isCashierRole || (!isDeliveryRole && allowedStationTenants.length <= 1) ? (
                 <div
                   className={`flex items-center gap-1 text-[11px] font-semibold truncate max-w-[220px] ${
                     isCashierRole
@@ -782,36 +826,98 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                   <button
                     type="button"
                     onClick={() => setIsStationTenantMenuOpen((v) => !v)}
-                    className="flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors truncate max-w-[200px]"
+                    className={
+                      isDeliveryRole
+                        ? 'mt-0.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] text-[11px] font-bold hover:brightness-95 transition-all max-w-[220px] cursor-pointer'
+                        : 'flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors truncate max-w-[200px]'
+                    }
                   >
-                    <Store className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{activeTenant.name.replace('Gastro - ', '')}</span>
-                    <ChevronsUpDown className="w-3 h-3 shrink-0 opacity-60" />
+                    {isDeliveryRole && branchScope === 'consolidated' ? (
+                      <Globe2 className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <Store className="w-3 h-3 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {isDeliveryRole && branchScope === 'consolidated'
+                        ? 'Todos los locales'
+                        : activeTenant.name.replace('Gastro - ', '')}
+                    </span>
+                    <ChevronsUpDown className="w-3 h-3 shrink-0 opacity-70" />
                   </button>
 
                   {isStationTenantMenuOpen && (
-                    <div className="absolute left-0 top-full mt-2 w-64 saas-card shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-                      <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-zinc-400">
-                        Cambiar de Sucursal
+                    <div
+                      className={
+                        isDeliveryRole
+                          ? 'absolute left-0 top-full mt-2 w-64 rounded-[24px] m3-surface-low border border-[var(--m3-outline-variant)] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100'
+                          : 'absolute left-0 top-full mt-2 w-64 saas-card shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100'
+                      }
+                    >
+                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        Seleccionar local
                       </div>
-                      {allowedStationTenants.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            switchTenant(t.id);
-                            setIsStationTenantMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                            t.id === activeTenant.id
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                          }`}
-                        >
-                          <span className="truncate">{t.name.replace('Gastro - ', '')}</span>
-                          {t.id === activeTenant.id && <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
-                        </button>
-                      ))}
+
+                      {isDeliveryRole && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              switchTenant('consolidated');
+                              setIsStationTenantMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-xs font-bold transition-colors mb-1 cursor-pointer ${
+                              branchScope === 'consolidated'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)]'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <Globe2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                              <span className="text-left min-w-0">
+                                <span className="block truncate">Todos los locales</span>
+                                <span className="block text-[10px] font-medium opacity-70">
+                                  {driverSelectableTenants.length} sedes activas
+                                </span>
+                              </span>
+                            </span>
+                            {branchScope === 'consolidated' && (
+                              <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+                            )}
+                          </button>
+                          <div className="border-t border-[var(--m3-outline-variant)] my-1.5" />
+                        </>
+                      )}
+
+                      {driverSelectableTenants.map((t) => {
+                        const isSelected = branchScope === 'branch' && t.id === activeTenant.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              switchTenant(t.id);
+                              setIsStationTenantMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2.5 ${
+                              isDeliveryRole ? 'rounded-2xl' : 'rounded-xl'
+                            } text-xs font-bold transition-colors cursor-pointer ${
+                              isSelected
+                                ? isDeliveryRole
+                                  ? 'bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)]'
+                                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : isDeliveryRole
+                                ? 'text-[var(--m3-on-surface)] hover:bg-[var(--m3-surface-container-high)]'
+                                : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <Store className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                              <span className="truncate">{t.name.replace('Gastro - ', '')}</span>
+                            </span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1047,15 +1153,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     </button>
                   )}
 
-                  {/* Theme Mode Toggle (Sun / Moon) */}
+                  {/* Theme Mode Toggle (Sun / Moon) — en Motorizado solo afecta al usuario actual */}
                   <button
                     type="button"
                     onClick={() => {
-                      updateCustomization({ themePreference: isDarkResolved ? 'light' : 'dark' });
+                      const nextMode = isDarkResolved ? 'light' : 'dark';
+                      if (isDeliveryRole) {
+                        try {
+                          localStorage.setItem(`kh_driver_local_theme_v1::${currentUser.id}`, nextMode);
+                        } catch {
+                          // ignore
+                        }
+                        setLocalThemeOverride(nextMode);
+                      } else {
+                        updateCustomization({ themePreference: nextMode });
+                      }
                     }}
                     className={
-                      isCashierRole
-                        ? 'w-full min-h-[42px] px-3.5 py-2 rounded-full text-left hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)] text-xs font-bold flex items-center justify-between transition-colors'
+                      isM3Station
+                        ? 'w-full min-h-[42px] px-3.5 py-2 rounded-full text-left hover:bg-[var(--m3-surface-container-high)] text-[var(--m3-on-surface)] text-xs font-bold flex items-center justify-between transition-colors cursor-pointer'
                         : 'w-full p-2.5 rounded-xl text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold flex items-center justify-between transition-colors'
                     }
                   >
@@ -1120,6 +1236,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
             </div>
           </div>
         </header>
+        )}
 
         {/* Operational Workspace Body */}
         <main
