@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217045516",
-  "builtAt": "2026-12-17T04:55:16.683Z",
-  "commitSha": "d5e9a438",
-  "message": "fix(carta,ui): responsive multidispositivo, solapamientos en mapa y exportador de sesiones (release 20261217044324)",
+  "buildId": "20261217050833",
+  "builtAt": "2026-12-17T05:08:33.264Z",
+  "commitSha": "6da65c7a",
+  "message": "feat(pagos,mercadopago): integrar Mercado Pago Checkout Pro con Yape en tienda y panel (release 20261217045516)",
   "totalFiles": 177,
-  "manifestSha256": "a8b961b6578c14f5261031ccb6959aa93b694c24f4f1ab477279fe6c77e6eda9"
+  "manifestSha256": "a913654692607096ccee60e247022d0a198015a55b9662d92e88c06ddd0da083"
 }

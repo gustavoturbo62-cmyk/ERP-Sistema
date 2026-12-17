@@ -308,6 +308,12 @@ function markMpOrderPaidInStorage(PDO $pdo, string $orderId, string $orderNumber
     if ($found === null) return null;
 
     kvSet($pdo, 'kh_orders_list', json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    try {
+        $stmt = $pdo->prepare("UPDATE orders SET payment_status = 'pagado', payment_method = 'mercadopago', updated_at = NOW() WHERE id = :id OR order_number = :num");
+        $stmt->execute([':id' => (string)($found['id'] ?? $orderId), ':num' => (string)($found['orderNumber'] ?? $orderNumber)]);
+    } catch (\Throwable $e) {
+        // tabla SQL opcional
+    }
     notifyMpRealtimeBus('kh_orders_list', 'new_order');
     $label = stripos($mpMethodId, 'yape') !== false ? 'Mercado Pago (Yape)' : 'Mercado Pago';
     notifyMpWhatsAppOrderPaid($pdo, $found, $ref, $label);

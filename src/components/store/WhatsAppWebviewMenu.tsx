@@ -62,6 +62,12 @@ import {
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
 import {
+  clearMercadoPagoReturnParams,
+  createMercadoPagoPreference,
+  readMercadoPagoReturnParams,
+  verifyMercadoPagoPayment,
+} from '../../utils/mercadoPagoCheckout';
+import {
   calculateHaversineKm,
   evaluateBranchCoverage,
   findBestBranchForPoint,
@@ -121,7 +127,7 @@ interface WhatsAppWebviewMenuProps {
   initialMode?: string | null;
 }
 
-type ActivePaymentOptionId = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
+type ActivePaymentOptionId = 'mercadopago' | 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
 type CashOnDeliverySubMethod = 'efectivo' | 'yape' | 'tarjeta';
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
@@ -409,7 +415,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialAddress,
   initialMode,
 }) => {
-  const { products, createOrder, customers, tables } = useOrderCatalog();
+  const { products, createOrder, markOrderPaid, customers, tables } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
   const cartaConfig = useMemo(
     () => resolveCartaConfig(customization.cartaConfig),
@@ -1008,6 +1014,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const culqiConfig = companyInfo.culqiConfig;
   const activeCulqiKey = resolveCulqiPublicKey(culqiConfig);
   const hasRealCulqi = Boolean(culqiConfig?.enabled && isRealCulqiPublicKey(activeCulqiKey));
+  const mercadoPagoConfig = companyInfo.mercadoPagoConfig;
+  const hasMercadoPago = Boolean(
+    mercadoPagoConfig?.enabled &&
+      (companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ?? mercadoPagoConfig.enabled)
+  );
 
   const activeWallets = useMemo(() => {
     const list = companyInfo.wallets || [];
@@ -1021,6 +1032,16 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     const cfg = companyInfo.checkoutPaymentMethods || {};
     const methods: Array<{ id: ActivePaymentOptionId; label: string; subtitle: string }> = [];
 
+    if (hasMercadoPago && mercadoPagoConfig) {
+      methods.push({
+        id: 'mercadopago',
+        label: 'Mercado Pago (Yape / Tarjetas)',
+        subtitle:
+          mercadoPagoConfig.yapeEnabled !== false
+            ? 'Paga con Yape o Tarjeta al instante'
+            : 'Pago inmediato seguro (Checkout Pro)',
+      });
+    }
     if (cfg.culqiEnabled !== false && culqiConfig?.enabled) {
       methods.push({
         id: 'culqi',
@@ -1052,7 +1073,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
     // Fallback seguro si no hay ningún método habilitado explícitamente
     if (methods.length === 0) {
-      if (culqiConfig?.enabled) {
+      if (mercadoPagoConfig?.enabled) {
+        methods.push({
+          id: 'mercadopago',
+          label: 'Mercado Pago (Yape / Tarjetas)',
+          subtitle: 'Paga con Yape o Tarjeta al instante',
+        });
+      } else if (culqiConfig?.enabled) {
         methods.push({ id: 'culqi', label: 'Tarjeta / Yape Online', subtitle: 'Culqi' });
       } else if (activeWallets.length > 0) {
         methods.push({ id: 'yape_plin', label: 'Yape / Plin', subtitle: 'Billetera digital' });
@@ -1065,11 +1092,114 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
     }
     return methods;
-  }, [companyInfo.checkoutPaymentMethods, culqiConfig?.enabled, hasRealCulqi, activeWallets, activeBankAccounts]);
+  }, [
+    companyInfo.checkoutPaymentMethods,
+    hasMercadoPago,
+    mercadoPagoConfig,
+    culqiConfig?.enabled,
+    hasRealCulqi,
+    activeWallets,
+    activeBankAccounts,
+  ]);
 
   const [selectedPayment, setSelectedPayment] = useState<ActivePaymentOptionId>(
-    () => initialDraft.selectedPayment || enabledPaymentMethods[0]?.id || 'culqi'
+    () => initialDraft.selectedPayment || enabledPaymentMethods[0]?.id || 'mercadopago'
   );
+
+  // Asegurar que el método seleccionado siempre pertenezca a los métodos realmente habilitados
+  useEffect(() => {
+    if (enabledPaymentMethods.length === 0) return;
+    const stillEnabled = enabledPaymentMethods.some((m) => m.id === selectedPayment);
+    if (!stillEnabled) {
+      setSelectedPayment(enabledPaymentMethods[0].id);
+    }
+  }, [enabledPaymentMethods, selectedPayment]);
+
+  // Verificar retorno desde Mercado Pago Checkout Pro en la Carta Express / Webview
+  useEffect(() => {
+    const mpRet = readMercadoPagoReturnParams();
+    if (!mpRet.isReturn) return;
+    clearMercadoPagoReturnParams();
+
+    let savedPending: Order | null = null;
+    try {
+      const raw = sessionStorage.getItem('kh_wv_mp_pending_order');
+      if (raw) savedPending = JSON.parse(raw);
+    } catch {
+      savedPending = null;
+    }
+
+    if (mpRet.status === 'failure' || mpRet.status === 'rejected') {
+      setDrawerOpen(true);
+      setCheckoutStep('entrega_pago');
+      setPaymentError('El pago en Mercado Pago fue cancelado o rechazado. Puedes intentarlo nuevamente.');
+      dispatchToast(
+        'Pago no completado',
+        'El pago en Mercado Pago fue cancelado o rechazado. Tu carrito sigue intacto.',
+        'warning'
+      );
+      return;
+    }
+
+    if (mpRet.paymentId) {
+      void (async () => {
+        const verifyRes = await verifyMercadoPagoPayment({
+          config: mercadoPagoConfig,
+          paymentId: mpRet.paymentId,
+          orderId: mpRet.orderId || savedPending?.id || '',
+          orderNumber: savedPending?.orderNumber || '',
+        });
+        if (verifyRes.ok) {
+          const ref = verifyRes.reference || `MP-${mpRet.paymentId}`;
+          const targetId = verifyRes.orderId || mpRet.orderId || savedPending?.id || '';
+          if (targetId) {
+            markOrderPaid(targetId, {
+              paymentMethod: 'mercadopago',
+              mercadoPagoReference: ref,
+              silent: true,
+            });
+          }
+          const confirmed: Order | null = verifyRes.order
+            ? { ...verifyRes.order, paymentStatus: 'pagado', paymentMethod: 'mercadopago', mercadoPagoReference: ref }
+            : savedPending
+              ? { ...savedPending, paymentStatus: 'pagado', paymentMethod: 'mercadopago', mercadoPagoReference: ref }
+              : null;
+
+          try {
+            sessionStorage.removeItem('kh_wv_mp_pending_order');
+          } catch {
+            // noop
+          }
+          if (confirmed) {
+            setConfirmedOrder(confirmed);
+            setPaymentRefUsed(ref);
+            setDrawerOpen(true);
+          }
+          setCart([]);
+          setAppliedCouponCode(null);
+          setCouponInput('');
+          setCouponError(null);
+          clearWebviewDraft();
+          dispatchToast(
+            '¡Pago confirmado con Mercado Pago!',
+            `Tu pago (${ref}) fue aprobado y tu pedido pasó automáticamente a cocina.`,
+            'success'
+          );
+        } else if (verifyRes.status === 'pending' || verifyRes.status === 'in_process' || mpRet.status === 'pending') {
+          dispatchToast(
+            'Pago en proceso',
+            'Mercado Pago está validando tu pago. Te avisaremos apenas se confirme.',
+            'info'
+          );
+        } else {
+          setDrawerOpen(true);
+          setCheckoutStep('entrega_pago');
+          setPaymentError(verifyRes.errorMessage || 'No se pudo confirmar el pago en Mercado Pago.');
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [cashOnDeliveryMethod, setCashOnDeliveryMethod] = useState<CashOnDeliverySubMethod>(
     () => initialDraft.cashOnDeliveryMethod || 'efectivo'
   );
@@ -1930,7 +2060,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       let finalPaymentMethod: PaymentMethod = selectedPayment;
       let isPaidNow = false;
 
-      if (selectedPayment === 'culqi') {
+      if (selectedPayment === 'mercadopago') {
+        paymentRef = 'Mercado Pago (Checkout Pro)';
+        finalPaymentMethod = 'mercadopago';
+        isPaidNow = true;
+      } else if (selectedPayment === 'culqi') {
         if (!hasRealCulqi || !culqiConfig) {
           setPaymentError('La pasarela Culqi no está configurada con llaves reales. Elige Yape/Plin o Efectivo.');
           trackWebviewEvent({
@@ -2106,6 +2240,66 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
 
       const finalOrder: Order = { ...created, orderNumber: serverOrderNumber };
+
+      // Si eligió Mercado Pago Checkout Pro, crear preferencia oficial y redirigir ahora
+      if (selectedPayment === 'mercadopago') {
+        const cleanCurrentUrl = (() => {
+          try {
+            const u = new URL(window.location.href);
+            [
+              'mp_return',
+              'mp_status',
+              'mp_order',
+              'collection_id',
+              'collection_status',
+              'payment_id',
+              'status',
+              'external_reference',
+              'payment_type',
+              'merchant_order_id',
+              'preference_id',
+            ].forEach((k) => u.searchParams.delete(k));
+            return u.toString();
+          } catch {
+            return `${window.location.origin}${window.location.pathname}`;
+          }
+        })();
+
+        const prefRes = await createMercadoPagoPreference({
+          config: mercadoPagoConfig,
+          orderId: finalOrder.id,
+          orderNumber: finalOrder.orderNumber,
+          tenantId: selectedTenantId,
+          total: grandTotal,
+          items: cart.map((it) => ({
+            title: it.productName,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+          })),
+          customerName: resolvedName,
+          customerEmail: customerEmail.trim() || undefined,
+          customerPhone: resolvedPhone,
+          backUrlBase: cleanCurrentUrl,
+        });
+
+        if (!prefRes.ok || !prefRes.checkoutUrl) {
+          setPaymentError(
+            prefRes.errorMessage ||
+              'No pudimos abrir Mercado Pago Checkout Pro. Verifica el Access Token en Configuración → Empresa → Pagos.'
+          );
+          setIsPaying(false);
+          return;
+        }
+
+        try {
+          sessionStorage.setItem('kh_wv_mp_pending_order', JSON.stringify(finalOrder));
+        } catch {
+          // noop
+        }
+
+        window.location.href = prefRes.checkoutUrl;
+        return;
+      }
 
       if (appliedCouponCode && couponDiscount > 0) {
         registerCouponUsage(appliedCouponCode);
@@ -3103,8 +3297,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       <div className="flex items-center justify-between text-zinc-500">
                         <span>Método de pago</span>
                         <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                          {confirmedOrder.paymentMethod === 'culqi' || confirmedOrder.paymentMethod === 'tarjeta'
-                            ? 'Tarjeta / Pago Online'
+                          {confirmedOrder.paymentMethod === 'mercadopago'
+                            ? 'Mercado Pago (Yape / Tarjeta)'
+                            : confirmedOrder.paymentMethod === 'culqi' || confirmedOrder.paymentMethod === 'tarjeta'
+                              ? 'Tarjeta / Pago Online'
                             : confirmedOrder.paymentMethod === 'yape_plin'
                               ? 'Yape / Plin'
                               : confirmedOrder.paymentMethod === 'transferencia'
@@ -3727,7 +3923,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <div className="space-y-2.5">
                       {enabledPaymentMethods.map((pm) => {
                         const Icon =
-                          pm.id === 'culqi'
+                          pm.id === 'mercadopago' || pm.id === 'culqi'
                             ? CreditCard
                             : pm.id === 'yape_plin'
                               ? Wallet
@@ -3786,6 +3982,31 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     </div>
 
                     {/* Detalles claros del método seleccionado */}
+                    {selectedPayment === 'mercadopago' && (
+                      <div className="p-3.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-sky-950 dark:text-sky-100">
+                            Mercado Pago Checkout Pro
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            Confirmación al instante
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-sky-900/80 dark:text-sky-200/80 leading-relaxed">
+                          Al confirmar te llevaremos a la pasarela oficial de <strong>Mercado Pago</strong> para pagar con{' '}
+                          <strong>Yape</strong> o tarjeta de crédito/débito y volver automáticamente.
+                        </p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#742384] text-white">
+                            Yape
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-600/15 text-sky-800 dark:text-sky-200">
+                            Visa / Mastercard / Amex
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {selectedPayment === 'culqi' && (
                       <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700 space-y-2">
                         <div className="flex items-center justify-between gap-2">
