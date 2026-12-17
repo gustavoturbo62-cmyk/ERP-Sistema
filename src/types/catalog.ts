@@ -407,10 +407,13 @@ export interface Customer {
   updatedAt: string;
 }
 
+export type OrderSourceChannel = 'whatsapp' | 'facebook' | 'instagram' | 'web';
+
 export interface Order {
   id: string;
   orderNumber: string;
   channel: OrderChannel;
+  sourceChannel?: OrderSourceChannel;
   tenantId: string;
   customerId?: string;
   customerDni?: string;

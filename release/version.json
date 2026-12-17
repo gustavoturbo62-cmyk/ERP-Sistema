@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217062642",
-  "builtAt": "2026-12-17T06:26:42.093Z",
-  "commitSha": "834174aa",
-  "message": "feat(bot,octuvia): soporte completo de botones CTA URL, botones interactivos, carruseles y postbacks para Facebook e Instagram (release 20261217061422)",
+  "buildId": "20261217063844",
+  "builtAt": "2026-12-17T06:38:44.810Z",
+  "commitSha": "48e8a7bd",
+  "message": "fix(social,fb,ig): evitar desaparicion de chats FB/IG, resolver nombres reales y guardar pedidos/CRM desde Carta (release 20261217062642)",
   "totalFiles": 178,
-  "manifestSha256": "9f2a418604a6495880f339327d90ce6c6445c71422876c43d19e66d16d547e46"
+  "manifestSha256": "61657c9037bebf9ad5b75649cacd3b8a28a4c8db26a706fdb0a0242cd07f5db3"
 }

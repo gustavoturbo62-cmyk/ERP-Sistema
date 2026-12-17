@@ -7794,7 +7794,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         let whatsappSent = false;
         let whatsappError = '';
 
-        // Si el pedido viene de Facebook Messenger o Instagram, enviar confirmación + botón de ticket al chat social
+        // Si el pedido viene de Facebook Messenger o Instagram, enviar el detalle completo del pedido + botón "Ver mi pedido" al mismo canal
         if (convIsSocial) {
           const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#+/, '');
           const storeBaseUrl = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
@@ -7808,11 +7808,30 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               : `${storeBaseUrl}/pedido/${encodeURIComponent(cleanOrderCode)}${fallbackK}`,
             conv
           );
+
+          // 1) Enviar detalle completo del pedido (productos, entrega, pago y total)
+          const detailSendRes = await sendMetaSocialMessage(
+            conv.channel,
+            conv.customerPhone,
+            { text: confirmText },
+            null,
+            { octuviaAccountId: conv.octuviaAccountId || '' }
+          );
+          if (detailSendRes?.ok) {
+            conv.messages.push({
+              id: detailSendRes?.messageId || `wv_social_det_${Date.now()}`,
+              sender: 'bot',
+              senderName: 'Bot Carta Express',
+              text: confirmText,
+              timestamp: nowIso,
+              status: 'sent',
+            });
+          }
+
+          // 2) Enviar botón interactivo "Ver mi pedido" con acceso al ticket digital en vivo
           const orderTotalFormatted = Number(finalOrder.total || subtotal).toFixed(2);
           const orderCtaText = [
-            `✅ *Pedido #${cleanOrderCode} confirmado*`,
-            `Hola *${resolvedName}*, ya enviamos tu pedido a cocina (*Total: S/ ${orderTotalFormatted}*).`,
-            '',
+            `✅ *Pedido #${cleanOrderCode} confirmado* (*S/ ${orderTotalFormatted}*)`,
             'Toca el botón de abajo para ver tu ticket digital y seguir la preparación en vivo 👇',
           ].join('\n');
 
@@ -7828,10 +7847,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             null,
             { octuviaAccountId: conv.octuviaAccountId || '' }
           );
-          whatsappSent = Boolean(socialSendRes?.ok);
-          whatsappError = socialSendRes?.ok ? '' : socialSendRes?.error || '';
+          whatsappSent = Boolean(socialSendRes?.ok || detailSendRes?.ok);
+          whatsappError = socialSendRes?.ok ? '' : socialSendRes?.error || detailSendRes?.error || '';
           conv.messages.push({
-            id: socialSendRes?.messageId || `wv_social_conf_${Date.now()}`,
+            id: socialSendRes?.messageId || `wv_social_conf_${Date.now() + 1}`,
             sender: 'bot',
             senderName: 'Bot Carta Express',
             text: orderCtaText,
@@ -7839,7 +7858,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             ctaLabel: 'Ver mi pedido',
             ctaUrl: publicOrderUrl,
             timestamp: nowIso,
-            status: whatsappSent ? 'sent' : 'failed',
+            status: socialSendRes?.ok ? 'sent' : 'failed',
           });
         } else {
         const resolvedCreds = resolveCredentials(

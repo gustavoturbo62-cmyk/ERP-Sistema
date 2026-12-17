@@ -24,6 +24,7 @@ import {
   ShoppingBag,
   Bike,
   Globe2,
+  MessageCircle,
   CheckCircle2,
   XCircle,
   Eye,
@@ -160,7 +161,9 @@ export const OrdersManagementView: React.FC = () => {
   const [selectedBranch, setSelectedBranch] = useState<string>(
     branchScope === 'consolidated' ? 'all' : activeTenant.id
   );
-  const [channelFilter, setChannelFilter] = useState<'all' | OrderChannel>('all');
+  const [channelFilter, setChannelFilter] = useState<
+    'all' | OrderChannel | 'source:whatsapp' | 'source:facebook' | 'source:instagram'
+  >('all');
   const [statusTab, setStatusTab] = useState<StatusTab>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -289,7 +292,14 @@ export const OrdersManagementView: React.FC = () => {
   const baseFilteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (selectedBranch !== 'all' && o.tenantId !== selectedBranch) return false;
-      if (channelFilter !== 'all' && o.channel !== channelFilter) return false;
+      if (channelFilter !== 'all') {
+        if (channelFilter === 'source:facebook' && o.sourceChannel !== 'facebook') return false;
+        if (channelFilter === 'source:instagram' && o.sourceChannel !== 'instagram') return false;
+        if (channelFilter === 'source:whatsapp' && o.sourceChannel !== 'whatsapp') return false;
+        if (!channelFilter.startsWith('source:') && o.channel !== channelFilter) {
+          return false;
+        }
+      }
       if (startDate || endDate) {
         const orderDate = getOrderLocalIsoDate(o.createdAt);
         if (startDate && orderDate < startDate) return false;
@@ -476,13 +486,38 @@ export const OrdersManagementView: React.FC = () => {
             <span>Delivery POS</span>
           </span>
         );
-      case 'online':
+      case 'online': {
+        if (order.sourceChannel === 'facebook') {
+          return (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60">
+              <MessageCircle className="w-3 h-3 text-blue-600 dark:text-blue-400" strokeWidth={1.9} />
+              <span>Facebook</span>
+            </span>
+          );
+        }
+        if (order.sourceChannel === 'instagram') {
+          return (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300 border border-pink-200/80 dark:border-pink-800/60">
+              <MessageCircle className="w-3 h-3 text-pink-600 dark:text-pink-400" strokeWidth={1.9} />
+              <span>Instagram</span>
+            </span>
+          );
+        }
+        if (order.sourceChannel === 'whatsapp') {
+          return (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+              <MessageCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" strokeWidth={1.9} />
+              <span>WhatsApp</span>
+            </span>
+          );
+        }
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
             <Globe2 className="w-3 h-3 text-zinc-500" strokeWidth={1.75} />
             <span>Tienda web</span>
           </span>
         );
+      }
       case 'kiosco-salon':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
@@ -1345,10 +1380,22 @@ export const OrdersManagementView: React.FC = () => {
                   <select
                     aria-label="Filtrar por canal"
                     value={channelFilter}
-                    onChange={(e) => setChannelFilter(e.target.value as 'all' | OrderChannel)}
+                    onChange={(e) =>
+                      setChannelFilter(
+                        e.target.value as
+                          | 'all'
+                          | OrderChannel
+                          | 'source:whatsapp'
+                          | 'source:facebook'
+                          | 'source:instagram'
+                      )
+                    }
                     className="w-full h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white"
                   >
                     <option value="all">Todos los canales</option>
+                    <option value="source:whatsapp">WhatsApp</option>
+                    <option value="source:facebook">Facebook</option>
+                    <option value="source:instagram">Instagram</option>
                     <option value="kiosco-salon">Kiosco salón</option>
                     <option value="kiosco-takeaway">Kiosco llevar</option>
                     <option value="pos-salon">Salón (mesas)</option>

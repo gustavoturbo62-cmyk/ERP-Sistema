@@ -2428,11 +2428,24 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         .filter(Boolean)
         .join(' · ');
 
+      // Detectar canal de origen (Facebook, Instagram, WhatsApp o Web) para mostrarlo en Central de Pedidos y responder al mismo canal
+      const urlSearchParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const urlChannelRaw = (urlSearchParams?.get('channel') || '').toLowerCase();
+      const detectedOriginChannel: 'whatsapp' | 'facebook' | 'instagram' | 'web' =
+        urlChannelRaw === 'facebook' || urlChannelRaw === 'instagram'
+          ? urlChannelRaw
+          : urlSearchParams?.get('wa') === '1' || initialPhone || initialChatId
+            ? 'whatsapp'
+            : 'web';
+
       // 1) Crear el pedido (canal 'online' siempre: es el único que el servidor acepta desde la carta pública)
       const created = createOrder(
         {
           tenantId: selectedTenantId,
           channel: 'online',
+          sourceChannel: detectedOriginChannel,
+          ...(resolvedWaChatId ? { waChatId: resolvedWaChatId } : {}),
           customerName: resolvedName,
           customerPhone: resolvedPhone,
           ...(customerDni.trim() ? { customerDni: customerDni.trim() } : {}),
@@ -2657,13 +2670,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const targetPhoneForBot = String(resolvedWaChatId || initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
-          const urlChannelParam =
-            typeof window !== 'undefined'
-              ? new URLSearchParams(window.location.search).get('channel') || ''
-              : '';
-          const detectedOriginChannel =
-            urlChannelParam === 'facebook' || urlChannelParam === 'instagram'
-              ? urlChannelParam
+          const botNotifyChannel =
+            detectedOriginChannel === 'facebook' || detectedOriginChannel === 'instagram'
+              ? detectedOriginChannel
               : 'whatsapp';
           const waCfg = loadWhatsAppConfig();
           const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#/, '');
@@ -2681,7 +2690,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              channel: detectedOriginChannel,
+              channel: botNotifyChannel,
               phone: targetPhoneForBot,
               chatId: resolvedWaChatId || undefined,
               branchId: selectedTenantId,
