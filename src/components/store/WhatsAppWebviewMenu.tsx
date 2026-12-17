@@ -1095,11 +1095,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       waCfg.realtimeServerUrl,
       `/api/whatsapp/webview-customer?${qs.toString()}`
     );
-    fetch(endpoint)
+    fetch(endpoint, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data?.ok || !data.customer) return;
         const c = data.customer;
+        if (typeof c.points === 'number') {
+          setServerLoyaltyPoints(Math.max(0, Number(c.points)));
+        }
         if (c.fullName) {
           setMatchedAccountName(c.fullName);
           setCustomerName((prev) => prev || c.fullName);
@@ -2030,7 +2033,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           waCfg.realtimeServerUrl,
           `/api/whatsapp/webview-customer?phone=${encodeURIComponent(normalizedLoyaltyPhone9)}`
         );
-        const resp = await fetch(url);
+        const resp = await fetch(url, { cache: 'no-store' });
         if (!resp.ok || cancelled) return;
         const data = await resp.json().catch(() => null);
         if (cancelled || !data?.ok) return;
@@ -2043,7 +2046,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isLoyaltyActive, normalizedLoyaltyPhone9, loyaltyModalOpen]);
+  }, [isLoyaltyActive, normalizedLoyaltyPhone9, loyaltyModalOpen, confirmedOrder]);
 
   const customerLoyaltyPoints =
     serverLoyaltyPoints !== null ? serverLoyaltyPoints : matchedLoyaltyProfile.points;

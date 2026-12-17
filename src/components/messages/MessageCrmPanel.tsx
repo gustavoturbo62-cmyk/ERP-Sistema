@@ -268,7 +268,7 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
           waCfg.realtimeServerUrl,
           `/api/whatsapp/webview-customer?phone=${encodeURIComponent(loyaltyPhone9)}`
         );
-        const resp = await fetch(url);
+        const resp = await fetch(url, { cache: 'no-store' });
         if (!resp.ok || cancelled) return;
         const data = await resp.json().catch(() => null);
         if (cancelled || !data?.ok) return;

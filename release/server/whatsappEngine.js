@@ -7393,7 +7393,23 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (a && a.id) mergedById.set(a.id, a);
         }
         for (const a of payload.customerAccounts) {
-          if (a && a.id) mergedById.set(a.id, a);
+          if (!a || !a.id) continue;
+          const prev = mergedById.get(a.id);
+          if (prev) {
+            const prevTime = Date.parse(prev.updatedAt || prev.createdAt || 0) || 0;
+            const nextTime = Date.parse(a.updatedAt || a.createdAt || 0) || 0;
+            const prevPts = Math.max(0, Number(prev.points || 0));
+            const nextPts = Math.max(0, Number(a.points || 0));
+            const keepServerPoints = prevTime > nextTime || (prevTime === nextTime && prevPts > nextPts);
+            mergedById.set(a.id, {
+              ...prev,
+              ...a,
+              points: keepServerPoints ? prevPts : nextPts,
+              updatedAt: keepServerPoints ? prev.updatedAt || a.updatedAt : a.updatedAt || prev.updatedAt,
+            });
+          } else {
+            mergedById.set(a.id, a);
+          }
         }
         state.customerAccounts = Array.from(mergedById.values()).slice(0, 2000);
       }
@@ -7512,13 +7528,30 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         );
       });
       const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
-      const matchedAcc = accounts.find((a) => {
+      const targetDigits =
+        cleanPhone && !isWhatsAppUserId(cleanPhone)
+          ? cleanPhone.replace(/\D/g, '')
+          : String(matchedConv?.sharedPhone || matchedConv?.customerAccount?.phone || '').replace(/\D/g, '');
+      const targetLast9 = targetDigits.length >= 9 ? targetDigits.slice(-9) : '';
+      const phoneMatches = accounts.filter((a) => {
         if (!a) return false;
         if (matchedConv?.customerAccountId && a.id === matchedConv.customerAccountId) return true;
         const ad = String(a.phone || '').replace(/\D/g, '');
-        const targetDigits = cleanPhone && !isWhatsAppUserId(cleanPhone) ? cleanPhone.replace(/\D/g, '') : '';
-        return targetDigits.length >= 9 && ad.length >= 9 && ad.slice(-9) === targetDigits.slice(-9);
+        return targetLast9.length >= 9 && ad.length >= 9 && ad.slice(-9) === targetLast9;
       });
+      phoneMatches.sort((a, b) => {
+        const ta = Date.parse(a.updatedAt || a.createdAt || 0) || 0;
+        const tb = Date.parse(b.updatedAt || b.createdAt || 0) || 0;
+        if (tb !== ta) return tb - ta;
+        return Number(b.points || 0) - Number(a.points || 0);
+      });
+      const matchedAcc = phoneMatches[0] || null;
+      const bestAccountPoints = phoneMatches.reduce((maxP, a) => {
+        const t = Date.parse(a.updatedAt || a.createdAt || 0) || 0;
+        const bestT = Date.parse(matchedAcc?.updatedAt || matchedAcc?.createdAt || 0) || 0;
+        if (t >= bestT) return Math.max(maxP, Number(a.points || 0));
+        return maxP;
+      }, Number(matchedAcc?.points || 0));
       if (matchedAcc) {
         const defAddr = Array.isArray(matchedAcc.addresses)
           ? matchedAcc.addresses.find((a) => a.isDefault) || matchedAcc.addresses[0]
@@ -7529,7 +7562,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           phone: matchedAcc.phone || matchedConv?.sharedPhone || '',
           dni: matchedAcc.dni || '',
           email: matchedAcc.email || '',
-          points: Math.max(0, Number(matchedAcc.points || 0)),
+          points: Math.max(0, Number(bestAccountPoints || 0)),
           address: defAddr?.streetAddress || matchedConv?.savedAddresses?.[0]?.address || '',
           reference: defAddr?.reference || matchedConv?.savedAddresses?.[0]?.reference || '',
         };
@@ -7555,7 +7588,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         };
       }
     }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ok: true, customer }));
     return true;
   }
@@ -7576,11 +7609,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
       const nowIso = new Date().toISOString();
       if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
-      let acc = state.customerAccounts.find((a) => {
+      const matchingAccounts = state.customerAccounts.filter((a) => {
         if (!a) return false;
         const ad = String(a.phone || '').replace(/\D/g, '');
         return ad.length >= 9 && ad.slice(-9) === last9;
       });
+      matchingAccounts.sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || 0) || 0) - (Date.parse(a.updatedAt || a.createdAt || 0) || 0));
+      let acc = matchingAccounts[0] || null;
       if (!acc) {
         acc = {
           id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -7591,8 +7626,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         };
         state.customerAccounts.push(acc);
       }
-      acc.points = Math.max(0, Number(acc.points || 0) + delta);
+      const nextPoints = Math.max(0, Number(acc.points || 0) + delta);
+      acc.points = nextPoints;
       acc.updatedAt = nowIso;
+      for (const extraAcc of matchingAccounts) {
+        extraAcc.points = nextPoints;
+        extraAcc.updatedAt = nowIso;
+      }
 
       for (const c of Object.values(state.conversations)) {
         if (!c) continue;
@@ -7810,12 +7850,16 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         const targetPhoneLast9 = String(resolvedPhone || cleanPhone || '').replace(/\D/g, '').slice(-9);
         if ((loyaltyEarned > 0 || loyaltySpent > 0) && targetPhoneLast9.length >= 9) {
           if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
-          let loyaltyAcc = state.customerAccounts.find((a) => {
+          const matchingLoyaltyAccs = state.customerAccounts.filter((a) => {
             if (!a) return false;
             if (conv.customerAccountId && a.id === conv.customerAccountId) return true;
             const ad = String(a.phone || '').replace(/\D/g, '');
             return ad.length >= 9 && ad.slice(-9) === targetPhoneLast9;
           });
+          matchingLoyaltyAccs.sort(
+            (a, b) => (Date.parse(b.updatedAt || b.createdAt || 0) || 0) - (Date.parse(a.updatedAt || a.createdAt || 0) || 0)
+          );
+          let loyaltyAcc = matchingLoyaltyAccs[0] || null;
           if (!loyaltyAcc) {
             loyaltyAcc = {
               id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -7828,17 +7872,36 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           }
           const currentPts = Math.max(0, Number(loyaltyAcc.points || 0));
           const safeSpent = currentPts >= loyaltySpent ? loyaltySpent : 0;
-          loyaltyAcc.points = Math.max(0, currentPts - safeSpent + loyaltyEarned);
+          const nextPts = Math.max(0, currentPts - safeSpent + loyaltyEarned);
+          loyaltyAcc.points = nextPts;
           loyaltyAcc.updatedAt = nowIso;
-          updatedLoyaltyPoints = loyaltyAcc.points;
+          for (const extraAcc of matchingLoyaltyAccs) {
+            extraAcc.points = nextPts;
+            extraAcc.updatedAt = nowIso;
+          }
+          updatedLoyaltyPoints = nextPts;
           conv.customerAccountId = loyaltyAcc.id;
           conv.customerAccount = {
             ...(conv.customerAccount || {}),
             id: loyaltyAcc.id,
             fullName: loyaltyAcc.fullName || resolvedName,
             phone: loyaltyAcc.phone || resolvedPhone,
-            points: loyaltyAcc.points,
+            points: nextPts,
           };
+          for (const c of Object.values(state.conversations)) {
+            if (!c || c.id === conv.id) continue;
+            const cDigits = String(c.sharedPhone || c.customerAccount?.phone || c.customerPhone || '').replace(/\D/g, '');
+            if (c.customerAccountId === loyaltyAcc.id || (cDigits.length >= 9 && cDigits.slice(-9) === targetPhoneLast9)) {
+              c.customerAccountId = loyaltyAcc.id;
+              c.customerAccount = {
+                ...(c.customerAccount || {}),
+                id: loyaltyAcc.id,
+                fullName: loyaltyAcc.fullName || c.customerName || 'Cliente',
+                phone: loyaltyAcc.phone || resolvedPhone,
+                points: nextPts,
+              };
+            }
+          }
         }
 
         const finalOrder = {

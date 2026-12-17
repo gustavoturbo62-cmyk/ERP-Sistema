@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217073715",
-  "builtAt": "2026-12-17T07:37:15.048Z",
-  "commitSha": "0160c539",
-  "message": "fix(loyalty,carta): centralizar saldo de sellos en servidor para unificar WhatsApp, Instagram y Facebook (release 20261217072428)",
+  "buildId": "20261217074953",
+  "builtAt": "2026-12-17T07:49:53.824Z",
+  "commitSha": "e1192561",
+  "message": "feat(omnichannel,crm): copia automatica a WhatsApp desde redes y widget de Tarjeta de Fidelizacion en Panel CRM (release 20261217073715)",
   "totalFiles": 178,
-  "manifestSha256": "3173ac3a8bdf21c8624e59c295c783949f38bc7d037068776322b9a0ed898d84"
+  "manifestSha256": "d4075b83b78fe0417f6e8c3d0bc1766d0d34275ed5c7d4c5a40707f477ff82a2"
 }
