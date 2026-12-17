@@ -408,8 +408,8 @@ switch ($method) {
             $total = $pricing['total'];
 
             // Nunca confiar en payment_status='pagado' enviado por cliente sin referencia verificada por el servidor
-            $culqiRef = trim((string)($input['order']['culqiReference'] ?? $input['culqi_reference'] ?? ''));
-            if ($paymentStatus === 'pagado' && !khIsVerifiedPayment($pdo, $culqiRef, $total)) {
+            $verifiedRef = trim((string)($input['order']['mercadoPagoReference'] ?? $input['order']['culqiReference'] ?? $input['culqi_reference'] ?? ''));
+            if ($paymentStatus === 'pagado' && !khIsVerifiedPayment($pdo, $verifiedRef, $total)) {
                 $paymentStatus = 'pendiente';
             }
         }

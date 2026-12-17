@@ -598,9 +598,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 2C-MP. MERCADO PAGO CHECKOUT PRO (Crear preferencia, verificar pago y probar conexión)
+  // 2C-MP. MERCADO PAGO CHECKOUT PRO + YAPE DIRECTO (Crear preferencia, cobrar Yape, verificar pago y probar conexión)
   if (
     (apiPathname === '/api/mercadopago/create-preference' ||
+      apiPathname === '/api/mercadopago/charge-yape' ||
       apiPathname === '/api/mercadopago/verify-payment' ||
       apiPathname === '/api/mercadopago/test-connection') &&
     req.method === 'POST'
@@ -651,6 +652,55 @@ const server = http.createServer((req, res) => {
               email: meData.email || '',
               siteId: meData.site_id || '',
               yapeSupported: String(meData.site_id || '').toUpperCase() === 'MPE',
+            })
+          );
+          return;
+        }
+
+        if (apiPathname === '/api/mercadopago/charge-yape') {
+          const token = String(payload.token || '').trim();
+          const amount = Math.round(Number(payload.amount || payload.transaction_amount || 0) * 100) / 100;
+          const email = String(payload.email || payload.customerEmail || '').trim() || 'cliente@pizzakhalessi.com';
+          if (!token || !Number.isFinite(amount) || amount <= 0) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Token de Yape o monto inválido.' }));
+            return;
+          }
+          const payResp = await fetch('https://api.mercadopago.com/v1/payments', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+              'X-Idempotency-Key': `mp-yape-${token.slice(0, 16)}-${Date.now()}`,
+            },
+            body: JSON.stringify({
+              transaction_amount: amount,
+              token,
+              description: String(payload.description || 'Pedido Tienda').slice(0, 250),
+              installments: 1,
+              payment_method_id: 'yape',
+              ...(payload.orderId || payload.orderNumber
+                ? { external_reference: String(payload.orderId || payload.orderNumber) }
+                : {}),
+              payer: { email },
+            }),
+          });
+          const payData = await payResp.json();
+          if (!payResp.ok || String(payData?.status || '').toLowerCase() !== 'approved') {
+            const causeMsg = payData?.cause?.[0]?.description || payData?.message || `Pago Yape rechazado (${payData?.status_detail || 'error'})`;
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, status: payData?.status, statusDetail: payData?.status_detail, error: causeMsg }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              status: 'approved',
+              statusDetail: payData.status_detail || '',
+              paymentId: String(payData.id || ''),
+              reference: `MP-YAPE-${payData.id}`,
+              paymentMethodId: 'yape',
             })
           );
           return;

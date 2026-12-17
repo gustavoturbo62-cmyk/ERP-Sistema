@@ -32,6 +32,7 @@ import {
   Clock,
   MessageCircle,
   LayoutGrid,
+  Smartphone,
 } from 'lucide-react';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -62,8 +63,10 @@ import {
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
 import {
+  chargeMercadoPagoYape,
   clearMercadoPagoReturnParams,
   createMercadoPagoPreference,
+  ensureMercadoPagoSdkLoaded,
   readMercadoPagoReturnParams,
   verifyMercadoPagoPayment,
 } from '../../utils/mercadoPagoCheckout';
@@ -1206,6 +1209,35 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [culqiFlow, setCulqiFlow] = useState<CulqiPreferredFlow>(() =>
     culqiConfig?.yapeEnabled !== false ? 'yape_express' : 'tarjeta'
   );
+  const [mpSubFlow, setMpSubFlow] = useState<'yape' | 'card'>(() =>
+    mercadoPagoConfig?.yapeEnabled !== false ? 'yape' : 'card'
+  );
+  const [mpYapePhone, setMpYapePhone] = useState<string>(() =>
+    String(initialDraft.customerPhoneInput || initialPhone || '')
+      .replace(/\D/g, '')
+      .replace(/^51(?=\d{9}$)/, '')
+      .slice(0, 9)
+  );
+  const [mpYapeOtp, setMpYapeOtp] = useState<string>('');
+
+  // Sincronizar celular Yape con el teléfono del cliente si aún está vacío
+  useEffect(() => {
+    if (mpYapePhone.trim()) return;
+    const cleaned = String(customerPhoneInput || initialPhone || '')
+      .replace(/\D/g, '')
+      .replace(/^51(?=\d{9}$)/, '')
+      .slice(0, 9);
+    if (cleaned.length === 9 && cleaned.startsWith('9')) {
+      setMpYapePhone(cleaned);
+    }
+  }, [customerPhoneInput, initialPhone, mpYapePhone]);
+
+  // Precargar SDK MercadoPago.js v2 en segundo plano cuando el usuario selecciona Mercado Pago Yape
+  useEffect(() => {
+    if (selectedPayment === 'mercadopago' && mpSubFlow === 'yape' && hasMercadoPago) {
+      void ensureMercadoPagoSdkLoaded();
+    }
+  }, [selectedPayment, mpSubFlow, hasMercadoPago]);
 
   // Persistir borrador del carrito y datos de checkout en sessionStorage (sobrevive al salto a Yape/Plin)
   useEffect(() => {
@@ -2059,11 +2091,37 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       let paymentRef = operationCode.trim();
       let finalPaymentMethod: PaymentMethod = selectedPayment;
       let isPaidNow = false;
+      let mpDirectPaid = false;
 
       if (selectedPayment === 'mercadopago') {
-        paymentRef = 'Mercado Pago (Checkout Pro)';
-        finalPaymentMethod = 'mercadopago';
-        isPaidNow = true;
+        if (mpSubFlow === 'yape') {
+          const yapePhoneToUse = (mpYapePhone || customerPhoneInput || String(initialPhone || '')).trim();
+          const yapeRes = await chargeMercadoPagoYape({
+            config: mercadoPagoConfig,
+            phoneNumber: yapePhoneToUse,
+            otp: mpYapeOtp,
+            amount: grandTotal,
+            description: `${brandName} · Carta Express`,
+            email: customerEmail.trim() || 'cliente@pizzakhalessi.com',
+          });
+          if (!yapeRes.ok || !yapeRes.reference) {
+            setPaymentError(
+              yapeRes.errorMessage ||
+                'No se pudo aprobar el pago con Yape. Verifica el celular y genera un nuevo código de 6 dígitos.'
+            );
+            setIsPaying(false);
+            return;
+          }
+          paymentRef = yapeRes.reference;
+          finalPaymentMethod = 'mercadopago';
+          isPaidNow = true;
+          mpDirectPaid = true;
+          setMpYapeOtp('');
+        } else {
+          paymentRef = 'Mercado Pago (Checkout Pro)';
+          finalPaymentMethod = 'mercadopago';
+          isPaidNow = true;
+        }
       } else if (selectedPayment === 'culqi') {
         if (!hasRealCulqi || !culqiConfig) {
           setPaymentError('La pasarela Culqi no está configurada con llaves reales. Elige Yape/Plin o Efectivo.');
@@ -2177,8 +2235,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             ? { deliveryLat: userCoords.lat, deliveryLng: userCoords.lng }
             : {}),
           paymentMethod: finalPaymentMethod,
-          paymentStatus: finalPaymentMethod === 'culqi' ? 'pagado' : 'pendiente',
-          culqiReference: paymentRef || undefined,
+          paymentStatus: finalPaymentMethod === 'culqi' || mpDirectPaid ? 'pagado' : 'pendiente',
+          culqiReference: finalPaymentMethod !== 'mercadopago' ? paymentRef || undefined : undefined,
+          mercadoPagoReference: finalPaymentMethod === 'mercadopago' && mpDirectPaid ? paymentRef : undefined,
           couponCode: appliedCouponCode || undefined,
           subtotal,
           deliveryFee: effectiveDeliveryFee,
@@ -2241,8 +2300,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       const finalOrder: Order = { ...created, orderNumber: serverOrderNumber };
 
-      // Si eligió Mercado Pago Checkout Pro, crear preferencia oficial y redirigir ahora
-      if (selectedPayment === 'mercadopago') {
+      // Si eligió Mercado Pago Tarjeta (Checkout Pro), crear preferencia oficial y redirigir ahora
+      if (selectedPayment === 'mercadopago' && !mpDirectPaid) {
         const cleanCurrentUrl = (() => {
           try {
             const u = new URL(window.location.href);
@@ -3983,27 +4042,99 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                     {/* Detalles claros del método seleccionado */}
                     {selectedPayment === 'mercadopago' && (
-                      <div className="p-3.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 space-y-2">
+                      <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/90 dark:border-zinc-700 space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-sky-950 dark:text-sky-100">
-                            Mercado Pago Checkout Pro
+                          <span className="text-[11px] font-extrabold text-zinc-800 dark:text-zinc-100">
+                            ¿Cómo pagas con Mercado Pago?
                           </span>
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            Confirmación al instante
+                            Al instante
                           </span>
                         </div>
-                        <p className="text-[11px] text-sky-900/80 dark:text-sky-200/80 leading-relaxed">
-                          Al confirmar te llevaremos a la pasarela oficial de <strong>Mercado Pago</strong> para pagar con{' '}
-                          <strong>Yape</strong> o tarjeta de crédito/débito y volver automáticamente.
-                        </p>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#742384] text-white">
-                            Yape
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-600/15 text-sky-800 dark:text-sky-200">
-                            Visa / Mastercard / Amex
-                          </span>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {mercadoPagoConfig?.yapeEnabled !== false && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMpSubFlow('yape');
+                                setPaymentError(null);
+                              }}
+                              className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                                mpSubFlow === 'yape'
+                                  ? 'border-[#742384] bg-[#742384] text-white shadow-sm'
+                                  : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                              <span>Yape Directo</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMpSubFlow('card');
+                              setPaymentError(null);
+                            }}
+                            className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                              mpSubFlow === 'card'
+                                ? 'border-sky-600 bg-sky-600 text-white shadow-sm'
+                                : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                            }`}
+                          >
+                            <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                            <span>Tarjeta / Otros</span>
+                          </button>
                         </div>
+
+                        {mpSubFlow === 'yape' ? (
+                          <div className="space-y-2.5 pt-0.5">
+                            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-300 mb-1">
+                                  Celular Yape *
+                                </label>
+                                <input
+                                  type="tel"
+                                  inputMode="numeric"
+                                  maxLength={9}
+                                  placeholder="987654321"
+                                  value={mpYapePhone}
+                                  onChange={(e) => {
+                                    setMpYapePhone(e.target.value.replace(/\D/g, '').slice(0, 9));
+                                    setPaymentError(null);
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl border border-purple-200 dark:border-purple-800/70 bg-white dark:bg-zinc-900 text-sm font-mono font-bold tracking-wider text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#742384]/40"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-300 mb-1">
+                                  Código Yape (6 dígitos) *
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  autoComplete="one-time-code"
+                                  maxLength={6}
+                                  placeholder="123456"
+                                  value={mpYapeOtp}
+                                  onChange={(e) => {
+                                    setMpYapeOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                                    setPaymentError(null);
+                                  }}
+                                  className="w-full px-3 py-2.5 rounded-xl border border-purple-200 dark:border-purple-800/70 bg-white dark:bg-zinc-900 text-sm font-mono font-black tracking-[0.22em] text-center text-[#742384] dark:text-purple-300 focus:outline-none focus:ring-2 focus:ring-[#742384]/40"
+                                />
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">
+                              En tu app <strong>Yape</strong> toca el menú <strong>☰ → Aprobar compras</strong>, copia el código de 6 dígitos y toca confirmar. <strong>Sin salir de la carta.</strong>
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-sky-900/85 dark:text-sky-200/85 leading-relaxed">
+                            Te redirigiremos a <strong>Mercado Pago Checkout Pro</strong> para pagar con Visa, Mastercard, Amex o PagoEfectivo y volver automáticamente.
+                          </p>
+                        )}
                       </div>
                     )}
 

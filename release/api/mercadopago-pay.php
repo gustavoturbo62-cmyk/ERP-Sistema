@@ -471,6 +471,108 @@ if ($action === 'verify_payment') {
 }
 
 // =========================================================================
+// MODO 3B: COBRO DIRECTO CON YAPE (Checkout API v1/payments, Síncrono)
+// =========================================================================
+if ($action === 'charge_yape') {
+    if ($mpCfg['accessToken'] === '') {
+        sendResponse([
+            'ok'    => false,
+            'error' => 'Configura el Access Token de Mercado Pago en Configuración → Empresa → Pagos.',
+        ], 400);
+    }
+
+    $token = trim((string)($payload['token'] ?? ''));
+    $amount = round((float)($payload['amount'] ?? $payload['transaction_amount'] ?? 0), 2);
+    $description = mb_substr(trim((string)($payload['description'] ?? "Pedido {$mpCfg['commercialName']}")), 0, 250);
+    $orderId = trim((string)($payload['orderId'] ?? ''));
+    $orderNumber = trim((string)($payload['orderNumber'] ?? ''));
+    $payerEmail = trim((string)($payload['email'] ?? $payload['customerEmail'] ?? ''));
+    if ($payerEmail === '' || !filter_var($payerEmail, FILTER_VALIDATE_EMAIL)) {
+        $payerEmail = 'cliente@pizzakhalessi.com';
+    }
+
+    if ($token === '') {
+        sendResponse(['ok' => false, 'error' => 'Falta el token de Yape generado por MercadoPago.js.'], 400);
+    }
+    if ($amount <= 0) {
+        sendResponse(['ok' => false, 'error' => 'El monto a cobrar con Yape debe ser mayor a S/ 0.00.'], 400);
+    }
+
+    $paymentBody = [
+        'transaction_amount' => $amount,
+        'token'              => $token,
+        'description'        => $description,
+        'installments'       => 1,
+        'payment_method_id'  => 'yape',
+        'payer'              => [
+            'email' => $payerEmail,
+        ],
+    ];
+    if ($orderId !== '' || $orderNumber !== '') {
+        $paymentBody['external_reference'] = $orderId !== '' ? $orderId : $orderNumber;
+        $paymentBody['metadata'] = [
+            'order_id'     => $orderId,
+            'order_number' => $orderNumber,
+        ];
+    }
+
+    $idempKey = 'mp-yape-' . substr(md5($token . '|' . $amount . '|' . $orderId), 0, 24);
+    $resp = mpApiRequest('POST', 'https://api.mercadopago.com/v1/payments', $mpCfg['accessToken'], $paymentBody, $idempKey);
+    $pay = $resp['data'];
+
+    if ($resp['httpCode'] < 200 || $resp['httpCode'] >= 300 || !is_array($pay)) {
+        $causeMsg = '';
+        if (!empty($pay['cause']) && is_array($pay['cause']) && isset($pay['cause'][0]['description'])) {
+            $causeMsg = (string)$pay['cause'][0]['description'];
+        }
+        $errMsg = $causeMsg !== '' ? $causeMsg : (string)($pay['message'] ?? 'No se pudo procesar el pago con Yape.');
+        sendResponse(['ok' => false, 'error' => $errMsg, 'details' => $pay['cause'] ?? null], 400);
+    }
+
+    $status = strtolower((string)($pay['status'] ?? ''));
+    $statusDetail = (string)($pay['status_detail'] ?? '');
+    $paymentId = (string)($pay['id'] ?? '');
+    $ref = 'MP-YAPE-' . $paymentId;
+
+    if ($status !== 'approved') {
+        $friendlyErrors = [
+            'cc_rejected_call_for_authorize' => 'Yape rechazó la operación. Verifica tu límite diario o genera un nuevo código.',
+            'cc_rejected_insufficient_amount' => 'Saldo insuficiente en tu cuenta Yape.',
+            'cc_rejected_other_reason'       => 'No se pudo completar el pago con Yape. Genera un nuevo código de aprobación e intenta de nuevo.',
+            'cc_rejected_bad_filled_security_code' => 'El código de aprobación Yape (6 dígitos) es incorrecto o ya expiró.',
+        ];
+        $msg = $friendlyErrors[$statusDetail] ?? "Pago con Yape no aprobado ({$statusDetail}). Genera un nuevo código en tu app Yape e intenta de nuevo.";
+        sendResponse([
+            'ok'           => false,
+            'status'       => $status,
+            'statusDetail' => $statusDetail,
+            'paymentId'    => $paymentId,
+            'error'        => $msg,
+        ], 400);
+    }
+
+    $amountCents = (int)round($amount * 100);
+    if ($amountCents > 0) {
+        khRecordVerifiedPayment($pdo, $ref, $amountCents);
+    }
+
+    $updatedOrder = null;
+    if ($orderId !== '' || $orderNumber !== '') {
+        $updatedOrder = markMpOrderPaidInStorage($pdo, $orderId, $orderNumber, $ref, 'yape');
+    }
+
+    sendResponse([
+        'ok'              => true,
+        'status'          => 'approved',
+        'statusDetail'    => $statusDetail,
+        'paymentId'       => $paymentId,
+        'reference'       => $ref,
+        'paymentMethodId' => 'yape',
+        'order'           => $updatedOrder,
+    ]);
+}
+
+// =========================================================================
 // MODO 4: CREAR PREFERENCIA CHECKOUT PRO (?action=create_preference)
 // =========================================================================
 if ($mpCfg['accessToken'] === '') {

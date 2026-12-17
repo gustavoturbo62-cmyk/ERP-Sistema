@@ -1,5 +1,163 @@
 import { MercadoPagoGatewayConfig } from '../types/settings';
 
+declare global {
+  interface Window {
+    MercadoPago?: new (publicKey: string, options?: { locale?: string }) => {
+      yape:
+        | ((params: { otp: string; phoneNumber: string }) => {
+            create: () => Promise<{ id?: string }>;
+          })
+        | {
+            create: (params: { otp: string; phoneNumber: string }) => Promise<{ id?: string }>;
+          };
+    };
+  }
+}
+
+const MP_SDK_SRC = 'https://sdk.mercadopago.com/js/v2';
+
+export function ensureMercadoPagoSdkLoaded(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.MercadoPago) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${MP_SDK_SRC}"]`);
+    if (existing) {
+      if (window.MercadoPago) {
+        resolve(true);
+        return;
+      }
+      existing.addEventListener('load', () => resolve(Boolean(window.MercadoPago)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = MP_SDK_SRC;
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.MercadoPago));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+export interface ChargeMercadoPagoYapeParams {
+  config?: MercadoPagoGatewayConfig;
+  phoneNumber: string;
+  otp: string;
+  amount: number;
+  description: string;
+  email?: string;
+  orderId?: string;
+  orderNumber?: string;
+}
+
+export interface ChargeMercadoPagoYapeResult {
+  ok: boolean;
+  paymentId?: string;
+  reference?: string;
+  status?: string;
+  statusDetail?: string;
+  errorMessage?: string;
+}
+
+/**
+ * Cobra con Yape en 1 paso usando MercadoPago.js v2 (mp.yape) + POST /v1/payments (síncrono, sin redirección).
+ */
+export async function chargeMercadoPagoYape(
+  params: ChargeMercadoPagoYapeParams
+): Promise<ChargeMercadoPagoYapeResult> {
+  const publicKey = resolveMercadoPagoPublicKey(params.config);
+  if (!publicKey) {
+    return {
+      ok: false,
+      errorMessage:
+        'Falta la Public Key de Mercado Pago en Configuración → Empresa → Pagos para cobrar con Yape directo.',
+    };
+  }
+
+  const cleanPhone = params.phoneNumber.replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+  const cleanOtp = params.otp.replace(/\D/g, '');
+  if (cleanPhone.length !== 9 || !cleanPhone.startsWith('9')) {
+    return {
+      ok: false,
+      errorMessage: 'Ingresa un número de celular Yape válido de 9 dígitos (ej. 987654321).',
+    };
+  }
+  if (cleanOtp.length !== 6) {
+    return {
+      ok: false,
+      errorMessage: 'Ingresa el código de aprobación Yape de 6 dígitos.',
+    };
+  }
+
+  const sdkReady = await ensureMercadoPagoSdkLoaded();
+  if (!sdkReady || !window.MercadoPago) {
+    return {
+      ok: false,
+      errorMessage: 'No se pudo cargar el SDK de Mercado Pago. Revisa tu conexión a internet.',
+    };
+  }
+
+  let yapeTokenId = '';
+  try {
+    const mp = new window.MercadoPago(publicKey, { locale: 'es-PE' });
+    let tokenRes: { id?: string } | undefined;
+    if (typeof mp.yape === 'function') {
+      const yapeInstance = mp.yape({ otp: cleanOtp, phoneNumber: cleanPhone });
+      tokenRes = await yapeInstance.create();
+    } else if (mp.yape && typeof mp.yape.create === 'function') {
+      tokenRes = await mp.yape.create({ otp: cleanOtp, phoneNumber: cleanPhone });
+    }
+    yapeTokenId = String(tokenRes?.id || '').trim();
+  } catch (err: any) {
+    const rawMsg = err?.message || err?.cause?.[0]?.description || '';
+    return {
+      ok: false,
+      errorMessage:
+        rawMsg ||
+        'No se pudo validar tu código Yape. Verifica el celular y genera un nuevo código de aprobación.',
+    };
+  }
+
+  if (!yapeTokenId) {
+    return {
+      ok: false,
+      errorMessage: 'Mercado Pago no devolvió un token Yape válido. Genera un nuevo código en tu app Yape.',
+    };
+  }
+
+  const res = await postJsonWithFallback(
+    '/api/mercadopago-pay.php?action=charge_yape',
+    '/api/mercadopago/charge-yape',
+    {
+      token: yapeTokenId,
+      amount: Number(params.amount.toFixed(2)),
+      description: params.description,
+      email: params.email || 'cliente@pizzakhalessi.com',
+      orderId: params.orderId || '',
+      orderNumber: params.orderNumber || '',
+      accessToken: resolveMercadoPagoAccessToken(params.config),
+    }
+  );
+
+  if (!res.ok || !res.data?.ok) {
+    return {
+      ok: false,
+      status: res.data?.status,
+      statusDetail: res.data?.statusDetail,
+      errorMessage: res.data?.error || 'El pago con Yape fue rechazado. Intenta con un nuevo código.',
+    };
+  }
+
+  return {
+    ok: true,
+    paymentId: res.data.paymentId,
+    reference: res.data.reference || `MP-YAPE-${res.data.paymentId}`,
+    status: res.data.status || 'approved',
+    statusDetail: res.data.statusDetail,
+  };
+}
+
 export function resolveMercadoPagoPublicKey(config?: MercadoPagoGatewayConfig): string {
   if (!config) return '';
   if (config.environment === 'live') {

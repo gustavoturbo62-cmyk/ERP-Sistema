@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217050833",
-  "builtAt": "2026-12-17T05:08:33.264Z",
-  "commitSha": "6da65c7a",
-  "message": "feat(pagos,mercadopago): integrar Mercado Pago Checkout Pro con Yape en tienda y panel (release 20261217045516)",
+  "buildId": "20261217052009",
+  "builtAt": "2026-12-17T05:20:09.170Z",
+  "commitSha": "3299f24f",
+  "message": "feat(carta,mercadopago): habilitar Mercado Pago Checkout Pro con Yape en Carta Webview (release 20261217050833)",
   "totalFiles": 177,
-  "manifestSha256": "a913654692607096ccee60e247022d0a198015a55b9662d92e88c06ddd0da083"
+  "manifestSha256": "2c12f04df2719ad7091a3b25c43f9e37039dd89eb373d0d931a848a4ca08f295"
 }
