@@ -1,8 +1,8 @@
 {
-  "buildId": "20261216215805",
-  "builtAt": "2026-12-16T21:58:05.071Z",
-  "commitSha": "120ecfc1",
-  "message": "feat(carta,maps): mapa Google Maps full-bleed con pin central, cobertura 1 linea, referencia y desbloqueo sin GPS (release 20261216215010)",
+  "buildId": "20261217001235",
+  "builtAt": "2026-12-17T00:12:35.080Z",
+  "commitSha": "3b023d41",
+  "message": "fix(geofence,carta): respetar estrictamente deliveryRadiusKm por local sobre poligonos antiguos (release 20261216215805)",
   "totalFiles": 175,
-  "manifestSha256": "c06c8ceaaecc953d2c21d8abb12044bebd6fab5c6d6bdd420d683aa0eaf137a3"
+  "manifestSha256": "0395dfd4036939421fcd7d649f65bb5e0c16ad8a5e5549d48cbd2659e0d1eea5"
 }

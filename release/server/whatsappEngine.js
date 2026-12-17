@@ -134,6 +134,9 @@ const STATE_FILE = path.join(__dirname, 'whatsapp_state.json');
 const OCTUVIA_MEDIA_DIR = path.join(__dirname, 'whatsapp_media');
 const MAX_CACHED_OCTUVIA_MEDIA = 2500;
 const octuviaMediaMissingCache = new Map();
+const octuviaSyncInFlight = new Map(); // syncKey -> Promise
+const octuviaSyncLastDone = new Map(); // syncKey -> timestamp ms
+const OCTUVIA_SYNC_COOLDOWN_MS = 10000;
 const MAX_LOGS = 200;
 const MAX_MESSAGES_PER_CHAT = 100;
 const D360_CLOUD_BASE = 'https://waba-v2.360dialog.io';
@@ -10147,6 +10150,37 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         res.end(JSON.stringify({ ok: false, error: 'API Key de Octuvia es obligatoria' }));
         return true;
       }
+
+      const buildScopedConversations = () => {
+        const allConvs = Object.values(state.conversations);
+        const scoped = cleanAcc
+          ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
+          : allConvs;
+        scoped.sort((a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0));
+        return scoped;
+      };
+
+      const syncCacheKey = `${cleanKey.slice(-8)}:${cleanAcc || 'all'}`;
+      const lastDoneAt = octuviaSyncLastDone.get(syncCacheKey) || 0;
+      if (octuviaSyncInFlight.has(syncCacheKey) || Date.now() - lastDoneAt < OCTUVIA_SYNC_COOLDOWN_MS) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            imported: 0,
+            cached: true,
+            conversations: buildScopedConversations(),
+          })
+        );
+        return true;
+      }
+
+      let releaseSyncLock;
+      const syncLockPromise = new Promise((resolve) => {
+        releaseSyncLock = resolve;
+      });
+      octuviaSyncInFlight.set(syncCacheKey, syncLockPromise);
+      try {
       const safeLimit = String(Math.min(50, Math.max(1, Number(limit) || 20)));
       const fetchOctuviaJson = async (url) => {
         const resp = await fetchOctuvia(
@@ -10420,13 +10454,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (importedCount > 0) {
         persistState();
       }
-      const allConvs = Object.values(state.conversations);
-      const scopedConvs = cleanAcc
-        ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
-        : allConvs;
-      scopedConvs.sort(
-        (a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0)
-      );
+      octuviaSyncLastDone.set(syncCacheKey, Date.now());
+      const scopedConvs = buildScopedConversations();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -10435,6 +10464,10 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           conversations: scopedConvs,
         })
       );
+      } finally {
+        octuviaSyncInFlight.delete(syncCacheKey);
+        if (typeof releaseSyncLock === 'function') releaseSyncLock();
+      }
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));

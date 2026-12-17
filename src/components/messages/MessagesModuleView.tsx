@@ -310,6 +310,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
   const msgDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lastTypingSentAtRef = useRef<number>(0);
   const resolvingMediaIdsRef = useRef<Set<string>>(new Set());
+  const selectedIdRef = useRef<string | null>(selectedId);
+  const isRefreshingRef = useRef<boolean>(false);
+  selectedIdRef.current = selectedId;
 
   const quickReplies = useMemo(() => loadInboxQuickReplies(), []);
   const activeChatStyle = resolveChatStyle(customization.chatStyle);
@@ -596,15 +599,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     };
   };
 
-  // Sincronización inicial silenciosa + auto-sync cada 5s + escucha en tiempo real (SSE)
+  // Sincronización inicial con Octuvia (1 sola vez) + polling ligero de estado cada 15s + tiempo real (SSE)
   useEffect(() => {
-    void handleRefresh({ silent: true });
+    void handleRefresh({ silent: true, syncOctuvia: true });
 
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void handleRefresh({ silent: true });
+        void handleRefresh({ silent: true, syncOctuvia: false });
       }
-    }, 5000);
+    }, 15000);
 
     const onSseMessage = (e: Event) => {
       const detail = (e as CustomEvent)?.detail as WhatsAppConversation | undefined;
@@ -631,7 +634,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           ];
         }
         const existing = prev[idx];
-        const isCurrentlyOpen = selectedId === existing.id;
+        const isCurrentlyOpen = selectedIdRef.current === existing.id;
         const lastIncomingMsg = incoming.messages[incoming.messages.length - 1];
         const lastExistingMsg = existing.messages[existing.messages.length - 1];
         const isNewCustomerMsg =
@@ -661,7 +664,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
     };
 
     const onUpdated = () => {
-      void handleRefresh({ silent: true });
+      void handleRefresh({ silent: true, syncOctuvia: false });
     };
 
     window.addEventListener('kh-sse-whatsapp-message', onSseMessage);
@@ -671,10 +674,15 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       window.removeEventListener('kh-sse-whatsapp-message', onSseMessage);
       window.removeEventListener('kh-whatsapp-conversations-updated', onUpdated);
     };
-  }, [selectedId, activeTenant.id]);
+  }, [activeTenant.id]);
 
-  const handleRefresh = async (opts?: { silent?: boolean }) => {
+  const handleRefresh = async (opts?: { silent?: boolean; syncOctuvia?: boolean }) => {
     const silent = Boolean(opts?.silent);
+    const shouldSyncOctuvia = opts?.syncOctuvia !== undefined ? opts.syncOctuvia : !silent;
+    if (isRefreshingRef.current) {
+      return;
+    }
+    isRefreshingRef.current = true;
     if (!silent) setIsRefreshing(true);
     try {
       const waConfig = loadWhatsAppConfig();
@@ -686,23 +694,24 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           ''
       ).trim();
 
-      const syncRes = octuviaApiKey
-        ? await syncOctuviaConversations({
-            octuviaApiKey,
-            accountId: creds.octuviaAccountId,
-            serverBaseUrl: waConfig.realtimeServerUrl,
-          })
-        : { ok: false, error: 'Configura tu API Key de Octuvia para sincronizar chats en vivo.' };
+      const syncRes =
+        shouldSyncOctuvia && octuviaApiKey
+          ? await syncOctuviaConversations({
+              octuviaApiKey,
+              accountId: creds.octuviaAccountId,
+              serverBaseUrl: waConfig.realtimeServerUrl,
+            })
+          : shouldSyncOctuvia
+          ? { ok: false, error: 'Configura tu API Key de Octuvia para sincronizar chats en vivo.' }
+          : { ok: false, conversations: undefined, error: undefined };
 
-      const serverState = await fetchWhatsAppServerState(waConfig.realtimeServerUrl);
-      const serverConvs = Array.isArray(syncRes.conversations) && syncRes.conversations.length > 0
-        ? syncRes.conversations
-        : Array.isArray(serverState?.conversations)
-        ? serverState.conversations
-        : [];
+      const serverState =
+        !shouldSyncOctuvia || !syncRes.ok
+          ? await fetchWhatsAppServerState(waConfig.realtimeServerUrl)
+          : null;
 
-      if (syncRes.ok && Array.isArray(syncRes.conversations)) {
-        const mapped = syncRes.conversations.map(mapServerConversation);
+      const mergeConversations = (rawList: WhatsAppConversation[]) => {
+        const mapped = rawList.map(mapServerConversation);
         setConversations((prev) => {
           const prevById = new Map<string, TestConversation>();
           for (const p of prev) prevById.set(p.id, p);
@@ -710,7 +719,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           const mergedSynced = mapped.map((item) => {
             const old = prevById.get(item.id);
             if (!old) return item;
-            const isOpen = selectedId === item.id;
+            const isOpen = selectedIdRef.current === item.id;
             const lastNew = item.messages[item.messages.length - 1];
             const lastOld = old.messages[old.messages.length - 1];
             const hasNewInbound =
@@ -738,29 +747,26 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
           );
           return [...mergedSynced, ...localOnly];
         });
+        return mapped.length;
+      };
+
+      if (syncRes.ok && Array.isArray(syncRes.conversations)) {
+        const count = mergeConversations(syncRes.conversations);
         if (!silent) {
           dispatchToast(
             'Octuvia sincronizado',
-            mapped.length > 0
-              ? `${mapped.length} conversación(es) actualizadas desde Octuvia.`
+            count > 0
+              ? `${count} conversación(es) actualizadas desde Octuvia.`
               : 'No hay conversaciones aún en esta cuenta de Octuvia.',
-            mapped.length > 0 ? 'success' : 'info'
+            count > 0 ? 'success' : 'info'
           );
         }
       } else if (Array.isArray(serverState?.conversations) && serverState.conversations.length > 0) {
-        const mapped = serverState.conversations.map(mapServerConversation);
-        setConversations((prev) => {
-          const mapById = new Map<string, TestConversation>();
-          for (const item of mapped) mapById.set(item.id, item);
-          for (const local of prev) {
-            if (!mapById.has(local.id)) mapById.set(local.id, local);
-          }
-          return Array.from(mapById.values());
-        });
+        const count = mergeConversations(serverState.conversations);
         if (!silent) {
           dispatchToast(
             'Octuvia sincronizado',
-            `${mapped.length} conversación(es) cargadas del servidor.`,
+            `${count} conversación(es) cargadas del servidor.`,
             'success'
           );
         }
@@ -768,7 +774,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         if (!silent) {
           dispatchToast('Octuvia sincronizado', 'No hay conversaciones nuevas por importar.', 'info');
         }
-      } else if (!silent) {
+      } else if (!silent && shouldSyncOctuvia) {
         dispatchToast(
           'Octuvia en modo local',
           syncRes.error || 'Configura tu API Key de Octuvia para sincronizar chats en vivo.',
@@ -780,6 +786,7 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         dispatchToast('Sincronización completada', 'Chats locales actualizados.', 'info');
       }
     } finally {
+      isRefreshingRef.current = false;
       if (!silent) setIsRefreshing(false);
     }
   };
