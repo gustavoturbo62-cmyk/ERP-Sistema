@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217053051",
-  "builtAt": "2026-12-17T05:30:51.184Z",
-  "commitSha": "9da6d89f",
-  "message": "feat(mercadopago,yape): Yape Directo en 1 paso sin redireccion con MercadoPago.js v2 en Carta y Checkout (release 20261217052009)",
+  "buildId": "20261217053924",
+  "builtAt": "2026-12-17T05:39:24.263Z",
+  "commitSha": "3afc17de",
+  "message": "feat(pagos,flow): integrar pasarela Flow Peru (Yape One Shot sin OTP, Plin QR y Tarjetas) (release 20261217053051)",
   "totalFiles": 178,
-  "manifestSha256": "0802e952e664071b80eba5530b4800083e7219568b759bced733d93377515166"
+  "manifestSha256": "d5b3fb04e5b1ac420d1aad82d33f9e9eed76f4dc19a1d302ab3e0e0c2031f5d9"
 }

@@ -341,7 +341,13 @@ if (isset($_GET['return']) && $_GET['return'] === '1') {
     $defaultOrigin = !empty($_SERVER['HTTP_HOST']) ? ($scheme . '://' . $_SERVER['HTTP_HOST'] . '/') : '/';
 
     $destUrl = $defaultOrigin;
-    if ($destB64 !== '') {
+    if ($orderIdParam !== '') {
+        $savedDest = kvGet($pdo, 'kh_flow_dest_' . substr(preg_replace('/[^A-Za-z0-9_-]/', '', $orderIdParam), 0, 48));
+        if (is_string($savedDest) && preg_match('#^https?://#i', $savedDest)) {
+            $destUrl = $savedDest;
+        }
+    }
+    if ($destUrl === $defaultOrigin && $destB64 !== '') {
         $decodedDest = base64_decode(strtr($destB64, '-_', '+/'), true);
         if (is_string($decodedDest) && preg_match('#^https?://#i', $decodedDest)) {
             $destUrl = $decodedDest;
@@ -575,11 +581,15 @@ if ($payerEmail === '' || !filter_var($payerEmail, FILTER_VALIDATE_EMAIL)) {
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $defaultOrigin = !empty($_SERVER['HTTP_HOST']) ? ($scheme . '://' . $_SERVER['HTTP_HOST']) : '';
 $backUrlBase = trim((string)($payload['backUrlBase'] ?? ($defaultOrigin . '/')));
-$destB64 = rtrim(strtr(base64_encode($backUrlBase), '+/', '-_'), '=');
 
-$urlReturn = rtrim($defaultOrigin, '/') . '/api/flow-pay.php?return=1&order='
-    . rawurlencode($orderId !== '' ? $orderId : $orderNumber)
-    . '&dest=' . rawurlencode($destB64);
+$commerceOrder = $orderId !== '' ? substr($orderId, 0, 45) : substr($orderNumber, 0, 45);
+$safeDestKey = 'kh_flow_dest_' . substr(preg_replace('/[^A-Za-z0-9_-]/', '', $commerceOrder), 0, 48);
+if ($backUrlBase !== '' && preg_match('#^https?://#i', $backUrlBase)) {
+    kvSet($pdo, $safeDestKey, $backUrlBase);
+}
+
+// URL corta (< 120 chars) para evitar rechazo de longitud máxima en Flow
+$urlReturn = rtrim($defaultOrigin, '/') . '/api/flow-pay.php?return=1&order=' . rawurlencode($commerceOrder);
 
 $urlConfirmation = $flowCfg['webhookUrl'] !== ''
     ? $flowCfg['webhookUrl']
@@ -588,30 +598,49 @@ if ($flowCfg['webhookSecret'] !== '' && stripos($urlConfirmation, 'secret=') ===
     $urlConfirmation = appendFlowQueryParams($urlConfirmation, ['secret' => $flowCfg['webhookSecret']]);
 }
 
-$commerceOrder = $orderId !== '' ? substr($orderId, 0, 45) : substr($orderNumber, 0, 45);
-$subject = mb_substr("Pedido {$orderNumber} — {$flowCfg['commercialName']}", 0, 250);
+// Subject en ASCII limpio para firma HMAC-SHA256 100% determinista
+$cleanBrand = preg_replace('/[^\x20-\x7E]/', '', (string)$flowCfg['commercialName']);
+$cleanOrderNum = preg_replace('/[^\x20-\x7E]/', '', (string)$orderNumber);
+$subject = substr(trim("Pedido {$cleanOrderNum} - {$cleanBrand}"), 0, 200);
+if ($subject === '' || $subject === 'Pedido  -') {
+    $subject = 'Pedido Online';
+}
+
+$amountStr = (abs($totalSoles - round($totalSoles)) < 0.001)
+    ? (string)(int)round($totalSoles)
+    : number_format($totalSoles, 2, '.', '');
 
 $flowParams = [
     'apiKey'          => $flowCfg['apiKey'],
     'commerceOrder'   => $commerceOrder,
     'subject'         => $subject,
     'currency'        => $flowCfg['currency'],
-    'amount'          => number_format($totalSoles, 2, '.', ''),
+    'amount'          => $amountStr,
     'email'           => $payerEmail,
-    'paymentMethod'   => (string)$flowCfg['paymentMethodId'],
     'urlConfirmation' => $urlConfirmation,
     'urlReturn'       => $urlReturn,
 ];
+if ((int)$flowCfg['paymentMethodId'] > 0 && (int)$flowCfg['paymentMethodId'] !== 9) {
+    $flowParams['paymentMethod'] = (string)(int)$flowCfg['paymentMethodId'];
+}
 
 $resp = flowApiRequest('POST', $flowCfg['baseUrl'], 'payment/create', $flowParams, $flowCfg['secretKey']);
 $data = $resp['data'];
 
 if ($resp['httpCode'] < 200 || $resp['httpCode'] >= 300 || empty($data['url']) || empty($data['token'])) {
-    $errMsg = (string)($data['message'] ?? 'Flow rechazó la creación de la orden de pago.');
+    $rawSnippet = isset($data['raw']) ? substr(trim(strip_tags((string)$data['raw'])), 0, 180) : '';
+    $apiMsg = trim((string)($data['message'] ?? $rawSnippet));
+    $apiCode = isset($data['code']) ? " (código {$data['code']})" : '';
+    $httpTag = "HTTP {$resp['httpCode']}";
+    $errMsg = $apiMsg !== ''
+        ? "Flow [{$httpTag}{$apiCode}]: {$apiMsg}"
+        : "Flow rechazó la orden [{$httpTag}{$apiCode}]. Verifica entorno (Sandbox/Producción), API Key, Secret Key y moneda PEN.";
     sendResponse([
-        'ok'      => false,
-        'error'   => $errMsg,
-        'code'    => $data['code'] ?? null,
+        'ok'          => false,
+        'error'       => $errMsg,
+        'code'        => $data['code'] ?? null,
+        'httpCode'    => $resp['httpCode'],
+        'environment' => $flowCfg['environment'],
     ], 400);
 }
 
