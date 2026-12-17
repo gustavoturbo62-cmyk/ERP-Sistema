@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217071013",
-  "builtAt": "2026-12-17T07:10:13.269Z",
-  "commitSha": "043a49fe",
-  "message": "feat(carta,benefits): integrar tarjeta de fidelizacion configurable y canje de premios en Carta Digital (release 20261217065448)",
+  "buildId": "20261217072428",
+  "builtAt": "2026-12-17T07:24:28.726Z",
+  "commitSha": "87bc073c",
+  "message": "fix(server,carta): habilitar rutas publicas webview-comanda/webview-customer y usar accountId activo en confirmacion de pedido (release 20261217071013)",
   "totalFiles": 178,
-  "manifestSha256": "d26b605e21d29462e964c40e929ef09a1d9c635e3d90ca16c0d9724ade2e37a3"
+  "manifestSha256": "46c3d1a68b68b0f7fa070d32c01357f3e011964822ad9741d5a9b3087443c989"
 }

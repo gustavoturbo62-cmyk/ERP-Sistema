@@ -520,6 +520,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [loyaltyModalOpen, setLoyaltyModalOpen] = useState(false);
   const [loyaltyPhoneLookup, setLoyaltyPhoneLookup] = useState('');
   const [appliedRewardId, setAppliedRewardId] = useState<string | null>(null);
+  const [serverLoyaltyPoints, setServerLoyaltyPoints] = useState<number | null>(null);
 
   const handleSelectCategory = useCallback(
     (catId: string) => {
@@ -2015,7 +2016,37 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, [normalizedLoyaltyPhone9, currentCustomer, allCustomerAccounts, customers]);
 
-  const customerLoyaltyPoints = matchedLoyaltyProfile.points;
+  // Consultar saldo real centralizado en el servidor (unifica WhatsApp, Instagram, Facebook y Web)
+  useEffect(() => {
+    if (!isLoyaltyActive || !normalizedLoyaltyPhone9) {
+      setServerLoyaltyPoints(null);
+      return;
+    }
+    let cancelled = false;
+    const fetchServerPoints = async () => {
+      try {
+        const waCfg = loadWhatsAppConfig();
+        const url = buildWhatsAppEndpoint(
+          waCfg.realtimeServerUrl,
+          `/api/whatsapp/webview-customer?phone=${encodeURIComponent(normalizedLoyaltyPhone9)}`
+        );
+        const resp = await fetch(url);
+        if (!resp.ok || cancelled) return;
+        const data = await resp.json().catch(() => null);
+        if (cancelled || !data?.ok) return;
+        setServerLoyaltyPoints(Math.max(0, Number(data.customer?.points ?? 0)));
+      } catch {
+        // fallback al saldo local si el servidor no responde
+      }
+    };
+    void fetchServerPoints();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoyaltyActive, normalizedLoyaltyPhone9, loyaltyModalOpen]);
+
+  const customerLoyaltyPoints =
+    serverLoyaltyPoints !== null ? serverLoyaltyPoints : matchedLoyaltyProfile.points;
   const isLoyaltyCardFull = customerLoyaltyPoints >= loyaltyGoal;
   const redeemableLoyaltyRewards = useMemo(
     () => activeLoyaltyRewards.filter((r) => customerLoyaltyPoints >= r.pointsCost),
@@ -2879,6 +2910,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
               summaryText: summaryTextForBusinessApi,
               publicOrderUrl,
               confirmedOrder: finalOrder,
+              loyaltyPointsEarned: willEarnLoyaltyPoints,
+              loyaltyPointsSpent: appliedLoyaltyReward ? appliedLoyaltyReward.pointsCost : 0,
               items: cart.map((it) => ({
                 id: it.itemId,
                 productId: it.productId,
@@ -2921,6 +2954,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           window.clearTimeout(timer);
           const nodeData = await nodeResp.json().catch(() => null);
           whatsappSent = Boolean(nodeResp.ok && nodeData?.ok && nodeData?.whatsappSent);
+          if (typeof nodeData?.loyaltyPoints === 'number') {
+            setServerLoyaltyPoints(Math.max(0, Number(nodeData.loyaltyPoints)));
+          }
         } catch {
           // Node no disponible: se usa el respaldo PHP
         }

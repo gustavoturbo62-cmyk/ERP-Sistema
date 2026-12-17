@@ -7529,6 +7529,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           phone: matchedAcc.phone || matchedConv?.sharedPhone || '',
           dni: matchedAcc.dni || '',
           email: matchedAcc.email || '',
+          points: Math.max(0, Number(matchedAcc.points || 0)),
           address: defAddr?.streetAddress || matchedConv?.savedAddresses?.[0]?.address || '',
           reference: defAddr?.reference || matchedConv?.savedAddresses?.[0]?.reference || '',
         };
@@ -7548,6 +7549,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           phone: bestConvPhone,
           dni: matchedConv.customerAccount?.dni || '',
           email: matchedConv.customerAccount?.email || '',
+          points: Math.max(0, Number(matchedConv.customerAccount?.points || 0)),
           address: matchedConv.comandaVirtual?.address || matchedConv.deliveryAddress || matchedConv.savedAddresses?.[0]?.address || '',
           reference: matchedConv.comandaVirtual?.reference || matchedConv.savedAddresses?.[0]?.reference || '',
         };
@@ -7742,7 +7744,45 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       };
       conv.lastMessageAt = nowIso;
 
+      let updatedLoyaltyPoints = null;
       if (isConfirmed) {
+        // Actualizar saldo centralizado de sellos/puntos en el servidor (única fuente de verdad para WhatsApp, IG, FB y Web)
+        const loyaltyEarned = Math.max(0, Math.min(100, Math.round(Number(body.loyaltyPointsEarned || 0))));
+        const loyaltySpent = Math.max(0, Math.min(1000, Math.round(Number(body.loyaltyPointsSpent || 0))));
+        const targetPhoneLast9 = String(resolvedPhone || cleanPhone || '').replace(/\D/g, '').slice(-9);
+        if ((loyaltyEarned > 0 || loyaltySpent > 0) && targetPhoneLast9.length >= 9) {
+          if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
+          let loyaltyAcc = state.customerAccounts.find((a) => {
+            if (!a) return false;
+            if (conv.customerAccountId && a.id === conv.customerAccountId) return true;
+            const ad = String(a.phone || '').replace(/\D/g, '');
+            return ad.length >= 9 && ad.slice(-9) === targetPhoneLast9;
+          });
+          if (!loyaltyAcc) {
+            loyaltyAcc = {
+              id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              fullName: resolvedName || 'Cliente',
+              phone: resolvedPhone || cleanPhone,
+              points: 0,
+              createdAt: nowIso,
+            };
+            state.customerAccounts.push(loyaltyAcc);
+          }
+          const currentPts = Math.max(0, Number(loyaltyAcc.points || 0));
+          const safeSpent = currentPts >= loyaltySpent ? loyaltySpent : 0;
+          loyaltyAcc.points = Math.max(0, currentPts - safeSpent + loyaltyEarned);
+          loyaltyAcc.updatedAt = nowIso;
+          updatedLoyaltyPoints = loyaltyAcc.points;
+          conv.customerAccountId = loyaltyAcc.id;
+          conv.customerAccount = {
+            ...(conv.customerAccount || {}),
+            id: loyaltyAcc.id,
+            fullName: loyaltyAcc.fullName || resolvedName,
+            phone: loyaltyAcc.phone || resolvedPhone,
+            points: loyaltyAcc.points,
+          };
+        }
+
         const finalOrder = {
           ...body.confirmedOrder,
           customerName: resolvedName,
@@ -8031,6 +8071,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           ok: true,
           whatsappSent: Boolean(conv.comandaVirtual?.whatsappSent),
           comandaVirtual: conv.comandaVirtual,
+          ...(typeof updatedLoyaltyPoints === 'number' ? { loyaltyPoints: updatedLoyaltyPoints } : {}),
         })
       );
     } catch (err) {
