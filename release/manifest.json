@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217053924",
-  "builtAt": "2026-12-17T05:39:24.263Z",
-  "commitSha": "3afc17de",
-  "message": "feat(pagos,flow): integrar pasarela Flow Peru (Yape One Shot sin OTP, Plin QR y Tarjetas) (release 20261217053051)",
+  "buildId": "20261217061422",
+  "builtAt": "2026-12-17T06:14:22.096Z",
+  "commitSha": "45d423ea",
+  "message": "fix(flow): acortar urlReturn, normalizar subject ASCII y mostrar error exacto de Flow (release 20261217053924)",
   "totalFiles": 178,
   "files": [
     {
@@ -887,8 +887,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "5f01e876cc79eaface34ea736ebf7505542d57cc7af601df1ff1f871ac0efa54",
-      "size": 440440
+      "sha256": "a5d4a7282e9b685d171768e11fd5b0c97bf4aa9f648d90aa7631f5d15c937271",
+      "size": 451836
     },
     {
       "path": "sw.js",

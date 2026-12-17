@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217053924",
-  "builtAt": "2026-12-17T05:39:24.263Z",
-  "commitSha": "3afc17de",
-  "message": "feat(pagos,flow): integrar pasarela Flow Peru (Yape One Shot sin OTP, Plin QR y Tarjetas) (release 20261217053051)",
+  "buildId": "20261217061422",
+  "builtAt": "2026-12-17T06:14:22.096Z",
+  "commitSha": "45d423ea",
+  "message": "fix(flow): acortar urlReturn, normalizar subject ASCII y mostrar error exacto de Flow (release 20261217053924)",
   "totalFiles": 178,
-  "manifestSha256": "d5b3fb04e5b1ac420d1aad82d33f9e9eed76f4dc19a1d302ab3e0e0c2031f5d9"
+  "manifestSha256": "677d3ae674c976619b717f733da83f1cc92009fe1981c825cea1883d5408f0e1"
 }

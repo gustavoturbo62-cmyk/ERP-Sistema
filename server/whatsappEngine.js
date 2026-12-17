@@ -2154,6 +2154,116 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
       }
     }
 
+    // Soporte completo de mensajes interactivos de Octuvia para Facebook Messenger e Instagram:
+    // cta_url (Botón URL), buttons (hasta 3 botones), list (adaptado a botones/quick replies), carousel (tarjetas)
+    const rawInteractiveType = String(payload.interactiveType || '').trim().toLowerCase();
+    const rawOptions = Array.isArray(payload.options)
+      ? payload.options
+      : Array.isArray(payload.buttons)
+        ? payload.buttons
+        : [];
+    const rawCtaUrl = String(payload.ctaUrl || '').trim();
+    const rawCtaLabel = String(payload.ctaLabel || 'Abrir Carta').trim().slice(0, 20) || 'Abrir Carta';
+    const rawCarouselCards = Array.isArray(payload.carouselCards) ? payload.carouselCards : [];
+    const headerText = String(payload.headerText || '').trim();
+    const footerText = String(payload.footerText || '').trim();
+
+    // 1) Botón CTA URL (ej. "Abrir Carta" / Tienda Virtual en Messenger e Instagram)
+    if ((rawInteractiveType === 'cta_url' || rawCtaUrl) && rawCtaUrl) {
+      const safeUrl = resolveSafeCtaUrl(rawCtaUrl);
+      const interactiveObj = normalizeOctuviaInteractive({
+        type: 'cta_url',
+        ...(headerText ? { header: { type: 'text', text: headerText } } : {}),
+        body: { text: text || 'Toca el botón de abajo para continuar 👇' },
+        ...(footerText ? { footer: { text: footerText } } : {}),
+        cta_url: { display_text: rawCtaLabel, url: safeUrl },
+      });
+      const ctaRes = await postToOctuvia({
+        account_id: octuviaAccountId,
+        to: cleanRecipient,
+        type: 'interactive',
+        interactive: interactiveObj,
+      });
+      if (ctaRes.ok) return ctaRes;
+      // Fallback seguro si el canal FB/IG rechaza cta_url: texto limpio con enlace directo clicable
+      const fallbackBody = `${stripLooseUrlsForCta(text, 'Toca el enlace para continuar 👇')}\n\n👉 ${rawCtaLabel}: ${safeUrl}`;
+      return await postToOctuvia({
+        account_id: octuviaAccountId,
+        to: cleanRecipient,
+        type: 'text',
+        text: { body: fallbackBody.slice(0, 2000) },
+      });
+    }
+
+    // 2) Carrusel de tarjetas con imagen + botón URL (Generic Template en Messenger e Instagram)
+    if (rawInteractiveType === 'carousel' && rawCarouselCards.length > 0) {
+      const interactiveObj = normalizeOctuviaInteractive({
+        type: 'carousel',
+        body: { text: text || 'Explora nuestras opciones' },
+        carousel: { cards: rawCarouselCards },
+      });
+      const carRes = await postToOctuvia({
+        account_id: octuviaAccountId,
+        to: cleanRecipient,
+        type: 'interactive',
+        interactive: interactiveObj,
+      });
+      if (carRes.ok) return carRes;
+      // Fallback: intentar enviar la primera tarjeta como cta_url o texto
+      const firstCard = rawCarouselCards[0] || {};
+      const firstUrl = String(firstCard.url || firstCard.cta_url?.url || '').trim();
+      if (firstUrl) {
+        const firstLabel = String(firstCard.buttonText || firstCard.cta_url?.display_text || 'Ver más').slice(0, 20);
+        const ctaFallback = await postToOctuvia({
+          account_id: octuviaAccountId,
+          to: cleanRecipient,
+          type: 'interactive',
+          interactive: normalizeOctuviaInteractive({
+            type: 'cta_url',
+            body: { text: text || String(firstCard.bodyText || firstCard.body || 'Ver opción') },
+            cta_url: { display_text: firstLabel, url: resolveSafeCtaUrl(firstUrl) },
+          }),
+        });
+        if (ctaFallback.ok) return ctaFallback;
+      }
+    }
+
+    // 3) Botones interactivos o Lista (Messenger/Instagram admiten hasta 3 botones en template o quick replies)
+    if ((rawInteractiveType === 'buttons' || rawInteractiveType === 'list' || rawInteractiveType === 'quick_replies') && rawOptions.length > 0) {
+      const normalizedButtons = rawOptions
+        .map((opt, idx) => ({
+          id: String(opt?.id || `opt_${idx + 1}`).slice(0, 256),
+          title: String(opt?.title || opt?.label || `Opción ${idx + 1}`).trim().slice(0, 20),
+        }))
+        .filter((b) => b.id && b.title);
+
+      if (normalizedButtons.length > 0) {
+        const btnPayload = normalizeOctuviaInteractive({
+          type: 'buttons',
+          ...(headerText ? { header: { type: 'text', text: headerText } } : {}),
+          body: { text: text || 'Elige una opción:' },
+          ...(footerText ? { footer: { text: footerText } } : {}),
+          buttons: normalizedButtons.slice(0, 3),
+        });
+        const btnRes = await postToOctuvia({
+          account_id: octuviaAccountId,
+          to: cleanRecipient,
+          type: 'interactive',
+          interactive: btnPayload,
+        });
+        if (btnRes.ok) return btnRes;
+
+        // Fallback texto numerado si Octuvia rechaza botones en la cuenta social
+        const numbered = normalizedButtons.map((b, i) => `${i + 1}. ${b.title}`).join('\n');
+        return await postToOctuvia({
+          account_id: octuviaAccountId,
+          to: cleanRecipient,
+          type: 'text',
+          text: { body: `${text || 'Elige una opción:'}\n\n${numbered}`.slice(0, 2000) },
+        });
+      }
+    }
+
     if (!text) {
       return { ok: false, error: 'El mensaje está vacío' };
     }
@@ -2285,6 +2395,84 @@ async function sendMetaSocialMessage(
           await postToGraph({ text: text.slice(0, 2000) });
         }
         return mediaRes;
+      }
+    }
+
+    // Soporte nativo de botones URL, Quick Replies y Carrusel en Meta Graph API (Messenger / Instagram)
+    const rawInteractiveType = String(payload.interactiveType || '').trim().toLowerCase();
+    const rawOptions = Array.isArray(payload.options)
+      ? payload.options
+      : Array.isArray(payload.buttons)
+        ? payload.buttons
+        : [];
+    const rawCtaUrl = String(payload.ctaUrl || '').trim();
+    const rawCtaLabel = String(payload.ctaLabel || 'Abrir Carta').trim().slice(0, 20) || 'Abrir Carta';
+    const rawCarouselCards = Array.isArray(payload.carouselCards) ? payload.carouselCards : [];
+
+    if ((rawInteractiveType === 'cta_url' || rawCtaUrl) && rawCtaUrl) {
+      const safeUrl = resolveSafeCtaUrl(rawCtaUrl);
+      const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇').slice(0, 640);
+      const tplRes = await postToGraph({
+        attachment: {
+          type: 'template',
+          payload: isInstagram
+            ? {
+                template_type: 'generic',
+                elements: [
+                  {
+                    title: String(payload.headerText || rawCtaLabel).slice(0, 80),
+                    subtitle: cleanBody.slice(0, 80),
+                    buttons: [{ type: 'web_url', url: safeUrl, title: rawCtaLabel }],
+                  },
+                ],
+              }
+            : {
+                template_type: 'button',
+                text: cleanBody,
+                buttons: [{ type: 'web_url', url: safeUrl, title: rawCtaLabel }],
+              },
+        },
+      });
+      if (tplRes.ok) return tplRes;
+      return await postToGraph({ text: `${cleanBody}\n\n👉 ${rawCtaLabel}: ${safeUrl}`.slice(0, 2000) });
+    }
+
+    if (rawInteractiveType === 'carousel' && rawCarouselCards.length > 0) {
+      const elements = rawCarouselCards.slice(0, 10).map((card, idx) => {
+        const imgUrl = String(card?.header?.url || card?.imageUrl || '').trim();
+        const cardTitle = String(card?.title || card?.bodyText || card?.body || `Opción ${idx + 1}`).slice(0, 80);
+        const cardUrl = resolveSafeCtaUrl(card?.url || card?.cta_url?.url || '');
+        const cardBtn = String(card?.buttonText || card?.cta_url?.display_text || 'Ver más').slice(0, 20);
+        return {
+          title: cardTitle,
+          ...(imgUrl ? { image_url: imgUrl } : {}),
+          buttons: [{ type: 'web_url', url: cardUrl, title: cardBtn }],
+        };
+      });
+      const carRes = await postToGraph({
+        attachment: {
+          type: 'template',
+          payload: { template_type: 'generic', elements },
+        },
+      });
+      if (carRes.ok) return carRes;
+    }
+
+    if ((rawInteractiveType === 'buttons' || rawInteractiveType === 'list' || rawInteractiveType === 'quick_replies') && rawOptions.length > 0) {
+      const quickReplies = rawOptions
+        .slice(0, 13)
+        .map((opt, idx) => ({
+          content_type: 'text',
+          title: String(opt?.title || opt?.label || `Opción ${idx + 1}`).trim().slice(0, 20),
+          payload: String(opt?.id || `opt_${idx + 1}`).slice(0, 256),
+        }))
+        .filter((qr) => qr.title && qr.payload);
+      if (quickReplies.length > 0) {
+        const qrRes = await postToGraph({
+          text: (text || 'Elige una opción:').slice(0, 2000),
+          quick_replies: quickReplies,
+        });
+        if (qrRes.ok) return qrRes;
       }
     }
 
@@ -4786,7 +4974,17 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
               status: 'received',
             });
           } else {
-            const sendRes = await sendMetaSocialMessage(channel, senderId, { text: reply.text });
+            const sendRes = await sendMetaSocialMessage(channel, senderId, {
+              text: reply.text,
+              interactiveType: reply.interactiveType,
+              options: reply.options,
+              ctaUrl: reply.ctaUrl,
+              ctaLabel: reply.ctaLabel,
+              headerText: reply.headerText,
+              footerText: reply.footerText,
+              listButtonText: reply.listButtonText,
+              carouselCards: reply.carouselCards,
+            });
             conv.messages.push({
               id: sendRes.messageId || `bot_${channel}_${Date.now()}`,
               sender: 'bot',
@@ -4794,6 +4992,17 @@ async function processMetaSocialWebhookEntries(objectType, entries, broadcastSse
               timestamp: new Date().toISOString(),
               status: sendRes.ok ? 'sent' : 'failed',
               errorMessage: sendRes.ok ? undefined : sendRes.error,
+              ...(reply.interactiveType ? { interactiveType: reply.interactiveType } : {}),
+              ...(reply.headerText ? { headerText: reply.headerText } : {}),
+              ...(reply.footerText ? { footerText: reply.footerText } : {}),
+              ...(reply.ctaUrl ? { ctaUrl: reply.ctaUrl } : {}),
+              ...(reply.ctaLabel ? { ctaLabel: reply.ctaLabel } : {}),
+              ...(reply.interactiveType === 'buttons' || reply.interactiveType === 'list'
+                ? { buttons: reply.options }
+                : {}),
+              ...(Array.isArray(reply.carouselCards) && reply.carouselCards.length > 0
+                ? { carouselCards: reply.carouselCards }
+                : {}),
             });
             appendLog({
               direction: 'outbound',
@@ -5763,9 +5972,14 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
       } else {
         userText = String(inter.text || '[interactivo]');
       }
-    } else if (msgType === 'button') {
-      buttonId = String(content.button?.payload || '');
-      userText = String(content.button?.text || buttonId);
+    } else if (msgType === 'button' || msgType === 'postback' || msgType === 'quick_reply') {
+      const btnObj = content.button || content.postback || content.quick_reply || content;
+      buttonId = String(btnObj?.payload || btnObj?.id || '');
+      userText = String(btnObj?.text || btnObj?.title || buttonId);
+    } else if (content.postback || content.quick_reply) {
+      const btnObj = content.postback || content.quick_reply;
+      buttonId = String(btnObj?.payload || btnObj?.id || '');
+      userText = String(btnObj?.title || btnObj?.text || content.text?.body || content.body || buttonId);
     } else if (['image', 'sticker', 'video', 'audio', 'voice', 'ptt', 'document', 'file'].includes(msgType)) {
       const extracted = extractOctuviaMessageMedia(obj);
       if (extracted) {
@@ -6315,7 +6529,17 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               sendRes = await sendMetaSocialMessage(
                 detectedChannel,
                 fromPhone,
-                { text: reply.text },
+                {
+                  text: reply.text,
+                  interactiveType: reply.interactiveType,
+                  options: reply.options,
+                  ctaUrl: reply.ctaUrl,
+                  ctaLabel: reply.ctaLabel,
+                  headerText: reply.headerText,
+                  footerText: reply.footerText,
+                  listButtonText: reply.listButtonText,
+                  carouselCards: reply.carouselCards,
+                },
                 null,
                 { octuviaAccountId: accountId, octuviaApiKey: creds?.octuviaApiKey || '' }
               );
@@ -6411,7 +6635,15 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   ? await sendMetaSocialMessage(
                       detectedChannel,
                       fromPhone,
-                      { text: extra.text },
+                      {
+                        text: extra.text,
+                        interactiveType: extra.interactiveType,
+                        options: extra.options,
+                        ctaUrl: extra.ctaUrl,
+                        ctaLabel: extra.ctaLabel,
+                        listButtonText: extra.listButtonText,
+                        carouselCards: extra.carouselCards,
+                      },
                       null,
                       { octuviaAccountId: accountId, octuviaApiKey: creds?.octuviaApiKey || '' }
                     )
@@ -8224,6 +8456,11 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         location,
         ctaLabel,
         ctaUrl,
+        interactiveType,
+        buttons,
+        headerText,
+        footerText,
+        carouselCards,
         replyToMessageId,
         credentialsOverride,
         socialCredentialsOverride,
@@ -8271,7 +8508,21 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         result = await sendMetaSocialMessage(
           targetChannel,
           cleanTo,
-          { text: text || '', mediaType, mediaUrl, mediaFilename },
+          {
+            text: text || '',
+            mediaType,
+            mediaUrl,
+            mediaFilename,
+            ctaUrl,
+            ctaLabel,
+            interactiveType:
+              interactiveType ||
+              (ctaUrl ? 'cta_url' : Array.isArray(buttons) && buttons.length > 0 ? 'buttons' : undefined),
+            options: Array.isArray(buttons) ? buttons : undefined,
+            headerText,
+            footerText,
+            carouselCards,
+          },
           socialCredentialsOverride,
           {
             octuviaAccountId: matchedConv?.octuviaAccountId || '',
