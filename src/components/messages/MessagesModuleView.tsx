@@ -742,10 +742,16 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
             };
           });
 
-          const localOnly = prev.filter(
-            (p) => p.id.startsWith('msg-test-') || p.id.startsWith('local-')
+          const mergedIds = new Set(mergedSynced.map((m) => m.id));
+          const preservedLocalOrSocial = prev.filter(
+            (p) =>
+              !mergedIds.has(p.id) &&
+              (p.id.startsWith('msg-test-') ||
+                p.id.startsWith('local-') ||
+                p.channel === 'facebook' ||
+                p.channel === 'instagram')
           );
-          return [...mergedSynced, ...localOnly];
+          return [...mergedSynced, ...preservedLocalOrSocial];
         });
         return mapped.length;
       };

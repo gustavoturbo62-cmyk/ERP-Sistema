@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217061422",
-  "builtAt": "2026-12-17T06:14:22.096Z",
-  "commitSha": "45d423ea",
-  "message": "fix(flow): acortar urlReturn, normalizar subject ASCII y mostrar error exacto de Flow (release 20261217053924)",
+  "buildId": "20261217062642",
+  "builtAt": "2026-12-17T06:26:42.093Z",
+  "commitSha": "834174aa",
+  "message": "feat(bot,octuvia): soporte completo de botones CTA URL, botones interactivos, carruseles y postbacks para Facebook e Instagram (release 20261217061422)",
   "totalFiles": 178,
-  "manifestSha256": "677d3ae674c976619b717f733da83f1cc92009fe1981c825cea1883d5408f0e1"
+  "manifestSha256": "9f2a418604a6495880f339327d90ce6c6445c71422876c43d19e66d16d547e46"
 }

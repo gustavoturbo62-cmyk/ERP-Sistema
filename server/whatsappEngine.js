@@ -1943,6 +1943,12 @@ function extractOctuviaSocialContactTarget(obj, channel, preferField = 'from') {
   return '';
 }
 
+function isGenericSocialName(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return true;
+  return /^(Messenger|Instagram|Facebook)\s+\d{3,6}$/i.test(clean);
+}
+
 function extractOctuviaSocialProfileName(obj, channel, fallbackId) {
   const fallback =
     channel === 'instagram'
@@ -1950,17 +1956,32 @@ function extractOctuviaSocialProfileName(obj, channel, fallbackId) {
       : `Messenger ${String(fallbackId || '').slice(-4)}`;
   if (!obj || typeof obj !== 'object') return fallback;
   const contact = obj.contact || {};
+  const firstLast = [
+    contact.first_name || contact[channel]?.first_name || contact.messenger?.first_name || contact.facebook?.first_name || '',
+    contact.last_name || contact[channel]?.last_name || contact.messenger?.last_name || contact.facebook?.last_name || '',
+  ]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' ');
   const rawName = String(
     contact.name ||
       contact.full_name ||
+      contact.profile_name ||
+      contact.display_name ||
+      firstLast ||
       contact[channel]?.name ||
+      contact.facebook?.name ||
       contact.messenger?.name ||
+      obj.sender?.name ||
+      obj.from_name ||
+      obj.profile?.name ||
       ''
   ).trim();
   const rawUser = String(
     contact.username ||
       contact[channel]?.username ||
       contact.instagram?.username ||
+      obj.sender?.username ||
       ''
   )
     .trim()
@@ -2623,7 +2644,14 @@ function buildPersonalizedCartaUrl(conv, baseStoreUrl, extraParams = {}) {
       u.pathname = '/carta';
     }
     u.searchParams.set('wa', '1');
-    const effectivePhone = conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
+    const convChannel = conv?.channel === 'facebook' || conv?.channel === 'instagram' ? conv.channel : 'whatsapp';
+    const isSocialConv = convChannel === 'facebook' || convChannel === 'instagram';
+    if (isSocialConv) {
+      u.searchParams.set('channel', convChannel);
+    }
+    const effectivePhone = isSocialConv
+      ? conv?.sharedPhone || conv?.customerAccount?.phone || ''
+      : conv?.sharedPhone || conv?.customerAccount?.phone || conv?.customerPhone || '';
     if (effectivePhone) {
       u.searchParams.set('phone', String(effectivePhone));
       u.searchParams.set('wa_phone', String(effectivePhone));
@@ -2637,7 +2665,12 @@ function buildPersonalizedCartaUrl(conv, baseStoreUrl, extraParams = {}) {
       u.searchParams.set('branch', String(effectiveBranch));
     }
     const effectiveName = conv?.customerAccount?.fullName || conv?.customerName || '';
-    if (effectiveName && !String(effectiveName).startsWith('+') && !isWhatsAppUserId(String(effectiveName))) {
+    if (
+      effectiveName &&
+      !String(effectiveName).startsWith('+') &&
+      !isWhatsAppUserId(String(effectiveName)) &&
+      !isGenericSocialName(effectiveName)
+    ) {
       u.searchParams.set('wa_name', String(effectiveName).slice(0, 60));
     }
     if (conv?.deliveryMode) u.searchParams.set('mode', conv.deliveryMode === 'pickup' ? 'pickup' : 'delivery');
@@ -7530,8 +7563,12 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     try {
       const rawBuf = await readBodyBuffer(req, maxBodyBytes);
       const body = JSON.parse(rawBuf.toString('utf8') || '{}');
-      const cleanChatId = normalizePhone(body.chatId || '');
-      const cleanPhone = normalizePhone(body.phone || body.customerPhone || '') || cleanChatId;
+      const incomingChannel =
+        body.channel === 'facebook' || body.channel === 'instagram' ? body.channel : 'whatsapp';
+      const isSocialChannel = incomingChannel === 'facebook' || incomingChannel === 'instagram';
+      const rawChatId = String(body.chatId || '').trim();
+      const cleanChatId = isSocialChannel ? rawChatId : normalizePhone(rawChatId);
+      const cleanPhone = normalizePhone(body.customerPhone || body.phone || '') || (isSocialChannel ? '' : cleanChatId);
       const targetBranch = String(body.branchId || (state.branches[0] && state.branches[0].id) || 'tenant-1');
       const incomingItems = Array.isArray(body.items) ? body.items : [];
       if ((!cleanPhone && !cleanChatId) || incomingItems.length === 0) {
@@ -7541,9 +7578,26 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       }
 
       const primaryTarget = cleanChatId || cleanPhone;
-      const convKey = `${targetBranch}:${primaryTarget}`;
+      const convKey = isSocialChannel
+        ? `${incomingChannel}_${targetBranch}_${primaryTarget}`
+        : `${targetBranch}:${primaryTarget}`;
       let conv = state.conversations[convKey];
-      if (!conv) {
+      if (!conv && isSocialChannel) {
+        conv = Object.values(state.conversations).find((c) => {
+          if (!c || c.channel !== incomingChannel) return false;
+          const cp = String(c.customerPhone || '').trim();
+          return Boolean(cleanChatId && cp === cleanChatId);
+        });
+      }
+      if (!conv && !isSocialChannel && rawChatId) {
+        conv = Object.values(state.conversations).find(
+          (c) =>
+            c &&
+            (c.channel === 'facebook' || c.channel === 'instagram') &&
+            String(c.customerPhone || '').trim() === rawChatId
+        );
+      }
+      if (!conv && !isSocialChannel) {
         conv = Object.values(state.conversations).find((c) => {
           if (!c || (c.channel || 'whatsapp') !== 'whatsapp') return false;
           const cp = normalizePhone(c.customerPhone);
@@ -7564,9 +7618,17 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       if (!conv) {
         conv = {
           id: convKey,
-          channel: 'whatsapp',
-          customerPhone: cleanPhone,
-          customerName: String(body.customerName || (isWhatsAppUserId(cleanPhone) ? cleanPhone : `+${cleanPhone}`)).trim(),
+          channel: incomingChannel,
+          customerPhone: isSocialChannel ? primaryTarget : cleanPhone,
+          ...(isSocialChannel && cleanPhone ? { sharedPhone: cleanPhone } : {}),
+          customerName: String(
+            body.customerName ||
+              (isSocialChannel
+                ? `${incomingChannel === 'instagram' ? 'Instagram' : 'Messenger'} ${String(primaryTarget).slice(-4)}`
+                : isWhatsAppUserId(cleanPhone)
+                  ? cleanPhone
+                  : `+${cleanPhone}`)
+          ).trim(),
           branchId: targetBranch,
           controlMode: 'bot',
           currentNodeId: 'welcome',
@@ -7579,6 +7641,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         };
         state.conversations[convKey] = conv;
       }
+      const convIsSocial = conv.channel === 'facebook' || conv.channel === 'instagram';
 
       // Completar con datos registrados del cliente si existen en state.customerAccounts
       const accounts = Array.isArray(state.customerAccounts) ? state.customerAccounts : [];
@@ -7591,25 +7654,52 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       });
 
       const resolvedName = String(
-        registeredAcc?.fullName || body.customerName || conv.customerAccount?.fullName || conv.customerName || 'Cliente WhatsApp'
+        body.customerName ||
+          registeredAcc?.fullName ||
+          conv.customerAccount?.fullName ||
+          (!isGenericSocialName(conv.customerName) ? conv.customerName : '') ||
+          (convIsSocial ? 'Cliente Redes' : 'Cliente WhatsApp')
       ).trim();
       const resolvedPhone = String(
-        registeredAcc?.phone || body.customerPhone || conv.customerAccount?.phone || cleanPhone
+        body.customerPhone || registeredAcc?.phone || conv.sharedPhone || conv.customerAccount?.phone || cleanPhone
       ).trim();
-      const resolvedDni = String(registeredAcc?.dni || body.customerDni || conv.customerAccount?.dni || '').trim();
+      const resolvedDni = String(body.customerDni || registeredAcc?.dni || conv.customerAccount?.dni || '').trim();
+      const resolvedEmail = String(body.customerEmail || registeredAcc?.email || conv.customerAccount?.email || '').trim();
 
-      conv.customerName = resolvedName;
+      if (resolvedName && !isGenericSocialName(resolvedName)) {
+        conv.customerName = resolvedName;
+      }
+      if (convIsSocial && resolvedPhone) {
+        conv.sharedPhone = resolvedPhone;
+      }
+      if (body.address && String(body.address).trim()) {
+        conv.deliveryAddress = String(body.address).trim();
+      }
       if (registeredAcc && !conv.customerAccountId) {
         conv.customerAccountId = registeredAcc.id;
         conv.customerAccount = {
           id: registeredAcc.id,
-          fullName: registeredAcc.fullName,
-          phone: registeredAcc.phone,
-          dni: registeredAcc.dni || undefined,
-          email: registeredAcc.email || undefined,
+          fullName: resolvedName || registeredAcc.fullName,
+          phone: resolvedPhone || registeredAcc.phone,
+          dni: resolvedDni || registeredAcc.dni || undefined,
+          email: resolvedEmail || registeredAcc.email || undefined,
           points: Number(registeredAcc.points || 0),
           createdAt: registeredAcc.createdAt,
         };
+      } else if (!registeredAcc && resolvedName && resolvedPhone) {
+        const newAcc = {
+          id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fullName: resolvedName,
+          phone: resolvedPhone,
+          ...(resolvedDni ? { dni: resolvedDni } : {}),
+          ...(resolvedEmail ? { email: resolvedEmail } : {}),
+          points: 0,
+          createdAt: nowIso,
+        };
+        if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
+        state.customerAccounts.push(newAcc);
+        conv.customerAccountId = newAcc.id;
+        conv.customerAccount = newAcc;
       }
 
       const normalizedItems = incomingItems.slice(0, 40).map((it, idx) => ({
@@ -7639,7 +7729,9 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         deliveryType,
         address: body.address ? String(body.address).trim() : conv.comandaVirtual?.address,
         reference: body.reference ? String(body.reference).trim() : conv.comandaVirtual?.reference,
-        paymentMethod: ['culqi', 'yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(body.paymentMethod)
+        paymentMethod: ['culqi', 'mercadopago', 'flow', 'yape_plin', 'efectivo', 'tarjeta', 'transferencia'].includes(
+          body.paymentMethod
+        )
           ? body.paymentMethod
           : conv.comandaVirtual?.paymentMethod || 'yape_plin',
         deliveryFee,
@@ -7701,6 +7793,55 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
         let whatsappSent = false;
         let whatsappError = '';
+
+        // Si el pedido viene de Facebook Messenger o Instagram, enviar confirmación + botón de ticket al chat social
+        if (convIsSocial) {
+          const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#+/, '');
+          const storeBaseUrl = String(state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+            .trim()
+            .replace(/\/+$/, '');
+          const phoneDigitsOnly = String(resolvedPhone || '').replace(/\D+/g, '');
+          const fallbackK = phoneDigitsOnly.length >= 4 ? `?k=${phoneDigitsOnly.slice(-4)}` : '';
+          const publicOrderUrl = resolveSafeCtaUrl(
+            typeof body.publicOrderUrl === 'string' && body.publicOrderUrl.trim()
+              ? body.publicOrderUrl.trim()
+              : `${storeBaseUrl}/pedido/${encodeURIComponent(cleanOrderCode)}${fallbackK}`,
+            conv
+          );
+          const orderTotalFormatted = Number(finalOrder.total || subtotal).toFixed(2);
+          const orderCtaText = [
+            `✅ *Pedido #${cleanOrderCode} confirmado*`,
+            `Hola *${resolvedName}*, ya enviamos tu pedido a cocina (*Total: S/ ${orderTotalFormatted}*).`,
+            '',
+            'Toca el botón de abajo para ver tu ticket digital y seguir la preparación en vivo 👇',
+          ].join('\n');
+
+          const socialSendRes = await sendMetaSocialMessage(
+            conv.channel,
+            conv.customerPhone,
+            {
+              text: orderCtaText,
+              interactiveType: 'cta_url',
+              ctaLabel: 'Ver mi pedido',
+              ctaUrl: publicOrderUrl,
+            },
+            null,
+            { octuviaAccountId: conv.octuviaAccountId || '' }
+          );
+          whatsappSent = Boolean(socialSendRes?.ok);
+          whatsappError = socialSendRes?.ok ? '' : socialSendRes?.error || '';
+          conv.messages.push({
+            id: socialSendRes?.messageId || `wv_social_conf_${Date.now()}`,
+            sender: 'bot',
+            senderName: 'Bot Carta Express',
+            text: orderCtaText,
+            interactiveType: 'cta_url',
+            ctaLabel: 'Ver mi pedido',
+            ctaUrl: publicOrderUrl,
+            timestamp: nowIso,
+            status: whatsappSent ? 'sent' : 'failed',
+          });
+        } else {
         const resolvedCreds = resolveCredentials(
           conv.branchId || targetBranch,
           conv.phoneNumberId || null,
@@ -7821,6 +7962,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             timestamp: nowIso,
             status: whatsappSent ? 'sent' : 'failed',
           });
+        }
         }
 
         if (typeof broadcastSseEvent === 'function') {
@@ -10404,8 +10546,21 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
       const buildScopedConversations = () => {
         const allConvs = Object.values(state.conversations);
+        const social = getMetaSocialConfig();
+        const allowedSocialAccs = new Set(
+          [social.facebookOctuviaAccountId, social.instagramOctuviaAccountId]
+            .map((v) => String(v || '').trim())
+            .filter(Boolean)
+        );
         const scoped = cleanAcc
-          ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
+          ? allConvs.filter(
+              (c) =>
+                !c.octuviaAccountId ||
+                c.octuviaAccountId === cleanAcc ||
+                c.channel === 'facebook' ||
+                c.channel === 'instagram' ||
+                allowedSocialAccs.has(String(c.octuviaAccountId))
+            )
           : allConvs;
         scoped.sort((a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0));
         return scoped;
@@ -10492,13 +10647,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           if (replayed > 0) {
             persistState();
           }
-          const allConvs = Object.values(state.conversations);
-          const scopedConvs = cleanAcc
-            ? allConvs.filter((c) => !c.octuviaAccountId || c.octuviaAccountId === cleanAcc)
-            : allConvs;
-          scopedConvs.sort(
-            (a, b) => Date.parse(b.lastMessageAt || 0) - Date.parse(a.lastMessageAt || 0)
-          );
+          const scopedConvs = buildScopedConversations();
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(
             JSON.stringify({
@@ -10560,6 +10709,24 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
           messages: [],
         };
         if (!conv.channel) conv.channel = convChannel;
+        if (isSocialConv) {
+          const detectedSocialName = extractOctuviaSocialProfileName(rc, convChannel, phone);
+          if (!isGenericSocialName(detectedSocialName) && isGenericSocialName(conv.customerName)) {
+            conv.customerName = detectedSocialName;
+          }
+          // Si sigue como "Messenger 5741" y hay Facebook Access Token configurado, intentar resolver el nombre real vía Meta Graph API
+          if (isGenericSocialName(conv.customerName)) {
+            const socialCfg = getMetaSocialConfig();
+            const tokenForLookup =
+              convChannel === 'instagram' ? socialCfg.instagramAccessToken : socialCfg.facebookAccessToken;
+            if (tokenForLookup) {
+              const prof = await fetchMetaSocialProfile(convChannel, phone, tokenForLookup);
+              if (prof?.name && !isGenericSocialName(prof.name)) {
+                conv.customerName = prof.name;
+              }
+            }
+          }
+        }
         if (rc?.id) conv.octuviaConversationId = String(rc.id);
         if (convAccId) conv.octuviaAccountId = convAccId;
         if (rc?.window_expires_at) conv.windowExpiresAt = String(rc.window_expires_at);

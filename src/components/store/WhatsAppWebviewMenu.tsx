@@ -424,7 +424,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialAddress,
   initialMode,
 }) => {
-  const { products, createOrder, markOrderPaid, customers, tables } = useOrderCatalog();
+  const { products, createOrder, markOrderPaid, upsertCustomer, customers, tables } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
   const cartaConfig = useMemo(
     () => resolveCartaConfig(customization.cartaConfig),
@@ -2514,6 +2514,29 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       const finalOrder: Order = { ...created, orderNumber: serverOrderNumber };
 
+      // Guardar / actualizar siempre al cliente en el CRM del ERP (aplica a WhatsApp, Facebook e Instagram)
+      if (resolvedName && resolvedPhone) {
+        try {
+          upsertCustomer(
+            {
+              dni: customerDni.trim() || '',
+              fullName: resolvedName,
+              email: customerEmail.trim() || '',
+              whatsapp: resolvedPhone,
+              address: resolvedAddress,
+              reference: resolvedRef || '',
+              ...(deliveryType === 'delivery' && userCoords
+                ? { latitude: userCoords.lat, longitude: userCoords.lng }
+                : {}),
+              tenantId: selectedTenantId,
+            },
+            true
+          );
+        } catch {
+          // noop
+        }
+      }
+
       // Si eligió Flow Perú (Yape One Shot sin OTP, Plin QR o Tarjeta), crear orden en Flow y redirigir
       if (selectedPayment === 'flow') {
         const cleanCurrentUrl = (() => {
@@ -2634,6 +2657,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       const targetPhoneForBot = String(resolvedWaChatId || initialPhone || resolvedPhone || '').trim();
       if (targetPhoneForBot) {
         try {
+          const urlChannelParam =
+            typeof window !== 'undefined'
+              ? new URLSearchParams(window.location.search).get('channel') || ''
+              : '';
+          const detectedOriginChannel =
+            urlChannelParam === 'facebook' || urlChannelParam === 'instagram'
+              ? urlChannelParam
+              : 'whatsapp';
           const waCfg = loadWhatsAppConfig();
           const cleanOrderCode = String(finalOrder.orderNumber || '').replace(/^#/, '');
           const phoneDigitsOnly = String(resolvedPhone || '').replace(/\D+/g, '');
@@ -2650,6 +2681,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              channel: detectedOriginChannel,
               phone: targetPhoneForBot,
               chatId: resolvedWaChatId || undefined,
               branchId: selectedTenantId,
