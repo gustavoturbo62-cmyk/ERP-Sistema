@@ -126,6 +126,14 @@ function buildClonedXhtml(
   const cloneRoot = origRoot.cloneNode(true) as HTMLElement;
   cloneRoot.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
 
+  // Preservar scroll principal del documento (se lee antes del loop para compensar elementos fixed)
+  const win = iframeDoc.defaultView;
+  const docScrollX =
+    win?.scrollX || iframeDoc.documentElement.scrollLeft || iframeDoc.body?.scrollLeft || 0;
+  const docScrollY =
+    win?.scrollY || iframeDoc.documentElement.scrollTop || iframeDoc.body?.scrollTop || 0;
+  const fixedAncestors = new WeakSet<Element>();
+
   // Sincronizar estado vivo de inputs, scroll y URLs de imágenes
   const origEls = origRoot.querySelectorAll('*');
   const cloneEls = cloneRoot.querySelectorAll('*');
@@ -192,14 +200,33 @@ function buildClonedXhtml(
         ch.style.transform = `translate(${-sl}px, ${-st}px) ${prevTransform}`.trim();
       }
     }
-  }
 
-  // Preservar scroll principal del documento
-  const win = iframeDoc.defaultView;
-  const docScrollX =
-    win?.scrollX || iframeDoc.documentElement.scrollLeft || iframeDoc.body?.scrollLeft || 0;
-  const docScrollY =
-    win?.scrollY || iframeDoc.documentElement.scrollTop || iframeDoc.body?.scrollTop || 0;
+    // Compensar elementos position:fixed cuando body se desplaza con transform por scroll
+    if (
+      (docScrollX > 0 || docScrollY > 0) &&
+      tag !== 'HTML' &&
+      tag !== 'BODY' &&
+      win
+    ) {
+      let hasFixedAncestor = false;
+      let parent = orig.parentElement;
+      while (parent) {
+        if (fixedAncestors.has(parent)) {
+          hasFixedAncestor = true;
+          break;
+        }
+        parent = parent.parentElement;
+      }
+      if (!hasFixedAncestor) {
+        const computedPos = win.getComputedStyle(orig).position;
+        if (computedPos === 'fixed') {
+          fixedAncestors.add(orig);
+          const prevTransform = clone.style.transform || '';
+          clone.style.transform = `translate(${docScrollX}px, ${docScrollY}px) ${prevTransform}`.trim();
+        }
+      }
+    }
+  }
 
   // Limpiar nodos que no son válidos o pueden bloquear la rasterización SVG
   cloneRoot
@@ -218,6 +245,11 @@ function buildClonedXhtml(
     styleNode.textContent = cachedCss;
     head.appendChild(styleNode);
   }
+  // Evitar que animaciones CSS se reinicien en t=0 (opacity:0) o que content-visibility:auto oculte tarjetas en el snapshot SVG
+  const snapshotFixStyle = iframeDoc.createElement('style');
+  snapshotFixStyle.textContent =
+    '*, *::before, *::after { animation: none !important; transition: none !important; content-visibility: visible !important; }';
+  head.appendChild(snapshotFixStyle);
 
   const cloneBody = cloneRoot.querySelector('body') as HTMLElement | null;
   if (cloneBody) {

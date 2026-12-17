@@ -1293,7 +1293,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={onClose}
-        className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs flex items-stretch md:items-center md:justify-center"
+        className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs overflow-hidden overscroll-contain flex items-stretch md:items-center md:justify-center"
       >
         <div
           onClick={(e) => e.stopPropagation()}

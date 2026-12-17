@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217001235",
-  "builtAt": "2026-12-17T00:12:35.080Z",
-  "commitSha": "3b023d41",
-  "message": "fix(geofence,carta): respetar estrictamente deliveryRadiusKm por local sobre poligonos antiguos (release 20261216215805)",
+  "buildId": "20261217044324",
+  "builtAt": "2026-12-17T04:43:24.392Z",
+  "commitSha": "4818613f",
+  "message": "fix(messages,whatsapp): evitar saturacion de sync Octuvia y deduplicar en servidor (release 20261217001235)",
   "totalFiles": 175,
-  "manifestSha256": "0395dfd4036939421fcd7d649f65bb5e0c16ad8a5e5549d48cbd2659e0d1eea5"
+  "manifestSha256": "025529e70ad4fd96dbaf29707f1c525a71e8cbc0f269dda58f1121f76bf8b0a5"
 }

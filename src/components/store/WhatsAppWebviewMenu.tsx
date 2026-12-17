@@ -1611,14 +1611,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     });
   };
 
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [drawerOpen]);
+  // Scroll containment is handled via CSS (`overflow-hidden overscroll-contain`) on modal overlays
+  // rather than mutating `document.body.style.overflow`, preventing layout shifts and sticky glitches.
   const defaultBranchCoords = useMemo(() => {
     const first = currentBranch || availableTenants[0];
     return {
@@ -2441,7 +2435,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             : undefined
         }
       >
-        <div className="max-w-lg mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-2 space-y-2.5">
+        <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pb-2 space-y-2.5">
           {/* M3 Leading Top App Bar: Brand Avatar + Nombre + Sede + Estado GPS */}
           <div className="flex items-center justify-between gap-2.5 px-3.5 sm:px-4">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -2549,7 +2543,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar en la carta..."
                 aria-label="Buscar en la carta"
-                className={`w-full h-[50px] pl-11 pr-11 text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0 transition-colors ${
+                className={`w-full h-[50px] pl-11 pr-11 text-[16px] sm:text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-offset-0 transition-colors ${
                   cartaConfig.welcomeStyle === 'editorial'
                     ? 'rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 focus:bg-white dark:focus:bg-zinc-800'
                     : cartaConfig.welcomeStyle === 'vivid'
@@ -2578,7 +2572,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         aria-label="Navegación de categorías"
         className="sticky top-0 z-30 bg-[#F9FAFC] dark:bg-[#121318] border-b border-zinc-200/80 dark:border-zinc-800/80 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.08)]"
       >
-        <div className="max-w-lg mx-auto pt-[max(0.5rem,env(safe-area-inset-top))] pb-2.5 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
+        <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto pt-[max(0.5rem,env(safe-area-inset-top))] pb-2.5 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
           {/* M3 Expressive Filter Chips (Categorías en cápsulas táctiles con miniatura) */}
           <div
             role="tablist"
@@ -2805,7 +2799,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       </nav>
 
       {/* Main Product Feed */}
-      <main className="max-w-lg mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-3.5 space-y-3">
+      <main className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-3.5 space-y-3">
         {matchedAccountName && (
           <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -2819,7 +2813,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           <div
             aria-label="Cargando carta"
             aria-busy="true"
-            className="grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3"
+            className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 min-[360px]:gap-2.5 sm:gap-3.5"
           >
             {Array.from({ length: 6 }).map((_, idx) => (
               <CartaProductCardSkeleton key={`prod-skel-${idx}`} />
@@ -2849,7 +2843,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           </div>
         ) : (
           <div
-            className={`grid grid-cols-2 gap-2 min-[360px]:gap-2.5 sm:gap-3 transition-opacity duration-150 ${
+            className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 min-[360px]:gap-2.5 sm:gap-3.5 transition-opacity duration-150 ${
               isSearchPending ? 'opacity-65' : 'opacity-100'
             }`}
           >
@@ -2884,7 +2878,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       {/* Sticky Bottom M3 Extended FAB Cart Bar (Protegida contra safe-area y botones táctiles de navegación móvil) */}
       {totalItemsCount > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-40 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F3F5F9] via-[#F3F5F9]/95 to-transparent dark:from-[#0D0E12] dark:via-[#0D0E12]/95 pointer-events-none">
-          <div className="max-w-lg mx-auto pointer-events-auto carta-m3-fab-in">
+          <div className="max-w-lg md:max-w-xl mx-auto pointer-events-auto carta-m3-fab-in">
             <button
               type="button"
               data-track-label="Abrir Checkout"
@@ -2944,7 +2938,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs flex items-stretch md:items-center md:justify-center"
+          className="fixed inset-0 z-50 bg-black/50 md:backdrop-blur-xs overflow-hidden overscroll-contain flex items-stretch md:items-center md:justify-center"
           onClick={closeCheckoutDrawerCompletely}
         >
           <div
@@ -4232,12 +4226,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Configurar entrega antes de ver la carta"
-          className={`fixed inset-0 z-[70] bg-zinc-950/75 backdrop-blur-sm flex justify-center p-0 sm:p-4 ${
+          className={`fixed inset-0 z-[70] bg-zinc-950/75 backdrop-blur-sm overflow-hidden overscroll-contain flex justify-center p-0 sm:p-4 ${
             onboardingStep !== 'mode' ? 'items-stretch sm:items-center' : 'items-end sm:items-center'
           }`}
         >
           <div
-            className={`w-full max-w-md bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden ${
+            className={`w-full max-w-md sm:max-w-lg md:max-w-xl bg-white dark:bg-zinc-900 shadow-2xl flex flex-col overflow-hidden overscroll-contain ${
               onboardingStep !== 'mode'
                 ? `h-[100dvh] max-h-[100dvh] sm:h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] rounded-none border-0 sm:border ${
                     cartaConfig.welcomeStyle === 'editorial'
@@ -4434,15 +4428,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       />
                     </React.Suspense>
 
-                    {/* Barra Flotante Superior: Volver + Buscador + Aviso de cobertura en 1 línea */}
-                    <div className="pointer-events-none absolute top-0 inset-x-0 z-[500] px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] space-y-2">
+                    {/* Barra Flotante Superior: Volver + Buscador (z-[520] siempre sobre controles del mapa) */}
+                    <div className="pointer-events-none absolute top-0 inset-x-0 z-[520] px-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] space-y-2">
                       {/* Buscador flotante */}
                       <div className="pointer-events-auto flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/90 dark:border-zinc-700/90 shadow-lg backdrop-blur-md">
                         <button
                           type="button"
                           onClick={() => setOnboardingStep('mode')}
                           aria-label="Volver a elegir tipo de entrega"
-                          className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 carta-m3-press"
+                          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 carta-m3-press"
                         >
                           <ArrowLeft className="w-4 h-4" />
                         </button>
@@ -4450,6 +4444,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           <Search className="w-4 h-4 text-zinc-400 absolute left-2 pointer-events-none" />
                           <input
                             type="text"
+                            enterKeyHint="search"
                             value={mapSearchQuery}
                             onChange={(e) => {
                               setShowManualMap(true);
@@ -4463,7 +4458,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             }}
                             placeholder="Buscar calle, urbanización o referencia..."
                             autoComplete="off"
-                            className="w-full h-9 pl-8 pr-8 bg-transparent text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
+                            className="w-full h-10 sm:h-9 pl-8 pr-8 bg-transparent text-[16px] sm:text-xs font-semibold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none"
                           />
                           {isSearchingAddress ? (
                             <Loader2 className="w-4 h-4 text-zinc-400 animate-spin absolute right-1.5" />
@@ -4475,9 +4470,9 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 setMapSearchResults([]);
                               }}
                               aria-label="Limpiar búsqueda"
-                              className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 absolute right-1"
+                              className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 absolute right-0.5"
                             >
-                              <X className="w-3.5 h-3.5" />
+                              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                           ) : null}
                         </div>
@@ -4486,7 +4481,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             type="button"
                             onClick={() => setOnboardingOpen(false)}
                             aria-label="Cerrar"
-                            className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center shrink-0"
+                            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center shrink-0"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -4495,7 +4490,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                       {/* Dropdown flotante de sugerencias */}
                       {mapSearchResults.length > 0 && (
-                        <div className="pointer-events-auto rounded-2xl bg-white/98 dark:bg-zinc-900/98 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-2xl max-h-60 overflow-y-auto backdrop-blur-md">
+                        <div className="pointer-events-auto rounded-2xl bg-white/98 dark:bg-zinc-900/98 border border-zinc-200 dark:border-zinc-700 divide-y divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-2xl max-h-[min(15rem,40dvh)] overflow-y-auto overscroll-contain backdrop-blur-md">
                           {mapSearchResults.map((res, rIdx) => (
                             <button
                               key={`${res.suggestion.id}_${rIdx}`}
@@ -4515,7 +4510,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                   setIsSearchingAddress(false);
                                 }
                               }}
-                              className="w-full px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-left flex items-center gap-2.5 transition-colors"
+                              className="w-full min-h-[44px] px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/70 text-left flex items-center gap-2.5 transition-colors"
                             >
                               <div className="w-7 h-7 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                                 <MapPin className="w-3.5 h-3.5" />
@@ -4541,57 +4536,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           ))}
                         </div>
                       )}
-
-                      {/* Aviso compacto de cobertura en 1 sola línea */}
-                      {userCoords && !isDeliveryBlockedByCoverage && (
-                        <div className="pointer-events-auto flex justify-center">
-                          <div className="inline-flex items-center gap-1.5 max-w-full px-3 py-1.5 rounded-full bg-emerald-600/95 text-white text-[11px] font-bold shadow-md backdrop-blur-xs">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">
-                              {currentBranch?.name}
-                              {activeBranchDistanceInfo?.distanceKm !== null &&
-                                activeBranchDistanceInfo?.distanceKm !== undefined &&
-                                ` (${activeBranchDistanceInfo.distanceKm.toFixed(1)} km)`}{' '}
-                              · Envío {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-
-                      {isDeliveryBlockedByCoverage && (
-                        <div className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-rose-600/95 text-white text-[11px] font-bold shadow-md backdrop-blur-xs">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Fuera de cobertura</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeliveryType('recojo');
-                              setPickupBranchChosen(false);
-                              setOnboardingStep('pickup_branch');
-                            }}
-                            className="px-2.5 py-0.5 rounded-full bg-white text-rose-700 text-[10px] font-black whitespace-nowrap shrink-0 carta-m3-press"
-                          >
-                            Recojo en tienda
-                          </button>
-                        </div>
-                      )}
-
-                      {geoError && !isDeliveryBlockedByCoverage && (
-                        <div className="pointer-events-auto flex justify-center">
-                          <div className="inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full bg-amber-500/95 text-zinc-950 text-[10px] font-bold shadow-md">
-                            <span className="truncate">Mueve el mapa o busca tu dirección arriba</span>
-                          </div>
-                        </div>
-                      )}
                     </div>
 
-                    {/* Etiqueta guía sutil + Botón Flotante GPS */}
-                    <div className="pointer-events-none absolute left-3 right-3 bottom-5 z-[500] flex items-end justify-between gap-2">
-                      <div className="px-2.5 py-1 rounded-full bg-zinc-950/75 text-white text-[10px] font-bold backdrop-blur-xs shadow-sm">
-                        Mueve el mapa para ubicar el pin
-                      </div>
+                    {/* Etiqueta guía sutil + Botón Flotante GPS (debajo del dropdown z-[520]) */}
+                    <div className="pointer-events-none absolute left-3 right-3 bottom-5 z-[490] flex items-end justify-between gap-2">
+                      {mapSearchResults.length === 0 ? (
+                        <div className="px-2.5 py-1 rounded-full bg-zinc-950/75 text-white text-[10px] font-bold backdrop-blur-xs shadow-sm">
+                          Mueve el mapa para ubicar el pin
+                        </div>
+                      ) : (
+                        <span aria-hidden="true" />
+                      )}
                       <button
                         type="button"
                         disabled={isLocating}
@@ -4612,9 +4567,49 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     </div>
                   </div>
 
-                  {/* Panel Inferior Compacto: Dirección + Referencia + Confirmar */}
+                  {/* Panel Inferior Compacto: Cobertura + Dirección + Referencia + Confirmar */}
                   <div className="relative z-[510] -mt-3 rounded-t-[24px] bg-white dark:bg-zinc-900 border-t border-zinc-200/80 dark:border-zinc-800 shadow-[0_-8px_28px_rgba(0,0,0,0.14)] px-4 pt-2.5 pb-[max(0.9rem,env(safe-area-inset-bottom,0px))] space-y-2.5 shrink-0">
                     <div className="w-9 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto" />
+
+                    {/* Aviso de cobertura anclado aquí para nunca tapar el pin del mapa en pantallas bajas */}
+                    {userCoords && !isDeliveryBlockedByCoverage && (
+                      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span className="truncate">
+                          {currentBranch?.name}
+                          {activeBranchDistanceInfo?.distanceKm !== null &&
+                            activeBranchDistanceInfo?.distanceKm !== undefined &&
+                            ` (${activeBranchDistanceInfo.distanceKm.toFixed(1)} km)`}{' '}
+                          · Envío {effectiveDeliveryFee > 0 ? formatSoles(effectiveDeliveryFee) : 'GRATIS'}
+                        </span>
+                      </div>
+                    )}
+
+                    {isDeliveryBlockedByCoverage && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-bold shadow-xs">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Fuera de cobertura</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeliveryType('recojo');
+                            setPickupBranchChosen(false);
+                            setOnboardingStep('pickup_branch');
+                          }}
+                          className="min-h-[28px] px-2.5 py-1 rounded-full bg-white text-rose-700 text-[10px] font-black whitespace-nowrap shrink-0 carta-m3-press"
+                        >
+                          Recojo en tienda
+                        </button>
+                      </div>
+                    )}
+
+                    {geoError && !isDeliveryBlockedByCoverage && (
+                      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-300 text-[11px] font-bold">
+                        <span className="truncate">Mueve el mapa o busca tu dirección arriba</span>
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <div className="relative flex items-center">
@@ -4630,7 +4625,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                             setAddress(e.target.value);
                           }}
                           placeholder="Dirección exacta (calle, N° o Mz/Lt)"
-                          className="w-full h-10 pl-9 pr-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
+                          className="w-full h-11 sm:h-10 pl-9 pr-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[16px] sm:text-xs font-bold text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
                         />
                       </div>
 
@@ -4639,7 +4634,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         value={reference}
                         onChange={(e) => setReference(e.target.value)}
                         placeholder="Referencia (ej. portón negro, piso 2, frente al parque)"
-                        className="w-full h-10 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
+                        className="w-full h-11 sm:h-10 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[16px] sm:text-xs font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 outline-none focus:border-zinc-400"
                       />
                     </div>
 
