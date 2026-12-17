@@ -113,6 +113,7 @@ function formatPaymentMethod(method: string): string {
     tarjeta: 'Tarjeta',
     culqi: 'Culqi',
     mercadopago: 'Mercado Pago',
+    flow: 'Flow Perú',
     transferencia: 'Transferencia',
     mixto: 'Mixto',
   };
@@ -1627,16 +1628,16 @@ export const OrdersManagementView: React.FC = () => {
                       <CreditCard className="w-3 h-3" strokeWidth={1.75} />
                       <span>Pago · {formatPaymentMethod(inspectedOrder.paymentMethod)}</span>
                     </span>
-                    {inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference ? (
+                    {inspectedOrder.flowReference || inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference ? (
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
-                          {inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference}
+                          {inspectedOrder.flowReference || inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference}
                         </span>
                         <button
                           type="button"
                           onClick={() =>
                             handleCopyReference(
-                              (inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference)!
+                              (inspectedOrder.flowReference || inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference)!
                             )
                           }
                           aria-label="Copiar referencia de pago"

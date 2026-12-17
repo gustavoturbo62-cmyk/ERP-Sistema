@@ -40,6 +40,11 @@ import {
   resolveMercadoPagoAccessToken,
   testMercadoPagoConnection,
 } from '../../utils/mercadoPagoCheckout';
+import {
+  resolveFlowApiKey,
+  resolveFlowSecretKey,
+  testFlowConnection,
+} from '../../utils/flowCheckout';
 
 export const CompanyTab: React.FC = () => {
   const {
@@ -92,6 +97,12 @@ export const CompanyTab: React.FC = () => {
   const [showMpLiveToken, setShowMpLiveToken] = useState(false);
   const [copiedMpWebhook, setCopiedMpWebhook] = useState(false);
   const [testingMpConnection, setTestingMpConnection] = useState(false);
+
+  // Flow Show/Hide Secret, Webhook & Test Connection states
+  const [showFlowTestSecret, setShowFlowTestSecret] = useState(false);
+  const [showFlowLiveSecret, setShowFlowLiveSecret] = useState(false);
+  const [copiedFlowWebhook, setCopiedFlowWebhook] = useState(false);
+  const [testingFlowConnection, setTestingFlowConnection] = useState(false);
 
   const complaintDialogRef = useRef<HTMLDialogElement>(null);
   const complaintDialogTitleId = useId();
@@ -353,6 +364,88 @@ export const CompanyTab: React.FC = () => {
       }
     } finally {
       setTestingMpConnection(false);
+    }
+  };
+
+  const resolvedFlowWebhookUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    const rawUrl = (companyInfo.flowConfig?.webhookUrl || '').trim();
+    const baseUrl = rawUrl || `${origin}/api/flow-pay.php?webhook=1`;
+    const secret = (companyInfo.flowConfig?.webhookSecret || '').trim();
+    if (!secret || /[?&]secret=/i.test(baseUrl)) return baseUrl;
+    return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}secret=${encodeURIComponent(secret)}`;
+  }, [companyInfo.flowConfig?.webhookUrl, companyInfo.flowConfig?.webhookSecret]);
+
+  const handleCopyFlowWebhookUrl = () => {
+    navigator.clipboard?.writeText(resolvedFlowWebhookUrl);
+    setCopiedFlowWebhook(true);
+    dispatchToast('URL Copiada', 'Endpoint urlConfirmation de Flow copiado al portapapeles.', 'info');
+    setTimeout(() => setCopiedFlowWebhook(false), 2500);
+  };
+
+  const handleGenerateFlowWebhookSecret = () => {
+    const bytes = new Uint8Array(24);
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const token = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    updateCompanyInfo({
+      flowConfig: {
+        ...(companyInfo.flowConfig || {
+          enabled: false,
+          environment: 'test',
+          apiKey: '',
+          currency: 'PEN',
+          paymentMethodId: 9,
+          yapeOneShotEnabled: true,
+        }),
+        webhookUrl: `${origin}/api/flow-pay.php?webhook=1`,
+        webhookSecret: token,
+      },
+    });
+    dispatchToast('Token Generado', 'Se generó un nuevo secreto para el webhook de Flow. Recuerda guardar los cambios.', 'success');
+  };
+
+  const handleTestFlowConnection = async () => {
+    const apiKey = resolveFlowApiKey(companyInfo.flowConfig);
+    const secretKey = resolveFlowSecretKey(companyInfo.flowConfig);
+    if (!apiKey || !secretKey) {
+      dispatchToast(
+        'Credenciales requeridas',
+        'Ingresa tu API Key y Secret Key de Flow del entorno activo antes de probar.',
+        'warning'
+      );
+      return;
+    }
+    setTestingFlowConnection(true);
+    try {
+      const authToken = localStorage.getItem('kh_auth_token') || undefined;
+      const res = await testFlowConnection({
+        apiKey,
+        secretKey,
+        environment: companyInfo.flowConfig?.environment === 'live' ? 'live' : 'test',
+        authToken,
+      });
+      if (res.ok) {
+        dispatchToast(
+          'Conexión Exitosa con Flow',
+          res.message || 'Credenciales Flow validadas correctamente.',
+          'success'
+        );
+      } else {
+        dispatchToast('Error de Conexión Flow', res.errorMessage || 'API Key o Secret Key inválidas.', 'error');
+      }
+    } finally {
+      setTestingFlowConnection(false);
     }
   };
 
@@ -767,7 +860,7 @@ export const CompanyTab: React.FC = () => {
                       Mercado Pago
                     </span>
                     <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block leading-snug">
-                      Checkout Pro con Yape automático y tarjetas (PEN).
+                      Yape directo (OTP) y Checkout Pro tarjetas (PEN).
                     </span>
                   </div>
                   <input
@@ -795,6 +888,46 @@ export const CompanyTab: React.FC = () => {
                       })
                     }
                     className="mt-0.5 h-4 w-4 rounded accent-sky-600 shrink-0"
+                  />
+                </label>
+
+                {/* 1C. Flow Perú (Yape One Shot sin código + Plin QR + Tarjetas) */}
+                <label className="p-4 rounded-2xl saas-subcard flex items-start justify-between gap-3 cursor-pointer">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                      Flow Perú
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block leading-snug">
+                      Yape One Shot (sin código OTP), Plin QR y tarjetas.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={
+                      companyInfo.checkoutPaymentMethods?.flowEnabled ??
+                      companyInfo.flowConfig?.enabled ??
+                      false
+                    }
+                    onChange={e =>
+                      updateCompanyInfo({
+                        checkoutPaymentMethods: {
+                          ...(companyInfo.checkoutPaymentMethods || {}),
+                          flowEnabled: e.target.checked,
+                        },
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                            yapeOneShotEnabled: true,
+                          }),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded accent-indigo-600 shrink-0"
                   />
                 </label>
 
@@ -2214,6 +2347,419 @@ export const CompanyTab: React.FC = () => {
                 />
                 <span>Retorno Automático tras Pago</span>
               </label>
+            </div>
+          </div>
+        )}
+
+        {/* Pasarela Flow Perú (Yape One Shot sin OTP + Plin QR + Tarjetas) */}
+        {activeSubTab === 'payments' && (
+          <div className="saas-card p-6 space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="h-11 w-11 rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-black text-zinc-950 dark:text-white">
+                      Pasarela Flow Perú (Yape One Shot + Plin QR + Tarjetas)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                      Sin código OTP · Push en 1 toque
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    El cliente aprueba Yape desde una <strong>notificación push en su app</strong> (sin buscar código de 6 dígitos) o escanea Plin QR / paga con tarjeta.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleTestFlowConnection}
+                  disabled={testingFlowConnection}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  {testingFlowConnection ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {testingFlowConnection ? 'Probando...' : 'Probar Conexión'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveAllSettings()}
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm hover:opacity-95 transition-all whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: customization.primaryColor }}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {isSaving ? 'Guardando...' : 'Guardar Flow'}
+                </button>
+              </div>
+            </div>
+
+            {/* Info banner */}
+            <div className="p-3.5 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/25 flex items-start gap-3 text-xs text-indigo-900 dark:text-indigo-200">
+              <Info className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+              <p>
+                Obtén tu <strong>apiKey</strong> y <strong>secretKey</strong> en{' '}
+                <a
+                  href="https://developers.flow.cl/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold underline inline-flex items-center gap-1"
+                >
+                  Flow Developers <ExternalLink className="h-3 w-3" />
+                </a>{' '}
+                (panel <em>Mis Datos → Seguridad</em>). Usa <strong>Sandbox</strong> para pruebas (<code className="px-1 py-0.5 rounded bg-indigo-200/60 dark:bg-indigo-900/60">sandbox.flow.cl</code>) o <strong>Producción</strong> (<code className="px-1 py-0.5 rounded bg-indigo-200/60 dark:bg-indigo-900/60">www.flow.cl</code>) para cobros reales en <code className="px-1 py-0.5 rounded bg-indigo-200/60 dark:bg-indigo-900/60">PEN</code>.
+              </p>
+            </div>
+
+            {/* Row 1: Activar & Entorno */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-2xl saas-subcard flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                    Activar Pasarela Flow Perú
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
+                    Muestra Flow (Yape One Shot, Plin QR y Tarjetas) en la Carta WhatsApp, Checkout Web y Enlaces de Pago.
+                  </span>
+                </div>
+                <label className="inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(companyInfo.flowConfig?.enabled)}
+                    onChange={e =>
+                      updateCompanyInfo({
+                        checkoutPaymentMethods: {
+                          ...(companyInfo.checkoutPaymentMethods || {}),
+                          flowEnabled: e.target.checked,
+                        },
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                            yapeOneShotEnabled: true,
+                          }),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-5 w-5 rounded accent-indigo-600"
+                  />
+                </label>
+              </div>
+
+              <div className="p-4 rounded-2xl saas-subcard flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                    Entorno Activo
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
+                    Cambia entre Sandbox (pruebas) y Producción (cobros reales).
+                  </span>
+                </div>
+                <div className="inline-flex rounded-xl p-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCompanyInfo({
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                            yapeOneShotEnabled: true,
+                          }),
+                          environment: 'test',
+                        },
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                      (companyInfo.flowConfig?.environment || 'test') === 'test'
+                        ? 'bg-amber-500 text-white shadow-sm'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    Sandbox
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCompanyInfo({
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'live',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                            yapeOneShotEnabled: true,
+                          }),
+                          environment: 'live',
+                        },
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                      companyInfo.flowConfig?.environment === 'live'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    Producción
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Credenciales Sandbox */}
+            <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Credenciales Sandbox (sandbox.flow.cl)
+                </h4>
+                {(companyInfo.flowConfig?.environment || 'test') === 'test' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                    Activo ahora
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    API Key Sandbox *
+                  </label>
+                  <input
+                    type="text"
+                    value={companyInfo.flowConfig?.testApiKey || ''}
+                    onChange={e => {
+                      const val = e.target.value.trim();
+                      updateCompanyInfo({
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                          }),
+                          testApiKey: val,
+                          apiKey:
+                            (companyInfo.flowConfig?.environment || 'test') === 'test'
+                              ? val
+                              : companyInfo.flowConfig?.apiKey || val,
+                        },
+                      });
+                    }}
+                    placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
+                    className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Secret Key Sandbox *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showFlowTestSecret ? 'text' : 'password'}
+                      value={companyInfo.flowConfig?.testSecretKey || ''}
+                      onChange={e =>
+                        updateCompanyInfo({
+                          flowConfig: {
+                            ...(companyInfo.flowConfig || {
+                              enabled: false,
+                              environment: 'test',
+                              apiKey: '',
+                              currency: 'PEN',
+                              paymentMethodId: 9,
+                            }),
+                            testSecretKey: e.target.value.trim(),
+                          },
+                        })
+                      }
+                      placeholder="SecretKey HMAC-SHA256 de Sandbox"
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFlowTestSecret(!showFlowTestSecret)}
+                      className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                      aria-label="Ver secret key sandbox"
+                    >
+                      {showFlowTestSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: Credenciales Producción */}
+            <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Credenciales Producción (www.flow.cl)
+                </h4>
+                {companyInfo.flowConfig?.environment === 'live' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                    Activo ahora
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    API Key Producción *
+                  </label>
+                  <input
+                    type="text"
+                    value={companyInfo.flowConfig?.liveApiKey || ''}
+                    onChange={e => {
+                      const val = e.target.value.trim();
+                      updateCompanyInfo({
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'live',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                          }),
+                          liveApiKey: val,
+                          apiKey:
+                            companyInfo.flowConfig?.environment === 'live'
+                              ? val
+                              : companyInfo.flowConfig?.apiKey || val,
+                        },
+                      });
+                    }}
+                    placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
+                    className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Secret Key Producción *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showFlowLiveSecret ? 'text' : 'password'}
+                      value={companyInfo.flowConfig?.liveSecretKey || ''}
+                      onChange={e =>
+                        updateCompanyInfo({
+                          flowConfig: {
+                            ...(companyInfo.flowConfig || {
+                              enabled: false,
+                              environment: 'live',
+                              apiKey: '',
+                              currency: 'PEN',
+                              paymentMethodId: 9,
+                            }),
+                            liveSecretKey: e.target.value.trim(),
+                          },
+                        })
+                      }
+                      placeholder="SecretKey HMAC-SHA256 de Producción"
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFlowLiveSecret(!showFlowLiveSecret)}
+                      className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                      aria-label="Ver secret key producción"
+                    >
+                      {showFlowLiveSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 4: Webhook & Medio de Pago por Defecto */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-3">
+                <h4 className="text-xs font-bold text-zinc-900 dark:text-white">
+                  📡 URL de Confirmación (Webhook automático de Flow)
+                </h4>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={resolvedFlowWebhookUrl}
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyFlowWebhookUrl}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 shrink-0 transition-all whitespace-nowrap"
+                  >
+                    {copiedFlowWebhook ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedFlowWebhook ? 'Copiado' : 'Copiar'}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={companyInfo.flowConfig?.webhookSecret || ''}
+                    onChange={e =>
+                      updateCompanyInfo({
+                        flowConfig: {
+                          ...(companyInfo.flowConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            apiKey: '',
+                            currency: 'PEN',
+                            paymentMethodId: 9,
+                          }),
+                          webhookSecret: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Secreto opcional para ?secret=..."
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateFlowWebhookSecret}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 transition-all whitespace-nowrap"
+                  >
+                    Generar secreto
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-2.5">
+                <label className="block text-xs font-bold text-zinc-900 dark:text-white">
+                  ID Medio de Pago (paymentMethod)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={companyInfo.flowConfig?.paymentMethodId ?? 9}
+                  onChange={e =>
+                    updateCompanyInfo({
+                      flowConfig: {
+                        ...(companyInfo.flowConfig || {
+                          enabled: false,
+                          environment: 'test',
+                          apiKey: '',
+                          currency: 'PEN',
+                        }),
+                        paymentMethodId: Math.max(1, Number(e.target.value) || 9),
+                      },
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                />
+                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                  Usa <strong>9</strong> para mostrar todos los medios de tu cuenta Flow Perú (Yape One Shot, Plin QR, Tarjetas), o ingresa el ID directo de Yape si deseas saltar directo a Yape.
+                </p>
+              </div>
             </div>
           </div>
         )}

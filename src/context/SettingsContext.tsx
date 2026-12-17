@@ -251,9 +251,28 @@ const DEFAULT_COMPANY_INFO: CompanyInfo = {
     backendPreferenceEndpoint: '',
     backendVerifyEndpoint: '',
   },
+  flowConfig: {
+    enabled: false,
+    environment: 'test',
+    apiKey: '',
+    secretKey: '',
+    testApiKey: '',
+    testSecretKey: '',
+    liveApiKey: '',
+    liveSecretKey: '',
+    currency: 'PEN',
+    paymentMethodId: 9,
+    yapeOneShotEnabled: true,
+    webhookUrl:
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin.replace(/\/+$/, '')}/api/flow-pay.php?webhook=1`
+        : '/api/flow-pay.php?webhook=1',
+    webhookSecret: '',
+  },
   checkoutPaymentMethods: {
     culqiEnabled: true,
     mercadoPagoEnabled: false,
+    flowEnabled: false,
     walletsEnabled: true,
     bankTransferEnabled: true,
     cashEnabled: true,
@@ -882,6 +901,31 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
             return rawUrl;
           })(),
         },
+        flowConfig: {
+          ...DEFAULT_COMPANY_INFO.flowConfig!,
+          ...(parsed.companyInfo?.flowConfig || {}),
+          testApiKey:
+            parsed.companyInfo?.flowConfig?.testApiKey ||
+            parsed.companyInfo?.flowConfig?.apiKey ||
+            '',
+          testSecretKey:
+            parsed.companyInfo?.flowConfig?.testSecretKey ||
+            parsed.companyInfo?.flowConfig?.secretKey ||
+            '',
+          liveApiKey: parsed.companyInfo?.flowConfig?.liveApiKey || '',
+          liveSecretKey: parsed.companyInfo?.flowConfig?.liveSecretKey || '',
+          webhookSecret: parsed.companyInfo?.flowConfig?.webhookSecret || '',
+          webhookUrl: (() => {
+            const rawUrl = (parsed.companyInfo?.flowConfig?.webhookUrl || '').trim();
+            const origin =
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin.replace(/\/+$/, '')
+                : '';
+            const defaultUrl = `${origin}/api/flow-pay.php?webhook=1`;
+            if (!rawUrl) return defaultUrl;
+            return rawUrl;
+          })(),
+        },
         checkoutPaymentMethods: {
           culqiEnabled:
             parsed.companyInfo?.checkoutPaymentMethods?.culqiEnabled ??
@@ -890,6 +934,10 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
           mercadoPagoEnabled:
             parsed.companyInfo?.checkoutPaymentMethods?.mercadoPagoEnabled ??
             parsed.companyInfo?.mercadoPagoConfig?.enabled ??
+            false,
+          flowEnabled:
+            parsed.companyInfo?.checkoutPaymentMethods?.flowEnabled ??
+            parsed.companyInfo?.flowConfig?.enabled ??
             false,
           walletsEnabled:
             parsed.companyInfo?.checkoutPaymentMethods?.walletsEnabled ?? true,

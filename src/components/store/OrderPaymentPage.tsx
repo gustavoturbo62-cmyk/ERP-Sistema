@@ -30,6 +30,12 @@ import {
   readMercadoPagoReturnParams,
   verifyMercadoPagoPayment,
 } from '../../utils/mercadoPagoCheckout';
+import {
+  clearFlowReturnParams,
+  createFlowPayment,
+  readFlowReturnParams,
+  verifyFlowPayment,
+} from '../../utils/flowCheckout';
 
 interface OrderPaymentPageProps {
   orderId: string;
@@ -100,6 +106,82 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
     mercadoPagoConfig?.enabled &&
       (companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ?? true)
   );
+  const flowConfig = companyInfo.flowConfig;
+  const hasFlow = Boolean(
+    flowConfig?.enabled &&
+      (companyInfo.checkoutPaymentMethods?.flowEnabled ?? true)
+  );
+
+  // Verificar retorno de Flow en /pagar/<orderId>
+  useEffect(() => {
+    const flowRet = readFlowReturnParams();
+    if (!flowRet.isReturn) return;
+    clearFlowReturnParams();
+
+    if (flowRet.status === 'rejected') {
+      setErrorMsg('El pago en Flow fue cancelado o rechazado. Puedes intentarlo nuevamente.');
+      return;
+    }
+
+    if (flowRet.status === 'paid') {
+      markOrderPaid(flowRet.orderId || orderId, {
+        paymentMethod: 'flow',
+        flowReference: flowRet.reference || `FLOW-${flowRet.token.slice(0, 10)}`,
+      });
+      return;
+    }
+
+    if (flowRet.token) {
+      setPaying(true);
+      void (async () => {
+        try {
+          const vRes = await verifyFlowPayment({
+            config: flowConfig,
+            token: flowRet.token,
+            orderId: flowRet.orderId || orderId,
+          });
+          if (vRes.ok) {
+            if (vRes.order) setFetchedOrder(vRes.order);
+            markOrderPaid(vRes.orderId || orderId, {
+              paymentMethod: 'flow',
+              flowReference: vRes.reference || `FLOW-${vRes.flowOrder || flowRet.token}`,
+            });
+          } else {
+            setErrorMsg(vRes.errorMessage || 'No se pudo confirmar el pago en Flow.');
+          }
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : 'Error verificando pago de Flow.');
+        } finally {
+          setPaying(false);
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
+
+  const handlePayWithFlow = async () => {
+    if (!liveOrder) return;
+    setErrorMsg(null);
+    setPaying(true);
+    try {
+      const flowRes = await createFlowPayment({
+        config: flowConfig,
+        orderId: liveOrder.id,
+        orderNumber: liveOrder.orderNumber,
+        total: liveOrder.total,
+        customerEmail: customerEmail.trim() || liveOrder.customerEmail || undefined,
+      });
+      if (!flowRes.ok || !flowRes.checkoutUrl) {
+        setErrorMsg(flowRes.errorMessage || 'No se pudo iniciar la pasarela Flow.');
+        setPaying(false);
+        return;
+      }
+      window.location.href = flowRes.checkoutUrl;
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error al conectar con Flow.');
+      setPaying(false);
+    }
+  };
 
   // Verificar retorno de Mercado Pago Checkout Pro en /pagar/<orderId>
   useEffect(() => {
@@ -483,6 +565,26 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
                         <AlertCircle className="h-4 w-4 shrink-0" />
                         <span>{errorMsg}</span>
                       </div>
+                    )}
+
+                    {hasFlow && (
+                      <button
+                        type="button"
+                        disabled={paying}
+                        onClick={handlePayWithFlow}
+                        className="w-full py-3 px-4 rounded-xl text-sm font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      >
+                        {paying ? (
+                          <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                        ) : (
+                          <Smartphone className="h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {paying
+                            ? 'Conectando con Flow...'
+                            : `Pagar S/ ${liveOrder.total.toFixed(2)} con Flow (Yape / Plin / Tarjeta)`}
+                        </span>
+                      </button>
                     )}
 
                     {hasMercadoPago && (

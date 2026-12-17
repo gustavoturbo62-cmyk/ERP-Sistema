@@ -43,6 +43,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   tarjeta: 'Tarjeta',
   culqi: 'Tarjeta / Culqi',
   mercadopago: 'Mercado Pago',
+  flow: 'Flow Perú',
   culqi_card: 'Tarjeta Culqi',
   culqi_yape: 'Yape Culqi',
   efectivo: 'Efectivo',
@@ -341,9 +342,9 @@ export const PublicOrderView: React.FC<PublicOrderViewProps> = ({ orderNumber })
                 </span>
               </div>
             )}
-            {(order.mercadoPagoReference || order.culqiReference) && (
+            {(order.flowReference || order.mercadoPagoReference || order.culqiReference) && (
               <p className="text-[10.5px] text-zinc-600 pt-0.5">
-                <span className="font-semibold">Ref. pago:</span> {order.mercadoPagoReference || order.culqiReference}
+                <span className="font-semibold">Ref. pago:</span> {order.flowReference || order.mercadoPagoReference || order.culqiReference}
               </p>
             )}
             {order.deliveryAddress && (

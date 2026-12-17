@@ -354,6 +354,23 @@ export interface MercadoPagoGatewayConfig {
   backendVerifyEndpoint?: string;
 }
 
+export interface FlowGatewayConfig {
+  enabled: boolean;
+  environment: 'test' | 'live';
+  apiKey: string;
+  secretKey?: string;
+  testApiKey?: string;
+  testSecretKey?: string;
+  liveApiKey?: string;
+  liveSecretKey?: string;
+  currency?: string;
+  /** ID de medio de pago Flow: 9 = Todos los medios habilitados (Yape One Shot, Plin QR, Tarjetas) */
+  paymentMethodId?: number;
+  yapeOneShotEnabled?: boolean;
+  webhookUrl?: string;
+  webhookSecret?: string;
+}
+
 export interface FacturaloConfig {
   enabled: boolean;
   apiUrl: string;
@@ -390,6 +407,7 @@ export interface DeliveryTariffConfig {
 export interface CheckoutPaymentMethodsConfig {
   culqiEnabled?: boolean;
   mercadoPagoEnabled?: boolean;
+  flowEnabled?: boolean;
   walletsEnabled?: boolean;
   bankTransferEnabled?: boolean;
   cashEnabled?: boolean;
@@ -408,6 +426,7 @@ export interface CompanyInfo {
   socialLinks?: SocialLinks;
   culqiConfig?: CulqiGatewayConfig;
   mercadoPagoConfig?: MercadoPagoGatewayConfig;
+  flowConfig?: FlowGatewayConfig;
   checkoutPaymentMethods?: CheckoutPaymentMethodsConfig;
   facturaloConfig?: FacturaloConfig;
   deliveryTariff?: DeliveryTariffConfig;

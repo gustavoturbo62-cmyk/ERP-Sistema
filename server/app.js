@@ -826,6 +826,151 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 2C-FLOW. FLOW PERÚ (Yape One Shot, Plin QR y Tarjetas)
+  if (
+    (apiPathname === '/api/flow/create-payment' ||
+      apiPathname === '/api/flow/verify-payment' ||
+      apiPathname === '/api/flow/test-connection') &&
+    req.method === 'POST'
+  ) {
+    const chunks = [];
+    let bodyBytes = 0;
+    let aborted = false;
+
+    req.on('data', chunk => {
+      bodyBytes += chunk.length;
+      if (bodyBytes > MAX_BODY_BYTES) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Payload demasiado grande' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', async () => {
+      if (aborted) return;
+      try {
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        const apiKey = String(payload.apiKey || process.env.FLOW_API_KEY || '').trim();
+        const secretKey = String(payload.secretKey || process.env.FLOW_SECRET_KEY || '').trim();
+        const env = payload.environment === 'live' ? 'live' : 'test';
+        const baseUrl = env === 'live' ? 'https://www.flow.cl/api' : 'https://sandbox.flow.cl/api';
+
+        if (!apiKey || !secretKey) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Configura API Key y Secret Key de Flow.' }));
+          return;
+        }
+
+        const signFlow = (params) => {
+          const keys = Object.keys(params).filter((k) => k !== 's').sort();
+          const toSign = keys.map((k) => `${k}${params[k]}`).join('');
+          return crypto.createHmac('sha256', secretKey).update(toSign).digest('hex');
+        };
+
+        if (apiPathname === '/api/flow/test-connection') {
+          const p = { apiKey, commerceId: `PING-TEST-${Date.now()}` };
+          p.s = signFlow(p);
+          const qs = new URLSearchParams(p).toString();
+          const r = await fetch(`${baseUrl}/payment/getStatusByCommerceId?${qs}`);
+          const d = await r.json().catch(() => ({}));
+          const msg = String(d?.message || '');
+          const isAuthErr = r.status === 401 || r.status === 403 || /apikey|signature|firma/i.test(msg) || Number(d?.code) === 101;
+          if (isAuthErr) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: msg || 'Credenciales Flow inválidas' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, environment: env, message: `Conexión autenticada con Flow (${env})` }));
+          return;
+        }
+
+        if (apiPathname === '/api/flow/verify-payment') {
+          const token = String(payload.token || '').trim();
+          if (!token) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Falta token de Flow' }));
+            return;
+          }
+          const p = { apiKey, token };
+          p.s = signFlow(p);
+          const r = await fetch(`${baseUrl}/payment/getStatus?${new URLSearchParams(p).toString()}`);
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: d?.message || 'Error consultando pago en Flow' }));
+            return;
+          }
+          const stCode = Number(d?.status || 0);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: stCode === 2,
+              status: stCode === 2 ? 'paid' : stCode === 1 ? 'pending' : 'rejected',
+              flowOrder: String(d?.flowOrder || token),
+              reference: `FLOW-${d?.flowOrder || token}`,
+              media: d?.paymentData?.media || 'Flow',
+              orderId: payload.orderId || d?.commerceOrder || '',
+            })
+          );
+          return;
+        }
+
+        // create-payment
+        const orderId = String(payload.orderId || '').trim();
+        const orderNumber = String(payload.orderNumber || `PED-${Date.now()}`).trim();
+        const total = Math.round(Number(payload.total || 0) * 100) / 100;
+        if (!Number.isFinite(total) || total <= 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'El monto debe ser mayor a S/ 0.00' }));
+          return;
+        }
+        const backUrlBase = String(payload.backUrlBase || 'http://localhost:5173/').trim();
+        const flowParams = {
+          apiKey,
+          commerceOrder: (orderId || orderNumber).slice(0, 45),
+          subject: `Pedido ${orderNumber}`.slice(0, 250),
+          currency: String(payload.currency || 'PEN'),
+          amount: total.toFixed(2),
+          email: String(payload.customerEmail || '').trim() || 'cliente@pizzakhalessi.com',
+          paymentMethod: String(payload.paymentMethodId || 9),
+          urlConfirmation: String(payload.webhookUrl || backUrlBase),
+          urlReturn: backUrlBase,
+        };
+        flowParams.s = signFlow(flowParams);
+
+        const r = await fetch(`${baseUrl}/payment/create`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(flowParams).toString(),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d?.url || !d?.token) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: d?.message || 'Flow rechazó la creación del pago' }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            token: String(d.token),
+            flowOrder: String(d.flowOrder || ''),
+            checkoutUrl: `${String(d.url).replace(/\?+$/, '')}?token=${encodeURIComponent(String(d.token))}`,
+            environment: env,
+          })
+        );
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Error interno en Flow' }));
+      }
+    });
+    return;
+  }
+
   // 2C-bis. FACTURALO.PE API v3 PROXY (Producción sin CORS) & WEBHOOK SUNAT
   if (apiPathname === '/api/facturalo-proxy' && req.method === 'POST') {
     if (!verifyErpStaffToken(req)) {

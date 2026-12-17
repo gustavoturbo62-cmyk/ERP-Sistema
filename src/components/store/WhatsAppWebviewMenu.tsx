@@ -71,6 +71,12 @@ import {
   verifyMercadoPagoPayment,
 } from '../../utils/mercadoPagoCheckout';
 import {
+  clearFlowReturnParams,
+  createFlowPayment,
+  readFlowReturnParams,
+  verifyFlowPayment,
+} from '../../utils/flowCheckout';
+import {
   calculateHaversineKm,
   evaluateBranchCoverage,
   findBestBranchForPoint,
@@ -130,7 +136,7 @@ interface WhatsAppWebviewMenuProps {
   initialMode?: string | null;
 }
 
-type ActivePaymentOptionId = 'mercadopago' | 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
+type ActivePaymentOptionId = 'flow' | 'mercadopago' | 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo';
 type CashOnDeliverySubMethod = 'efectivo' | 'yape' | 'tarjeta';
 
 const formatSoles = (amount: number) => `S/ ${Number(amount || 0).toFixed(2)}`;
@@ -610,6 +616,98 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Verificar retorno desde Flow Perú (Yape One Shot / Plin QR / Tarjeta) en Carta Webview
+  useEffect(() => {
+    const flowRet = readFlowReturnParams();
+    if (!flowRet.isReturn) return;
+    clearFlowReturnParams();
+
+    let savedPending: Order | null = null;
+    try {
+      const raw = sessionStorage.getItem('kh_wv_flow_pending_order');
+      if (raw) savedPending = JSON.parse(raw);
+    } catch {
+      savedPending = null;
+    }
+
+    if (flowRet.status === 'rejected') {
+      setDrawerOpen(true);
+      setCheckoutStep('entrega_pago');
+      setPaymentError('El pago en Flow fue cancelado o rechazado. Puedes intentarlo nuevamente.');
+      dispatchToast('Pago no completado', 'El pago en Flow fue cancelado o rechazado. Tu carrito sigue guardado.', 'warning');
+      return;
+    }
+
+    const handleFlowSuccess = (ref: string, targetId: string, serverOrd?: Order | null) => {
+      if (targetId) {
+        markOrderPaid(targetId, {
+          paymentMethod: 'flow',
+          flowReference: ref,
+          silent: true,
+        });
+      }
+      const confirmed: Order | null = serverOrd
+        ? { ...serverOrd, paymentStatus: 'pagado', paymentMethod: 'flow', flowReference: ref }
+        : savedPending
+          ? { ...savedPending, paymentStatus: 'pagado', paymentMethod: 'flow', flowReference: ref }
+          : null;
+      try {
+        sessionStorage.removeItem('kh_wv_flow_pending_order');
+      } catch {
+        // noop
+      }
+      if (confirmed) {
+        setConfirmedOrder(confirmed);
+        setPaymentRefUsed(ref);
+        setDrawerOpen(true);
+      }
+      setCart([]);
+      setAppliedCouponCode(null);
+      setCouponInput('');
+      setCouponError(null);
+      clearWebviewDraft();
+      dispatchToast(
+        '¡Pago confirmado con Flow!',
+        `Tu pago (${ref}) fue aprobado y tu pedido pasó automáticamente a cocina.`,
+        'success'
+      );
+    };
+
+    if (flowRet.status === 'paid') {
+      const ref = flowRet.reference || `FLOW-${flowRet.token.slice(0, 10)}`;
+      handleFlowSuccess(ref, flowRet.orderId || savedPending?.id || '');
+      return;
+    }
+
+    if (flowRet.token) {
+      void (async () => {
+        const vRes = await verifyFlowPayment({
+          config: flowConfig,
+          token: flowRet.token,
+          orderId: flowRet.orderId || savedPending?.id || '',
+        });
+        if (vRes.ok) {
+          handleFlowSuccess(
+            vRes.reference || flowRet.reference || `FLOW-${vRes.flowOrder || flowRet.token}`,
+            vRes.orderId || flowRet.orderId || savedPending?.id || '',
+            vRes.order
+          );
+        } else if (vRes.status === 'pending') {
+          dispatchToast(
+            'Pago en proceso',
+            'Flow está validando tu pago. Te confirmaremos automáticamente apenas se acredite.',
+            'info'
+          );
+        } else {
+          setDrawerOpen(true);
+          setCheckoutStep('entrega_pago');
+          setPaymentError(vRes.errorMessage || 'El pago en Flow no fue aprobado.');
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     behaviorCaptureRef.current?.setBranchId(selectedTenantId);
   }, [selectedTenantId]);
@@ -1022,6 +1120,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     mercadoPagoConfig?.enabled &&
       (companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ?? mercadoPagoConfig.enabled)
   );
+  const flowConfig = companyInfo.flowConfig;
+  const hasFlow = Boolean(
+    flowConfig?.enabled &&
+      (companyInfo.checkoutPaymentMethods?.flowEnabled ?? flowConfig.enabled)
+  );
 
   const activeWallets = useMemo(() => {
     const list = companyInfo.wallets || [];
@@ -1035,6 +1138,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     const cfg = companyInfo.checkoutPaymentMethods || {};
     const methods: Array<{ id: ActivePaymentOptionId; label: string; subtitle: string }> = [];
 
+    if (hasFlow && flowConfig) {
+      methods.push({
+        id: 'flow',
+        label: 'Yape / Plin / Tarjeta (Flow)',
+        subtitle: 'Aprobación en 1 toque sin código OTP',
+      });
+    }
     if (hasMercadoPago && mercadoPagoConfig) {
       methods.push({
         id: 'mercadopago',
@@ -1076,7 +1186,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
     // Fallback seguro si no hay ningún método habilitado explícitamente
     if (methods.length === 0) {
-      if (mercadoPagoConfig?.enabled) {
+      if (flowConfig?.enabled) {
+        methods.push({
+          id: 'flow',
+          label: 'Yape / Plin / Tarjeta (Flow)',
+          subtitle: 'Aprobación en 1 toque sin código OTP',
+        });
+      } else if (mercadoPagoConfig?.enabled) {
         methods.push({
           id: 'mercadopago',
           label: 'Mercado Pago (Yape / Tarjetas)',
@@ -1097,6 +1213,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return methods;
   }, [
     companyInfo.checkoutPaymentMethods,
+    hasFlow,
+    flowConfig,
     hasMercadoPago,
     mercadoPagoConfig,
     culqiConfig?.enabled,
@@ -1198,6 +1316,98 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           setDrawerOpen(true);
           setCheckoutStep('entrega_pago');
           setPaymentError(verifyRes.errorMessage || 'No se pudo confirmar el pago en Mercado Pago.');
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Verificar retorno desde Flow Perú (Yape One Shot / Plin QR / Tarjeta) en Carta Webview
+  useEffect(() => {
+    const flowRet = readFlowReturnParams();
+    if (!flowRet.isReturn) return;
+    clearFlowReturnParams();
+
+    let savedPending: Order | null = null;
+    try {
+      const raw = sessionStorage.getItem('kh_wv_flow_pending_order');
+      if (raw) savedPending = JSON.parse(raw);
+    } catch {
+      savedPending = null;
+    }
+
+    if (flowRet.status === 'rejected') {
+      setDrawerOpen(true);
+      setCheckoutStep('entrega_pago');
+      setPaymentError('El pago en Flow fue cancelado o rechazado. Puedes intentarlo nuevamente.');
+      dispatchToast('Pago no completado', 'El pago en Flow fue cancelado o rechazado. Tu carrito sigue guardado.', 'warning');
+      return;
+    }
+
+    const handleFlowSuccess = (ref: string, targetId: string, serverOrd?: Order | null) => {
+      if (targetId) {
+        markOrderPaid(targetId, {
+          paymentMethod: 'flow',
+          flowReference: ref,
+          silent: true,
+        });
+      }
+      const confirmed: Order | null = serverOrd
+        ? { ...serverOrd, paymentStatus: 'pagado', paymentMethod: 'flow', flowReference: ref }
+        : savedPending
+          ? { ...savedPending, paymentStatus: 'pagado', paymentMethod: 'flow', flowReference: ref }
+          : null;
+      try {
+        sessionStorage.removeItem('kh_wv_flow_pending_order');
+      } catch {
+        // noop
+      }
+      if (confirmed) {
+        setConfirmedOrder(confirmed);
+        setPaymentRefUsed(ref);
+        setDrawerOpen(true);
+      }
+      setCart([]);
+      setAppliedCouponCode(null);
+      setCouponInput('');
+      setCouponError(null);
+      clearWebviewDraft();
+      dispatchToast(
+        '¡Pago confirmado con Flow!',
+        `Tu pago (${ref}) fue aprobado y tu pedido pasó automáticamente a cocina.`,
+        'success'
+      );
+    };
+
+    if (flowRet.status === 'paid') {
+      const ref = flowRet.reference || `FLOW-${flowRet.token.slice(0, 10)}`;
+      handleFlowSuccess(ref, flowRet.orderId || savedPending?.id || '');
+      return;
+    }
+
+    if (flowRet.token) {
+      void (async () => {
+        const vRes = await verifyFlowPayment({
+          config: flowConfig,
+          token: flowRet.token,
+          orderId: flowRet.orderId || savedPending?.id || '',
+        });
+        if (vRes.ok) {
+          handleFlowSuccess(
+            vRes.reference || flowRet.reference || `FLOW-${vRes.flowOrder || flowRet.token}`,
+            vRes.orderId || flowRet.orderId || savedPending?.id || '',
+            vRes.order
+          );
+        } else if (vRes.status === 'pending') {
+          dispatchToast(
+            'Pago en proceso',
+            'Flow está validando tu pago. Te confirmaremos automáticamente apenas se acredite.',
+            'info'
+          );
+        } else {
+          setDrawerOpen(true);
+          setCheckoutStep('entrega_pago');
+          setPaymentError(vRes.errorMessage || 'El pago en Flow no fue aprobado.');
         }
       })();
     }
@@ -2093,7 +2303,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       let isPaidNow = false;
       let mpDirectPaid = false;
 
-      if (selectedPayment === 'mercadopago') {
+      if (selectedPayment === 'flow') {
+        paymentRef = 'Flow Perú (Yape / Plin / Tarjeta)';
+        finalPaymentMethod = 'flow';
+        isPaidNow = true;
+      } else if (selectedPayment === 'mercadopago') {
         if (mpSubFlow === 'yape') {
           const yapePhoneToUse = (mpYapePhone || customerPhoneInput || String(initialPhone || '')).trim();
           const yapeRes = await chargeMercadoPagoYape({
@@ -2299,6 +2513,48 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
 
       const finalOrder: Order = { ...created, orderNumber: serverOrderNumber };
+
+      // Si eligió Flow Perú (Yape One Shot sin OTP, Plin QR o Tarjeta), crear orden en Flow y redirigir
+      if (selectedPayment === 'flow') {
+        const cleanCurrentUrl = (() => {
+          try {
+            const u = new URL(window.location.href);
+            ['flow_return', 'flow_status', 'flow_token', 'flow_order', 'flow_ref'].forEach((k) =>
+              u.searchParams.delete(k)
+            );
+            return u.toString();
+          } catch {
+            return `${window.location.origin}${window.location.pathname}`;
+          }
+        })();
+
+        const flowRes = await createFlowPayment({
+          config: flowConfig,
+          orderId: finalOrder.id,
+          orderNumber: finalOrder.orderNumber,
+          total: grandTotal,
+          customerEmail: customerEmail.trim() || undefined,
+          backUrlBase: cleanCurrentUrl,
+        });
+
+        if (!flowRes.ok || !flowRes.checkoutUrl) {
+          setPaymentError(
+            flowRes.errorMessage ||
+              'No pudimos abrir la pasarela Flow. Verifica tus llaves en Configuración → Empresa → Pagos.'
+          );
+          setIsPaying(false);
+          return;
+        }
+
+        try {
+          sessionStorage.setItem('kh_wv_flow_pending_order', JSON.stringify(finalOrder));
+        } catch {
+          // noop
+        }
+
+        window.location.href = flowRes.checkoutUrl;
+        return;
+      }
 
       // Si eligió Mercado Pago Tarjeta (Checkout Pro), crear preferencia oficial y redirigir ahora
       if (selectedPayment === 'mercadopago' && !mpDirectPaid) {
@@ -3356,8 +3612,10 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       <div className="flex items-center justify-between text-zinc-500">
                         <span>Método de pago</span>
                         <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                          {confirmedOrder.paymentMethod === 'mercadopago'
-                            ? 'Mercado Pago (Yape / Tarjeta)'
+                          {confirmedOrder.paymentMethod === 'flow'
+                            ? 'Flow (Yape / Plin / Tarjeta)'
+                            : confirmedOrder.paymentMethod === 'mercadopago'
+                              ? 'Mercado Pago (Yape / Tarjeta)'
                             : confirmedOrder.paymentMethod === 'culqi' || confirmedOrder.paymentMethod === 'tarjeta'
                               ? 'Tarjeta / Pago Online'
                             : confirmedOrder.paymentMethod === 'yape_plin'
@@ -3982,13 +4240,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     <div className="space-y-2.5">
                       {enabledPaymentMethods.map((pm) => {
                         const Icon =
-                          pm.id === 'mercadopago' || pm.id === 'culqi'
-                            ? CreditCard
-                            : pm.id === 'yape_plin'
-                              ? Wallet
-                              : pm.id === 'transferencia'
-                                ? Building2
-                                : Banknote;
+                          pm.id === 'flow'
+                            ? Smartphone
+                            : pm.id === 'mercadopago' || pm.id === 'culqi'
+                              ? CreditCard
+                              : pm.id === 'yape_plin'
+                                ? Wallet
+                                : pm.id === 'transferencia'
+                                  ? Building2
+                                  : Banknote;
                         const isSelected = selectedPayment === pm.id;
                         return (
                           <button
@@ -4041,6 +4301,33 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                     </div>
 
                     {/* Detalles claros del método seleccionado */}
+                    {selectedPayment === 'flow' && (
+                      <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-indigo-950 dark:text-indigo-100">
+                            Flow Perú · Sin código de 6 dígitos
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            1 toque en tu app
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-indigo-900/85 dark:text-indigo-200/85 leading-relaxed">
+                          Paga con <strong>Yape</strong> (te llega una notificación push a tu app para aprobar en 1 toque, sin buscar códigos), <strong>Plin QR</strong> o tarjeta de crédito/débito.
+                        </p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#742384] text-white">
+                            Yape One Shot
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-cyan-600 text-white">
+                            Plin QR
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-600/15 text-indigo-800 dark:text-indigo-200">
+                            Visa / Mastercard
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
                     {selectedPayment === 'mercadopago' && (
                       <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200/90 dark:border-zinc-700 space-y-3">
                         <div className="flex items-center justify-between gap-2">

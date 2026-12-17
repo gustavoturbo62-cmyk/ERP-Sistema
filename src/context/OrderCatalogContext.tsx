@@ -95,7 +95,13 @@ interface OrderCatalogContextType {
   appendItemsToOrder: (orderId: string, newItems: OrderItem[], additionalSubtotal: number, additionalTotal: number) => void;
   markOrderPaid: (
     orderId: string,
-    opts?: { paymentMethod?: PaymentMethod; mercadoPagoReference?: string; culqiReference?: string; silent?: boolean }
+    opts?: {
+      paymentMethod?: PaymentMethod;
+      mercadoPagoReference?: string;
+      culqiReference?: string;
+      flowReference?: string;
+      silent?: boolean;
+    }
   ) => void;
   deleteOrder: (orderId: string) => void;
   // Customers CRM
@@ -1943,7 +1949,13 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const markOrderPaid = (
     orderId: string,
-    opts?: { paymentMethod?: PaymentMethod; mercadoPagoReference?: string; culqiReference?: string; silent?: boolean }
+    opts?: {
+      paymentMethod?: PaymentMethod;
+      mercadoPagoReference?: string;
+      culqiReference?: string;
+      flowReference?: string;
+      silent?: boolean;
+    }
   ) => {
     persistAndSyncOrders((prev) =>
       prev.map((o) =>
@@ -1954,6 +1966,7 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
               ...(opts?.paymentMethod ? { paymentMethod: opts.paymentMethod } : {}),
               ...(opts?.mercadoPagoReference ? { mercadoPagoReference: opts.mercadoPagoReference } : {}),
               ...(opts?.culqiReference ? { culqiReference: opts.culqiReference } : {}),
+              ...(opts?.flowReference ? { flowReference: opts.flowReference } : {}),
               updatedAt: new Date().toISOString(),
             }
           : o

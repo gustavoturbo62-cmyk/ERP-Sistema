@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217052009",
-  "builtAt": "2026-12-17T05:20:09.170Z",
-  "commitSha": "3299f24f",
-  "message": "feat(carta,mercadopago): habilitar Mercado Pago Checkout Pro con Yape en Carta Webview (release 20261217050833)",
-  "totalFiles": 177,
-  "manifestSha256": "2c12f04df2719ad7091a3b25c43f9e37039dd89eb373d0d931a848a4ca08f295"
+  "buildId": "20261217053051",
+  "builtAt": "2026-12-17T05:30:51.184Z",
+  "commitSha": "9da6d89f",
+  "message": "feat(mercadopago,yape): Yape Directo en 1 paso sin redireccion con MercadoPago.js v2 en Carta y Checkout (release 20261217052009)",
+  "totalFiles": 178,
+  "manifestSha256": "0802e952e664071b80eba5530b4800083e7219568b759bced733d93377515166"
 }

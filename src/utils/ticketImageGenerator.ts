@@ -145,6 +145,7 @@ export async function generateOrderTicketImageDataUrl(
       tarjeta: 'Tarjeta',
       culqi: 'Tarjeta / Culqi',
       mercadopago: 'Mercado Pago',
+      flow: 'Flow Perú',
       culqi_card: 'Tarjeta Culqi',
       culqi_yape: 'Yape Culqi',
       efectivo: 'Efectivo',
@@ -252,7 +253,7 @@ export async function generateOrderTicketImageDataUrl(
         extraBlockLines.push({ prefix, lines, boldPrefix });
         by += lines.length * 18 + 3;
       };
-      const paymentRefValue = order.mercadoPagoReference || order.culqiReference;
+      const paymentRefValue = order.flowReference || order.mercadoPagoReference || order.culqiReference;
       if (paymentRefValue) pushWrappedInfo('Ref. pago: ', paymentRefValue);
       if (order.deliveryAddress) pushWrappedInfo('Dirección: ', order.deliveryAddress, true);
       if (order.deliveryReference) pushWrappedInfo('Ref.: ', cleanDeliveryReference(order.deliveryReference));

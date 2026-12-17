@@ -777,7 +777,7 @@ if ($method === 'POST' || $method === 'DELETE') {
                         } else {
                             continue;
                         }
-                        $verifiedRef = trim((string)($ord['mercadoPagoReference'] ?? $ord['culqiReference'] ?? ''));
+                        $verifiedRef = trim((string)($ord['flowReference'] ?? $ord['mercadoPagoReference'] ?? $ord['culqiReference'] ?? ''));
                         if (($ord['paymentStatus'] ?? 'pendiente') === 'pagado' && !khIsVerifiedPayment($pdo, $verifiedRef, (float)$ord['total'])) {
                             $ord['paymentStatus'] = 'pendiente';
                         }

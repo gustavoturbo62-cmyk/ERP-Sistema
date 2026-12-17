@@ -82,7 +82,7 @@ export function buildWhatsAppOrderSummary(params: WhatsAppOrderSummaryParams): s
   } = params;
 
   const cleanOrderNum = String(order.orderNumber || '').replace(/^#+/, '');
-  const cleanRef = String(paymentRef || order.mercadoPagoReference || order.culqiReference || '').trim();
+  const cleanRef = String(paymentRef || order.flowReference || order.mercadoPagoReference || order.culqiReference || '').trim();
   const cleanCustomer = String(order.customerName || '').trim();
   const lines: string[] = [];
 
@@ -160,7 +160,11 @@ export function buildWhatsAppOrderSummary(params: WhatsAppOrderSummaryParams): s
   let paymentLine = '';
   let needsProofReminder = false;
 
-  if (order.paymentMethod === 'mercadopago') {
+  if (order.paymentMethod === 'flow') {
+    const refPart = cleanRef && !/^efectivo/i.test(cleanRef) ? ` · Ref: ${cleanRef}` : '';
+    const statusLabel = order.paymentStatus === 'pagado' ? 'Pagado' : 'Pendiente';
+    paymentLine = `Flow Perú (${statusLabel})${refPart}`;
+  } else if (order.paymentMethod === 'mercadopago') {
     const refPart = cleanRef && !/^efectivo/i.test(cleanRef) ? ` · Ref: ${cleanRef}` : '';
     const statusLabel = order.paymentStatus === 'pagado' ? 'Pagado' : 'Pendiente';
     paymentLine = `Mercado Pago (${statusLabel})${refPart}`;

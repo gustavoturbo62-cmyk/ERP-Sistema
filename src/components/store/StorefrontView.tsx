@@ -41,6 +41,11 @@ import {
   verifyMercadoPagoPayment,
 } from '../../utils/mercadoPagoCheckout';
 import {
+  clearFlowReturnParams,
+  readFlowReturnParams,
+  verifyFlowPayment,
+} from '../../utils/flowCheckout';
+import {
   buildWhatsAppOrderSummary,
   buildWhatsAppSendUrl,
   resolveBranchWhatsAppDigits,
@@ -1042,6 +1047,102 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
         'Tu pago en Mercado Pago quedó pendiente de confirmación. Te notificaremos en cuanto se acredite.',
         'info'
       );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Retorno desde Flow Perú (Yape One Shot / Plin QR / Tarjeta)
+  useEffect(() => {
+    const flowRet = readFlowReturnParams();
+    if (!flowRet.isReturn) return;
+    clearFlowReturnParams();
+
+    let pendingMeta: {
+      orderId?: string;
+      orderNumber?: string;
+      total?: number;
+      pointsEarned?: number;
+    } | null = null;
+    try {
+      const raw = sessionStorage.getItem('kh_flow_pending_checkout');
+      if (raw) pendingMeta = JSON.parse(raw);
+    } catch {
+      pendingMeta = null;
+    }
+
+    const resolvedOrderId = flowRet.orderId || pendingMeta?.orderId || '';
+    const resolvedOrderNumber = pendingMeta?.orderNumber || '';
+
+    if (flowRet.status === 'rejected') {
+      dispatchToast(
+        'Pago no completado',
+        'El pago en Flow fue cancelado o rechazado. Tu carrito sigue guardado para intentar nuevamente.',
+        'warning'
+      );
+      return;
+    }
+
+    const finalizeFlowSuccess = (ref: string, targetId: string, serverOrd?: any) => {
+      if (targetId) {
+        markOrderPaid(targetId, {
+          paymentMethod: 'flow',
+          flowReference: ref,
+          silent: true,
+        });
+      }
+      clearCart();
+      try {
+        sessionStorage.removeItem('kh_flow_pending_checkout');
+      } catch {
+        // noop
+      }
+      const matchedOrd = serverOrd || orders.find((o) => o.id === targetId);
+      setOrderConfirmed({
+        orderId: targetId || `flow_${flowRet.token.slice(0, 8)}`,
+        orderNumber: matchedOrd?.orderNumber || resolvedOrderNumber || targetId,
+        total: matchedOrd?.total ?? pendingMeta?.total ?? 0,
+        pointsEarned: pendingMeta?.pointsEarned,
+        culqiReference: ref,
+      });
+      dispatchToast(
+        '¡Pago Confirmado con Flow!',
+        `Tu pago (${ref}) fue aprobado y tu pedido pasó automáticamente a cocina.`,
+        'success'
+      );
+    };
+
+    if (flowRet.status === 'paid') {
+      finalizeFlowSuccess(flowRet.reference || `FLOW-${flowRet.token.slice(0, 10)}`, resolvedOrderId);
+      return;
+    }
+
+    if (flowRet.token) {
+      void (async () => {
+        const vRes = await verifyFlowPayment({
+          config: companyInfo.flowConfig,
+          token: flowRet.token,
+          orderId: resolvedOrderId,
+        });
+        if (vRes.ok) {
+          finalizeFlowSuccess(
+            vRes.reference || flowRet.reference || `FLOW-${vRes.flowOrder || flowRet.token}`,
+            vRes.orderId || resolvedOrderId,
+            vRes.order
+          );
+        } else if (vRes.status === 'pending') {
+          dispatchToast(
+            'Pago en proceso',
+            'Flow está validando tu pago. Te confirmaremos automáticamente apenas sea aprobado.',
+            'info'
+          );
+        } else {
+          dispatchToast(
+            'Pago no aprobado',
+            vRes.errorMessage || 'No pudimos confirmar el pago en Flow. Intenta nuevamente.',
+            'warning'
+          );
+        }
+      })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
