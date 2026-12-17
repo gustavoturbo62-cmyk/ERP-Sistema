@@ -7809,13 +7809,23 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             conv
           );
 
+          // Preferir el account_id actualmente configurado en Meta/Octuvia (evita usar un acc_... viejo tras cambiar de API)
+          const activeSocialCfg = state.config?.metaSocialChannels || {};
+          const preferredSocialAccId =
+            conv.channel === 'instagram'
+              ? String(activeSocialCfg.instagramOctuviaAccountId || '').trim() || conv.octuviaAccountId || ''
+              : String(activeSocialCfg.facebookOctuviaAccountId || '').trim() || conv.octuviaAccountId || '';
+          if (preferredSocialAccId && conv.octuviaAccountId !== preferredSocialAccId) {
+            conv.octuviaAccountId = preferredSocialAccId;
+          }
+
           // 1) Enviar detalle completo del pedido (productos, entrega, pago y total)
           const detailSendRes = await sendMetaSocialMessage(
             conv.channel,
             conv.customerPhone,
             { text: confirmText },
             null,
-            { octuviaAccountId: conv.octuviaAccountId || '' }
+            { octuviaAccountId: preferredSocialAccId }
           );
           if (detailSendRes?.ok) {
             conv.messages.push({
@@ -7845,7 +7855,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
               ctaUrl: publicOrderUrl,
             },
             null,
-            { octuviaAccountId: conv.octuviaAccountId || '' }
+            { octuviaAccountId: preferredSocialAccId }
           );
           whatsappSent = Boolean(socialSendRes?.ok || detailSendRes?.ok);
           whatsappError = socialSendRes?.ok ? '' : socialSendRes?.error || detailSendRes?.error || '';
@@ -7864,15 +7874,12 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         const resolvedCreds = resolveCredentials(
           conv.branchId || targetBranch,
           conv.phoneNumberId || null,
-          conv.octuviaAccountId || null
+          null
         );
-        const creds = resolvedCreds
-          ? withIncomingAccountOverride(
-              resolvedCreds.creds,
-              conv.phoneNumberId || null,
-              conv.octuviaAccountId || null
-            )
-          : null;
+        const creds = resolvedCreds ? resolvedCreds.creds : null;
+        if (creds && isOctuvia(creds) && creds.octuviaAccountId && conv.octuviaAccountId !== creds.octuviaAccountId) {
+          conv.octuviaAccountId = creds.octuviaAccountId;
+        }
         if (creds && hasValidCredentials(creds)) {
           const sendTargets = [];
           if (cleanChatId) sendTargets.push(cleanChatId);
@@ -7995,6 +8002,17 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
         if (!whatsappSent && whatsappError) {
           conv.comandaVirtual.whatsappError = whatsappError;
         }
+        appendLog({
+          direction: 'outbound',
+          channelType: 'webview_order_confirm',
+          branchId: conv.branchId || targetBranch,
+          toPhone: String(conv.customerPhone || cleanPhone || ''),
+          summary: whatsappSent
+            ? `Confirmación de pedido #${String(finalOrder.orderNumber || '').replace(/^#+/, '')} enviada (${conv.channel || 'whatsapp'})`
+            : `Fallo al enviar confirmación de pedido #${String(finalOrder.orderNumber || '').replace(/^#+/, '')} (${conv.channel || 'whatsapp'})`,
+          status: whatsappSent ? 'sent' : 'failed',
+          ...(whatsappError ? { errorMessage: whatsappError } : {}),
+        });
       }
 
       persistState();

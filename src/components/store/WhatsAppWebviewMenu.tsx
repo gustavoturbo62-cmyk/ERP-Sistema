@@ -2856,7 +2856,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           const publicOrderUrl = `${baseOrigin}/pedido/${encodeURIComponent(cleanOrderCode)}${kToken ? `?k=${kToken}` : ''}`;
           const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/webview-comanda');
           const ctrl = new AbortController();
-          const timer = window.setTimeout(() => ctrl.abort(), 8000);
+          const timer = window.setTimeout(() => ctrl.abort(), 15000);
           const nodeResp = await fetch(endpoint, {
             method: 'POST',
             signal: ctrl.signal,

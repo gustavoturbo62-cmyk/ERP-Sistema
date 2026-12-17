@@ -1078,6 +1078,8 @@ const server = http.createServer((req, res) => {
       apiPathname === '/api/whatsapp/webhook' ||
       apiPathname === '/api/whatsapp/octuvia-webhook' ||
       isMediaGetRoute ||
+      (req.method === 'GET' && apiPathname === '/api/whatsapp/webview-customer') ||
+      (req.method === 'POST' && apiPathname === '/api/whatsapp/webview-comanda') ||
       (req.method === 'GET' && apiPathname === '/api/whatsapp/otp/status') ||
       (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/request') ||
       (req.method === 'POST' && apiPathname === '/api/whatsapp/otp/verify');
