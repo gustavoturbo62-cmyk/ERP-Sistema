@@ -7506,8 +7506,8 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
 
   // 3A-bis2. Consultar datos registrados del cliente para auto-rellenar el Webview (/carta)
   if (pathname === '/api/whatsapp/webview-customer' && req.method === 'GET') {
-    const rawPhone = String(parsedUrl.searchParams.get('phone') || '').trim();
-    const rawChatId = String(parsedUrl.searchParams.get('chatId') || '').trim();
+    const rawPhone = String((parsedUrl && parsedUrl.query && parsedUrl.query.phone) || (parsedUrl && parsedUrl.searchParams && parsedUrl.searchParams.get('phone')) || '').trim();
+    const rawChatId = String((parsedUrl && parsedUrl.query && parsedUrl.query.chatId) || (parsedUrl && parsedUrl.searchParams && parsedUrl.searchParams.get('chatId')) || '').trim();
     const cleanPhone = normalizePhone(rawPhone);
     const cleanChatId = normalizePhone(rawChatId);
     let customer = null;

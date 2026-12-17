@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217075917",
-  "builtAt": "2026-12-17T07:59:17.205Z",
-  "commitSha": "b780020d",
-  "message": "fix(loyalty,server): proteger saldo del servidor contra sobrescritura y desactivar cache en webview-customer (release 20261217074953)",
+  "buildId": "20261217080958",
+  "builtAt": "2026-12-17T08:09:58.604Z",
+  "commitSha": "fe3335c4",
+  "message": "fix(server): usar parsedUrl.query en webview-customer para evitar error 500",
   "totalFiles": 178,
-  "manifestSha256": "576bcc724b6f69f8116c80477e682ab29e548f60351cce3af4982718121fc5cf"
+  "manifestSha256": "f98a7ba895ae8855e05b333ce51ebe05e053c4d602f37f36d6bcc282eacf3663"
 }

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217075917",
-  "builtAt": "2026-12-17T07:59:17.205Z",
-  "commitSha": "b780020d",
-  "message": "fix(loyalty,server): proteger saldo del servidor contra sobrescritura y desactivar cache en webview-customer (release 20261217074953)",
+  "buildId": "20261217080958",
+  "builtAt": "2026-12-17T08:09:58.604Z",
+  "commitSha": "fe3335c4",
+  "message": "fix(server): usar parsedUrl.query en webview-customer para evitar error 500",
   "totalFiles": 178,
   "files": [
     {
@@ -887,8 +887,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "5f865471c7b71ca175d86a588cdc72bb2b61f7ee47b32e8caedac463dfff2f70",
-      "size": 475398
+      "sha256": "ccabb240aefa6cb6d81076d3831f7ee6fb5a6db77a7edcf510f55d824231b5d7",
+      "size": 475599
     },
     {
       "path": "sw.js",
