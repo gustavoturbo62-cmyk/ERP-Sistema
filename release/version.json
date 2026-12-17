@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217072428",
-  "builtAt": "2026-12-17T07:24:28.726Z",
-  "commitSha": "87bc073c",
-  "message": "fix(server,carta): habilitar rutas publicas webview-comanda/webview-customer y usar accountId activo en confirmacion de pedido (release 20261217071013)",
+  "buildId": "20261217073715",
+  "builtAt": "2026-12-17T07:37:15.048Z",
+  "commitSha": "0160c539",
+  "message": "fix(loyalty,carta): centralizar saldo de sellos en servidor para unificar WhatsApp, Instagram y Facebook (release 20261217072428)",
   "totalFiles": 178,
-  "manifestSha256": "46c3d1a68b68b0f7fa070d32c01357f3e011964822ad9741d5a9b3087443c989"
+  "manifestSha256": "3173ac3a8bdf21c8624e59c295c783949f38bc7d037068776322b9a0ed898d84"
 }

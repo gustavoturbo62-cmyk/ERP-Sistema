@@ -1,11 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
+import { useBenefits } from '../../context/BenefitsContext';
+import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { InboxOrderBuilderModal } from '../inbox/InboxOrderBuilderModal';
 import { useRBAC } from '../../context/RBACContext';
 import { Order, OrderStatus } from '../../types/catalog';
 import { InboxNoteItem, InboxTagItem } from '../../types/whatsapp';
+import { getAuthHeaders } from '../../utils/diskPersistence';
 import {
+  buildWhatsAppEndpoint,
   createDefaultAiAgentConfig,
   loadInboxNotes,
   loadInboxTags,
@@ -23,7 +27,10 @@ import {
   ChevronUp,
   Clock,
   CreditCard,
+  Crown,
+  Gift,
   MapPin,
+  Minus,
   Package,
   Plus,
   Receipt,
@@ -169,7 +176,8 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
   onSendCtaMessage,
 }) => {
   const { customization, activeTenant, dispatchToast } = useSettings();
-  const { products, customers, orders, createOrder, upsertCustomer, updateOrderStatus, markOrderPaid } = useOrderCatalog();
+  const { products, customers, orders, createOrder, upsertCustomer, adjustCustomerPoints, updateOrderStatus, markOrderPaid } = useOrderCatalog();
+  const { pointsConfig, rewards } = useBenefits();
   const { currentUser } = useRBAC();
 
   const [activeTab, setActiveTab] = useState<CrmTabId>('orders');
@@ -230,6 +238,108 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
     const extras = localDemoOrders[conversation.id] || [];
     return [...extras, ...linkedErpOrders];
   }, [localDemoOrders, conversation.id, linkedErpOrders]);
+
+  // --- WIDGET TARJETA DE FIDELIZACIÓN EN PANEL CRM (saldo centralizado del servidor) ---
+  const loyaltyPhone9 = useMemo(() => {
+    const candidates = [
+      matchedCustomer?.whatsapp,
+      displayedOrders.find((o) => o.customerPhone)?.customerPhone,
+      conversation.channel === 'whatsapp' ? conversation.contactPhone : '',
+    ];
+    for (const raw of candidates) {
+      const d = normalizeDigits(raw);
+      if (d.length >= 9) return d.slice(-9);
+    }
+    return '';
+  }, [matchedCustomer?.whatsapp, displayedOrders, conversation.channel, conversation.contactPhone]);
+
+  const [crmServerPoints, setCrmServerPoints] = useState<number | null>(null);
+  const [crmLoyaltyExpanded, setCrmLoyaltyExpanded] = useState(false);
+  const [isAdjustingPoints, setIsAdjustingPoints] = useState(false);
+
+  useEffect(() => {
+    setCrmServerPoints(null);
+    if (!loyaltyPhone9) return;
+    let cancelled = false;
+    const loadPoints = async () => {
+      try {
+        const waCfg = loadWhatsAppConfig();
+        const url = buildWhatsAppEndpoint(
+          waCfg.realtimeServerUrl,
+          `/api/whatsapp/webview-customer?phone=${encodeURIComponent(loyaltyPhone9)}`
+        );
+        const resp = await fetch(url);
+        if (!resp.ok || cancelled) return;
+        const data = await resp.json().catch(() => null);
+        if (cancelled || !data?.ok) return;
+        setCrmServerPoints(Math.max(0, Number(data.customer?.points ?? 0)));
+      } catch {
+        // fallback al saldo local del CRM
+      }
+    };
+    void loadPoints();
+    return () => {
+      cancelled = true;
+    };
+  }, [loyaltyPhone9, conversation.id]);
+
+  const crmLoyaltyPoints =
+    crmServerPoints !== null ? crmServerPoints : Math.max(0, Number(matchedCustomer?.loyaltyPoints || 0));
+  const crmLoyaltyGoal = Math.max(1, Number(pointsConfig?.stampsPerCardGoal || 8));
+  const crmLoyaltyEnabled = Boolean(pointsConfig?.enabled && pointsConfig?.status !== 'paused');
+  const crmRedeemableCount = useMemo(
+    () => (rewards || []).filter((r) => r.isActive !== false && crmLoyaltyPoints >= r.pointsCost).length,
+    [rewards, crmLoyaltyPoints]
+  );
+
+  const handleCrmAdjustPoints = async (delta: number) => {
+    if (!loyaltyPhone9 || isAdjustingPoints) {
+      if (!loyaltyPhone9) {
+        dispatchToast(
+          'Falta número de WhatsApp',
+          'Registra primero el teléfono/WhatsApp del cliente en el CRM para acreditar sellos.',
+          'warning'
+        );
+      }
+      return;
+    }
+    setIsAdjustingPoints(true);
+    try {
+      const waCfg = loadWhatsAppConfig();
+      const endpoint = buildWhatsAppEndpoint(waCfg.realtimeServerUrl, '/api/whatsapp/loyalty/adjust');
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          phone: loyaltyPhone9,
+          delta,
+          customerName: matchedCustomer?.fullName || conversation.contactName,
+        }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data?.ok && typeof data.points === 'number') {
+        setCrmServerPoints(data.points);
+        if (matchedCustomer?.id) {
+          adjustCustomerPoints(matchedCustomer.id, delta);
+        }
+        dispatchToast(
+          delta > 0 ? 'Sello acreditado' : 'Sello descontado',
+          `Nuevo saldo para ${loyaltyPhone9}: ${data.points}/${crmLoyaltyGoal} sellos.`,
+          'success'
+        );
+      } else {
+        dispatchToast(
+          'No se pudo actualizar',
+          data?.error || 'Verifica la conexión con el servidor en tiempo real.',
+          'error'
+        );
+      }
+    } catch {
+      dispatchToast('Error de red', 'No se pudo conectar al servidor para ajustar sellos.', 'error');
+    } finally {
+      setIsAdjustingPoints(false);
+    }
+  };
 
   const orderStats = useMemo(() => {
     const valid = displayedOrders.filter((o) => o.status !== 'cancelado');
@@ -651,6 +761,116 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
                 </p>
               </div>
             </div>
+
+            {/* Widget Compacto: Tarjeta de Fidelización (saldo centralizado por WhatsApp) */}
+            {crmLoyaltyEnabled && (
+              <div className="rounded-2xl border border-amber-500/25 bg-white dark:bg-zinc-900 p-3 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      style={{ backgroundColor: pointsConfig.cardAccentColor || '#f59e0b' }}
+                      className="w-7 h-7 rounded-lg text-zinc-950 flex items-center justify-center shrink-0"
+                    >
+                      {crmLoyaltyPoints >= crmLoyaltyGoal ? (
+                        <Gift className="w-3.5 h-3.5" />
+                      ) : (
+                        <Crown className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-zinc-900 dark:text-white truncate">
+                        {pointsConfig.cardTitle || 'Tarjeta de Fidelización'}
+                      </p>
+                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
+                        {loyaltyPhone9 ? `WA: ${loyaltyPhone9}` : 'Sin WhatsApp vinculado'}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums whitespace-nowrap shrink-0 ${
+                      crmLoyaltyPoints >= crmLoyaltyGoal
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {crmLoyaltyPoints}/{crmLoyaltyGoal}
+                  </span>
+                </div>
+
+                {/* Barra de progreso de sellos */}
+                <div className="h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      crmLoyaltyPoints >= crmLoyaltyGoal ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((crmLoyaltyPoints / crmLoyaltyGoal) * 100))}%`,
+                    }}
+                  />
+                </div>
+
+                {/* Acciones rápidas: ver tarjeta visual, ajustar +1/-1 sello, avisar al cliente */}
+                <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isAdjustingPoints || !loyaltyPhone9 || crmLoyaltyPoints <= 0}
+                      onClick={() => void handleCrmAdjustPoints(-1)}
+                      title="Quitar 1 sello"
+                      className="h-7 w-7 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center disabled:opacity-40 shrink-0"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAdjustingPoints || !loyaltyPhone9}
+                      onClick={() => void handleCrmAdjustPoints(1)}
+                      title="Sumar 1 sello manual"
+                      className="h-7 px-2 rounded-lg border border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-[10px] font-bold inline-flex items-center gap-1 disabled:opacity-40 whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>1 sello</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {onInsertSuggestedReply && loyaltyPhone9 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const remaining = Math.max(0, crmLoyaltyGoal - crmLoyaltyPoints);
+                          const msg =
+                            crmLoyaltyPoints >= crmLoyaltyGoal
+                              ? `🎉 ¡Felicidades! Ya completaste tu *${pointsConfig.cardTitle || 'Tarjeta de Fidelización'}* (${crmLoyaltyPoints}/${crmLoyaltyGoal} sellos). Puedes canjear tu premio directamente en tu próximo pedido desde nuestra carta.`
+                              : `⭐ Llevas *${crmLoyaltyPoints} de ${crmLoyaltyGoal} sellos* en tu *${pointsConfig.cardTitle || 'Tarjeta de Fidelización'}*. ¡Solo te ${remaining === 1 ? 'falta 1 sello' : `faltan ${remaining} sellos`} para canjear tu premio!`;
+                          onInsertSuggestedReply(msg);
+                        }}
+                        className="h-7 px-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 text-[10px] font-semibold whitespace-nowrap shrink-0"
+                      >
+                        Informar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCrmLoyaltyExpanded((v) => !v)}
+                      className="h-7 px-2 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-[10px] font-bold whitespace-nowrap shrink-0"
+                    >
+                      {crmLoyaltyExpanded ? 'Ocultar' : 'Ver tarjeta'}
+                    </button>
+                  </div>
+                </div>
+
+                {crmLoyaltyExpanded && (
+                  <div className="pt-1.5 border-t border-zinc-100 dark:border-zinc-800">
+                    <LoyaltyCardView
+                      config={pointsConfig}
+                      points={crmLoyaltyPoints}
+                      rewardsCount={crmRedeemableCount}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Pedidos Vinculados */}
             <div className="space-y-2.5">

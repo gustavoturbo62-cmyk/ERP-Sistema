@@ -7560,6 +7560,64 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
     return true;
   }
 
+  // 3A-bis3. Ajustar saldo centralizado de sellos/puntos de fidelización desde el Panel CRM (ERP staff)
+  if (pathname === '/api/whatsapp/loyalty/adjust' && req.method === 'POST') {
+    try {
+      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const body = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const rawPhone = String(body.phone || '').trim();
+      const phoneDigits = rawPhone.replace(/\D/g, '');
+      const last9 = phoneDigits.length >= 9 ? phoneDigits.slice(-9) : '';
+      const delta = Math.max(-500, Math.min(500, Math.round(Number(body.delta || 0))));
+      if (!last9 || delta === 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Teléfono válido (9 dígitos) y delta distinto de 0 son requeridos.' }));
+        return true;
+      }
+      const nowIso = new Date().toISOString();
+      if (!Array.isArray(state.customerAccounts)) state.customerAccounts = [];
+      let acc = state.customerAccounts.find((a) => {
+        if (!a) return false;
+        const ad = String(a.phone || '').replace(/\D/g, '');
+        return ad.length >= 9 && ad.slice(-9) === last9;
+      });
+      if (!acc) {
+        acc = {
+          id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          fullName: String(body.customerName || 'Cliente').trim() || 'Cliente',
+          phone: rawPhone,
+          points: 0,
+          createdAt: nowIso,
+        };
+        state.customerAccounts.push(acc);
+      }
+      acc.points = Math.max(0, Number(acc.points || 0) + delta);
+      acc.updatedAt = nowIso;
+
+      for (const c of Object.values(state.conversations)) {
+        if (!c) continue;
+        const cDigits = String(c.sharedPhone || c.customerAccount?.phone || c.customerPhone || '').replace(/\D/g, '');
+        if (c.customerAccountId === acc.id || (cDigits.length >= 9 && cDigits.slice(-9) === last9)) {
+          c.customerAccountId = acc.id;
+          c.customerAccount = {
+            ...(c.customerAccount || {}),
+            id: acc.id,
+            fullName: acc.fullName || c.customerName || 'Cliente',
+            phone: acc.phone || rawPhone,
+            points: acc.points,
+          };
+        }
+      }
+      persistState();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, points: acc.points, accountId: acc.id }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Error ajustando sellos' }));
+    }
+    return true;
+  }
+
   // 3A-ter. Sincronizar Comanda Virtual y Pedido Confirmado desde el Webview móvil (/carta)
   if (pathname === '/api/whatsapp/webview-comanda' && req.method === 'POST') {
     try {
@@ -7910,6 +7968,125 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             timestamp: nowIso,
             status: socialSendRes?.ok ? 'sent' : 'failed',
           });
+
+          // 3) Copia automática al WhatsApp del cliente (llave maestra omnicanal) si registró su número en el pedido
+          const waMirrorTarget = normalizePhone(resolvedPhone || '');
+          if (waMirrorTarget && !isWhatsAppUserId(waMirrorTarget) && waMirrorTarget.replace(/\D/g, '').length >= 9) {
+            try {
+              const waCredsRes = resolveCredentials(conv.branchId || targetBranch, null, null);
+              const waCreds = waCredsRes ? waCredsRes.creds : null;
+              if (waCreds && hasValidCredentials(waCreds)) {
+                const waMirrorCtaText = [
+                  `✅ *Pedido #${cleanOrderCode} confirmado*`,
+                  `Hola *${resolvedName}*, recibimos tu pedido desde *${conv.channel === 'instagram' ? 'Instagram' : 'Facebook'}* (*Total: S/ ${orderTotalFormatted}*).`,
+                  '',
+                  'Toca el botón de abajo para ver tu ticket digital y seguir la preparación en vivo 👇',
+                ].join('\n');
+                let waMirrorSent = false;
+                let waMirrorAsCta = false;
+                let waMirrorRes = await sendInteractiveOrText(
+                  waCreds,
+                  waMirrorTarget,
+                  waMirrorCtaText,
+                  'cta_url',
+                  [],
+                  null,
+                  { ctaLabel: 'Ver mi pedido', ctaUrl: publicOrderUrl }
+                );
+                if (waMirrorRes?.ok) {
+                  waMirrorSent = true;
+                  waMirrorAsCta = true;
+                } else {
+                  // Si está fuera de ventana de 24h en WhatsApp (ej. contacto nuevo desde FB/IG), usar plantilla aprobada 'recibido' si está configurada
+                  const rules = Array.isArray(state.config?.orderNotifications) ? state.config.orderNotifications : [];
+                  const receivedRule = rules.find((r) => r && r.status === 'recibido' && r.useMetaTemplate && r.templateName);
+                  if (receivedRule) {
+                    const branchObj = (state.branches || []).find((b) => b && b.id === (conv.branchId || targetBranch));
+                    const tplVars = [
+                      resolvedName,
+                      cleanOrderCode,
+                      branchObj?.name || conv.branchId || targetBranch,
+                      orderTotalFormatted,
+                    ];
+                    const tplRes = await sendMetaGraphPayload(waCreds, {
+                      to: waMirrorTarget,
+                      type: 'template',
+                      template: {
+                        name: receivedRule.templateName,
+                        language: { code: receivedRule.templateLanguage || 'es' },
+                        components: [
+                          {
+                            type: 'body',
+                            parameters: tplVars.map((v) => ({ type: 'text', text: String(v) })),
+                          },
+                        ],
+                      },
+                    });
+                    if (tplRes?.ok) {
+                      waMirrorRes = tplRes;
+                      waMirrorSent = true;
+                    }
+                  }
+                }
+
+                if (waMirrorSent) {
+                  const waConvKey = `${conv.branchId || targetBranch}:${waMirrorTarget}`;
+                  let waConv = state.conversations[waConvKey];
+                  if (!waConv) {
+                    waConv = {
+                      id: waConvKey,
+                      channel: 'whatsapp',
+                      customerPhone: waMirrorTarget,
+                      customerName: resolvedName || `+${waMirrorTarget}`,
+                      branchId: conv.branchId || targetBranch,
+                      controlMode: 'bot',
+                      currentNodeId: 'welcome',
+                      pendingStep: null,
+                      cart: [],
+                      tags: ['Pedido Omnicanal'],
+                      unreadCount: 0,
+                      lastMessageAt: nowIso,
+                      messages: [],
+                    };
+                    state.conversations[waConvKey] = waConv;
+                  }
+                  waConv.linkedOrderNumber = String(finalOrder.orderNumber);
+                  waConv.lastMessageAt = nowIso;
+                  waConv.messages.push({
+                    id: waMirrorRes?.messageId || `wv_wa_mirror_${Date.now()}`,
+                    sender: 'bot',
+                    senderName: 'Bot Carta Express',
+                    text: waMirrorAsCta ? waMirrorCtaText : confirmText,
+                    ...(waMirrorAsCta
+                      ? { interactiveType: 'cta_url', ctaLabel: 'Ver mi pedido', ctaUrl: publicOrderUrl }
+                      : {}),
+                    timestamp: nowIso,
+                    status: 'sent',
+                  });
+                  if (typeof broadcastSseEvent === 'function') {
+                    broadcastSseEvent({
+                      action: 'whatsapp_message',
+                      branchId: waConv.branchId || 'all',
+                      conversation: waConv,
+                    });
+                  }
+                }
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'webview_order_wa_mirror',
+                  branchId: conv.branchId || targetBranch,
+                  toPhone: waMirrorTarget,
+                  summary: waMirrorSent
+                    ? `Copia de pedido #${cleanOrderCode} (${conv.channel}) enviada al WhatsApp del cliente`
+                    : `Copia a WhatsApp de pedido #${cleanOrderCode} (${conv.channel}) no entregada (ventana 24h / sin plantilla aprobada)`,
+                  status: waMirrorSent ? 'sent' : 'failed',
+                  ...(!waMirrorSent && waMirrorRes?.error ? { errorMessage: waMirrorRes.error } : {}),
+                });
+              }
+            } catch {
+              // noop: no bloquear la confirmación principal del canal social
+            }
+          }
         } else {
         const resolvedCreds = resolveCredentials(
           conv.branchId || targetBranch,
