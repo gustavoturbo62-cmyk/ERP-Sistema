@@ -694,6 +694,67 @@ export const BenefitsModuleView: React.FC = () => {
                       </div>
                     )}
                   </div>
+
+                  {/* Switch 3: Mostrar Tarjeta de Fidelización en la Carta Digital (/carta) */}
+                  <div className="p-2.5 rounded-xl bg-erp-card border border-erp-border space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-xs font-bold text-zinc-900 dark:text-white block">
+                          Mostrar en la Carta Digital (/carta)
+                        </span>
+                        <span className="text-[11px] text-zinc-500">
+                          Permite ver sus sellos, acumular puntos al pedir y canjear premios directo en la Carta
+                        </span>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={pointsConfig.showInCarta !== false}
+                          onChange={(e) => updatePointsConfig({ showInCarta: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-zinc-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500" />
+                      </label>
+                    </div>
+
+                    {pointsConfig.showInCarta !== false && (
+                      <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-1.5">
+                        <span className="block text-[10px] font-bold text-zinc-500 uppercase">
+                          Formato en la Carta Digital
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updatePointsConfig({ cartaDisplayMode: 'floating_banner' })}
+                            className={`px-2.5 py-2 rounded-xl border text-left transition-all ${
+                              (pointsConfig.cartaDisplayMode || 'floating_banner') === 'floating_banner'
+                                ? 'border-amber-500 bg-amber-500/10 text-zinc-900 dark:text-white'
+                                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300'
+                            }`}
+                          >
+                            <span className="block text-[11px] font-black">Banner superior</span>
+                            <span className="block text-[10px] opacity-80 leading-tight mt-0.5">
+                              Barra compacta arriba que abre la tarjeta visual
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updatePointsConfig({ cartaDisplayMode: 'top_section' })}
+                            className={`px-2.5 py-2 rounded-xl border text-left transition-all ${
+                              pointsConfig.cartaDisplayMode === 'top_section'
+                                ? 'border-amber-500 bg-amber-500/10 text-zinc-900 dark:text-white'
+                                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300'
+                            }`}
+                          >
+                            <span className="block text-[11px] font-black">Sección fija arriba</span>
+                            <span className="block text-[10px] opacity-80 leading-tight mt-0.5">
+                              Tarjeta visual visible directo sobre el menú
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 

@@ -64,6 +64,8 @@ const DEFAULT_POINTS_CONFIG: PointsProgramConfig = {
   pointsPerPurchase: 1,
   minPurchaseAmountForPoint: 20,
   stampsPerCardGoal: 8,
+  showInCarta: true,
+  cartaDisplayMode: 'floating_banner',
   googleWallet: {
     enabled: false,
     issuerId: '',

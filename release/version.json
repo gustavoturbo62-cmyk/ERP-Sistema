@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217063844",
-  "builtAt": "2026-12-17T06:38:44.810Z",
-  "commitSha": "48e8a7bd",
-  "message": "fix(social,fb,ig): evitar desaparicion de chats FB/IG, resolver nombres reales y guardar pedidos/CRM desde Carta (release 20261217062642)",
+  "buildId": "20261217065448",
+  "builtAt": "2026-12-17T06:54:48.937Z",
+  "commitSha": "5de39780",
+  "message": "feat(orders,social): mostrar badge de canal Facebook/Instagram/WhatsApp en pedidos y enviar detalle completo + boton Ver mi pedido al chat social (release 20261217063844)",
   "totalFiles": 178,
-  "manifestSha256": "61657c9037bebf9ad5b75649cacd3b8a28a4c8db26a706fdb0a0242cd07f5db3"
+  "manifestSha256": "e8bd0cb3ea29a56b73621092af1bebc0d233eea81ce93f4d624a872c88b66758"
 }

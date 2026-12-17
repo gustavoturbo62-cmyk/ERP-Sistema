@@ -33,7 +33,11 @@ import {
   MessageCircle,
   LayoutGrid,
   Smartphone,
+  Crown,
+  Gift,
+  Trophy,
 } from 'lucide-react';
+import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
@@ -424,7 +428,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   initialAddress,
   initialMode,
 }) => {
-  const { products, createOrder, markOrderPaid, upsertCustomer, customers, tables } = useOrderCatalog();
+  const { products, createOrder, markOrderPaid, upsertCustomer, adjustCustomerPoints, customers, tables } = useOrderCatalog();
   const { activeTenant, tenants, customization, companyInfo, dispatchToast, openNoticeModal } = useSettings();
   const cartaConfig = useMemo(
     () => resolveCartaConfig(customization.cartaConfig),
@@ -446,8 +450,8 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       window.removeEventListener('kh:disk-hydrated', sync);
     };
   }, []);
-  const { allCustomerAccounts } = useStoreCustomer();
-  const { validateCoupon, registerCouponUsage } = useBenefits();
+  const { allCustomerAccounts, currentCustomer, adjustAccountPointsById, awardCustomerPoints, redeemCustomerPoints } = useStoreCustomer();
+  const { validateCoupon, registerCouponUsage, pointsConfig, rewards, calculateRewardDiscount, redeemReward } = useBenefits();
 
   const availableTenants = useMemo(() => tenants || [], [tenants]);
 
@@ -509,10 +513,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const categoryBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Cupón de descuento en comanda
+  // Cupón de descuento y Tarjeta de Fidelización en comanda
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [loyaltyModalOpen, setLoyaltyModalOpen] = useState(false);
+  const [loyaltyPhoneLookup, setLoyaltyPhoneLookup] = useState('');
+  const [appliedRewardId, setAppliedRewardId] = useState<string | null>(null);
 
   const handleSelectCategory = useCallback(
     (catId: string) => {
@@ -663,6 +670,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
       setCart([]);
       setAppliedCouponCode(null);
+      setAppliedRewardId(null);
       setCouponInput('');
       setCouponError(null);
       clearWebviewDraft();
@@ -1369,6 +1377,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       }
       setCart([]);
       setAppliedCouponCode(null);
+      setAppliedRewardId(null);
       setCouponInput('');
       setCouponError(null);
       clearWebviewDraft();
@@ -1937,8 +1946,103 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return validateCoupon(appliedCouponCode, subtotal);
   }, [appliedCouponCode, subtotal, validateCoupon]);
 
+  // Tarjeta de Fidelización 100% configurable desde el módulo Beneficios
+  const isLoyaltyActive = Boolean(
+    pointsConfig?.enabled && pointsConfig?.status !== 'paused' && pointsConfig?.showInCarta !== false
+  );
+  const cartaLoyaltyDisplayMode = pointsConfig?.cartaDisplayMode || 'floating_banner';
+  const loyaltyGoal = Math.max(1, Number(pointsConfig?.stampsPerCardGoal || 8));
+  const activeLoyaltyRewards = useMemo(
+    () => (rewards || []).filter((r) => r.isActive !== false).sort((a, b) => a.pointsCost - b.pointsCost),
+    [rewards]
+  );
+
+  const normalizedLoyaltyPhone9 = useMemo(() => {
+    const raw =
+      customerPhoneInput ||
+      loyaltyPhoneLookup ||
+      currentCustomer?.phone ||
+      String(initialPhone || '');
+    const digits = String(raw || '').replace(/\D+/g, '');
+    return digits.length >= 9 ? digits.slice(-9) : '';
+  }, [customerPhoneInput, loyaltyPhoneLookup, currentCustomer?.phone, initialPhone]);
+
+  const matchedLoyaltyProfile = useMemo(() => {
+    if (!normalizedLoyaltyPhone9) {
+      if (currentCustomer) {
+        return {
+          account: currentCustomer,
+          crmCustomer: null as (typeof customers)[number] | null,
+          points: Math.max(0, Number(currentCustomer.points || 0)),
+          identified: true,
+        };
+      }
+      return {
+        account: null as (typeof allCustomerAccounts)[number] | null,
+        crmCustomer: null as (typeof customers)[number] | null,
+        points: 0,
+        identified: false,
+      };
+    }
+    const matchedAcc =
+      (currentCustomer &&
+      String(currentCustomer.phone || '').replace(/\D+/g, '').slice(-9) === normalizedLoyaltyPhone9
+        ? currentCustomer
+        : (allCustomerAccounts || []).find(
+            (a) => String(a.phone || '').replace(/\D+/g, '').slice(-9) === normalizedLoyaltyPhone9
+          )) || null;
+    const matchedCrm =
+      (customers || []).find(
+        (c) => String(c.whatsapp || '').replace(/\D+/g, '').slice(-9) === normalizedLoyaltyPhone9
+      ) || null;
+    const accPts = typeof matchedAcc?.points === 'number' ? matchedAcc.points : 0;
+    const crmPts = typeof matchedCrm?.loyaltyPoints === 'number' ? matchedCrm.loyaltyPoints : 0;
+    const accTime = matchedAcc?.updatedAt ? new Date(matchedAcc.updatedAt).getTime() : 0;
+    const crmTime = matchedCrm?.updatedAt ? new Date(matchedCrm.updatedAt).getTime() : 0;
+    const resolvedPoints =
+      matchedAcc && matchedCrm
+        ? crmTime > accTime
+          ? crmPts
+          : accPts
+        : matchedAcc
+        ? accPts
+        : crmPts;
+    return {
+      account: matchedAcc,
+      crmCustomer: matchedCrm,
+      points: Math.max(0, Number(resolvedPoints || 0)),
+      identified: true,
+    };
+  }, [normalizedLoyaltyPhone9, currentCustomer, allCustomerAccounts, customers]);
+
+  const customerLoyaltyPoints = matchedLoyaltyProfile.points;
+  const isLoyaltyCardFull = customerLoyaltyPoints >= loyaltyGoal;
+  const redeemableLoyaltyRewards = useMemo(
+    () => activeLoyaltyRewards.filter((r) => customerLoyaltyPoints >= r.pointsCost),
+    [activeLoyaltyRewards, customerLoyaltyPoints]
+  );
+
+  const appliedLoyaltyReward = useMemo(() => {
+    if (!appliedRewardId || !isLoyaltyActive) return null;
+    const found = activeLoyaltyRewards.find((r) => r.id === appliedRewardId) || null;
+    if (!found || customerLoyaltyPoints < found.pointsCost) return null;
+    return found;
+  }, [appliedRewardId, isLoyaltyActive, activeLoyaltyRewards, customerLoyaltyPoints]);
+
+  const rewardDiscount = useMemo(() => {
+    if (!appliedLoyaltyReward || subtotal <= 0) return 0;
+    return Number(calculateRewardDiscount(appliedLoyaltyReward, subtotal) || 0);
+  }, [appliedLoyaltyReward, subtotal, calculateRewardDiscount]);
+
+  const willEarnLoyaltyPoints = useMemo(() => {
+    if (!isLoyaltyActive || pointsConfig.awardPointPerOrder === false) return 0;
+    if (subtotal < Number(pointsConfig.minPurchaseAmountForPoint || 0)) return 0;
+    return Math.max(1, Number(pointsConfig.pointsPerPurchase || 1));
+  }, [isLoyaltyActive, pointsConfig.awardPointPerOrder, pointsConfig.minPurchaseAmountForPoint, pointsConfig.pointsPerPurchase, subtotal]);
+
   const couponDiscount = couponEvaluation?.valid ? Number(couponEvaluation.discountAmount || 0) : 0;
-  const discountedSubtotal = Number(Math.max(0, subtotal - couponDiscount).toFixed(2));
+  const totalDiscount = Number(Math.min(subtotal, couponDiscount + rewardDiscount).toFixed(2));
+  const discountedSubtotal = Number(Math.max(0, subtotal - totalDiscount).toFixed(2));
   const grandTotal = Number(Math.max(0, discountedSubtotal + effectiveDeliveryFee).toFixed(2));
 
   const handleApplyCoupon = () => {
@@ -2468,7 +2572,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           couponCode: appliedCouponCode || undefined,
           subtotal,
           deliveryFee: effectiveDeliveryFee,
-          discount: couponDiscount,
+          discount: totalDiscount,
           total: grandTotal,
           estimatedMinutes: deliveryType === 'delivery' ? 35 : 20,
           items: cart,
@@ -2655,6 +2759,74 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       if (appliedCouponCode && couponDiscount > 0) {
         registerCouponUsage(appliedCouponCode);
       }
+
+      // Fidelización: descontar puntos si canjeó premio y acreditar sellos/puntos si cumple compra mínima
+      if (isLoyaltyActive && resolvedPhone) {
+        try {
+          let targetCrmId = matchedLoyaltyProfile.crmCustomer?.id || '';
+          if (!targetCrmId && resolvedName && resolvedPhone) {
+            const crmRecord = upsertCustomer(
+              {
+                dni: customerDni.trim() || '',
+                fullName: resolvedName,
+                email: customerEmail.trim() || '',
+                whatsapp: resolvedPhone,
+                address: resolvedAddress,
+                reference: resolvedRef || '',
+                tenantId: selectedTenantId,
+              },
+              true
+            );
+            targetCrmId = crmRecord?.id || '';
+          }
+
+          if (appliedLoyaltyReward && customerLoyaltyPoints >= appliedLoyaltyReward.pointsCost) {
+            if (currentCustomer && matchedLoyaltyProfile.account?.id === currentCustomer.id) {
+              redeemCustomerPoints(
+                appliedLoyaltyReward.pointsCost,
+                appliedLoyaltyReward.title,
+                finalOrder.orderNumber
+              );
+            } else if (matchedLoyaltyProfile.account?.id) {
+              adjustAccountPointsById(
+                matchedLoyaltyProfile.account.id,
+                -appliedLoyaltyReward.pointsCost,
+                `Canje Carta: ${appliedLoyaltyReward.title} (${finalOrder.orderNumber})`
+              );
+            }
+            if (targetCrmId) {
+              adjustCustomerPoints(targetCrmId, -appliedLoyaltyReward.pointsCost);
+            }
+            redeemReward(
+              appliedLoyaltyReward.id,
+              resolvedName,
+              resolvedPhone,
+              finalOrder.orderNumber
+            );
+          }
+
+          if (willEarnLoyaltyPoints > 0) {
+            if (currentCustomer && matchedLoyaltyProfile.account?.id === currentCustomer.id) {
+              awardCustomerPoints(
+                willEarnLoyaltyPoints,
+                `Pedido Carta ${finalOrder.orderNumber}`,
+                finalOrder.orderNumber
+              );
+            } else if (matchedLoyaltyProfile.account?.id) {
+              adjustAccountPointsById(
+                matchedLoyaltyProfile.account.id,
+                willEarnLoyaltyPoints,
+                `Pedido Carta ${finalOrder.orderNumber}`
+              );
+            }
+            if (targetCrmId) {
+              adjustCustomerPoints(targetCrmId, willEarnLoyaltyPoints);
+            }
+          }
+        } catch {
+          // noop
+        }
+      }
       trackWebviewEvent({
         eventType: 'order_completed',
         branchId: selectedTenantId,
@@ -2777,6 +2949,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       setLastOrderWhatsAppSent(whatsappSent);
       setCart([]);
       setAppliedCouponCode(null);
+      setAppliedRewardId(null);
       setCouponInput('');
       setCouponError(null);
       clearWebviewDraft();
@@ -3350,6 +3523,90 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
       {/* Main Product Feed */}
       <main className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-3.5 space-y-3">
+        {/* Tarjeta de Fidelización en la Carta (100% configurable desde Beneficios) */}
+        {isLoyaltyActive && cartaLoyaltyDisplayMode === 'floating_banner' && (
+          <button
+            type="button"
+            onClick={() => setLoyaltyModalOpen(true)}
+            className="w-full text-left rounded-2xl border border-amber-500/30 bg-gradient-to-r from-zinc-900 via-zinc-900 to-zinc-800 dark:from-zinc-900 dark:to-zinc-800 text-white px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div
+                style={{ backgroundColor: pointsConfig.cardAccentColor || '#f59e0b' }}
+                className="w-9 h-9 rounded-xl text-zinc-950 flex items-center justify-center shrink-0 shadow-xs"
+              >
+                {isLoyaltyCardFull || redeemableLoyaltyRewards.length > 0 ? (
+                  <Gift className="w-4 h-4" />
+                ) : (
+                  <Crown className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-black truncate">
+                    {pointsConfig.cardTitle || 'Tarjeta de Fidelización'}
+                  </span>
+                  {appliedLoyaltyReward && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-black uppercase shrink-0">
+                      Premio aplicado
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-white/75 truncate mt-0.5">
+                  {isLoyaltyCardFull || redeemableLoyaltyRewards.length > 0
+                    ? `¡Tienes ${customerLoyaltyPoints} sellos! Toca para canjear tu premio`
+                    : matchedLoyaltyProfile.identified
+                    ? `Llevas ${customerLoyaltyPoints} de ${loyaltyGoal} sellos · Toca para ver premios`
+                    : `Acumula ${loyaltyGoal} sellos y gana premios · Ver mi tarjeta`}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                style={{ backgroundColor: pointsConfig.cardAccentColor || '#f59e0b' }}
+                className="px-2.5 py-1 rounded-full text-[11px] font-black text-zinc-950 tabular-nums whitespace-nowrap"
+              >
+                {matchedLoyaltyProfile.identified ? `${customerLoyaltyPoints}/${loyaltyGoal}` : 'Ver'}
+              </span>
+            </div>
+          </button>
+        )}
+
+        {isLoyaltyActive && cartaLoyaltyDisplayMode === 'top_section' && (
+          <section className="space-y-2">
+            <div className="max-w-md mx-auto">
+              <LoyaltyCardView
+                config={pointsConfig}
+                points={customerLoyaltyPoints}
+                rewardsCount={redeemableLoyaltyRewards.length}
+              />
+            </div>
+            <div className="max-w-md mx-auto flex items-center justify-between gap-2 px-1">
+              <span className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 truncate">
+                {matchedLoyaltyProfile.identified
+                  ? isLoyaltyCardFull || redeemableLoyaltyRewards.length > 0
+                    ? `¡${redeemableLoyaltyRewards.length || 1} premio(s) listo(s) para canjear!`
+                    : `Te faltan ${Math.max(0, loyaltyGoal - customerLoyaltyPoints)} sello(s) para completar tu tarjeta`
+                  : 'Ingresa tu WhatsApp para ver tus sellos acumulados'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLoyaltyModalOpen(true)}
+                style={{ backgroundColor: primaryColor }}
+                className="h-8 px-3 rounded-full text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+              >
+                <Gift className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {matchedLoyaltyProfile.identified
+                    ? redeemableLoyaltyRewards.length > 0
+                      ? 'Canjear premio'
+                      : 'Ver premios'
+                    : 'Ver mis sellos'}
+                </span>
+              </button>
+            </div>
+          </section>
+        )}
         {matchedAccountName && (
           <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
             <UserCheck className="w-4 h-4 shrink-0" />
@@ -3866,6 +4123,65 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       </p>
                     )}
                   </div>
+
+                  {/* Tarjeta de Fidelización y Canje de Premios en Comanda */}
+                  {isLoyaltyActive && (
+                    <div className="bg-white dark:bg-[#16181E] rounded-[24px] border border-amber-500/25 p-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-2">
+                      {appliedLoyaltyReward ? (
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                              <Trophy className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-amber-700 dark:text-amber-300 truncate">
+                                Premio: {appliedLoyaltyReward.title}
+                              </div>
+                              <div className="text-[11px] font-semibold text-zinc-500">
+                                Canjeas {appliedLoyaltyReward.pointsCost} sellos · Ahorras {formatSoles(rewardDiscount)}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setAppliedRewardId(null)}
+                            className="h-8 px-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-rose-600 whitespace-nowrap shrink-0"
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                              <Crown className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-zinc-900 dark:text-white truncate">
+                                {willEarnLoyaltyPoints > 0
+                                  ? `Sumas +${willEarnLoyaltyPoints} ${willEarnLoyaltyPoints === 1 ? 'sello' : 'sellos'} con este pedido`
+                                  : pointsConfig.cardTitle || 'Tarjeta de Fidelización'}
+                              </div>
+                              <div className="text-[11px] font-semibold text-zinc-500 truncate">
+                                {redeemableLoyaltyRewards.length > 0
+                                  ? `Tienes ${customerLoyaltyPoints} sellos · ¡${redeemableLoyaltyRewards.length} premio(s) disponible(s)!`
+                                  : matchedLoyaltyProfile.identified
+                                  ? `Llevas ${customerLoyaltyPoints}/${loyaltyGoal} sellos acumulados`
+                                  : `Compra mínima ${formatSoles(Number(pointsConfig.minPurchaseAmountForPoint || 0))} para sumar sello`}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setLoyaltyModalOpen(true)}
+                            className="h-8 px-3 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-black whitespace-nowrap shrink-0 hover:bg-amber-500/25 transition-colors"
+                          >
+                            {redeemableLoyaltyRewards.length > 0 ? 'Canjear' : 'Mi tarjeta'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 /* PASO 2: ENTREGA Y PAGO (Material Design 3 espacioso y ergonómico) */
@@ -4776,6 +5092,12 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         <span className="tabular-nums">-{formatSoles(couponDiscount)}</span>
                       </div>
                     )}
+                    {rewardDiscount > 0 && appliedLoyaltyReward && (
+                      <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 font-semibold">
+                        <span>Premio ({appliedLoyaltyReward.title})</span>
+                        <span className="tabular-nums">-{formatSoles(rewardDiscount)}</span>
+                      </div>
+                    )}
                     {checkoutStep === 'entrega_pago' && (
                       <div className="flex items-center justify-between text-zinc-500">
                         <span>{isTableQrMode ? `Consumo en ${qrTableLabel}` : deliveryType === 'recojo' ? 'Recojo en local' : 'Delivery'}</span>
@@ -5451,6 +5773,194 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Tarjeta de Fidelización y Premios Canjeables (Carta Digital) */}
+      {isLoyaltyActive && loyaltyModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setLoyaltyModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg bg-white dark:bg-[#14151A] rounded-t-[28px] sm:rounded-[28px] border border-zinc-200 dark:border-zinc-800 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  style={{ backgroundColor: pointsConfig.cardAccentColor || '#f59e0b' }}
+                  className="w-9 h-9 rounded-xl text-zinc-950 flex items-center justify-center shrink-0"
+                >
+                  <Crown className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-zinc-900 dark:text-white truncate">
+                    {pointsConfig.cardTitle || 'Tarjeta de Fidelización'}
+                  </h3>
+                  <p className="text-[11px] font-medium text-zinc-500 truncate">
+                    {pointsConfig.cardSubtitle || 'Acumula sellos y canjea premios en tus pedidos'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoyaltyModalOpen(false)}
+                aria-label="Cerrar tarjeta de fidelización"
+                className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              <LoyaltyCardView
+                config={pointsConfig}
+                points={customerLoyaltyPoints}
+                rewardsCount={redeemableLoyaltyRewards.length}
+              />
+
+              {/* Identificación rápida por WhatsApp para consultar sellos */}
+              <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
+                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                  {matchedLoyaltyProfile.identified
+                    ? `Sellos vinculados a tu WhatsApp (${normalizedLoyaltyPhone9 || currentCustomer?.phone || ''})`
+                    : 'Consulta tus sellos ingresando tu número de WhatsApp'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={loyaltyPhoneLookup || customerPhoneInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLoyaltyPhoneLookup(val);
+                      if (val.replace(/\D+/g, '').length >= 9) {
+                        setCustomerPhoneInput(val);
+                      }
+                    }}
+                    placeholder="Ej: 987654321"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm font-semibold text-zinc-900 dark:text-white outline-none"
+                  />
+                  {matchedLoyaltyProfile.identified && (
+                    <span className="h-10 px-3 rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-xs font-black inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      {customerLoyaltyPoints}/{loyaltyGoal}
+                    </span>
+                  )}
+                </div>
+                {pointsConfig.awardPointPerOrder !== false && (
+                  <p className="text-[11px] text-zinc-500 leading-snug">
+                    Ganas <strong>+{pointsConfig.pointsPerPurchase || 1} {(pointsConfig.pointsPerPurchase || 1) === 1 ? 'sello' : 'sellos'}</strong> por cada pedido desde <strong>{formatSoles(Number(pointsConfig.minPurchaseAmountForPoint || 0))}</strong>.
+                  </p>
+                )}
+              </div>
+
+              {/* Lista de premios configurados en Beneficios */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-500">
+                    Premios Canjeables ({activeLoyaltyRewards.length})
+                  </h4>
+                  {isLoyaltyCardFull && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                      ¡Tarjeta completa!
+                    </span>
+                  )}
+                </div>
+
+                {activeLoyaltyRewards.length === 0 ? (
+                  <div className="p-4 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500">
+                    Pronto habrá premios disponibles para canjear con tus sellos.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {activeLoyaltyRewards.map((rw) => {
+                      const canRedeem = customerLoyaltyPoints >= rw.pointsCost;
+                      const isApplied = appliedLoyaltyReward?.id === rw.id;
+                      const missing = Math.max(0, rw.pointsCost - customerLoyaltyPoints);
+                      const pct = Math.min(100, Math.round((customerLoyaltyPoints / Math.max(1, rw.pointsCost)) * 100));
+                      return (
+                        <div
+                          key={rw.id}
+                          className={`p-3 rounded-2xl border transition-colors ${
+                            isApplied
+                              ? 'border-emerald-500 bg-emerald-500/5'
+                              : canRedeem
+                              ? 'border-amber-500/40 bg-amber-500/5'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-black text-zinc-900 dark:text-white truncate">
+                                {rw.title}
+                              </div>
+                              {rw.description && (
+                                <p className="text-[11px] text-zinc-500 line-clamp-2 mt-0.5">
+                                  {rw.description}
+                                </p>
+                              )}
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <div className="flex-1 h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all ${
+                                      canRedeem ? 'bg-emerald-500' : 'bg-amber-500'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span className="text-[10px] font-black text-zinc-600 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                  {Math.min(customerLoyaltyPoints, rw.pointsCost)}/{rw.pointsCost} sellos
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canRedeem && !isApplied}
+                              onClick={() => {
+                                if (isApplied) {
+                                  setAppliedRewardId(null);
+                                  dispatchToast('Premio retirado', 'Se quitó el premio de tu comanda.', 'info');
+                                } else {
+                                  setAppliedRewardId(rw.id);
+                                  setLoyaltyModalOpen(false);
+                                  dispatchToast(
+                                    '¡Premio aplicado!',
+                                    `${rw.title} se descontará al confirmar tu pedido.`,
+                                    'success'
+                                  );
+                                }
+                              }}
+                              className={`h-9 px-3.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 transition-all ${
+                                isApplied
+                                  ? 'bg-emerald-600 text-white'
+                                  : canRedeem
+                                  ? 'bg-amber-500 hover:bg-amber-600 text-zinc-950 active:scale-95'
+                                  : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {isApplied ? 'Aplicado ✓' : canRedeem ? 'Canjear' : `Faltan ${missing}`}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 pb-[max(0.9rem,env(safe-area-inset-bottom,0px))] border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLoyaltyModalOpen(false)}
+                className="h-10 px-5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-black whitespace-nowrap shrink-0"
+              >
+                Seguir viendo la carta
+              </button>
+            </div>
           </div>
         </div>
       )}

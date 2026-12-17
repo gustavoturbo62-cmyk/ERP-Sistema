@@ -73,6 +73,8 @@ export interface PointsProgramConfig {
   pointsPerPurchase: number;
   minPurchaseAmountForPoint: number;
   stampsPerCardGoal: number;
+  showInCarta?: boolean; // Mostrar tarjeta de fidelización en la Carta Digital (/carta)
+  cartaDisplayMode?: 'floating_banner' | 'top_section'; // Banner flotante arriba o sección fija superior
   googleWallet?: GoogleWalletConfig;
 }
 
