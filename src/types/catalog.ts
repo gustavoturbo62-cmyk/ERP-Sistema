@@ -253,7 +253,7 @@ export type OrderStatus =
   | 'en_ruta'
   | 'entregado'
   | 'cancelado';
-export type PaymentMethod = 'culqi' | 'yape_plin' | 'transferencia' | 'efectivo' | 'tarjeta';
+export type PaymentMethod = 'culqi' | 'mercadopago' | 'yape_plin' | 'transferencia' | 'efectivo' | 'tarjeta';
 export type InvoiceDocumentType = 'boleta_simple' | 'boleta_dni' | 'factura_ruc';
 
 export interface PaymentSplit {
@@ -431,6 +431,8 @@ export interface Order {
   changeAmount?: number;
   paymentStatus: 'pendiente' | 'pagado';
   culqiReference?: string;
+  mercadoPagoReference?: string;
+  mercadoPagoPreferenceId?: string;
   invoiceType?: InvoiceDocumentType;
   invoiceDocument?: string;
   invoiceBusinessName?: string;

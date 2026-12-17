@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217044324",
-  "builtAt": "2026-12-17T04:43:24.392Z",
-  "commitSha": "4818613f",
-  "message": "fix(messages,whatsapp): evitar saturacion de sync Octuvia y deduplicar en servidor (release 20261217001235)",
-  "totalFiles": 175,
-  "manifestSha256": "025529e70ad4fd96dbaf29707f1c525a71e8cbc0f269dda58f1121f76bf8b0a5"
+  "buildId": "20261217045516",
+  "builtAt": "2026-12-17T04:55:16.683Z",
+  "commitSha": "d5e9a438",
+  "message": "fix(carta,ui): responsive multidispositivo, solapamientos en mapa y exportador de sesiones (release 20261217044324)",
+  "totalFiles": 177,
+  "manifestSha256": "a8b961b6578c14f5261031ccb6959aa93b694c24f4f1ab477279fe6c77e6eda9"
 }

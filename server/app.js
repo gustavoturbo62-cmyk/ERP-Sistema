@@ -598,6 +598,184 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 2C-MP. MERCADO PAGO CHECKOUT PRO (Crear preferencia, verificar pago y probar conexión)
+  if (
+    (apiPathname === '/api/mercadopago/create-preference' ||
+      apiPathname === '/api/mercadopago/verify-payment' ||
+      apiPathname === '/api/mercadopago/test-connection') &&
+    req.method === 'POST'
+  ) {
+    const chunks = [];
+    let bodyBytes = 0;
+    let aborted = false;
+
+    req.on('data', chunk => {
+      bodyBytes += chunk.length;
+      if (bodyBytes > MAX_BODY_BYTES) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Payload demasiado grande' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', async () => {
+      if (aborted) return;
+      try {
+        const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        const accessToken = String(payload.accessToken || process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
+        if (!accessToken) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Access Token de Mercado Pago no configurado.' }));
+          return;
+        }
+
+        if (apiPathname === '/api/mercadopago/test-connection') {
+          const meResp = await fetch('https://api.mercadopago.com/users/me', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          const meData = await meResp.json();
+          if (!meResp.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: meData?.message || 'Credenciales inválidas en Mercado Pago' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              userId: meData.id,
+              nickname: meData.nickname || '',
+              email: meData.email || '',
+              siteId: meData.site_id || '',
+              yapeSupported: String(meData.site_id || '').toUpperCase() === 'MPE',
+            })
+          );
+          return;
+        }
+
+        if (apiPathname === '/api/mercadopago/verify-payment') {
+          const paymentId = String(payload.paymentId || '').trim();
+          if (!paymentId) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Falta paymentId' }));
+            return;
+          }
+          const payResp = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          const payData = await payResp.json();
+          if (!payResp.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: payData?.message || 'Error consultando pago en Mercado Pago' }));
+            return;
+          }
+          const status = String(payData.status || '').toLowerCase();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: status === 'approved',
+              status,
+              statusDetail: payData.status_detail || '',
+              paymentId: String(payData.id || paymentId),
+              reference: `MP-${payData.id || paymentId}`,
+              paymentMethodId: payData.payment_method_id || '',
+              externalRef: payData.external_reference || '',
+              orderId: payload.orderId || payData?.metadata?.order_id || payData.external_reference || '',
+            })
+          );
+          return;
+        }
+
+        // create-preference
+        const orderId = String(payload.orderId || '').trim();
+        const orderNumber = String(payload.orderNumber || `PED-${Date.now()}`).trim();
+        const totalSoles = Math.round(Number(payload.total || 0) * 100) / 100;
+        if (!Number.isFinite(totalSoles) || totalSoles <= 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'El monto total debe ser mayor a S/ 0.00' }));
+          return;
+        }
+
+        const backUrlBase = String(payload.backUrlBase || 'http://localhost:5173/').trim();
+        const buildBackUrl = (mpStatus) => {
+          const u = new URL(backUrlBase);
+          u.searchParams.set('mp_return', '1');
+          u.searchParams.set('mp_status', mpStatus);
+          u.searchParams.set('mp_order', orderId || orderNumber);
+          return u.toString();
+        };
+
+        const successUrl = buildBackUrl('approved');
+        const failureUrl = buildBackUrl('failure');
+        const pendingUrl = buildBackUrl('pending');
+        const isPublicHttps = /^https:\/\//i.test(successUrl) && !/localhost|127\.0\.0\.1/i.test(successUrl);
+
+        const prefBody = {
+          items: [
+            {
+              title: `Pedido ${orderNumber}`.slice(0, 250),
+              quantity: 1,
+              unit_price: totalSoles,
+              currency_id: 'PEN',
+            },
+          ],
+          external_reference: orderId || orderNumber,
+          back_urls: { success: successUrl, failure: failureUrl, pending: pendingUrl },
+          binary_mode: payload.binaryMode !== false,
+          metadata: { order_id: orderId, order_number: orderNumber, tenant_id: String(payload.tenantId || '') },
+        };
+        if (payload.customerName || payload.customerEmail) {
+          prefBody.payer = {
+            ...(payload.customerName ? { name: String(payload.customerName) } : {}),
+            ...(payload.customerEmail ? { email: String(payload.customerEmail) } : {}),
+          };
+        }
+        if (payload.autoReturn !== false && isPublicHttps) {
+          prefBody.auto_return = 'approved';
+        }
+        if (payload.webhookUrl && /^https:\/\//i.test(payload.webhookUrl) && !/localhost|127\.0\.0\.1/i.test(payload.webhookUrl)) {
+          prefBody.notification_url = String(payload.webhookUrl);
+        }
+
+        const prefResp = await fetch('https://api.mercadopago.com/checkout/preferences', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(prefBody),
+        });
+        const prefData = await prefResp.json();
+        if (!prefResp.ok || !prefData?.id) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: prefData?.message || 'Error al crear preferencia en Mercado Pago' }));
+          return;
+        }
+
+        const env = payload.environment === 'live' ? 'live' : 'test';
+        const checkoutUrl = env === 'test' && prefData.sandbox_init_point ? prefData.sandbox_init_point : prefData.init_point;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            preferenceId: String(prefData.id),
+            initPoint: prefData.init_point || '',
+            sandboxInitPoint: prefData.sandbox_init_point || '',
+            checkoutUrl: checkoutUrl || '',
+            environment: env,
+          })
+        );
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Error interno en Mercado Pago' }));
+      }
+    });
+    return;
+  }
+
   // 2C-bis. FACTURALO.PE API v3 PROXY (Producción sin CORS) & WEBHOOK SUNAT
   if (apiPathname === '/api/facturalo-proxy' && req.method === 'POST') {
     if (!verifyErpStaffToken(req)) {

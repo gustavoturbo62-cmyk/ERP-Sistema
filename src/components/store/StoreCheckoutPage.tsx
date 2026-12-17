@@ -17,6 +17,7 @@ import {
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
+import { createMercadoPagoPreference } from '../../utils/mercadoPagoCheckout';
 import {
   ArrowLeft,
   ShieldCheck,
@@ -249,6 +250,11 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
   const rawCulqiEnabled =
     (companyInfo.checkoutPaymentMethods?.culqiEnabled ?? true) &&
     (companyInfo.culqiConfig?.enabled ?? true);
+  const mercadoPagoEnabled =
+    (companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ??
+      companyInfo.mercadoPagoConfig?.enabled ??
+      false) &&
+    (companyInfo.mercadoPagoConfig?.enabled ?? false);
   const walletsEnabled =
     hasWallets && (companyInfo.checkoutPaymentMethods?.walletsEnabled ?? true);
   const bankTransferEnabled =
@@ -258,9 +264,11 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     companyInfo.culqiConfig?.allowCashFallback ??
     true;
   const culqiEnabled =
-    rawCulqiEnabled || (!walletsEnabled && !bankTransferEnabled && !cashEnabled);
+    rawCulqiEnabled ||
+    (!mercadoPagoEnabled && !walletsEnabled && !bankTransferEnabled && !cashEnabled);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
+    if (mercadoPagoEnabled) return 'mercadopago';
     if (culqiEnabled) return 'culqi';
     if (walletsEnabled) return 'yape_plin';
     if (bankTransferEnabled) return 'transferencia';
@@ -295,18 +303,20 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
 
   useEffect(() => {
     const isCurrentValid =
+      (paymentMethod === 'mercadopago' && mercadoPagoEnabled) ||
       (paymentMethod === 'culqi' && culqiEnabled) ||
       (paymentMethod === 'yape_plin' && walletsEnabled) ||
       (paymentMethod === 'transferencia' && bankTransferEnabled) ||
       (paymentMethod === 'efectivo' && cashEnabled);
 
     if (!isCurrentValid) {
-      if (culqiEnabled) setPaymentMethod('culqi');
+      if (mercadoPagoEnabled) setPaymentMethod('mercadopago');
+      else if (culqiEnabled) setPaymentMethod('culqi');
       else if (walletsEnabled) setPaymentMethod('yape_plin');
       else if (bankTransferEnabled) setPaymentMethod('transferencia');
       else if (cashEnabled) setPaymentMethod('efectivo');
     }
-  }, [paymentMethod, culqiEnabled, walletsEnabled, bankTransferEnabled, cashEnabled]);
+  }, [paymentMethod, mercadoPagoEnabled, culqiEnabled, walletsEnabled, bankTransferEnabled, cashEnabled]);
   const [cashBillAmount, setCashBillAmount] = useState<string>('exact'); // 'exact' | '50' | '100' | 'custom'
   const [cashCustomAmount, setCashCustomAmount] = useState<string>('');
   const [yapeOperationCode, setYapeOperationCode] = useState('');
@@ -519,6 +529,134 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
     }
 
     setIsSubmitting(true);
+
+    // Mercado Pago Checkout Pro (Redirección oficial con Yape + Tarjetas)
+    if (paymentMethod === 'mercadopago' && payableTotal > 0) {
+      const pointsTargetAccount = currentCustomer || selectedPointsAccount;
+      const willEarnPoints =
+        Boolean(pointsTargetAccount) &&
+        pointsConfig.enabled &&
+        pointsConfig.status !== 'paused' &&
+        cartSubtotal >= pointsConfig.minPurchaseAmountForPoint
+          ? pointsConfig.pointsPerPurchase
+          : 0;
+
+      const pendingOrder = createOrder({
+        channel: 'online',
+        tenantId: activeTenant.id,
+        customerId: pointsTargetAccount?.crmCustomerId,
+        customerDni:
+          invoiceType === 'boleta_dni' && invoiceDocument.trim()
+            ? invoiceDocument.trim()
+            : pointsTargetAccount?.dni || undefined,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerEmail: customerEmail.trim() || pointsTargetAccount?.email || undefined,
+        deliveryAddress: isTableQrMode
+          ? `Consumo en Mesa — ${qrTableContext!.tableName} (${activeTenant.name})`
+          : deliveryType === 'delivery'
+          ? deliveryAddress.trim()
+          : `Para Llevar — Recojo en ${activeTenant.name}`,
+        deliveryReference: isTableQrMode
+          ? undefined
+          : [
+              deliveryReference.trim(),
+              deliveryType === 'delivery' &&
+              deliveryCoords &&
+              Number.isFinite(deliveryCoords.lat) &&
+              Number.isFinite(deliveryCoords.lng)
+                ? `GPS: https://maps.google.com/?q=${deliveryCoords.lat.toFixed(6)},${deliveryCoords.lng.toFixed(6)}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined,
+        ...(deliveryType === 'delivery' &&
+        !isTableQrMode &&
+        deliveryCoords &&
+        Number.isFinite(deliveryCoords.lat) &&
+        Number.isFinite(deliveryCoords.lng)
+          ? {
+              deliveryLat: Number(deliveryCoords.lat.toFixed(6)),
+              deliveryLng: Number(deliveryCoords.lng.toFixed(6)),
+            }
+          : {}),
+        tableId: qrTableContext?.tableId,
+        tableNumber: qrTableContext?.tableName,
+        paymentMethod: 'mercadopago',
+        paymentStatus: 'pendiente',
+        invoiceType,
+        invoiceDocument:
+          invoiceType !== 'boleta_simple' && invoiceDocument.trim()
+            ? invoiceDocument.trim()
+            : undefined,
+        invoiceBusinessName:
+          invoiceType === 'factura_ruc' && invoiceBusinessName.trim()
+            ? invoiceBusinessName.trim()
+            : undefined,
+        invoiceFiscalAddress:
+          invoiceType === 'factura_ruc' && invoiceFiscalAddress.trim()
+            ? invoiceFiscalAddress.trim()
+            : undefined,
+        couponCode: appliedCoupon?.code,
+        rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
+        pointsEarned: willEarnPoints > 0 ? willEarnPoints : undefined,
+        items: cartItems,
+        subtotal: cartSubtotal,
+        deliveryFee: effectiveDeliveryFee,
+        discount: discountSoles,
+        total: payableTotal,
+        notes: orderNotes.trim() || undefined,
+        estimatedMinutes: isTableQrMode ? 18 : deliveryType === 'delivery' ? 35 : 20,
+      });
+
+      recordStoreOrder(pendingOrder.id);
+
+      const prefRes = await createMercadoPagoPreference({
+        config: companyInfo.mercadoPagoConfig,
+        orderId: pendingOrder.id,
+        orderNumber: pendingOrder.orderNumber,
+        tenantId: activeTenant.id,
+        total: payableTotal,
+        items: cartItems.map((it) => ({
+          title: it.productName,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+        })),
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim() || currentCustomer?.email || undefined,
+        customerPhone: customerPhone.trim(),
+      });
+
+      if (!prefRes.ok || !prefRes.checkoutUrl) {
+        setIsSubmitting(false);
+        dispatchToast(
+          'Error en Mercado Pago',
+          prefRes.errorMessage ||
+            'No se pudo abrir Mercado Pago Checkout Pro. Verifica la configuración de la pasarela.',
+          'error'
+        );
+        return;
+      }
+
+      try {
+        sessionStorage.setItem(
+          'kh_mp_pending_checkout',
+          JSON.stringify({
+            orderId: pendingOrder.id,
+            orderNumber: pendingOrder.orderNumber,
+            total: pendingOrder.total,
+            pointsEarned: willEarnPoints > 0 ? willEarnPoints : undefined,
+            couponCode: appliedCoupon?.code,
+            preferenceId: prefRes.preferenceId,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+
+      window.location.href = prefRes.checkoutUrl;
+      return;
+    }
 
     // Culqi Checkout Integration (1-Click Saved Card OR Official Checkout v4 Modal)
     if (paymentMethod === 'culqi' && payableTotal > 0) {
@@ -1258,6 +1396,36 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                {/* Mercado Pago Checkout Pro (Yape + Tarjetas) */}
+                {mercadoPagoEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('mercadopago')}
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
+                      paymentMethod === 'mercadopago'
+                        ? 'border-sky-500 bg-sky-50/60 dark:bg-sky-950/25 shadow-sm'
+                        : isLightTheme
+                        ? 'border-zinc-200 hover:border-zinc-300 bg-white'
+                        : 'border-neutral-800 hover:border-neutral-700 bg-neutral-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full mb-2">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black bg-sky-600 text-white">
+                        MP
+                      </span>
+                      {paymentMethod === 'mercadopago' && <CheckCircle2 className="w-4 h-4 text-sky-600" />}
+                    </div>
+                    <div>
+                      <span className="block font-black text-xs sm:text-sm">Mercado Pago</span>
+                      <span className="text-[10px] text-zinc-500 dark:text-neutral-400">
+                        {companyInfo.mercadoPagoConfig?.yapeEnabled !== false
+                          ? 'Yape y Tarjetas'
+                          : 'Tarjetas y Saldo MP'}
+                      </span>
+                    </div>
+                  </button>
+                )}
+
                 {/* Culqi Online Card */}
                 {culqiEnabled && (
                   <button
@@ -1360,6 +1528,40 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
               </div>
 
               {/* Payment Details Accordion */}
+              {paymentMethod === 'mercadopago' && (
+                <div
+                  className={`p-4 rounded-2xl border space-y-2.5 mb-3 ${
+                    isLightTheme
+                      ? 'bg-sky-50/70 border-sky-200 text-sky-950'
+                      : 'bg-sky-950/25 border-sky-800/70 text-sky-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-black tracking-tight flex items-center gap-2">
+                      <span>Pago seguro con Mercado Pago Checkout Pro</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      Confirmación automática
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-85 leading-relaxed">
+                    Al confirmar tu pedido te redirigiremos a la pasarela oficial de <strong>Mercado Pago</strong>, donde podrás pagar al instante con{' '}
+                    <strong>Yape</strong>, tarjetas de crédito/débito (Visa, Mastercard, Amex) o tu saldo de Mercado Pago.
+                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-[#742384] text-white">
+                      Yape
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-600/15 text-sky-800 dark:text-sky-200">
+                      Visa / Mastercard / Amex
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-600/15 text-sky-800 dark:text-sky-200">
+                      Retorno automático
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {paymentMethod === 'culqi' && (culqiYapeEnabled || culqiBilleteraEnabled) && (
                 <div
                   className={`p-4 rounded-2xl border space-y-3 mb-3 ${

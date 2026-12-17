@@ -93,7 +93,10 @@ interface OrderCatalogContextType {
   ) => Order;
   updateOrderStatus: (orderId: string, status: OrderStatus, patch?: OrderStatusPatch) => void;
   appendItemsToOrder: (orderId: string, newItems: OrderItem[], additionalSubtotal: number, additionalTotal: number) => void;
-  markOrderPaid: (orderId: string) => void;
+  markOrderPaid: (
+    orderId: string,
+    opts?: { paymentMethod?: PaymentMethod; mercadoPagoReference?: string; culqiReference?: string; silent?: boolean }
+  ) => void;
   deleteOrder: (orderId: string) => void;
   // Customers CRM
   upsertCustomer: (customerData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, silent?: boolean) => Customer;
@@ -1938,11 +1941,27 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     );
   };
 
-  const markOrderPaid = (orderId: string) => {
+  const markOrderPaid = (
+    orderId: string,
+    opts?: { paymentMethod?: PaymentMethod; mercadoPagoReference?: string; culqiReference?: string; silent?: boolean }
+  ) => {
     persistAndSyncOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: 'pagado', updatedAt: new Date().toISOString() } : o))
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              paymentStatus: 'pagado',
+              ...(opts?.paymentMethod ? { paymentMethod: opts.paymentMethod } : {}),
+              ...(opts?.mercadoPagoReference ? { mercadoPagoReference: opts.mercadoPagoReference } : {}),
+              ...(opts?.culqiReference ? { culqiReference: opts.culqiReference } : {}),
+              updatedAt: new Date().toISOString(),
+            }
+          : o
+      )
     );
-    dispatchToast('Pago Confirmado', 'El pedido figura como pagado en todas las terminales.', 'success');
+    if (!opts?.silent) {
+      dispatchToast('Pago Confirmado', 'El pedido figura como pagado en todas las terminales.', 'success');
+    }
   };
 
   const deleteOrder = (orderId: string) => {

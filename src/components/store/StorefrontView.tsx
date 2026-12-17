@@ -36,6 +36,11 @@ import {
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
 import {
+  clearMercadoPagoReturnParams,
+  readMercadoPagoReturnParams,
+  verifyMercadoPagoPayment,
+} from '../../utils/mercadoPagoCheckout';
+import {
   buildWhatsAppOrderSummary,
   buildWhatsAppSendUrl,
   resolveBranchWhatsAppDigits,
@@ -225,6 +230,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
     clearCart,
     cartSubtotal,
     createOrder,
+    markOrderPaid,
     upsertCustomer,
     getTablesForTenant,
   } = useOrderCatalog();
@@ -947,6 +953,97 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
       void loadStorefrontFooter();
     }, 350);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  // Retorno desde Mercado Pago Checkout Pro (verificación real contra API v1/payments/{id})
+  useEffect(() => {
+    const mpRet = readMercadoPagoReturnParams();
+    if (!mpRet.isReturn) return;
+    clearMercadoPagoReturnParams();
+
+    let pendingMeta: {
+      orderId?: string;
+      orderNumber?: string;
+      total?: number;
+      pointsEarned?: number;
+    } | null = null;
+    try {
+      const raw = sessionStorage.getItem('kh_mp_pending_checkout');
+      if (raw) pendingMeta = JSON.parse(raw);
+    } catch {
+      pendingMeta = null;
+    }
+
+    const resolvedOrderId = mpRet.orderId || pendingMeta?.orderId || '';
+    const resolvedOrderNumber = pendingMeta?.orderNumber || '';
+
+    if (mpRet.status === 'failure' || mpRet.status === 'rejected') {
+      dispatchToast(
+        'Pago no completado',
+        'El pago en Mercado Pago fue cancelado o rechazado. Tu carrito sigue guardado para intentar nuevamente.',
+        'warning'
+      );
+      return;
+    }
+
+    if (mpRet.paymentId) {
+      void (async () => {
+        const verifyRes = await verifyMercadoPagoPayment({
+          config: companyInfo.mercadoPagoConfig,
+          paymentId: mpRet.paymentId,
+          orderId: resolvedOrderId,
+          orderNumber: resolvedOrderNumber,
+        });
+        if (verifyRes.ok) {
+          const targetId = verifyRes.orderId || resolvedOrderId;
+          if (targetId) {
+            markOrderPaid(targetId, {
+              paymentMethod: 'mercadopago',
+              mercadoPagoReference: verifyRes.reference || `MP-${mpRet.paymentId}`,
+              silent: true,
+            });
+          }
+          clearCart();
+          try {
+            sessionStorage.removeItem('kh_mp_pending_checkout');
+          } catch {
+            // ignore
+          }
+          const matchedOrd = verifyRes.order || orders.find((o) => o.id === targetId);
+          setOrderConfirmed({
+            orderId: targetId || `mp_${mpRet.paymentId}`,
+            orderNumber: matchedOrd?.orderNumber || resolvedOrderNumber || targetId,
+            total: matchedOrd?.total ?? pendingMeta?.total ?? 0,
+            pointsEarned: pendingMeta?.pointsEarned,
+            culqiReference: verifyRes.reference || `MP-${mpRet.paymentId}`,
+          });
+          dispatchToast(
+            '¡Pago Confirmado con Mercado Pago!',
+            `Tu pago (${verifyRes.reference || `MP-${mpRet.paymentId}`}) fue aprobado y tu pedido pasó a cocina.`,
+            'success'
+          );
+        } else if (verifyRes.status === 'pending' || verifyRes.status === 'in_process' || mpRet.status === 'pending') {
+          dispatchToast(
+            'Pago en proceso',
+            'Mercado Pago está validando tu pago. Te confirmaremos automáticamente apenas sea aprobado.',
+            'info'
+          );
+        } else {
+          dispatchToast(
+            'Pago no aprobado',
+            verifyRes.errorMessage || 'No pudimos confirmar el pago en Mercado Pago. Intenta nuevamente.',
+            'warning'
+          );
+        }
+      })();
+    } else if (mpRet.status === 'pending') {
+      dispatchToast(
+        'Pago pendiente',
+        'Tu pago en Mercado Pago quedó pendiente de confirmación. Te notificaremos en cuanto se acredite.',
+        'info'
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Order-confirmed modal keyboard support: Enter → follow order live, Esc → keep shopping

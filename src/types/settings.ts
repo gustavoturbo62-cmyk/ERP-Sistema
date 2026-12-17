@@ -335,6 +335,25 @@ export interface CulqiGatewayConfig {
   backendChargeEndpoint?: string;
 }
 
+export interface MercadoPagoGatewayConfig {
+  enabled: boolean;
+  environment: 'test' | 'live';
+  publicKey: string;
+  accessToken?: string;
+  testPublicKey?: string;
+  testAccessToken?: string;
+  livePublicKey?: string;
+  liveAccessToken?: string;
+  yapeEnabled: boolean;
+  binaryMode?: boolean;
+  autoReturn?: boolean;
+  statementDescriptor?: string;
+  webhookUrl?: string;
+  webhookSecret?: string;
+  backendPreferenceEndpoint?: string;
+  backendVerifyEndpoint?: string;
+}
+
 export interface FacturaloConfig {
   enabled: boolean;
   apiUrl: string;
@@ -370,6 +389,7 @@ export interface DeliveryTariffConfig {
 
 export interface CheckoutPaymentMethodsConfig {
   culqiEnabled?: boolean;
+  mercadoPagoEnabled?: boolean;
   walletsEnabled?: boolean;
   bankTransferEnabled?: boolean;
   cashEnabled?: boolean;
@@ -387,6 +407,7 @@ export interface CompanyInfo {
   wallets: DigitalWallet[];
   socialLinks?: SocialLinks;
   culqiConfig?: CulqiGatewayConfig;
+  mercadoPagoConfig?: MercadoPagoGatewayConfig;
   checkoutPaymentMethods?: CheckoutPaymentMethodsConfig;
   facturaloConfig?: FacturaloConfig;
   deliveryTariff?: DeliveryTariffConfig;

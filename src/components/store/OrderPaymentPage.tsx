@@ -24,6 +24,12 @@ import {
   openOfficialCulqiCheckout,
   resolveCulqiPublicKey,
 } from '../../utils/culqiCheckout';
+import {
+  clearMercadoPagoReturnParams,
+  createMercadoPagoPreference,
+  readMercadoPagoReturnParams,
+  verifyMercadoPagoPayment,
+} from '../../utils/mercadoPagoCheckout';
 
 interface OrderPaymentPageProps {
   orderId: string;
@@ -89,6 +95,84 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
   const culqiConfig = companyInfo.culqiConfig;
   const activePublicKey = resolveCulqiPublicKey(culqiConfig);
   const hasRealCulqi = Boolean(culqiConfig?.enabled && isRealCulqiPublicKey(activePublicKey));
+  const mercadoPagoConfig = companyInfo.mercadoPagoConfig;
+  const hasMercadoPago = Boolean(
+    mercadoPagoConfig?.enabled &&
+      (companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ?? true)
+  );
+
+  // Verificar retorno de Mercado Pago Checkout Pro en /pagar/<orderId>
+  useEffect(() => {
+    const mpRet = readMercadoPagoReturnParams();
+    if (!mpRet.isReturn) return;
+    clearMercadoPagoReturnParams();
+
+    if (mpRet.status === 'failure' || mpRet.status === 'rejected') {
+      setErrorMsg('El pago en Mercado Pago fue cancelado o rechazado. Puedes volver a intentarlo.');
+      return;
+    }
+
+    if (mpRet.paymentId) {
+      setPaying(true);
+      void (async () => {
+        try {
+          const verifyRes = await verifyMercadoPagoPayment({
+            config: mercadoPagoConfig,
+            paymentId: mpRet.paymentId,
+            orderId: mpRet.orderId || orderId,
+          });
+          if (verifyRes.ok) {
+            if (verifyRes.order) {
+              setFetchedOrder(verifyRes.order);
+            }
+            markOrderPaid(verifyRes.orderId || orderId, {
+              paymentMethod: 'mercadopago',
+              mercadoPagoReference: verifyRes.reference || `MP-${mpRet.paymentId}`,
+            });
+          } else {
+            setErrorMsg(verifyRes.errorMessage || 'No se pudo confirmar el pago en Mercado Pago.');
+          }
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : 'Error verificando el pago de Mercado Pago.');
+        } finally {
+          setPaying(false);
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
+
+  const handlePayWithMercadoPago = async () => {
+    if (!liveOrder) return;
+    setErrorMsg(null);
+    setPaying(true);
+    try {
+      const prefRes = await createMercadoPagoPreference({
+        config: mercadoPagoConfig,
+        orderId: liveOrder.id,
+        orderNumber: liveOrder.orderNumber,
+        tenantId: liveOrder.tenantId,
+        total: liveOrder.total,
+        items: (liveOrder.items || []).map((it) => ({
+          title: it.productName,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+        })),
+        customerName: liveOrder.customerName,
+        customerEmail: customerEmail.trim() || liveOrder.customerEmail || undefined,
+        customerPhone: liveOrder.customerPhone,
+      });
+      if (!prefRes.ok || !prefRes.checkoutUrl) {
+        setErrorMsg(prefRes.errorMessage || 'No se pudo iniciar Mercado Pago Checkout Pro.');
+        setPaying(false);
+        return;
+      }
+      window.location.href = prefRes.checkoutUrl;
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error al conectar con Mercado Pago.');
+      setPaying(false);
+    }
+  };
 
   const confirmPaymentWithServer = async (
     order: Order,
@@ -207,7 +291,9 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
             )}
             <div>
               <h1 className="text-sm font-bold leading-tight">{customization.appName}</h1>
-              <p className="text-[11px] text-zinc-500">Pago seguro en línea · Culqi</p>
+              <p className="text-[11px] text-zinc-500">
+                Pago seguro en línea · {hasMercadoPago ? 'Mercado Pago / Culqi' : 'Culqi'}
+              </p>
             </div>
           </div>
 
@@ -397,6 +483,26 @@ export const OrderPaymentPage: React.FC<OrderPaymentPageProps> = ({
                         <AlertCircle className="h-4 w-4 shrink-0" />
                         <span>{errorMsg}</span>
                       </div>
+                    )}
+
+                    {hasMercadoPago && (
+                      <button
+                        type="button"
+                        disabled={paying}
+                        onClick={handlePayWithMercadoPago}
+                        className="w-full py-3 px-4 rounded-xl text-sm font-extrabold text-white bg-sky-600 hover:bg-sky-700 shadow-md flex items-center justify-center gap-2 transition-transform duration-150 active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      >
+                        {paying ? (
+                          <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                        ) : (
+                          <CreditCard className="h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {paying
+                            ? 'Conectando con Mercado Pago...'
+                            : `Pagar S/ ${liveOrder.total.toFixed(2)} con Mercado Pago (Yape / Tarjeta)`}
+                        </span>
+                      </button>
                     )}
 
                     {hasRealCulqi ? (

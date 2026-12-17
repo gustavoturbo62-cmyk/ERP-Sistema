@@ -230,8 +230,30 @@ const DEFAULT_COMPANY_INFO: CompanyInfo = {
     backendOrderEndpoint: '',
     backendChargeEndpoint: '',
   },
+  mercadoPagoConfig: {
+    enabled: false,
+    environment: 'test',
+    publicKey: '',
+    accessToken: '',
+    testPublicKey: '',
+    testAccessToken: '',
+    livePublicKey: '',
+    liveAccessToken: '',
+    yapeEnabled: true,
+    binaryMode: true,
+    autoReturn: true,
+    statementDescriptor: 'PIZZA KHALESSI',
+    webhookUrl:
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin.replace(/\/+$/, '')}/api/mercadopago-pay.php?webhook=1`
+        : '/api/mercadopago-pay.php?webhook=1',
+    webhookSecret: '',
+    backendPreferenceEndpoint: '',
+    backendVerifyEndpoint: '',
+  },
   checkoutPaymentMethods: {
     culqiEnabled: true,
+    mercadoPagoEnabled: false,
     walletsEnabled: true,
     bankTransferEnabled: true,
     cashEnabled: true,
@@ -835,11 +857,40 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
             return rawUrl;
           })(),
         },
+        mercadoPagoConfig: {
+          ...DEFAULT_COMPANY_INFO.mercadoPagoConfig!,
+          ...(parsed.companyInfo?.mercadoPagoConfig || {}),
+          testPublicKey:
+            parsed.companyInfo?.mercadoPagoConfig?.testPublicKey ||
+            parsed.companyInfo?.mercadoPagoConfig?.publicKey ||
+            '',
+          testAccessToken:
+            parsed.companyInfo?.mercadoPagoConfig?.testAccessToken ||
+            parsed.companyInfo?.mercadoPagoConfig?.accessToken ||
+            '',
+          livePublicKey: parsed.companyInfo?.mercadoPagoConfig?.livePublicKey || '',
+          liveAccessToken: parsed.companyInfo?.mercadoPagoConfig?.liveAccessToken || '',
+          webhookSecret: parsed.companyInfo?.mercadoPagoConfig?.webhookSecret || '',
+          webhookUrl: (() => {
+            const rawUrl = (parsed.companyInfo?.mercadoPagoConfig?.webhookUrl || '').trim();
+            const origin =
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin.replace(/\/+$/, '')
+                : '';
+            const defaultUrl = `${origin}/api/mercadopago-pay.php?webhook=1`;
+            if (!rawUrl) return defaultUrl;
+            return rawUrl;
+          })(),
+        },
         checkoutPaymentMethods: {
           culqiEnabled:
             parsed.companyInfo?.checkoutPaymentMethods?.culqiEnabled ??
             parsed.companyInfo?.culqiConfig?.enabled ??
             true,
+          mercadoPagoEnabled:
+            parsed.companyInfo?.checkoutPaymentMethods?.mercadoPagoEnabled ??
+            parsed.companyInfo?.mercadoPagoConfig?.enabled ??
+            false,
           walletsEnabled:
             parsed.companyInfo?.checkoutPaymentMethods?.walletsEnabled ?? true,
           bankTransferEnabled:

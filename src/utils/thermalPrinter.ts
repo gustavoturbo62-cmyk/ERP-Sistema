@@ -289,6 +289,8 @@ export function printThermalTicket(
       yape: 'Yape',
       plin: 'Plin',
       tarjeta: 'Tarjeta',
+      culqi: 'Tarjeta / Culqi',
+      mercadopago: 'Mercado Pago',
       culqi_card: 'Tarjeta Culqi',
       culqi_yape: 'Yape Culqi',
       efectivo: 'Efectivo',
@@ -363,7 +365,7 @@ export function printThermalTicket(
         ${r.showCustomer && order.customerName ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Cliente</span><span style="font-weight: 700; text-align: right;">${escapeHtml(order.customerName)}${order.customerDni ? ` · ${escapeHtml(order.customerDni)}` : ''}</span></div>` : ''}
         ${r.showCustomer && order.customerPhone ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Teléfono</span><span style="font-weight: 700; font-variant-numeric: tabular-nums;">${escapeHtml(order.customerPhone)}</span></div>` : ''}
         ${paymentMethodText ? `<div style="display: flex; justify-content: space-between; gap: 6px; margin-top: 2px;"><span style="color: #444; font-weight: 600;">Pago</span><span style="font-weight: 700; text-align: right;">${escapeHtml(paymentMethodText)}${paymentStatusText ? ` · ${escapeHtml(paymentStatusText)}` : ''}</span></div>` : ''}
-        ${order.culqiReference ? `<div style="margin-top: 2px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref. pago:</span> ${escapeHtml(order.culqiReference)}</div>` : ''}
+        ${(order.mercadoPagoReference || order.culqiReference) ? `<div style="margin-top: 2px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref. pago:</span> ${escapeHtml(order.mercadoPagoReference || order.culqiReference || '')}</div>` : ''}
         ${order.deliveryAddress ? `<div style="margin-top: 3px; font-size: 10px;"><span style="color: #444; font-weight: 600;">Dirección:</span> <span style="font-weight: 600;">${escapeHtml(order.deliveryAddress)}</span></div>` : ''}
         ${order.deliveryReference ? `<div style="margin-top: 1px; font-size: 9.5px; color: #333;"><span style="color: #444; font-weight: 600;">Ref.:</span> ${escapeHtml(cleanDeliveryReference(order.deliveryReference))}</div>` : ''}
       </div>

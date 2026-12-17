@@ -33,7 +33,13 @@ import {
   Layers,
   Power,
   ExternalLink,
+  Loader2,
+  Zap,
 } from 'lucide-react';
+import {
+  resolveMercadoPagoAccessToken,
+  testMercadoPagoConnection,
+} from '../../utils/mercadoPagoCheckout';
 
 export const CompanyTab: React.FC = () => {
   const {
@@ -80,6 +86,12 @@ export const CompanyTab: React.FC = () => {
   const [showTestSecret, setShowTestSecret] = useState(false);
   const [showLiveSecret, setShowLiveSecret] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+
+  // Mercado Pago Show/Hide Token, Webhook & Test Connection states
+  const [showMpTestToken, setShowMpTestToken] = useState(false);
+  const [showMpLiveToken, setShowMpLiveToken] = useState(false);
+  const [copiedMpWebhook, setCopiedMpWebhook] = useState(false);
+  const [testingMpConnection, setTestingMpConnection] = useState(false);
 
   const complaintDialogRef = useRef<HTMLDialogElement>(null);
   const complaintDialogTitleId = useId();
@@ -266,6 +278,82 @@ export const CompanyTab: React.FC = () => {
     setCopiedWebhook(true);
     dispatchToast('URL Copiada', 'Endpoint del Webhook copiado al portapapeles.', 'info');
     setTimeout(() => setCopiedWebhook(false), 2500);
+  };
+
+  const resolvedMpWebhookUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    const rawUrl = (companyInfo.mercadoPagoConfig?.webhookUrl || '').trim();
+    const baseUrl = rawUrl || `${origin}/api/mercadopago-pay.php?webhook=1`;
+    const secret = (companyInfo.mercadoPagoConfig?.webhookSecret || '').trim();
+    if (!secret || /[?&]secret=/i.test(baseUrl)) return baseUrl;
+    return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}secret=${encodeURIComponent(secret)}`;
+  }, [companyInfo.mercadoPagoConfig?.webhookUrl, companyInfo.mercadoPagoConfig?.webhookSecret]);
+
+  const handleGenerateMpWebhookSecret = () => {
+    const bytes = new Uint8Array(24);
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const token = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    updateCompanyInfo({
+      mercadoPagoConfig: {
+        ...(companyInfo.mercadoPagoConfig || {
+          enabled: false,
+          environment: 'test',
+          publicKey: '',
+          yapeEnabled: true,
+        }),
+        webhookUrl: `${origin}/api/mercadopago-pay.php?webhook=1`,
+        webhookSecret: token,
+      },
+    });
+    dispatchToast('Token Generado', 'Se generó un nuevo secreto para el webhook de Mercado Pago. Recuerda guardar los cambios.', 'success');
+  };
+
+  const handleCopyMpWebhookUrl = () => {
+    navigator.clipboard?.writeText(resolvedMpWebhookUrl);
+    setCopiedMpWebhook(true);
+    dispatchToast('URL Copiada', 'Endpoint del Webhook de Mercado Pago copiado al portapapeles.', 'info');
+    setTimeout(() => setCopiedMpWebhook(false), 2500);
+  };
+
+  const handleTestMpConnection = async () => {
+    const activeToken = resolveMercadoPagoAccessToken(companyInfo.mercadoPagoConfig);
+    if (!activeToken) {
+      dispatchToast(
+        'Access Token requerido',
+        'Ingresa el Access Token del entorno activo (Pruebas o Producción) antes de probar.',
+        'warning'
+      );
+      return;
+    }
+    setTestingMpConnection(true);
+    try {
+      const authToken = localStorage.getItem('kh_auth_token') || undefined;
+      const res = await testMercadoPagoConnection({ accessToken: activeToken, authToken });
+      if (res.ok) {
+        dispatchToast(
+          'Conexión Exitosa con Mercado Pago',
+          `Cuenta: ${res.nickname || res.email || 'Conectada'} (${res.siteId || 'MP'})${
+            res.yapeSupported ? ' · Yape Perú habilitado' : ''
+          }`,
+          'success'
+        );
+      } else {
+        dispatchToast('Error de Conexión', res.errorMessage || 'Credenciales inválidas en Mercado Pago.', 'error');
+      }
+    } finally {
+      setTestingMpConnection(false);
+    }
   };
 
   const filteredComplaints = useMemo(() => {
@@ -638,7 +726,7 @@ export const CompanyTab: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 {/* 1. Pasarela Culqi */}
                 <label className="p-4 rounded-2xl saas-subcard flex items-start justify-between gap-3 cursor-pointer">
                   <div className="space-y-1">
@@ -669,6 +757,44 @@ export const CompanyTab: React.FC = () => {
                       })
                     }
                     className="mt-0.5 h-4 w-4 rounded accent-rose-600 shrink-0"
+                  />
+                </label>
+
+                {/* 1B. Mercado Pago Checkout Pro (Yape + Tarjetas) */}
+                <label className="p-4 rounded-2xl saas-subcard flex items-start justify-between gap-3 cursor-pointer">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                      Mercado Pago
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block leading-snug">
+                      Checkout Pro con Yape automático y tarjetas (PEN).
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={
+                      companyInfo.checkoutPaymentMethods?.mercadoPagoEnabled ??
+                      companyInfo.mercadoPagoConfig?.enabled ??
+                      false
+                    }
+                    onChange={e =>
+                      updateCompanyInfo({
+                        checkoutPaymentMethods: {
+                          ...(companyInfo.checkoutPaymentMethods || {}),
+                          mercadoPagoEnabled: e.target.checked,
+                        },
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 rounded accent-sky-600 shrink-0"
                   />
                 </label>
 
@@ -1634,6 +1760,459 @@ export const CompanyTab: React.FC = () => {
                   className="rounded accent-rose-600"
                 />
                 <span>Permitir Contraentrega Efectivo</span>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Pasarela Mercado Pago Checkout Pro (Tarjetas + Yape Perú) */}
+        {activeSubTab === 'payments' && (
+          <div className="saas-card p-6 space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="h-11 w-11 rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <Zap className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-black text-zinc-950 dark:text-white">
+                      Pasarela Mercado Pago (Checkout Pro + Yape)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                      Perú PEN · Yape Nativo
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Redirige a la pasarela oficial de Mercado Pago con <strong>Yape automático</strong>, tarjetas de crédito/débito y confirmación instantánea vía Webhook.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleTestMpConnection}
+                  disabled={testingMpConnection}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-all whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  {testingMpConnection ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  {testingMpConnection ? 'Probando...' : 'Probar Conexión'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveAllSettings()}
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-sm hover:opacity-95 transition-all whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: customization.primaryColor }}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {isSaving ? 'Guardando...' : 'Guardar Mercado Pago'}
+                </button>
+              </div>
+            </div>
+
+            {/* Info banner */}
+            <div className="p-3.5 rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/25 flex items-start gap-3 text-xs text-sky-900 dark:text-sky-200">
+              <Info className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p>
+                  Obtén tus credenciales en{' '}
+                  <a
+                    href="https://www.mercadopago.com.pe/developers/panel/app"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold underline inline-flex items-center gap-1"
+                  >
+                    Mercado Pago Developers Perú <ExternalLink className="h-3 w-3" />
+                  </a>
+                  . En Checkout Pro Perú (<code className="px-1 py-0.5 rounded bg-sky-200/60 dark:bg-sky-900/60">PEN</code>), <strong>Yape aparece automáticamente</strong> junto a Visa, Mastercard y Amex.
+                </p>
+              </div>
+            </div>
+
+            {/* Row 1: Activar & Entorno */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-2xl saas-subcard flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                    Activar Mercado Pago Checkout Pro
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
+                    Muestra Mercado Pago (Yape + Tarjetas) en el Checkout de la Tienda y Enlaces de Pago.
+                  </span>
+                </div>
+                <label className="inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(companyInfo.mercadoPagoConfig?.enabled)}
+                    onChange={e =>
+                      updateCompanyInfo({
+                        checkoutPaymentMethods: {
+                          ...(companyInfo.checkoutPaymentMethods || {}),
+                          mercadoPagoEnabled: e.target.checked,
+                        },
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-5 w-5 rounded accent-sky-600"
+                  />
+                </label>
+              </div>
+
+              <div className="p-4 rounded-2xl saas-subcard flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-bold text-zinc-950 dark:text-white block">
+                    Entorno Activo
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
+                    Usa Pruebas (Sandbox) para simular pagos o Producción para cobros reales.
+                  </span>
+                </div>
+                <div className="inline-flex rounded-xl p-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCompanyInfo({
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          environment: 'test',
+                        },
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                      (companyInfo.mercadoPagoConfig?.environment || 'test') === 'test'
+                        ? 'bg-amber-500 text-white shadow-sm'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    Pruebas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCompanyInfo({
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'live',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          environment: 'live',
+                        },
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                      companyInfo.mercadoPagoConfig?.environment === 'live'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    Producción
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Credenciales de Prueba (Sandbox) */}
+            <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/15 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Credenciales de Pruebas (Sandbox)
+                </h4>
+                {(companyInfo.mercadoPagoConfig?.environment || 'test') === 'test' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                    Activo ahora
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Public Key de Prueba
+                  </label>
+                  <input
+                    type="text"
+                    value={companyInfo.mercadoPagoConfig?.testPublicKey || ''}
+                    onChange={e => {
+                      const val = e.target.value.trim();
+                      updateCompanyInfo({
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          testPublicKey: val,
+                          publicKey:
+                            (companyInfo.mercadoPagoConfig?.environment || 'test') === 'test'
+                              ? val
+                              : companyInfo.mercadoPagoConfig?.publicKey || val,
+                        },
+                      });
+                    }}
+                    placeholder="TEST-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Access Token de Prueba *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showMpTestToken ? 'text' : 'password'}
+                      value={companyInfo.mercadoPagoConfig?.testAccessToken || ''}
+                      onChange={e =>
+                        updateCompanyInfo({
+                          mercadoPagoConfig: {
+                            ...(companyInfo.mercadoPagoConfig || {
+                              enabled: false,
+                              environment: 'test',
+                              publicKey: '',
+                              yapeEnabled: true,
+                            }),
+                            testAccessToken: e.target.value.trim(),
+                          },
+                        })
+                      }
+                      placeholder="TEST-0000000000000000-xxxxxx-xxxxxxxx..."
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowMpTestToken(!showMpTestToken)}
+                      className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                      aria-label="Ver access token de prueba"
+                    >
+                      {showMpTestToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 3: Credenciales de Producción */}
+            <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/15 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  Credenciales de Producción (Cobros Reales)
+                </h4>
+                {companyInfo.mercadoPagoConfig?.environment === 'live' && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                    Activo ahora
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Public Key de Producción
+                  </label>
+                  <input
+                    type="text"
+                    value={companyInfo.mercadoPagoConfig?.livePublicKey || ''}
+                    onChange={e => {
+                      const val = e.target.value.trim();
+                      updateCompanyInfo({
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'live',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          livePublicKey: val,
+                          publicKey:
+                            companyInfo.mercadoPagoConfig?.environment === 'live'
+                              ? val
+                              : companyInfo.mercadoPagoConfig?.publicKey || val,
+                        },
+                      });
+                    }}
+                    placeholder="APP_USR-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Access Token de Producción *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showMpLiveToken ? 'text' : 'password'}
+                      value={companyInfo.mercadoPagoConfig?.liveAccessToken || ''}
+                      onChange={e =>
+                        updateCompanyInfo({
+                          mercadoPagoConfig: {
+                            ...(companyInfo.mercadoPagoConfig || {
+                              enabled: false,
+                              environment: 'live',
+                              publicKey: '',
+                              yapeEnabled: true,
+                            }),
+                            liveAccessToken: e.target.value.trim(),
+                          },
+                        })
+                      }
+                      placeholder="APP_USR-0000000000000000-xxxxxx-xxxxxxxx..."
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl saas-input text-xs font-mono bg-white dark:bg-zinc-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowMpLiveToken(!showMpLiveToken)}
+                      className="absolute right-3 top-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                      aria-label="Ver access token de producción"
+                    >
+                      {showMpLiveToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 4: Webhook URL para Mercado Pago */}
+            <div className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-3">
+              <h4 className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
+                <span>📡 Endpoint de Webhook para Mercado Pago</span>
+              </h4>
+              <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                Registra esta URL en <strong>Tus Integraciones &gt; Webhooks</strong> con el evento{' '}
+                <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[10px]">Pagos (payment)</code>{' '}
+                para confirmar pedidos automáticamente incluso si el cliente cierra la ventana tras pagar con Yape:
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={resolvedMpWebhookUrl}
+                  className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 select-all"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyMpWebhookUrl}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 shrink-0 transition-all whitespace-nowrap"
+                >
+                  {copiedMpWebhook ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedMpWebhook ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+              <div className="pt-1 space-y-1.5">
+                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                  Secreto de Seguridad del Webhook (opcional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={companyInfo.mercadoPagoConfig?.webhookSecret || ''}
+                    onChange={e =>
+                      updateCompanyInfo({
+                        mercadoPagoConfig: {
+                          ...(companyInfo.mercadoPagoConfig || {
+                            enabled: false,
+                            environment: 'test',
+                            publicKey: '',
+                            yapeEnabled: true,
+                          }),
+                          webhookSecret: e.target.value.trim(),
+                        },
+                      })
+                    }
+                    placeholder="Genera o pega un secreto (se incluirá en ?secret=...)"
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateMpWebhookSecret}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 transition-all whitespace-nowrap"
+                  >
+                    Generar secreto
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 5: Opciones de comportamiento */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl saas-subcard cursor-pointer text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={companyInfo.mercadoPagoConfig?.yapeEnabled !== false}
+                  onChange={e =>
+                    updateCompanyInfo({
+                      mercadoPagoConfig: {
+                        ...(companyInfo.mercadoPagoConfig || {
+                          enabled: false,
+                          environment: 'test',
+                          publicKey: '',
+                          yapeEnabled: true,
+                        }),
+                        yapeEnabled: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded accent-sky-600"
+                />
+                <span>Destacar Yape en Checkout</span>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl saas-subcard cursor-pointer text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={companyInfo.mercadoPagoConfig?.binaryMode !== false}
+                  onChange={e =>
+                    updateCompanyInfo({
+                      mercadoPagoConfig: {
+                        ...(companyInfo.mercadoPagoConfig || {
+                          enabled: false,
+                          environment: 'test',
+                          publicKey: '',
+                          yapeEnabled: true,
+                        }),
+                        binaryMode: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded accent-sky-600"
+                />
+                <span>Modo Binario (Aprobación inmediata)</span>
+              </label>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl saas-subcard cursor-pointer text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={companyInfo.mercadoPagoConfig?.autoReturn !== false}
+                  onChange={e =>
+                    updateCompanyInfo({
+                      mercadoPagoConfig: {
+                        ...(companyInfo.mercadoPagoConfig || {
+                          enabled: false,
+                          environment: 'test',
+                          publicKey: '',
+                          yapeEnabled: true,
+                        }),
+                        autoReturn: e.target.checked,
+                      },
+                    })
+                  }
+                  className="rounded accent-sky-600"
+                />
+                <span>Retorno Automático tras Pago</span>
               </label>
             </div>
           </div>

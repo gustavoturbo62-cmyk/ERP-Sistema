@@ -112,6 +112,7 @@ function formatPaymentMethod(method: string): string {
     yape_plin: 'Yape / Plin',
     tarjeta: 'Tarjeta',
     culqi: 'Culqi',
+    mercadopago: 'Mercado Pago',
     transferencia: 'Transferencia',
     mixto: 'Mixto',
   };
@@ -1626,14 +1627,18 @@ export const OrdersManagementView: React.FC = () => {
                       <CreditCard className="w-3 h-3" strokeWidth={1.75} />
                       <span>Pago · {formatPaymentMethod(inspectedOrder.paymentMethod)}</span>
                     </span>
-                    {inspectedOrder.culqiReference ? (
+                    {inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference ? (
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
-                          {inspectedOrder.culqiReference}
+                          {inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference}
                         </span>
                         <button
                           type="button"
-                          onClick={() => handleCopyReference(inspectedOrder.culqiReference!)}
+                          onClick={() =>
+                            handleCopyReference(
+                              (inspectedOrder.mercadoPagoReference || inspectedOrder.culqiReference)!
+                            )
+                          }
                           aria-label="Copiar referencia de pago"
                           title="Copiar referencia"
                           className="p-1 rounded-md hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors shrink-0"
