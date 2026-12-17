@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217074953",
-  "builtAt": "2026-12-17T07:49:53.824Z",
-  "commitSha": "e1192561",
-  "message": "feat(omnichannel,crm): copia automatica a WhatsApp desde redes y widget de Tarjeta de Fidelizacion en Panel CRM (release 20261217073715)",
+  "buildId": "20261217075917",
+  "builtAt": "2026-12-17T07:59:17.205Z",
+  "commitSha": "b780020d",
+  "message": "fix(loyalty,server): proteger saldo del servidor contra sobrescritura y desactivar cache en webview-customer (release 20261217074953)",
   "totalFiles": 178,
-  "manifestSha256": "d4075b83b78fe0417f6e8c3d0bc1766d0d34275ed5c7d4c5a40707f477ff82a2"
+  "manifestSha256": "576bcc724b6f69f8116c80477e682ab29e548f60351cce3af4982718121fc5cf"
 }

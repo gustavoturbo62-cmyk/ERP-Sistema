@@ -626,10 +626,28 @@ export function buildWhatsAppEndpoint(serverBaseUrl: string | undefined, routePa
     .trim()
     .replace(/\/api\/whatsapp\/.*$/i, '')
     .replace(/\/+$/, '');
-  if (!cleaned) return routePath;
+  const isBrowser = typeof window !== 'undefined';
+  const isLocalBrowser = isBrowser && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+
+  if (!cleaned) {
+    return isBrowser && !isLocalBrowser ? `/realtime${routePath}` : routePath;
+  }
+
+  // En producción (dominio real), nunca usar un realtimeServerUrl que apunte a localhost/127.0.0.1
+  if (isBrowser && !isLocalBrowser) {
+    try {
+      const parsed = new URL(cleaned);
+      if (/^(localhost|127\.0\.0\.1)$/i.test(parsed.hostname)) {
+        return `/realtime${routePath}`;
+      }
+    } catch {
+      // fallback a cleaned normal
+    }
+  }
+
   // En desarrollo local (localhost / 127.0.0.1), si la URL configurada apunta a otro puerto localhost
   // con /realtime (ej. http://localhost:5173/realtime cuando Vite corre en 5175), usar el proxy local
-  if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+  if (isLocalBrowser) {
     try {
       const parsed = new URL(cleaned);
       if (
