@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218155857",
-  "builtAt": "2026-12-18T15:58:57.946Z",
-  "commitSha": "5e40bd68",
-  "message": "fix(whatsapp): blindaje anti-alucinación Yape + número copiable + estado real de entrega en CRM + limpieza semillas (release 20261218155419)",
+  "buildId": "20261218164031",
+  "builtAt": "2026-12-18T16:40:31.398Z",
+  "commitSha": "62ffcef9",
+  "message": "feat(tenants): campo Titular Yape/Plin por sucursal conectado al Checkout y Bot WhatsApp (release 20261218155857)",
   "totalFiles": 179,
-  "manifestSha256": "785a9c1d2e2093e135253c9b2d70069c02378b09073e767e8dfea901844f24c4"
+  "manifestSha256": "09c5bf0f937023748eba3785beefefedf1974e7c620f8d3ca039d516dfd669de"
 }

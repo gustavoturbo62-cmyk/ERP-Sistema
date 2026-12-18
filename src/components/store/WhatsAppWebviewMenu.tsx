@@ -753,7 +753,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const [customerPhoneInput, setCustomerPhoneInput] = useState(() => {
     const fromWa = formatDisplayPhone(initialPhone);
     if (fromWa) return fromWa;
-    return formatDisplayPhone(initialDraft.customerPhoneInput);
+    const fromChat = formatDisplayPhone(initialChatId);
+    if (fromChat) return fromChat;
+    const fromDraft = formatDisplayPhone(initialDraft.customerPhoneInput);
+    if (fromDraft) return fromDraft;
+    return formatDisplayPhone(currentCustomer?.phone);
   });
   const [customerDni, setCustomerDni] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
@@ -1018,7 +1022,15 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
   // Auto-detectar datos registrados del cliente (desde cuentas locales, CRM o servidor Node.js)
   useEffect(() => {
+    if (!customerPhoneInput && currentCustomer?.phone) {
+      const fromSession = formatDisplayPhone(currentCustomer.phone);
+      if (fromSession) setCustomerPhoneInput(fromSession);
+    }
     const rawPhone = String(initialPhone || '').trim();
+    const fallbackChatPhone = formatDisplayPhone(initialChatId);
+    if (!customerPhoneInput && fallbackChatPhone) {
+      setCustomerPhoneInput(fallbackChatPhone);
+    }
     if (!rawPhone && !initialChatId) return;
     const last9 = rawPhone.replace(/\D/g, '').slice(-9);
     const hasRegularPhone = last9.length === 9 && !/^\d{16,}$/.test(rawPhone.replace(/\D/g, ''));
@@ -1123,7 +1135,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [initialPhone, initialChatId, allCustomerAccounts, customers]);
+  }, [initialPhone, initialChatId, allCustomerAccounts, customers, currentCustomer?.phone]);
 
   // Métodos de pago REALMENTE configurados y activados en Configuración → Datos Fiscales y QR
   const culqiConfig = companyInfo.culqiConfig;
@@ -4571,81 +4583,30 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                       </div>
                     </div>
                   ) : !isTableQrMode ? (
-                    <div className="bg-white dark:bg-zinc-900 rounded-[24px] border border-zinc-200/80 dark:border-zinc-800 p-4 sm:p-5 space-y-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0 text-xs font-extrabold text-zinc-900 dark:text-white">
-                          <MapPin className="w-4 h-4 shrink-0" style={{ color: primaryColor }} />
-                          <span className="truncate">
-                            {userCoords && nearestBranchInfo
-                              ? `Más cercano: ${nearestBranchInfo.tenant.name} (${nearestBranchInfo.distanceKm?.toFixed(1)} km)`
-                              : 'Elige el local para recoger'}
-                          </span>
+                    <div className="bg-white dark:bg-zinc-900 rounded-[20px] border border-zinc-200/80 dark:border-zinc-800 px-4 py-3 flex items-center justify-between gap-3 shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Store className="w-4 h-4" />
                         </div>
-                        <button
-                          type="button"
-                          disabled={isLocating}
-                          onClick={() => requestUserLocation(false)}
-                          className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 whitespace-nowrap shrink-0 active:scale-95 transition"
-                        >
-                          {isLocating ? 'Ubicando...' : userCoords ? 'Actualizar' : 'Ver más cercano'}
-                        </button>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-zinc-900 dark:text-white truncate">
+                            Recojo en {currentBranch?.name || 'Local seleccionado'}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                            {currentBranch?.operations?.address || 'Sin costo de envío'}
+                            {activeBranchDistanceInfo?.distanceKm != null
+                              ? ` · ${activeBranchDistanceInfo.distanceKm.toFixed(1)} km`
+                              : ''}
+                          </p>
+                        </div>
                       </div>
-
-                      {geoError && (
-                        <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                          {geoError}
-                        </p>
-                      )}
-
-                      <div className="space-y-1.5">
-                        {branchesByDistance.map(({ tenant, distanceKm }, bIdx) => {
-                          const isSelected = tenant.id === selectedTenantId;
-                          const isRecommended = Boolean(userCoords) && bIdx === 0;
-                          return (
-                            <button
-                              key={tenant.id}
-                              type="button"
-                              onClick={() => {
-                                hasManualBranchSelectionRef.current = true;
-                                setSelectedTenantId(tenant.id);
-                              }}
-                              className={`w-full p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
-                                isSelected
-                                  ? 'border-emerald-500 bg-emerald-500/8'
-                                  : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/60'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-extrabold text-zinc-900 dark:text-white truncate">
-                                    {tenant.name}
-                                  </span>
-                                  {isRecommended && (
-                                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black uppercase">
-                                      Más cercano
-                                    </span>
-                                  )}
-                                </div>
-                                {tenant.operations?.address && (
-                                  <div className="text-[11px] text-zinc-500 truncate mt-0.5">
-                                    {tenant.operations.address}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="text-right shrink-0">
-                                {distanceKm !== null && (
-                                  <div className="text-[11px] font-black text-zinc-700 dark:text-zinc-200">
-                                    {distanceKm.toFixed(1)} km
-                                  </div>
-                                )}
-                                <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                                  {isSelected ? 'Seleccionado' : 'Elegir'}
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openOnboardingModal('pickup_branch')}
+                        className="px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        Cambiar
+                      </button>
                     </div>
                   ) : null}
 
