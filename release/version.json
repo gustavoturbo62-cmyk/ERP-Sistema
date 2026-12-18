@@ -1,8 +1,8 @@
 {
-  "buildId": "20261217080958",
-  "builtAt": "2026-12-17T08:09:58.604Z",
-  "commitSha": "fe3335c4",
-  "message": "fix(server): usar parsedUrl.query en webview-customer para evitar error 500",
+  "buildId": "20261218005229",
+  "builtAt": "2026-12-18T00:52:29.778Z",
+  "commitSha": "b8b7f11c",
+  "message": "chore(release): generar release 20261217080958 con fix de webview-customer",
   "totalFiles": 178,
-  "manifestSha256": "f98a7ba895ae8855e05b333ce51ebe05e053c4d602f37f36d6bcc282eacf3663"
+  "manifestSha256": "1b5985d6b9fd7bee039420021076461cdca900f59c15b1347f60f68dfdd40649"
 }

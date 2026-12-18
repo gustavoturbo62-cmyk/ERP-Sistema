@@ -209,11 +209,15 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
   const isDeliveryBlocked =
     isPickupUnavailable || (deliveryType === 'delivery' && !(selectedCoverage?.covered ?? false));
 
+  // Unificar criterio de distancia con geofence.ts (Haversine) para cobertura y tarifa;
+  // OSRM (routeInfo) se mantiene solo como referencia visual de ruta y tiempo estimado.
+  const unifiedDistanceKm = selectedCoverage?.distanceKm ?? null;
+
   const selectedDeliveryCalc = useMemo(
     () =>
       calculateDynamicDeliveryFee({
         orderMode: deliveryType,
-        distanceKm: routeInfo.distanceKm || selectedCoverage?.distanceKm || null,
+        distanceKm: unifiedDistanceKm,
         branchMaxRadiusKm: activeTenant.operations?.deliveryRadiusKm || 6,
         cartSubtotal,
         tariff: activeTenant.operations?.deliveryTariff || companyTariff,
@@ -228,8 +232,7 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
       cartSubtotal,
       companyTariff,
       deliveryType,
-      routeInfo.distanceKm,
-      selectedCoverage?.distanceKm,
+      unifiedDistanceKm,
     ]
   );
 
@@ -308,7 +311,7 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
       deliveryType,
       customerAddress,
       customerCoords,
-      routeInfo.distanceKm
+      unifiedDistanceKm ?? routeInfo.distanceKm
     );
     onClose();
   };
@@ -807,7 +810,13 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
                 <Clock className="w-3.5 h-3.5 text-neutral-300" />
                 <span>{routeInfo.durationMin} min</span>
                 <span className="text-neutral-400">·</span>
-                <span>{routeInfo.distanceKm} km</span>
+                <span>Radio {unifiedDistanceKm !== null ? unifiedDistanceKm.toFixed(2) : routeInfo.distanceKm} km</span>
+                {unifiedDistanceKm !== null && (
+                  <>
+                    <span className="text-neutral-500">·</span>
+                    <span className="text-neutral-300 font-semibold">Ruta {routeInfo.distanceKm} km</span>
+                  </>
+                )}
               </div>
 
               <button
@@ -896,7 +905,9 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
                     <div className="flex items-center gap-2.5 mt-1 text-[11px] font-bold flex-wrap">
                       <span className={`flex items-center gap-1 shrink-0 ${isLightTheme ? 'text-blue-700' : 'text-blue-400'}`}>
                         <Clock className="w-3.5 h-3.5" />
-                        <span>{routeInfo.durationMin} min ({routeInfo.distanceKm} km)</span>
+                        <span>
+                          {routeInfo.durationMin} min (Radio {unifiedDistanceKm !== null ? unifiedDistanceKm.toFixed(2) : routeInfo.distanceKm} km · Ruta {routeInfo.distanceKm} km)
+                        </span>
                       </span>
                       {deliveryType === 'pickup' ? (
                         <span className={`flex items-center gap-1 shrink-0 ${isLightTheme ? 'text-emerald-700' : 'text-emerald-400'}`}>
