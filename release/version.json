@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218144239",
-  "builtAt": "2026-12-18T14:42:39.969Z",
-  "commitSha": "4c33460e",
-  "message": "feat(maps): Google Maps nativo y pantalla blanca de dirección con cobertura y recojo automático",
+  "buildId": "20261218144855",
+  "builtAt": "2026-12-18T14:48:55.694Z",
+  "commitSha": "ea8adff7",
+  "message": "chore(release): build 20261218144239 google maps y pantalla blanca de direccion",
   "totalFiles": 179,
-  "manifestSha256": "e0957038c2e8754c85ef2f0958a4d2a6cf0a3130482b5df7de870c6720eda43c"
+  "manifestSha256": "71997ca93a57f568c504f31b18ddbd1d9a20ae2106b216867009906a0ae8f152"
 }

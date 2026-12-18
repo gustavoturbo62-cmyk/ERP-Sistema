@@ -11,6 +11,7 @@ export interface AddressSuggestion {
   fullAddress: string;
   lat?: number;
   lng?: number;
+  distanceKm?: number;
   provider: AddressProvider;
   isPoi?: boolean;
   sessionToken?: string;
@@ -146,6 +147,69 @@ function isGooglePoiTypes(types?: string[]): boolean {
   return types.some(t => POI_TYPES.has(t));
 }
 
+async function searchWithGoogleJsPlaces(
+  query: string,
+  lat: number,
+  lng: number,
+  countryCode: string,
+  radiusMeters: number
+): Promise<AddressSuggestion[] | null> {
+  try {
+    const gmapsModule = await import('./googleMapsLoader');
+    const gmaps = await gmapsModule.loadGoogleMapsJs();
+    const placesNs = (gmaps as unknown as {
+      places?: {
+        AutocompleteService?: new () => {
+          getPlacePredictions: (
+            req: Record<string, unknown>,
+            cb: (preds: Array<Record<string, unknown>> | null, status: string) => void
+          ) => void;
+        };
+      };
+    })?.places;
+    if (!placesNs?.AutocompleteService) return null;
+
+    const svc = new placesNs.AutocompleteService();
+    return await new Promise<AddressSuggestion[] | null>(resolve => {
+      svc.getPlacePredictions(
+        {
+          input: query,
+          componentRestrictions: { country: countryCode.toLowerCase() },
+          locationBias: { lat, lng },
+          radius: Math.max(1000, Math.min(50000, radiusMeters)),
+        },
+        (preds, status) => {
+          if (status !== 'OK' || !Array.isArray(preds)) {
+            resolve(status === 'ZERO_RESULTS' ? [] : null);
+            return;
+          }
+          const out: AddressSuggestion[] = [];
+          for (const p of preds) {
+            const placeId = String(p.place_id || '').trim();
+            if (!placeId) continue;
+            const sf = (p.structured_formatting || {}) as Record<string, unknown>;
+            const mainText = String(sf.main_text || p.description || '').trim();
+            const secondaryText = String(sf.secondary_text || '').trim();
+            const fullText = String(p.description || [mainText, secondaryText].filter(Boolean).join(', ')).trim();
+            out.push({
+              id: `google_${placeId}`,
+              placeId,
+              title: mainText || fullText,
+              subtitle: secondaryText,
+              fullAddress: fullText || mainText,
+              provider: 'google',
+              isPoi: isGooglePoiTypes(Array.isArray(p.types) ? (p.types as string[]) : undefined),
+            });
+          }
+          resolve(out);
+        }
+      );
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function searchWithGooglePlaces(
   query: string,
   lat: number,
@@ -160,6 +224,7 @@ async function searchWithGooglePlaces(
     input: query,
     languageCode: 'es',
     includedRegionCodes: [countryCode.toLowerCase()],
+    origin: { latitude: lat, longitude: lng },
     locationBias: {
       circle: {
         center: { latitude: lat, longitude: lng },
@@ -177,17 +242,21 @@ async function searchWithGooglePlaces(
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': apiKey,
       'X-Goog-FieldMask':
-        'suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types',
+        'suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types,suggestions.placePrediction.distanceMeters',
     },
     body: JSON.stringify(body),
     signal,
   });
 
   if (res.status === 401 || res.status === 403 || res.status === 429) {
+    const jsFallback = await searchWithGoogleJsPlaces(query, lat, lng, countryCode, radiusMeters);
+    if (jsFallback) return jsFallback;
     googleBlockedUntil = Date.now() + 10 * 60 * 1000;
     return null;
   }
-  if (!res.ok) return null;
+  if (!res.ok) {
+    return await searchWithGoogleJsPlaces(query, lat, lng, countryCode, radiusMeters);
+  }
 
   const data = await res.json();
   const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
@@ -205,12 +274,17 @@ async function searchWithGooglePlaces(
     const fullText = String(pred.text?.text || [mainText, secondaryText].filter(Boolean).join(', ')).trim();
     if (!mainText && !fullText) continue;
 
+    const distMeters = typeof pred.distanceMeters === 'number' && Number.isFinite(pred.distanceMeters)
+      ? pred.distanceMeters
+      : undefined;
+
     parsed.push({
       id: `google_${pred.placeId}`,
       placeId: String(pred.placeId),
       title: mainText || fullText,
       subtitle: secondaryText,
       fullAddress: fullText || mainText,
+      distanceKm: distMeters !== undefined ? Number((distMeters / 1000).toFixed(2)) : undefined,
       provider: 'google',
       isPoi: isGooglePoiTypes(pred.types),
       sessionToken,

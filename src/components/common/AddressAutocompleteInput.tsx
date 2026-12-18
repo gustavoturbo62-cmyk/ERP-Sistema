@@ -41,8 +41,8 @@ export const AddressAutocompleteInput: React.FC<AddressAutocompleteInputProps> =
   containerClassName = '',
   disabled = false,
   autoFocus = false,
-  minChars = 3,
-  debounceMs = 320,
+  minChars = 2,
+  debounceMs = 260,
   dropUp = false,
   onNoResults,
 }) => {

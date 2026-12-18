@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Tenant, DeliveryTariffConfig } from '../../types/settings';
 import { LeafletStoreMap } from './LeafletStoreMap';
 import { calculateDynamicDeliveryFee } from '../../utils/culqiCheckout';
 import { findBestBranchForPoint } from '../../utils/geofence';
-import { AddressAutocompleteInput } from '../common/AddressAutocompleteInput';
-import { ResolvedAddress, reverseGeocodeCoords } from '../../utils/addressSearchService';
+import {
+  AddressSuggestion,
+  createSearchSessionToken,
+  resolveAddressSuggestion,
+  reverseGeocodeCoords,
+  searchAddressSuggestions,
+} from '../../utils/addressSearchService';
 import {
   X,
   Store,
@@ -60,6 +65,11 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState<string>(activeTenantId);
   const [searchQuery, setSearchQuery] = useState('');
   const [addressQuery, setAddressQuery] = useState('');
+  const [addressSuggestions, setAddressSuggestions] = useState<AddressSuggestion[]>([]);
+  const [isSearchingAddress, setIsSearchingAddress] = useState(false);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const sessionTokenRef = useRef<string>(createSearchSessionToken());
+  const skipNextSearchRef = useRef(false);
   const [hasLocationInput, setHasLocationInput] = useState<boolean>(Boolean(initialCustomerCoords));
   const [showMobilePickupMap, setShowMobilePickupMap] = useState(false);
   const [outOfCoverageNotice, setOutOfCoverageNotice] = useState<string | null>(null);
@@ -78,12 +88,52 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
     if (isOpen) {
       setOutOfCoverageNotice(null);
       setShowMobilePickupMap(false);
+      setAddressSuggestions([]);
       setHasLocationInput(Boolean(initialCustomerCoords));
       if (initialCustomerCoords) {
         setCustomerCoords(initialCustomerCoords);
       }
     }
   }, [isOpen, initialCustomerCoords]);
+
+  // Autocompletado en vivo estilo Google Maps (desde 2 caracteres)
+  useEffect(() => {
+    if (!isOpen || deliveryType !== 'delivery') return;
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
+    const q = addressQuery.trim();
+    if (q.length < 2) {
+      searchAbortRef.current?.abort();
+      setAddressSuggestions([]);
+      setIsSearchingAddress(false);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      searchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      searchAbortRef.current = ctrl;
+      setIsSearchingAddress(true);
+      try {
+        const res = await searchAddressSuggestions(q, {
+          nearLat: customerCoords[1],
+          nearLng: customerCoords[0],
+          limit: 6,
+          signal: ctrl.signal,
+          sessionToken: sessionTokenRef.current,
+        });
+        if (!ctrl.signal.aborted) {
+          setAddressSuggestions(res);
+        }
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setIsSearchingAddress(false);
+        }
+      }
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, deliveryType, addressQuery, customerCoords]);
 
   useEffect(() => {
     if (activeTenantId) {
@@ -285,6 +335,7 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
     void reverseGeocodeCoords(coords[1], coords[0]).then(res => {
       if (res?.address) {
         setCustomerAddress(res.address);
+        skipNextSearchRef.current = true;
         setAddressQuery(res.address);
       } else {
         setCustomerAddress('Ubicación marcada en el mapa');
@@ -292,10 +343,21 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
     });
   };
 
-  const handleSelectAddressSuggestion = (resolved: ResolvedAddress) => {
-    const newCoords: [number, number] = [resolved.lng, resolved.lat];
-    applyCustomerCoords(newCoords, resolved.fullAddress);
-    setAddressQuery(resolved.fullAddress);
+  const handleSelectAddressSuggestion = async (item: AddressSuggestion) => {
+    setIsSearchingAddress(true);
+    try {
+      const resolved = await resolveAddressSuggestion(item);
+      sessionTokenRef.current = createSearchSessionToken();
+      if (resolved) {
+        const newCoords: [number, number] = [resolved.lng, resolved.lat];
+        applyCustomerCoords(newCoords, resolved.fullAddress);
+        skipNextSearchRef.current = true;
+        setAddressQuery(resolved.fullAddress);
+        setAddressSuggestions([]);
+      }
+    } finally {
+      setIsSearchingAddress(false);
+    }
   };
 
   const handleGetMyLocation = () => {
@@ -314,7 +376,9 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
         void reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude).then(res => {
           if (res?.address) {
             setCustomerAddress(res.address);
+            skipNextSearchRef.current = true;
             setAddressQuery(res.address);
+            setAddressSuggestions([]);
           } else {
             setCustomerAddress('Tu ubicación actual');
           }
@@ -422,20 +486,36 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
               }`}
             >
               <div className="px-5 pb-2 space-y-2 shrink-0">
-                <AddressAutocompleteInput
-                  value={addressQuery}
-                  onChange={val => {
-                    setOutOfCoverageNotice(null);
-                    setAddressQuery(val);
-                  }}
-                  onSelect={handleSelectAddressSuggestion}
-                  nearLat={customerCoords[1]}
-                  nearLng={customerCoords[0]}
-                  isLightTheme={true}
-                  containerClassName="w-full"
-                  inputClassName="h-11 rounded-xl border-2 border-blue-500/80 focus:border-blue-600 bg-white text-zinc-900 text-sm font-medium"
-                  placeholder="Buscar por calle o distrito"
-                />
+                <div className="relative flex items-center rounded-xl border-2 border-blue-500/80 bg-white focus-within:border-blue-600 transition-colors">
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    enterKeyHint="search"
+                    value={addressQuery}
+                    onChange={e => {
+                      setOutOfCoverageNotice(null);
+                      setAddressQuery(e.target.value);
+                    }}
+                    placeholder="Buscar por calle o distrito"
+                    autoComplete="off"
+                    className="w-full h-11 pl-9 pr-9 bg-transparent text-[15px] sm:text-sm font-medium text-zinc-900 placeholder:text-zinc-400 outline-none"
+                  />
+                  {isSearchingAddress ? (
+                    <Loader2 className="w-4 h-4 text-blue-600 animate-spin absolute right-3" />
+                  ) : addressQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddressQuery('');
+                        setAddressSuggestions([]);
+                      }}
+                      aria-label="Limpiar búsqueda"
+                      className="p-1 rounded-full text-zinc-400 hover:text-zinc-700 absolute right-2"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  ) : null}
+                </div>
 
                 <button
                   type="button"
@@ -452,7 +532,40 @@ export const StoreLocationModal: React.FC<StoreLocationModalProps> = ({
                 </button>
               </div>
 
-              {!hasLocationInput ? (
+              {addressSuggestions.length > 0 ? (
+                <div className="flex-1 overflow-y-auto px-5 pb-5 divide-y divide-zinc-100 bg-white">
+                  {addressSuggestions.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => void handleSelectAddressSuggestion(item)}
+                      className="w-full min-h-[52px] py-3 text-left flex items-center gap-3 hover:bg-zinc-50 rounded-xl px-2 transition-colors"
+                    >
+                      <div className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0">
+                        <MapPin className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-zinc-900 truncate">{item.title}</p>
+                        {item.subtitle && (
+                          <p className="text-[11px] text-zinc-500 truncate">{item.subtitle}</p>
+                        )}
+                      </div>
+                      {typeof item.distanceKm === 'number' && Number.isFinite(item.distanceKm) && (
+                        <span className="text-[11px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+                          {item.distanceKm < 1
+                            ? `${Math.round(item.distanceKm * 1000)} m`
+                            : `${item.distanceKm.toFixed(1)} km`}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                  {addressSuggestions[0]?.provider === 'google' && (
+                    <div className="py-2.5 text-center text-[10px] font-semibold text-zinc-400">
+                      Resultados de Google Maps
+                    </div>
+                  )}
+                </div>
+              ) : !hasLocationInput ? (
                 <div className="flex-1 flex flex-col items-center justify-center px-8 pb-12 text-center bg-white">
                   <div className="w-12 h-12 rounded-2xl bg-zinc-50 border border-zinc-100 flex items-center justify-center text-zinc-400 mb-3">
                     <Search className="w-5 h-5" />

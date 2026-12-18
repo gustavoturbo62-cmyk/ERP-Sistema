@@ -141,7 +141,7 @@ export function loadGoogleMapsJs(): Promise<GoogleMapsNamespace | null> {
     script.defer = true;
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
       apiKey
-    )}&language=es&v=weekly`;
+    )}&libraries=places&language=es&v=weekly`;
 
     const timeout = window.setTimeout(() => {
       if (!window.google?.maps?.Map) {

@@ -2136,7 +2136,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const handleSearchManualAddress = useCallback(
     async (queryOverride?: string, isExplicitSubmit = false) => {
       const q = (queryOverride ?? mapSearchQuery).trim();
-      if (q.length < 3) {
+      if (q.length < 2) {
         setMapSearchResults([]);
         setIsSearchingAddress(false);
         return;
@@ -2175,7 +2175,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             lng: s.lng,
             distanceKm: hasCoords
               ? calculateHaversineKm(s.lat as number, s.lng as number, lat, lng)
-              : undefined,
+              : s.distanceKm,
             suggestion: s,
           };
         });
@@ -2224,7 +2224,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
       return;
     }
     const q = mapSearchQuery.trim();
-    if (q.length < 3) {
+    if (q.length < 2) {
       if (mapSearchAbortRef.current) mapSearchAbortRef.current.abort();
       setMapSearchResults([]);
       setIsSearchingAddress(false);
@@ -2232,7 +2232,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     }
     const timer = window.setTimeout(() => {
       void handleSearchManualAddress(q, false);
-    }, 280);
+    }, 240);
     return () => window.clearTimeout(timer);
   }, [mapSearchQuery, handleSearchManualAddress]);
 
@@ -5470,6 +5470,11 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         )}
                       </button>
                     ))}
+                    {mapSearchResults[0]?.suggestion.provider === 'google' && (
+                      <div className="py-2.5 text-center text-[10px] font-semibold text-zinc-400">
+                        Resultados de Google Maps
+                      </div>
+                    )}
                   </div>
                 ) : !userCoords ? (
                   <div className="flex-1 flex flex-col items-center justify-center px-8 pb-12 text-center bg-white">
