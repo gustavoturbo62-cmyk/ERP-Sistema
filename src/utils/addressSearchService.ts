@@ -175,8 +175,12 @@ async function searchWithGoogleJsPlaces(
         {
           input: query,
           componentRestrictions: { country: countryCode.toLowerCase() },
-          locationBias: { lat, lng },
-          radius: Math.max(1000, Math.min(50000, radiusMeters)),
+          locationBias: {
+            south: lat - 0.3,
+            west: lng - 0.3,
+            north: lat + 0.3,
+            east: lng + 0.3,
+          },
         },
         (preds, status) => {
           if (status !== 'OK' || !Array.isArray(preds)) {
@@ -473,7 +477,7 @@ export async function searchAddressSuggestions(
   options: SearchAddressOptions = {}
 ): Promise<AddressSuggestion[]> {
   const query = rawQuery.trim();
-  if (query.length < 3) return [];
+  if (query.length < 2) return [];
 
   const gm = getGoogleMapsSettings();
   const mb = getMapboxSettings();
@@ -609,11 +613,62 @@ export async function resolveAddressSuggestion(
         }
       );
 
-      if (res.status === 401 || res.status === 403 || res.status === 429) {
-        googleBlockedUntil = Date.now() + 10 * 60 * 1000;
+      if (res.status === 401 || res.status === 403 || res.status === 429 || !res.ok) {
+        // Fallback: intentar resolver placeId con Google Maps JS Geocoder si está cargado
+        try {
+          const gmapsModule = await import('./googleMapsLoader');
+          const gmaps = await gmapsModule.loadGoogleMapsJs();
+          const GeocoderCtor = (gmaps as unknown as {
+            Geocoder?: new () => {
+              geocode: (
+                req: Record<string, unknown>,
+                cb: (results: Array<Record<string, unknown>> | null, status: string) => void
+              ) => void;
+            };
+          })?.Geocoder;
+          if (GeocoderCtor) {
+            const geocoder = new GeocoderCtor();
+            const geoResolved = await new Promise<ResolvedAddress | null>(resolve => {
+              geocoder.geocode({ placeId: suggestion.placeId }, (results, status) => {
+                if (status !== 'OK' || !Array.isArray(results) || results.length === 0) {
+                  resolve(null);
+                  return;
+                }
+                const first = results[0];
+                const geom = first.geometry as { location?: { lat(): number; lng(): number } } | undefined;
+                const gLat = geom?.location?.lat();
+                const gLng = geom?.location?.lng();
+                if (typeof gLat !== 'number' || typeof gLng !== 'number') {
+                  resolve(null);
+                  return;
+                }
+                const addr = String(first.formatted_address || suggestion.fullAddress || suggestion.title)
+                  .replace(/,\s*Per[uú]$/i, '')
+                  .trim();
+                resolve({
+                  lat: gLat,
+                  lng: gLng,
+                  fullAddress: addr || suggestion.title,
+                  title: suggestion.title || addr,
+                  district: suggestion.subtitle || undefined,
+                  referenceHint: suggestion.isPoi && suggestion.title ? `Cerca de ${suggestion.title}` : undefined,
+                  provider: 'google',
+                });
+              });
+            });
+            if (geoResolved) {
+              setCached(detailsCache, suggestion.placeId, geoResolved);
+              return geoResolved;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        if (res.status === 401 || res.status === 403 || res.status === 429) {
+          googleBlockedUntil = Date.now() + 10 * 60 * 1000;
+        }
         return null;
       }
-      if (!res.ok) return null;
 
       const data = await res.json();
       const lat = Number(data?.location?.latitude);

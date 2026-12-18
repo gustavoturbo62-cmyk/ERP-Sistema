@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218144855",
-  "builtAt": "2026-12-18T14:48:55.694Z",
-  "commitSha": "ea8adff7",
-  "message": "chore(release): build 20261218144239 google maps y pantalla blanca de direccion",
+  "buildId": "20261218145644",
+  "builtAt": "2026-12-18T14:56:44.189Z",
+  "commitSha": "c8a6f342",
+  "message": "feat(places): autocompletado estilo Google Maps desde 2 caracteres con distancia y respaldo JS SDK (release 20261218144855)",
   "totalFiles": 179,
-  "manifestSha256": "71997ca93a57f568c504f31b18ddbd1d9a20ae2106b216867009906a0ae8f152"
+  "manifestSha256": "6d7b87ff2a7358f702489347a39c2448d3b8c187a47a7527fea04f0ea3e0f420"
 }

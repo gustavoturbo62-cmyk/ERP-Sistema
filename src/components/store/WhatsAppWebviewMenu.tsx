@@ -5430,46 +5430,46 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
 
                 {/* Área de resultados, estado vacío o mapa Google Maps */}
                 {mapSearchResults.length > 0 ? (
-                  <div className="flex-1 overflow-y-auto px-5 pb-5 divide-y divide-zinc-100 bg-white">
-                    {mapSearchResults.map((res, rIdx) => (
-                      <button
-                        key={`${res.suggestion.id}_${rIdx}`}
-                        type="button"
-                        onClick={async () => {
-                          setIsSearchingAddress(true);
-                          try {
-                            const resolved = await resolveAddressSuggestion(res.suggestion);
-                            mapSearchSessionRef.current = createSearchSessionToken();
-                            if (resolved) {
-                              handleSelectManualPin(resolved.lat, resolved.lng, resolved.fullAddress);
-                              if (resolved.referenceHint && !reference.trim()) {
-                                setReference(resolved.referenceHint);
+                  <div className="flex-1 overflow-y-auto px-5 pb-5 bg-white">
+                    <div className="rounded-2xl border border-zinc-200/90 shadow-xs divide-y divide-zinc-100 overflow-hidden bg-white">
+                      {mapSearchResults.map((res, rIdx) => (
+                        <button
+                          key={`${res.suggestion.id}_${rIdx}`}
+                          type="button"
+                          onClick={async () => {
+                            setIsSearchingAddress(true);
+                            try {
+                              const resolved = await resolveAddressSuggestion(res.suggestion);
+                              mapSearchSessionRef.current = createSearchSessionToken();
+                              if (resolved) {
+                                handleSelectManualPin(resolved.lat, resolved.lng, resolved.fullAddress);
+                                if (resolved.referenceHint && !reference.trim()) {
+                                  setReference(resolved.referenceHint);
+                                }
                               }
+                            } finally {
+                              setIsSearchingAddress(false);
                             }
-                          } finally {
-                            setIsSearchingAddress(false);
-                          }
-                        }}
-                        className="w-full min-h-[52px] py-3 text-left flex items-center gap-3 hover:bg-zinc-50 rounded-xl px-2 transition-colors"
-                      >
-                        <div className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-700 flex items-center justify-center shrink-0">
-                          <MapPin className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-zinc-900 truncate">{res.title}</p>
-                          {res.subtitle && (
-                            <p className="text-[11px] text-zinc-500 truncate">{res.subtitle}</p>
+                          }}
+                          className="w-full min-h-[48px] px-3.5 py-2.5 text-left flex items-center gap-3 hover:bg-zinc-50 transition-colors"
+                        >
+                          <MapPin className="w-4 h-4 text-zinc-500 shrink-0" />
+                          <p className="min-w-0 flex-1 text-[13px] truncate">
+                            <span className="font-semibold text-zinc-900">{res.title}</span>
+                            {res.subtitle && (
+                              <span className="text-zinc-500 font-normal"> {res.subtitle}</span>
+                            )}
+                          </p>
+                          {typeof res.distanceKm === 'number' && Number.isFinite(res.distanceKm) && (
+                            <span className="text-[11px] font-medium text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
+                              {res.distanceKm < 1
+                                ? `${Math.round(res.distanceKm * 1000)} m`
+                                : `${res.distanceKm.toFixed(1)} km`}
+                            </span>
                           )}
-                        </div>
-                        {typeof res.distanceKm === 'number' && Number.isFinite(res.distanceKm) && (
-                          <span className="text-[11px] font-semibold text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
-                            {res.distanceKm < 1
-                              ? `${Math.round(res.distanceKm * 1000)} m`
-                              : `${res.distanceKm.toFixed(1)} km`}
-                          </span>
-                        )}
-                      </button>
-                    ))}
+                        </button>
+                      ))}
+                    </div>
                     {mapSearchResults[0]?.suggestion.provider === 'google' && (
                       <div className="py-2.5 text-center text-[10px] font-semibold text-zinc-400">
                         Resultados de Google Maps
