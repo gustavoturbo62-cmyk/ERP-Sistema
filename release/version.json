@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218005229",
-  "builtAt": "2026-12-18T00:52:29.778Z",
-  "commitSha": "b8b7f11c",
-  "message": "chore(release): generar release 20261217080958 con fix de webview-customer",
+  "buildId": "20261218010458",
+  "builtAt": "2026-12-18T01:04:58.237Z",
+  "commitSha": "96ead533",
+  "message": "fix(whatsapp): rescue leaked cta_url tool calls into native buttons",
   "totalFiles": 178,
-  "manifestSha256": "1b5985d6b9fd7bee039420021076461cdca900f59c15b1347f60f68dfdd40649"
+  "manifestSha256": "2c16c03113b58768bc7f94b66e98dde1f8c1c5a71b3cbb0ca60ca2c3b3185df7"
 }

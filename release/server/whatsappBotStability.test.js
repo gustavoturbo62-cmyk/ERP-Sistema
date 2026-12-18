@@ -4,6 +4,7 @@ const {
   isParaphrasedDuplicateReply,
   isModelNoReply,
   isNonActionableAck,
+  extractAndStripLeakedCtaCall,
   sanitizeWhatsAppReply,
   matchesKeywordWholeWord,
   isComplexNaturalInquiry,
@@ -304,4 +305,27 @@ test('buildSmartPauseUntil y shouldAutoReactivateBot gestionan pausa configurabl
     shouldAutoReactivateBot(archivedConv, { nowMs: baseNow + 5 * 60_000, reactivateOnClose: false }).shouldReactivate,
     false
   );
+});
+
+test('extractAndStripLeakedCtaCall y sanitizeWhatsAppReply rescatan y limpian llamadas cta_url filtradas', () => {
+  const leakedReply =
+    '¡Hola! 👋 Bienvenido a Pizza Khalessi.\n\n' +
+    'Para ver nuestra carta completa, arma tu pedido aquí:\n\n' +
+    '(Usa enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="🍕 Ver Carta y Pedir", cta_url="https://pizzakhalessi.com/carta?wa=1&phone=51906736252&branch=tenant-belaunde")';
+
+  const extracted = extractAndStripLeakedCtaCall(leakedReply);
+  assert.equal(extracted.found, true);
+  assert.equal(extracted.ctaLabel, '🍕 Ver Carta y Pedir');
+  assert.equal(
+    extracted.ctaUrl,
+    'https://pizzakhalessi.com/carta?wa=1&phone=51906736252&branch=tenant-belaunde'
+  );
+  assert.equal(extracted.cleanText.includes('cta_url'), false);
+  assert.equal(extracted.cleanText.includes('https://'), false);
+
+  const sanitized = sanitizeWhatsAppReply(leakedReply);
+  assert.equal(sanitized.includes('el sistema'), false);
+  assert.equal(sanitized.includes('cta_url'), false);
+  assert.equal(sanitized.includes('https://'), false);
+  assert.ok(sanitized.includes('Bienvenido a Pizza Khalessi'));
 });

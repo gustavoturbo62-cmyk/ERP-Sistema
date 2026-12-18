@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218005229",
-  "builtAt": "2026-12-18T00:52:29.778Z",
-  "commitSha": "b8b7f11c",
-  "message": "chore(release): generar release 20261217080958 con fix de webview-customer",
+  "buildId": "20261218010458",
+  "builtAt": "2026-12-18T01:04:58.237Z",
+  "commitSha": "96ead533",
+  "message": "fix(whatsapp): rescue leaked cta_url tool calls into native buttons",
   "totalFiles": 178,
   "files": [
     {
@@ -872,18 +872,18 @@
     },
     {
       "path": "server/whatsappAiAgent.js",
-      "sha256": "08a0740c5bf4484af7d53c040c2dd5813b570f48bdd3d94f6efdcba39ac295ba",
-      "size": 142385
+      "sha256": "75e4b05736177a15e151434c04a0c6b74a76235a878892b7979ef6887fbb7638",
+      "size": 143831
     },
     {
       "path": "server/whatsappBotStability.js",
-      "sha256": "2915e4db073f9a689058eac79f0c661137f6ac9bf09230aa0cb1cc914e4c0f0e",
-      "size": 32582
+      "sha256": "2c845e245d907aa937bf359f024f298229cb1d20a2e8c551526904db5dfd5226",
+      "size": 34401
     },
     {
       "path": "server/whatsappBotStability.test.js",
-      "sha256": "c48f6f24f054ce6c3b53551a0573b94c632f94ec509b1a81d52297aa37a5e171",
-      "size": 12770
+      "sha256": "de3e7b5fedea06bb604773074135bdca84b1e37dbbc2024dede1f7b0522a7b96",
+      "size": 13958
     },
     {
       "path": "server/whatsappEngine.js",

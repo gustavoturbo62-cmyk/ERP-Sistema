@@ -278,6 +278,54 @@ function isNonActionableAck({ userText, buttonId, mediaType, isSticker, location
 }
 
 /**
+ * Detecta y extrae llamadas técnicas filtradas en texto plano (ej. cuando el LLM
+ * escribe `(Usa enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="...", cta_url="...")`
+ * en lugar de invocar la herramienta).
+ */
+function extractAndStripLeakedCtaCall(text) {
+  const raw = String(text || '');
+  if (!raw) {
+    return { found: false, ctaLabel: null, ctaUrl: null, cleanText: '' };
+  }
+
+  let found = false;
+  let ctaLabel = null;
+  let ctaUrl = null;
+
+  const labelMatch = raw.match(/cta_texto\s*=\s*["']([^"']+)["']/i);
+  if (labelMatch && labelMatch[1]) {
+    ctaLabel = labelMatch[1].trim().slice(0, 20);
+  }
+
+  const urlMatch = raw.match(/cta_url\s*=\s*["'](https?:\/\/[^"'\s)]+)["']/i);
+  if (urlMatch && urlMatch[1]) {
+    ctaUrl = urlMatch[1].trim();
+  }
+
+  // Patrones comunes de filtración en paréntesis o línea suelta
+  const leakedPatterns = [
+    /\(\s*(?:usa|usar|llama\s+a|invoca|ejecuta)?[^()]*?(?:enviar_interaccion_whatsapp|el\s+sistema)[^()]*?tipo\s*=\s*["']?cta_url["']?[^()]*\)/gi,
+    /\(\s*[^()]*?tipo\s*=\s*["']cta_url["'][^()]*?cta_url\s*=\s*["']https?:\/\/[^()]*\)/gi,
+    /(?:^|\n)[^\n]*?(?:enviar_interaccion_whatsapp|tipo\s*=\s*["']cta_url["'])[^\n]*?cta_url\s*=\s*["']https?:\/\/[^\n]*/gi,
+  ];
+
+  let cleanText = raw;
+  for (const re of leakedPatterns) {
+    if (re.test(cleanText)) {
+      found = true;
+      cleanText = cleanText.replace(re, '');
+    }
+  }
+
+  if (/tipo\s*=\s*["']cta_url["']/i.test(raw) && /cta_url\s*=\s*["']https?:\/\//i.test(raw)) {
+    found = true;
+  }
+
+  cleanText = cleanText.replace(/\n{3,}/g, '\n\n').trim();
+  return { found, ctaLabel, ctaUrl, cleanText };
+}
+
+/**
  * Sanitiza la respuesta de texto para formato nativo de WhatsApp y evita filtraciones técnicas.
  */
 function sanitizeWhatsAppReply(text) {
@@ -286,6 +334,9 @@ function sanitizeWhatsAppReply(text) {
 
   // Remover token [NO_REPLY] si vino acompañado de texto real
   out = out.replace(NO_REPLY_TOKEN_REGEX, '').trim();
+
+  // Remover llamadas técnicas cta_url filtradas antes de reemplazar nombres de herramientas
+  out = extractAndStripLeakedCtaCall(out).cleanText;
 
   // Convertir negrita Markdown (**texto**) a negrita WhatsApp (*texto*)
   out = out.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
@@ -887,6 +938,7 @@ module.exports = {
   isParaphrasedDuplicateReply,
   isModelNoReply,
   isNonActionableAck,
+  extractAndStripLeakedCtaCall,
   sanitizeWhatsAppReply,
   InboundDeduplicator,
   ConversationTurnCoordinator,
