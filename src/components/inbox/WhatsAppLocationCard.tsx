@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
 import { MapPin, ExternalLink, Navigation, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { WhatsAppMessageLocation } from '../../types/whatsapp';
+import { DeliveryTariffConfig } from '../../types/settings';
+import { calculateDynamicDeliveryFee } from '../../utils/culqiCheckout';
 
 interface WhatsAppLocationCardProps {
   location: WhatsAppMessageLocation;
@@ -10,6 +12,7 @@ interface WhatsAppLocationCardProps {
   branchName?: string;
   deliveryRadiusKm?: number;
   baseDeliveryFee?: number;
+  deliveryTariff?: DeliveryTariffConfig;
   onUseForDelivery?: (loc: WhatsAppMessageLocation, distanceKm?: number) => void;
 }
 
@@ -32,6 +35,7 @@ export const WhatsAppLocationCard: React.FC<WhatsAppLocationCardProps> = ({
   branchName,
   deliveryRadiusKm,
   baseDeliveryFee,
+  deliveryTariff,
   onUseForDelivery,
 }) => {
   const lat = Number(location.lat);
@@ -46,14 +50,23 @@ export const WhatsAppLocationCard: React.FC<WhatsAppLocationCardProps> = ({
     const maxKm = Number(deliveryRadiusKm) > 0 ? Number(deliveryRadiusKm) : 8;
     const withinCoverage = km <= maxKm;
     const baseFee = Number(baseDeliveryFee) > 0 ? Number(baseDeliveryFee) : 5;
-    const estimatedFee = km <= 2 ? baseFee : Math.round((baseFee + (km - 2) * 1.5) * 2) / 2;
+    const computed = deliveryTariff
+      ? calculateDynamicDeliveryFee({
+          orderMode: 'delivery',
+          distanceKm: km,
+          branchMaxRadiusKm: maxKm,
+          cartSubtotal: 0,
+          tariff: deliveryTariff,
+        })
+      : null;
+    const estimatedFee = computed ? computed.feeSoles : baseFee;
     return {
       km: Math.round(km * 10) / 10,
       maxKm,
       withinCoverage,
       estimatedFee,
     };
-  }, [hasCoords, branchLat, branchLng, lat, lng, deliveryRadiusKm, baseDeliveryFee]);
+  }, [hasCoords, branchLat, branchLng, lat, lng, deliveryRadiusKm, baseDeliveryFee, deliveryTariff]);
 
   if (!hasCoords) return null;
 

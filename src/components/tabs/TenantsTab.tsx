@@ -878,6 +878,102 @@ export const TenantsTab: React.FC = () => {
             </button>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            <div className="p-3 rounded-xl saas-subcard space-y-1">
+              <label className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400 block">
+                Tarifa Base / Referencial (S/)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={companyInfo.deliveryTariff?.baseFallbackFeeSoles ?? 5}
+                onChange={e => {
+                  const current = companyInfo.deliveryTariff!;
+                  updateCompanyInfo({
+                    deliveryTariff: {
+                      ...current,
+                      baseFallbackFeeSoles: Math.max(0, Number(e.target.value) || 0),
+                    },
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg saas-input text-xs font-bold"
+              />
+              <span className="text-[10px] text-zinc-400 block">Si el cliente no activa GPS</span>
+            </div>
+
+            <div className="p-3 rounded-xl saas-subcard space-y-1">
+              <label className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400 block">
+                Tope Máximo Delivery (S/)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={companyInfo.deliveryTariff?.maxFeeSoles ?? 0}
+                onChange={e => {
+                  const current = companyInfo.deliveryTariff!;
+                  const next = Math.max(0, Number(e.target.value) || 0);
+                  updateCompanyInfo({
+                    deliveryTariff: {
+                      ...current,
+                      maxFeeSoles: next > 0 ? next : undefined,
+                    },
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg saas-input text-xs font-black text-emerald-600 dark:text-emerald-400"
+              />
+              <span className="text-[10px] text-zinc-400 block">0 = sin tope · nunca excede este monto</span>
+            </div>
+
+            <div className="p-3 rounded-xl saas-subcard space-y-1">
+              <label className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400 block">
+                Extra por km adicional (S/)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={companyInfo.deliveryTariff?.extraPerKmSoles ?? 0}
+                onChange={e => {
+                  const current = companyInfo.deliveryTariff!;
+                  updateCompanyInfo({
+                    deliveryTariff: {
+                      ...current,
+                      extraPerKmSoles: Math.max(0, Number(e.target.value) || 0),
+                    },
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg saas-input text-xs font-bold"
+              />
+              <span className="text-[10px] text-zinc-400 block">0 = sin recargo al superar último tramo</span>
+            </div>
+
+            <div className="p-3 rounded-xl saas-subcard space-y-1">
+              <label className="text-[10px] font-black uppercase text-zinc-500 dark:text-zinc-400 block">
+                Envío Gratis desde (S/)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="5"
+                value={companyInfo.deliveryTariff?.freeDeliveryMinSubtotal ?? 0}
+                onChange={e => {
+                  const current = companyInfo.deliveryTariff!;
+                  const next = Math.max(0, Number(e.target.value) || 0);
+                  updateCompanyInfo({
+                    deliveryTariff: {
+                      ...current,
+                      freeDeliveryMinSubtotal: next > 0 ? next : undefined,
+                    },
+                  });
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg saas-input text-xs font-bold"
+              />
+              <span className="text-[10px] text-zinc-400 block">0 = desactivado</span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {(companyInfo.deliveryTariff?.brackets || []).map(b => (
               <div key={b.id} className="p-3 rounded-xl saas-subcard space-y-2">

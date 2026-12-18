@@ -196,7 +196,7 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
   onMobilePaneChange,
   onLogout,
 }) => {
-  const { activeTenant, tenants, branchScope, customization, users, openNoticeModal, dispatchToast } = useSettings();
+  const { activeTenant, tenants, branchScope, companyInfo, customization, users, openNoticeModal, dispatchToast } = useSettings();
   const { currentUser } = useRBAC();
   const { products, orders, customers, createOrder, upsertCustomer, markOrderPaid } =
     useOrderCatalog();
@@ -3736,7 +3736,8 @@ export const OmnichannelInboxView: React.FC<OmnichannelInboxViewProps> = ({
                                 branchLng={activeTenant.operations?.longitude}
                                 branchName={activeTenant.name}
                                 deliveryRadiusKm={activeTenant.operations?.deliveryRadiusKm}
-                                baseDeliveryFee={activeTenant.operations?.deliveryTariff?.baseFallbackFeeSoles}
+                                baseDeliveryFee={activeTenant.operations?.deliveryTariff?.baseFallbackFeeSoles ?? companyInfo.deliveryTariff?.baseFallbackFeeSoles}
+                                deliveryTariff={activeTenant.operations?.deliveryTariff || companyInfo.deliveryTariff}
                                 onUseForDelivery={(loc, km) => {
                                   const summary = loc.address
                                     ? `${loc.address} (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218164031",
-  "builtAt": "2026-12-18T16:40:31.398Z",
-  "commitSha": "62ffcef9",
-  "message": "feat(tenants): campo Titular Yape/Plin por sucursal conectado al Checkout y Bot WhatsApp (release 20261218155857)",
+  "buildId": "20261218203801",
+  "builtAt": "2026-12-18T20:38:01.313Z",
+  "commitSha": "78c3838b",
+  "message": "feat(carta): autocompletado reforzado de WhatsApp y resumen compacto de local en Entrega y Pago (release 20261218164031)",
   "totalFiles": 179,
-  "manifestSha256": "09c5bf0f937023748eba3785beefefedf1974e7c620f8d3ca039d516dfd669de"
+  "manifestSha256": "63eda8682b131ff4a01583ae350914f5a1ebd5396b34599d70fe0d62b25713ee"
 }

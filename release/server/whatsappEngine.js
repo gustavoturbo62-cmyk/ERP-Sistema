@@ -5150,8 +5150,36 @@ function calcHaversineKm(lat1, lng1, lat2, lng2) {
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
+function computeTariffFeeForKm(km, baseFallback, tariff) {
+  const safeBase = Number.isFinite(Number(baseFallback)) && Number(baseFallback) >= 0 ? Number(baseFallback) : 5;
+  const maxCap =
+    tariff && Number.isFinite(Number(tariff.maxFeeSoles)) && Number(tariff.maxFeeSoles) > 0
+      ? Number(tariff.maxFeeSoles)
+      : null;
+  const cap = (v) => {
+    const clean = Math.max(0, Number.isFinite(v) ? v : safeBase);
+    return Number((maxCap !== null && clean > maxCap ? maxCap : clean).toFixed(2));
+  };
+  if (!tariff || !tariff.enabled) {
+    return cap(tariff?.baseFallbackFeeSoles ?? safeBase);
+  }
+  const brackets = Array.isArray(tariff.brackets)
+    ? [...tariff.brackets].sort((a, b) => Number(a.minKm || 0) - Number(b.minKm || 0))
+    : [];
+  const matched = brackets.find((br) => km >= Number(br.minKm || 0) && km <= Number(br.maxKm || 0));
+  if (matched) return cap(Number(matched.feeSoles || 0));
+  const highest = brackets[brackets.length - 1];
+  if (highest && km > Number(highest.maxKm || 0)) {
+    const extraKm = Math.ceil(km - Number(highest.maxKm || 0));
+    const extraRate = Number.isFinite(Number(tariff.extraPerKmSoles)) ? Math.max(0, Number(tariff.extraPerKmSoles)) : 0;
+    return cap(Number(highest.feeSoles || 0) + extraKm * extraRate);
+  }
+  return cap(tariff.baseFallbackFeeSoles ?? safeBase);
+}
+
 function evaluateGpsAgainstBranches(lat, lng) {
   const branches = Array.isArray(state.branches) ? state.branches : [];
+  const companyTariff = state.companyProfile?.deliveryTariff || null;
   const ranked = [];
   for (const b of branches) {
     const bLat = Number(b?.lat);
@@ -5159,8 +5187,8 @@ function evaluateGpsAgainstBranches(lat, lng) {
     if (!Number.isFinite(bLat) || !Number.isFinite(bLng)) continue;
     const km = calcHaversineKm(bLat, bLng, lat, lng);
     const maxKm = Number(b.deliveryRadiusKm) > 0 ? Number(b.deliveryRadiusKm) : 8;
-    const baseFee = Number(b.deliveryFee) > 0 ? Number(b.deliveryFee) : 5;
-    const estimatedFee = km <= 2 ? baseFee : Math.round((baseFee + (km - 2) * 1.5) * 2) / 2;
+    const baseFee = Number(b.deliveryFee) > 0 ? Number(b.deliveryFee) : Number(companyTariff?.baseFallbackFeeSoles ?? 5);
+    const estimatedFee = computeTariffFeeForKm(km, baseFee, companyTariff);
     ranked.push({
       branchId: b.id,
       branchName: b.name || 'Sucursal',

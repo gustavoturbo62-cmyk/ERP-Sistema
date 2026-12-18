@@ -191,7 +191,9 @@ export interface WhatsAppCompanyProfile {
     enabled: boolean;
     baseFallbackFeeSoles: number;
     extraPerKmSoles: number;
+    maxFeeSoles?: number;
     freeDeliveryMinSubtotal?: number;
+    brackets?: Array<{ minKm: number; maxKm: number; feeSoles: number }>;
   };
   orderWorkflowLabels?: {
     stage1Label?: string;

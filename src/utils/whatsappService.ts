@@ -718,9 +718,20 @@ export function buildWhatsAppCompanyProfile(
     deliveryTariff: company?.deliveryTariff
       ? {
           enabled: Boolean(company.deliveryTariff.enabled),
-          baseFallbackFeeSoles: Number(company.deliveryTariff.baseFallbackFeeSoles || 0),
-          extraPerKmSoles: Number(company.deliveryTariff.extraPerKmSoles || 0),
+          baseFallbackFeeSoles: Number(company.deliveryTariff.baseFallbackFeeSoles ?? 0),
+          extraPerKmSoles: Number(company.deliveryTariff.extraPerKmSoles ?? 0),
+          maxFeeSoles:
+            typeof company.deliveryTariff.maxFeeSoles === 'number' && company.deliveryTariff.maxFeeSoles > 0
+              ? Number(company.deliveryTariff.maxFeeSoles)
+              : undefined,
           freeDeliveryMinSubtotal: company.deliveryTariff.freeDeliveryMinSubtotal,
+          brackets: Array.isArray(company.deliveryTariff.brackets)
+            ? company.deliveryTariff.brackets.map((b) => ({
+                minKm: Number(b.minKm) || 0,
+                maxKm: Number(b.maxKm) || 0,
+                feeSoles: Number(b.feeSoles) || 0,
+              }))
+            : [],
         }
       : undefined,
     orderWorkflowLabels: wf

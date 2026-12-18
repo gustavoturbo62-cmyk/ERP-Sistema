@@ -880,7 +880,32 @@ async function executeErpTool(toolName, args, ctx) {
         const distKm = hasCenter ? haversineKm(lat, lng, b.lat, b.lng) : null;
         const maxRadius = Number(b.deliveryRadiusKm || 6);
         const withinRadius = distKm !== null ? distKm <= maxRadius : true;
-        const covered = Array.isArray(b.polygon) && b.polygon.length >= 3 ? inPoly : withinRadius;
+        const covered = withinRadius && (Array.isArray(b.polygon) && b.polygon.length >= 3 ? inPoly : true);
+
+        const tariff = companyProfile?.deliveryTariff || null;
+        let computedFee = Number(b.deliveryFee ?? tariff?.baseFallbackFeeSoles ?? 0);
+        if (distKm !== null && tariff && tariff.enabled) {
+          const brackets = Array.isArray(tariff.brackets)
+            ? [...tariff.brackets].sort((x, y) => Number(x.minKm || 0) - Number(y.minKm || 0))
+            : [];
+          const matched = brackets.find((br) => distKm >= Number(br.minKm || 0) && distKm <= Number(br.maxKm || 0));
+          if (matched) {
+            computedFee = Number(matched.feeSoles || 0);
+          } else if (brackets.length > 0 && distKm > Number(brackets[brackets.length - 1].maxKm || 0)) {
+            const hi = brackets[brackets.length - 1];
+            const extraKm = Math.ceil(distKm - Number(hi.maxKm || 0));
+            const extraRate = Number.isFinite(Number(tariff.extraPerKmSoles)) ? Math.max(0, Number(tariff.extraPerKmSoles)) : 0;
+            computedFee = Number(hi.feeSoles || 0) + extraKm * extraRate;
+          }
+        }
+        const maxCap =
+          tariff && Number.isFinite(Number(tariff.maxFeeSoles)) && Number(tariff.maxFeeSoles) > 0
+            ? Number(tariff.maxFeeSoles)
+            : null;
+        if (maxCap !== null && computedFee > maxCap) {
+          computedFee = maxCap;
+        }
+        computedFee = Number(Math.max(0, computedFee).toFixed(2));
 
         if (!best || (covered && !best.covered) || (covered === best.covered && (distKm ?? 999) < (best.distKm ?? 999))) {
           best = {
@@ -889,7 +914,7 @@ async function executeErpTool(toolName, args, ctx) {
             direccion_sucursal: b.address || '',
             cubierto: covered,
             distancia_km: distKm !== null ? Number(distKm.toFixed(2)) : null,
-            costo_delivery: Number(b.deliveryFee ?? 0),
+            costo_delivery: computedFee,
           };
         }
       }

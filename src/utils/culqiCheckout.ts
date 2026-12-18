@@ -1095,10 +1095,22 @@ export function calculateDynamicDeliveryFee(params: {
   const tariff = params.tariff;
   const maxRadius = params.branchMaxRadiusKm > 0 ? params.branchMaxRadiusKm : 8;
   const isNational = params.shippingScope === 'national';
+  const maxCap =
+    typeof tariff?.maxFeeSoles === 'number' && Number.isFinite(tariff.maxFeeSoles) && tariff.maxFeeSoles > 0
+      ? tariff.maxFeeSoles
+      : null;
+  const applyMaxCap = (rawFee: number): { fee: number; capped: boolean } => {
+    const safe = Math.max(0, Number.isFinite(rawFee) ? rawFee : 0);
+    if (maxCap !== null && safe > maxCap) {
+      return { fee: Number(maxCap.toFixed(2)), capped: true };
+    }
+    return { fee: Number(safe.toFixed(2)), capped: false };
+  };
 
   if (!isNational && params.distanceKm !== null && params.distanceKm > maxRadius) {
+    const fallback = applyMaxCap(tariff?.baseFallbackFeeSoles ?? 5);
     return {
-      feeSoles: tariff?.baseFallbackFeeSoles ?? 5,
+      feeSoles: fallback.fee,
       matchedBracketLabel: `Fuera de cobertura (${params.distanceKm.toFixed(1)} km > ${maxRadius} km máx.)`,
       isFreeBySubtotal: false,
       isOutOfRange: true,
@@ -1119,9 +1131,9 @@ export function calculateDynamicDeliveryFee(params: {
   }
 
   if (isNational && (!tariff || !tariff.enabled || params.distanceKm === null || params.distanceKm > maxRadius)) {
-    const fallback = tariff?.baseFallbackFeeSoles ?? 15.0;
+    const fallback = applyMaxCap(tariff?.baseFallbackFeeSoles ?? 15.0);
     return {
-      feeSoles: Number(fallback.toFixed(2)),
+      feeSoles: fallback.fee,
       matchedBracketLabel: 'Envío a Nivel Nacional',
       isFreeBySubtotal: false,
       isOutOfRange: false,
@@ -1129,9 +1141,9 @@ export function calculateDynamicDeliveryFee(params: {
   }
 
   if (!tariff || !tariff.enabled || params.distanceKm === null) {
-    const fallback = tariff?.baseFallbackFeeSoles ?? 5.0;
+    const fallback = applyMaxCap(tariff?.baseFallbackFeeSoles ?? 5.0);
     return {
-      feeSoles: Number(fallback.toFixed(2)),
+      feeSoles: fallback.fee,
       matchedBracketLabel:
         params.distanceKm === null ? 'Tarifa base referencial (activa tu GPS)' : 'Tarifa plana de envío',
       isFreeBySubtotal: false,
@@ -1140,13 +1152,16 @@ export function calculateDynamicDeliveryFee(params: {
   }
 
   const dist = params.distanceKm;
-  const sorted = [...tariff.brackets].sort((a, b) => a.minKm - b.minKm);
+  const sorted = [...(tariff.brackets || [])].sort((a, b) => a.minKm - b.minKm);
   const matched = sorted.find(b => dist >= b.minKm && dist <= b.maxKm);
 
   if (matched) {
+    const resolved = applyMaxCap(matched.feeSoles);
     return {
-      feeSoles: Number(matched.feeSoles.toFixed(2)),
-      matchedBracketLabel: `Tramo ${matched.minKm}–${matched.maxKm} km (${dist.toFixed(1)} km)`,
+      feeSoles: resolved.fee,
+      matchedBracketLabel: resolved.capped
+        ? `Tope máx. S/ ${resolved.fee.toFixed(2)} (${dist.toFixed(1)} km)`
+        : `Tramo ${matched.minKm}–${matched.maxKm} km (${dist.toFixed(1)} km)`,
       isFreeBySubtotal: false,
       isOutOfRange: false,
     };
@@ -1155,17 +1170,28 @@ export function calculateDynamicDeliveryFee(params: {
   const highest = sorted[sorted.length - 1];
   if (highest && dist > highest.maxKm) {
     const extraKm = Math.ceil(dist - highest.maxKm);
-    const computed = highest.feeSoles + extraKm * (tariff.extraPerKmSoles || 1.5);
+    const extraRate =
+      typeof tariff.extraPerKmSoles === 'number' && Number.isFinite(tariff.extraPerKmSoles)
+        ? Math.max(0, tariff.extraPerKmSoles)
+        : 0;
+    const rawComputed = highest.feeSoles + extraKm * extraRate;
+    const resolved = applyMaxCap(rawComputed);
+    const label = resolved.capped
+      ? `${dist.toFixed(1)} km (Tope máx. S/ ${resolved.fee.toFixed(2)})`
+      : extraRate > 0
+      ? `${dist.toFixed(1)} km (Base + ${extraKm} km extra)`
+      : `${dist.toFixed(1)} km (Tarifa fija S/ ${resolved.fee.toFixed(2)})`;
     return {
-      feeSoles: Number(computed.toFixed(2)),
-      matchedBracketLabel: `${dist.toFixed(1)} km (Base + ${extraKm} km extra)`,
+      feeSoles: resolved.fee,
+      matchedBracketLabel: label,
       isFreeBySubtotal: false,
       isOutOfRange: false,
     };
   }
 
+  const fallback = applyMaxCap(tariff.baseFallbackFeeSoles ?? 5);
   return {
-    feeSoles: Number((tariff.baseFallbackFeeSoles || 5).toFixed(2)),
+    feeSoles: fallback.fee,
     matchedBracketLabel: `${dist.toFixed(1)} km`,
     isFreeBySubtotal: false,
     isOutOfRange: false,

@@ -400,6 +400,8 @@ export interface DeliveryTariffConfig {
   enabled: boolean;
   baseFallbackFeeSoles: number;
   extraPerKmSoles: number;
+  /** Tope máximo de cobro de delivery en Soles (0 o undefined = sin tope). */
+  maxFeeSoles?: number;
   freeDeliveryMinSubtotal?: number;
   brackets: DeliveryDistanceBracket[];
 }

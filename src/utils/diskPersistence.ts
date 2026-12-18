@@ -2158,19 +2158,20 @@ export async function initDiskPersistence(): Promise<void> {
       // Con SSE activo, un latido de respaldo cada 20s es suficiente; sin SSE, 5s.
       return realtimeStatus.mode === 'sse' ? 20_000 : 5_000;
     }
-    // En Tienda pública y /carta sin pedidos activos: cero polling periódico para no saturar PHP/MySQL.
+    // En Tienda pública y /carta: revalidación ligera vía ETag cada 45s (solo si la pestaña está visible)
+    // para que cambios de radio de delivery, tarifas o precios lleguen solos sin que el cliente limpie caché.
     if (isWebviewCartaSurface()) {
-      return hasActiveDeviceOrders() ? 20_000 : Number.POSITIVE_INFINITY;
+      return hasActiveDeviceOrders() ? 20_000 : 45_000;
     }
-    return hasActiveDeviceOrders() ? 15_000 : Number.POSITIVE_INFINITY;
+    return hasActiveDeviceOrders() ? 15_000 : 45_000;
   };
 
   const maybeReconcileOnForeground = () => {
     const minGapMs = isOperationalRealtimeSurface()
       ? 2_500
       : hasActiveDeviceOrders()
-      ? 15_000
-      : 300_000; // Tienda/Carta sin pedido activo: solo revalidar si volvió tras >5 min
+      ? 12_000
+      : 15_000; // Tienda/Carta sin pedido activo: revalidar rápido (15s) al volver a la pestaña/app
     if (Date.now() - lastReconcileAt < minGapMs) return;
     void reconcileFromServer(true);
   };
