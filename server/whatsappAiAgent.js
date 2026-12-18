@@ -3,7 +3,11 @@
  * Cero dependencias externas. Compatible con Node.js 18+ en cPanel / VPS.
  */
 
-const { isModelNoReply, sanitizeWhatsAppReply } = require('./whatsappBotStability');
+const {
+  isModelNoReply,
+  extractAndStripLeakedCtaCall,
+  sanitizeWhatsAppReply,
+} = require('./whatsappBotStability');
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -2624,7 +2628,7 @@ async function runAiAgentTurn({
     .slice(0, 20);
   const baseSystemInstruction = buildSystemInstruction({ state, aiConfig, conv, nodeInstruction });
   const systemInstruction = isCartaOnly
-    ? `${baseSystemInstruction}\n\n[MODO CERO CHARLA / SOLO BOTÓN /carta ACTIVO — PRIORIDAD MÁXIMA]:\n- PROHIBIDO tomar pedidos, armar carritos o cotizar listas de productos en lenguaje natural.\n- Si el cliente muestra cualquier intención de pedir, comprar, ver precios, ver carta o preguntar por delivery/recojo, responde en 1 sola frase muy breve y llama obligatoriamente a enviar_interaccion_whatsapp con tipo="cta_url", cta_texto="${cartaOnlyBtnLabel}" y cta_url="${cartaOnlyUrl}".\n- Solo puedes responder dudas puntuales que NO sean de pedido (ej. estado de un pedido ya hecho, horarios, dirección, comprobantes SUNAT o derivar un reclamo).`
+    ? `${baseSystemInstruction}\n\n[MODO CERO CHARLA / SOLO BOTÓN /carta ACTIVO — PRIORIDAD MÁXIMA]:\n- PROHIBIDO tomar pedidos, armar carritos o cotizar listas de productos en lenguaje natural.\n- Si el cliente muestra cualquier intención de pedir, comprar, ver precios, ver carta o preguntar por delivery/recojo, responde en 1 sola frase muy breve e invoca obligatoriamente la función enviar_interaccion_whatsapp en modo cta_url (etiqueta del botón: "${cartaOnlyBtnLabel}", destino: ${cartaOnlyUrl}).\n- NUNCA escribas la URL, enlaces https:// ni nombres o parámetros de herramientas dentro del texto de tu respuesta.\n- Solo puedes responder dudas puntuales que NO sean de pedido (ej. estado de un pedido ya hecho, horarios, dirección, comprobantes SUNAT o derivar un reclamo).`
     : baseSystemInstruction;
   const effectiveTools = isCartaOnly
     ? TOOL_DECLARATIONS.filter(
@@ -2733,7 +2737,46 @@ async function runAiAgentTurn({
         interactiveReply,
       };
     }
-    const clean = sanitizeWhatsAppReply(rawText);
+
+    const leaked = extractAndStripLeakedCtaCall(rawText);
+    if (!interactiveReply && leaked.found) {
+      const rescuedUrl =
+        leaked.ctaUrl && /^https:\/\//i.test(leaked.ctaUrl)
+          ? leaked.ctaUrl
+          : isCartaOnly
+            ? cartaOnlyUrl
+            : null;
+      if (rescuedUrl) {
+        interactiveReply = {
+          interactiveType: 'cta_url',
+          ctaLabel: (leaked.ctaLabel || cartaOnlyBtnLabel || '🍕 Ver Carta y Pedir').slice(0, 20),
+          ctaUrl: rescuedUrl,
+        };
+      }
+    } else if (
+      isCartaOnly &&
+      !interactiveReply &&
+      (/\b(carta|enlace|bot[oó]n|pedido|pedir|men[uú]|tienda|armar tu pedido)\b/i.test(String(rawText || '')) ||
+        /https?:\/\/[^\s)"']+\/carta/i.test(String(rawText || '')))
+    ) {
+      interactiveReply = {
+        interactiveType: 'cta_url',
+        ctaLabel: cartaOnlyBtnLabel,
+        ctaUrl: cartaOnlyUrl,
+      };
+    }
+
+    let clean = sanitizeWhatsAppReply(leaked.cleanText);
+    if (interactiveReply && interactiveReply.interactiveType === 'cta_url') {
+      clean = clean
+        .replace(/https?:\/\/[^\s)"']*\/carta[^\s)"']*/gi, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      if (!clean) {
+        clean = 'Toca el botón de abajo para ver nuestra carta y armar tu pedido 👇';
+      }
+    }
+
     return {
       ok: true,
       noReply: false,
