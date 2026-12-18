@@ -335,12 +335,12 @@ test('extractAndStripLeakedCtaCall y sanitizeWhatsAppReply rescatan y limpian ll
 test('collectEffectiveWallets y enforcePaymentNumbersFirewall bloquean alucinaciones Yape (912/Gastro) y generan número copiable', () => {
   const wallets = collectEffectiveWallets(
     { commercialName: 'Pizza Khalessi', wallets: [] },
-    [{ id: 'tenant-belaunde', name: 'Local Belaunde', yapeNumber: '51935292793' }],
+    [{ id: 'tenant-belaunde', name: 'Local Belaunde', yapeNumber: '51935292793', yapeHolderName: 'Cesar Mendoza' }],
     'Pizza Khalessi'
   );
   assert.equal(wallets.length, 1);
   assert.equal(wallets[0].phone, '935292793');
-  assert.equal(wallets[0].holderName, 'Pizza Khalessi');
+  assert.equal(wallets[0].holderName, 'Cesar Mendoza');
 
   // Caso 1: La IA alucina 912 345 678 a nombre de Gastro -> firewall lo corrige al real y devuelve número copiable
   const hallucinated = 'Puedes yapear al 912 345 678 a nombre de Gastro.';

@@ -546,6 +546,7 @@ export interface BranchOperationalProfile {
   stockAlertsCount: number;
   stockAlertSummary: string;
   yapeNumber: string;
+  yapeHolderName?: string;
   imageUrl?: string;
   liveOrders: BranchLiveOrder[];
 }

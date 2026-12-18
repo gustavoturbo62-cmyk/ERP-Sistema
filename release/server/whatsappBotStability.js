@@ -970,8 +970,9 @@ function collectEffectiveWallets(companyProfile, branches = [], fallbackBrandNam
     for (const b of branches) {
       if (!b) continue;
       const yape = b.yapeNumber || (b.operations && b.operations.yapeNumber) || '';
+      const yapeHolder = b.yapeHolderName || (b.operations && b.operations.yapeHolderName) || holderFallback;
       if (yape) {
-        pushWallet('Yape', yape, holderFallback);
+        pushWallet('Yape', yape, yapeHolder);
       }
     }
   }

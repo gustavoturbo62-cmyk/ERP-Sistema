@@ -2063,9 +2063,19 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                       ))}
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold">Número Yape de la Sede:</span>
-                      <span className="font-black text-sm tracking-wider">{activeTenant.operations?.yapeNumber || '987 654 321'}</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold">Número Yape de la Sede:</span>
+                        <span className="font-black text-sm tracking-wider">
+                          {activeTenant.operations?.yapeNumber || 'Consultar en caja'}
+                        </span>
+                      </div>
+                      {activeTenant.operations?.yapeHolderName && (
+                        <div className="flex items-center justify-between text-[11px] opacity-80">
+                          <span>Titular:</span>
+                          <span className="font-bold">{activeTenant.operations.yapeHolderName}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                   <div>

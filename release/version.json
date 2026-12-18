@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218155419",
-  "builtAt": "2026-12-18T15:54:19.137Z",
-  "commitSha": "3f3cca32",
-  "message": "fix(maps): enviar clave Google Maps a visitantes de Carta/Tienda (snapshot publico) + carga on-demand (release 20261218150538)",
+  "buildId": "20261218155857",
+  "builtAt": "2026-12-18T15:58:57.946Z",
+  "commitSha": "5e40bd68",
+  "message": "fix(whatsapp): blindaje anti-alucinación Yape + número copiable + estado real de entrega en CRM + limpieza semillas (release 20261218155419)",
   "totalFiles": 179,
-  "manifestSha256": "f70acea6a97180549cfcbcc3c7583e8fa425667450c87948523dc85736860eeb"
+  "manifestSha256": "785a9c1d2e2093e135253c9b2d70069c02378b09073e767e8dfea901844f24c4"
 }

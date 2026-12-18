@@ -119,6 +119,7 @@ export const TenantsTab: React.FC = () => {
     managerUserId: '',
     managerName: '',
     yapeNumber: '',
+    yapeHolderName: '',
     whatsappNumber: '',
     activeOvens: '1 Horno de Piedra Activo',
     salesTodaySoles: 3450,
@@ -316,6 +317,7 @@ export const TenantsTab: React.FC = () => {
       managerUserId: '',
       managerName: '',
       yapeNumber: '',
+      yapeHolderName: '',
       whatsappNumber: '',
       activeOvens: '1 Horno Napolitano Activo',
       salesTodaySoles: 0,
@@ -364,6 +366,7 @@ export const TenantsTab: React.FC = () => {
       managerUserId: t.operations?.managerUserId || '',
       managerName: t.operations?.managerName || '',
       yapeNumber: t.operations?.yapeNumber || '',
+      yapeHolderName: t.operations?.yapeHolderName || '',
       whatsappNumber: t.operations?.whatsappNumber || '',
       activeOvens: t.operations?.activeOvens || '1 Horno Activo',
       salesTodaySoles: t.operations?.salesTodaySoles ?? 0,
@@ -453,6 +456,7 @@ export const TenantsTab: React.FC = () => {
       stockAlertsCount: baseOps?.stockAlertsCount ?? 0,
       stockAlertSummary: baseOps?.stockAlertSummary || 'Cámara de frío y harinas operativas al 100%',
       yapeNumber: form.yapeNumber.trim(),
+      yapeHolderName: form.yapeHolderName.trim() || undefined,
       imageUrl: form.imageUrl?.trim() || undefined,
       liveOrders: baseOps?.liveOrders
         ? baseOps.liveOrders.map(ord => ({ ...ord, branchName: branchShort }))
@@ -1430,8 +1434,20 @@ export const TenantsTab: React.FC = () => {
                           type="text"
                           value={form.yapeNumber}
                           onChange={e => setForm({ ...form, yapeNumber: e.target.value })}
-                          placeholder="988 777 666"
+                          placeholder="Ej: 935 292 793"
                           className="w-full px-3 py-2 text-xs rounded-xl saas-input font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 uppercase mb-1">
+                          Titular Yape / Plin (Nombre al que sale)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.yapeHolderName}
+                          onChange={e => setForm({ ...form, yapeHolderName: e.target.value })}
+                          placeholder="Ej: Pizza Khalessi / Nombre del titular"
+                          className="w-full px-3 py-2 text-xs rounded-xl saas-input"
                         />
                       </div>
                       <div>

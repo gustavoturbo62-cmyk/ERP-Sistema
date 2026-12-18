@@ -760,6 +760,7 @@ async function executeErpTool(toolName, args, ctx) {
       direccion: b.address || '',
       telefono: b.phone || '',
       yape_numero: b.yapeNumber || '',
+      yape_titular: b.yapeHolderName || '',
       horario: b.schedule || '',
       formato: b.branchFormat || '',
       tiene_delivery: b.hasDelivery !== false,
