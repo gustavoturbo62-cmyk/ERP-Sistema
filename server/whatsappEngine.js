@@ -5794,6 +5794,17 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     }
 
     if (updatedConv) {
+      if (mappedStatus === 'failed') {
+        appendLog({
+          direction: 'outbound',
+          channelType: 'octuvia_delivery_failed',
+          branchId: updatedConv.branchId || 'central',
+          toPhone: updatedConv.customerPhone || '',
+          summary: `Mensaje ${targetMsgId} no entregado: ${errMsg || 'Error desconocido'}`,
+          status: 'failed',
+          errorMessage: errMsg || 'Error de entrega en Octuvia',
+        });
+      }
       persistState();
       if (typeof broadcastSseEvent === 'function') {
         broadcastSseEvent({
@@ -5802,6 +5813,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           conversationId: updatedConv.id,
           messageId: targetMsgId,
           status: mappedStatus,
+          ...(errMsg ? { errorMessage: errMsg } : {}),
         });
       }
     }
@@ -6505,6 +6517,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   ...(ir && ir.listButtonText ? { listButtonText: ir.listButtonText } : {}),
                   ...(ir && ir.ctaLabel ? { ctaLabel: ir.ctaLabel } : {}),
                   ...(ir && ir.ctaUrl ? { ctaUrl: ir.ctaUrl } : {}),
+                  ...(Array.isArray(aiRes.extraReplies) && aiRes.extraReplies.length > 0
+                    ? { _extraFlowReplies: aiRes.extraReplies }
+                    : {}),
                 };
               }
               if (!reply) {

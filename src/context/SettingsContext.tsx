@@ -384,7 +384,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '2 Hornos Napolitanos activos',
       stockAlertsCount: 0,
       stockAlertSummary: 'Stock óptimo',
-      yapeNumber: '987 654 321',
+      yapeNumber: '',
       liveOrders: [
         { id: 'BEL-101', customer: 'Renzo Díaz', branchName: 'Local Belaunde', items: '2× Familiar Americana · 1× Gaseosa', totalSoles: 84, timeAgo: '4m', status: 'En horno' },
       ],
@@ -418,7 +418,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '1 Horno a leña',
       stockAlertsCount: 1,
       stockAlertSummary: 'Cajas pizza mediana',
-      yapeNumber: '912 345 678',
+      yapeNumber: '',
       liveOrders: [],
     },
   },
@@ -450,7 +450,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '2 Hornos rotativos',
       stockAlertsCount: 0,
       stockAlertSummary: 'Todo en orden',
-      yapeNumber: '945 881 029',
+      yapeNumber: '',
       liveOrders: [],
     },
   },
@@ -482,7 +482,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '2 Hornos Napolitanos activos',
       stockAlertsCount: 1,
       stockAlertSummary: 'Albahaca fresca hidropónica (Quedan 1.8 kg)',
-      yapeNumber: '987 654 321',
+      yapeNumber: '',
       liveOrders: [
         { id: 'SUR-412', customer: 'Diego Villarán', branchName: 'Matriz Surco', items: '2× Familiar Pepperoni Hot Honey · 1× Focaccia', totalSoles: 108, timeAgo: '3m', status: 'En horno' },
         { id: 'SUR-411', customer: 'Mariana Paz', branchName: 'Matriz Surco', items: '1× Mediana Burrata & Prosciutto · 2× Limonada', totalSoles: 74, timeAgo: '7m', status: 'Empaque' },
@@ -518,7 +518,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '2 Hornos de Piedra al 90%',
       stockAlertsCount: 2,
       stockAlertSummary: 'Mozzarella Fior di Latte & Cajas 40cm',
-      yapeNumber: '912 345 678',
+      yapeNumber: '',
       liveOrders: [
         { id: 'MIR-809', customer: 'Hotel Belmond Guest', branchName: 'Sede Miraflores', items: '2× Mediana Trufa Negra & Hongos · Vino Chianti', totalSoles: 156, timeAgo: '2m', status: 'En horno' },
         { id: 'MIR-808', customer: 'Andrés Salcedo', branchName: 'Sede Miraflores', items: '1× Familiar Carnívora Ahumada · 1× Garlic Knots', totalSoles: 68, timeAgo: '6m', status: 'Preparación' },
@@ -554,7 +554,7 @@ export const DEFAULT_TENANTS: Tenant[] = [
       activeOvens: '1 Horno Rotativo Corporativo',
       stockAlertsCount: 0,
       stockAlertSummary: 'Stock óptimo en cámara de frío (100%)',
-      yapeNumber: '945 881 029',
+      yapeNumber: '',
       liveOrders: [
         { id: 'SIS-305', customer: 'Estudio Echecopar (Piso 9)', branchName: 'Sede San Isidro', items: '8× Familiares Ejecutivas Mixtas · 4× Gaseosas 1.5L', totalSoles: 384, timeAgo: '5m', status: 'En horno' },
         { id: 'SIS-304', customer: 'Banca Privada Rimac', branchName: 'Sede San Isidro', items: '5× Medianas Quattro Formaggi & Diavola', totalSoles: 215, timeAgo: '12m', status: 'En ruta' },
@@ -751,7 +751,7 @@ function normalizeLoadedState(raw: string | null): PersistedSnapshot | null {
               activeOvens: '1 Horno Activo',
               stockAlertsCount: 0,
               stockAlertSummary: 'Inventario inicial al día',
-              yapeNumber: '999 888 777',
+              yapeNumber: '',
               liveOrders: [
                 {
                   id: `S0${idx + 1}-${101 + idx}`,
@@ -2305,7 +2305,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
         activeOvens: '1 Horno Piedra Activo',
         stockAlertsCount: 0,
         stockAlertSummary: 'Stock de apertura completo (100%)',
-        yapeNumber: '988 777 666',
+        yapeNumber: '',
         liveOrders: [
           {
             id: `${tenant.slug.slice(0, 3).toUpperCase()}-101`,

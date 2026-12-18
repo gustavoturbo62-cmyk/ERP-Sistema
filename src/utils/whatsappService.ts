@@ -741,6 +741,7 @@ export function serializeBranchesForWhatsAppAi(tenants: Tenant[]) {
     name: t.name,
     address: t.operations?.address || '',
     phone: t.operations?.phone || '',
+    yapeNumber: t.operations?.yapeNumber || '',
     schedule: t.operations?.schedule || '',
     branchFormat: t.operations?.branchFormat || '',
     hasDelivery: t.operations?.hasDelivery !== false,

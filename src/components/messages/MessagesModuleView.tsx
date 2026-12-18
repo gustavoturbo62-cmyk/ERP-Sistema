@@ -58,6 +58,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  AlertCircle,
   Bot,
   Check,
   CheckCheck,
@@ -118,6 +119,8 @@ interface TestChatMessage {
   ctaUrl?: string;
   carouselCards?: WhatsAppCarouselCard[];
   templateName?: string;
+  status?: 'sent' | 'delivered' | 'read' | 'failed' | 'received' | 'simulated' | string;
+  errorMessage?: string;
 }
 
 interface TestConversation {
@@ -595,6 +598,8 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
         ctaUrl: m.ctaUrl,
         carouselCards: m.carouselCards,
         templateName: m.templateName,
+        status: m.status,
+        errorMessage: m.errorMessage,
       })),
     };
   };
@@ -2223,8 +2228,28 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                               <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 dark:text-zinc-300/80 ml-2 align-bottom">
                                 {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500 mr-0.5" />}
                                 {time}
-                                {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
+                                {isOut &&
+                                  (msg.status === 'failed' ? (
+                                    <span
+                                      title={msg.errorMessage || 'No entregado por WhatsApp'}
+                                      className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400 font-bold ml-0.5"
+                                    >
+                                      <AlertCircle className="w-3.5 h-3.5" />
+                                      <span>No entregado</span>
+                                    </span>
+                                  ) : msg.status === 'read' ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />
+                                  ) : msg.status === 'delivered' ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-zinc-400" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5 text-zinc-400" />
+                                  ))}
                               </span>
+                              {isOut && msg.status === 'failed' && msg.errorMessage && (
+                                <p className="mt-1 text-[10px] text-rose-600 dark:text-rose-400 font-semibold leading-tight">
+                                  ⚠ {msg.errorMessage}
+                                </p>
+                              )}
                             </div>
                           ) : activeChatStyle === 'telegram' ? (
                             /* Burbuja de Texto estilo Telegram */
@@ -2255,8 +2280,28 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
                               <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-700/70 dark:text-sky-200/80 ml-2 align-bottom">
                                 {msg.isPinned && <Pin className="w-2.5 h-2.5 text-amber-500 mr-0.5" />}
                                 {time}
-                                {isOut && <CheckCheck className="w-3.5 h-3.5 text-[#2AABEE] dark:text-[#64C4F7]" />}
+                                {isOut &&
+                                  (msg.status === 'failed' ? (
+                                    <span
+                                      title={msg.errorMessage || 'No entregado por WhatsApp'}
+                                      className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400 font-bold ml-0.5"
+                                    >
+                                      <AlertCircle className="w-3.5 h-3.5" />
+                                      <span>No entregado</span>
+                                    </span>
+                                  ) : msg.status === 'read' ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-[#2AABEE] dark:text-[#64C4F7]" />
+                                  ) : msg.status === 'delivered' ? (
+                                    <CheckCheck className="w-3.5 h-3.5 text-zinc-400" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5 text-zinc-400" />
+                                  ))}
                               </span>
+                              {isOut && msg.status === 'failed' && msg.errorMessage && (
+                                <p className="mt-1 text-[10px] text-rose-600 dark:text-rose-400 font-semibold leading-tight">
+                                  ⚠ {msg.errorMessage}
+                                </p>
+                              )}
                             </div>
                           ) : activeChatStyle === 'messenger' ? (
                             /* Burbuja de Texto estilo Messenger */

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218150538",
-  "builtAt": "2026-12-18T15:05:38.702Z",
-  "commitSha": "61afcb49",
-  "message": "feat(places): listado inline estilo Google Maps/Uber y Geocoder fallback (release 20261218145644)",
+  "buildId": "20261218155419",
+  "builtAt": "2026-12-18T15:54:19.137Z",
+  "commitSha": "3f3cca32",
+  "message": "fix(maps): enviar clave Google Maps a visitantes de Carta/Tienda (snapshot publico) + carga on-demand (release 20261218150538)",
   "totalFiles": 179,
-  "manifestSha256": "1407f4b86b76a0e2b3b6ef9c6d6c2dfb960c63944d1eb4463ec2840c6ec25be9"
+  "manifestSha256": "f70acea6a97180549cfcbcc3c7583e8fa425667450c87948523dc85736860eeb"
 }

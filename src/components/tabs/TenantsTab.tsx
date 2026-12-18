@@ -315,7 +315,7 @@ export const TenantsTab: React.FC = () => {
       longitude: '-76.9912',
       managerUserId: '',
       managerName: '',
-      yapeNumber: '988 777 666',
+      yapeNumber: '',
       whatsappNumber: '',
       activeOvens: '1 Horno Napolitano Activo',
       salesTodaySoles: 0,
@@ -452,7 +452,7 @@ export const TenantsTab: React.FC = () => {
       activeOvens: form.activeOvens.trim() || '1 Horno de Piedra Activo',
       stockAlertsCount: baseOps?.stockAlertsCount ?? 0,
       stockAlertSummary: baseOps?.stockAlertSummary || 'Cámara de frío y harinas operativas al 100%',
-      yapeNumber: form.yapeNumber.trim() || '987 654 321',
+      yapeNumber: form.yapeNumber.trim(),
       imageUrl: form.imageUrl?.trim() || undefined,
       liveOrders: baseOps?.liveOrders
         ? baseOps.liveOrders.map(ord => ({ ...ord, branchName: branchShort }))

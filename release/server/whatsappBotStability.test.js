@@ -12,6 +12,8 @@ const {
   detectOrderIntentZeroCost,
   buildSmartPauseUntil,
   shouldAutoReactivateBot,
+  collectEffectiveWallets,
+  enforcePaymentNumbersFirewall,
   InboundDeduplicator,
   ConversationTurnCoordinator,
 } = require('./whatsappBotStability');
@@ -328,4 +330,49 @@ test('extractAndStripLeakedCtaCall y sanitizeWhatsAppReply rescatan y limpian ll
   assert.equal(sanitized.includes('cta_url'), false);
   assert.equal(sanitized.includes('https://'), false);
   assert.ok(sanitized.includes('Bienvenido a Pizza Khalessi'));
+});
+
+test('collectEffectiveWallets y enforcePaymentNumbersFirewall bloquean alucinaciones Yape (912/Gastro) y generan número copiable', () => {
+  const wallets = collectEffectiveWallets(
+    { commercialName: 'Pizza Khalessi', wallets: [] },
+    [{ id: 'tenant-belaunde', name: 'Local Belaunde', yapeNumber: '51935292793' }],
+    'Pizza Khalessi'
+  );
+  assert.equal(wallets.length, 1);
+  assert.equal(wallets[0].phone, '935292793');
+  assert.equal(wallets[0].holderName, 'Pizza Khalessi');
+
+  // Caso 1: La IA alucina 912 345 678 a nombre de Gastro -> firewall lo corrige al real y devuelve número copiable
+  const hallucinated = 'Puedes yapear al 912 345 678 a nombre de Gastro.';
+  const fixed = enforcePaymentNumbersFirewall(hallucinated, {
+    allowedWallets: wallets,
+    allowedPhones: ['51935292793'],
+    brandName: 'Pizza Khalessi',
+  });
+  assert.equal(fixed.firewallTriggered, true);
+  assert.equal(fixed.text.includes('912'), false);
+  assert.equal(fixed.text.includes('Gastro'), false);
+  assert.ok(fixed.text.includes('935292793'));
+  assert.ok(fixed.text.includes('Pizza Khalessi'));
+  assert.equal(fixed.copyableWalletPhone, '935292793');
+
+  // Caso 2: Sin billetera configurada -> bloquea el número alucinado y recomienda handoff a asesor
+  const blocked = enforcePaymentNumbersFirewall('Yapea al 912345678', {
+    allowedWallets: [],
+    allowedPhones: [],
+    brandName: 'Pizza Khalessi',
+  });
+  assert.equal(blocked.firewallTriggered, true);
+  assert.equal(blocked.handoffRecommended, true);
+  assert.equal(blocked.text.includes('912345678'), false);
+  assert.equal(blocked.copyableWalletPhone, '');
+
+  // Caso 3: La IA responde bien con el número real -> no dispara firewall pero igual entrega copyableWalletPhone
+  const cleanRes = enforcePaymentNumbersFirewall('Nuestro Yape oficial es 935 292 793 a nombre de Pizza Khalessi.', {
+    allowedWallets: wallets,
+    allowedPhones: ['51935292793'],
+    brandName: 'Pizza Khalessi',
+  });
+  assert.equal(cleanRes.firewallTriggered, false);
+  assert.equal(cleanRes.copyableWalletPhone, '935292793');
 });

@@ -923,6 +923,148 @@ function shouldAutoReactivateBot(conv, options = {}) {
   return { shouldReactivate: false, reason: null };
 }
 
+/**
+ * Extrae los 9 dígitos locales de un celular peruano (ej. "+51 935 292 793" -> "935292793").
+ */
+function normalizePeMobile9(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 9 && digits.startsWith('9')) return digits;
+  if (digits.length === 11 && digits.startsWith('519')) return digits.slice(2);
+  return '';
+}
+
+/**
+ * Construye la lista unificada de billeteras Yape/Plin reales desde companyProfile.wallets
+ * y como respaldo automático desde branches[].yapeNumber (sin números ficticios).
+ */
+function collectEffectiveWallets(companyProfile, branches = [], fallbackBrandName = '') {
+  const cp = companyProfile && typeof companyProfile === 'object' ? companyProfile : {};
+  const holderFallback =
+    String(cp.commercialName || cp.brandName || cp.legalName || fallbackBrandName || '').trim() ||
+    'Nuestro Restaurante';
+  const result = [];
+  const seen = new Set();
+
+  const pushWallet = (provider, rawPhone, holderName) => {
+    const phone9 = normalizePeMobile9(rawPhone);
+    if (!phone9) return;
+    const prov = String(provider || 'Yape').trim() || 'Yape';
+    const key = `${prov.toLowerCase()}:${phone9}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push({
+      provider: prov,
+      phone: phone9,
+      holderName: String(holderName || '').trim() || holderFallback,
+    });
+  };
+
+  if (Array.isArray(cp.wallets)) {
+    for (const w of cp.wallets) {
+      if (!w) continue;
+      pushWallet(w.provider || 'Yape', w.phone, w.holderName);
+    }
+  }
+
+  if (result.length === 0 && Array.isArray(branches)) {
+    for (const b of branches) {
+      if (!b) continue;
+      const yape = b.yapeNumber || (b.operations && b.operations.yapeNumber) || '';
+      if (yape) {
+        pushWallet('Yape', yape, holderFallback);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Firewall determinístico anti-alucinación para números de pago (Yape/Plin/celulares):
+ * - Si el texto generado por la IA contiene un celular peruano que NO está en la lista blanca real del ERP,
+ *   lo reemplaza por la billetera real configurada (o bloquea la respuesta si no hay billetera configurada).
+ * - Si el bot menciona Yape/Plin con una billetera real, devuelve `copyableWalletPhone` (9 dígitos limpios)
+ *   para enviarlo como mensaje separado fácil de copiar con un toque en WhatsApp.
+ */
+function enforcePaymentNumbersFirewall(text, options = {}) {
+  const raw = String(text || '');
+  const {
+    allowedWallets = [],
+    allowedPhones = [],
+    brandName = '',
+  } = options;
+
+  const allowedSet = new Set();
+  for (const p of allowedPhones) {
+    const n = normalizePeMobile9(p);
+    if (n) allowedSet.add(n);
+  }
+  for (const w of allowedWallets) {
+    const n = normalizePeMobile9(w && w.phone);
+    if (n) allowedSet.add(n);
+  }
+
+  const primaryWallet = Array.isArray(allowedWallets) && allowedWallets.length > 0 ? allowedWallets[0] : null;
+  const primaryPhone9 = primaryWallet ? normalizePeMobile9(primaryWallet.phone) : '';
+  const safeBrand = String(brandName || (primaryWallet && primaryWallet.holderName) || '').trim();
+
+  const phoneRegex = /(?<!\d)(?:\+?51[\s-]*)?9\d{2}[\s-]?\d{3}[\s-]?\d{3}(?!\d)/g;
+  const unauthorizedFound = [];
+  let matchedAllowedWalletPhone = '';
+
+  const checkMatches = raw.match(phoneRegex) || [];
+  for (const m of checkMatches) {
+    const n = normalizePeMobile9(m);
+    if (!n) continue;
+    if (!allowedSet.has(n)) {
+      unauthorizedFound.push(n);
+    } else if (allowedWallets.some((w) => normalizePeMobile9(w && w.phone) === n)) {
+      if (!matchedAllowedWalletPhone) matchedAllowedWalletPhone = n;
+    }
+  }
+
+  let outText = raw;
+  let firewallTriggered = false;
+  let handoffRecommended = false;
+
+  if (unauthorizedFound.length > 0) {
+    firewallTriggered = true;
+    if (primaryPhone9) {
+      outText = outText.replace(phoneRegex, (match) => {
+        const n = normalizePeMobile9(match);
+        if (n && !allowedSet.has(n)) {
+          return primaryPhone9;
+        }
+        return match;
+      });
+      // Reemplazar titular genérico alucinado "Gastro" si la marca real no es Gastro
+      if (safeBrand && !/gastro/i.test(safeBrand)) {
+        outText = outText.replace(/\bGastro(?:\s+ERP|\s+Pizza)?\b/gi, safeBrand);
+      }
+      matchedAllowedWalletPhone = primaryPhone9;
+    } else {
+      outText =
+        'Por seguridad, un asesor humano te confirmará el número oficial de Yape/Plin en un momento. 🙏';
+      handoffRecommended = true;
+      matchedAllowedWalletPhone = '';
+    }
+  }
+
+  const mentionsWallet = /\b(yape|plin|yapear|billetera)\b/i.test(outText);
+  const copyableWalletPhone =
+    mentionsWallet && (matchedAllowedWalletPhone || primaryPhone9)
+      ? matchedAllowedWalletPhone || primaryPhone9
+      : '';
+
+  return {
+    text: outText,
+    firewallTriggered,
+    unauthorizedNumbers: unauthorizedFound,
+    handoffRecommended,
+    copyableWalletPhone,
+  };
+}
+
 module.exports = {
   NO_REPLY_TOKEN_REGEX,
   normalizeForComparison,
@@ -934,6 +1076,9 @@ module.exports = {
   detectOrderIntentZeroCost,
   buildSmartPauseUntil,
   shouldAutoReactivateBot,
+  normalizePeMobile9,
+  collectEffectiveWallets,
+  enforcePaymentNumbersFirewall,
   computeReplySimilarity,
   isParaphrasedDuplicateReply,
   isModelNoReply,
