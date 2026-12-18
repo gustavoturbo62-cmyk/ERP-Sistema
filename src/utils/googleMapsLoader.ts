@@ -11,6 +11,7 @@ export interface GoogleMapsMap {
   panTo(latLng: { lat: number; lng: number }): void;
   getZoom(): number | undefined;
   setZoom(zoom: number): void;
+  fitBounds?(bounds: GoogleMapsLatLngBounds, padding?: number | Record<string, number>): void;
   addListener(eventName: string, handler: (e?: { latLng?: GoogleMapsLatLng }) => void): { remove(): void };
 }
 
@@ -18,7 +19,18 @@ export interface GoogleMapsMarker {
   setPosition(latLng: { lat: number; lng: number }): void;
   getPosition(): GoogleMapsLatLng | undefined;
   setMap(map: GoogleMapsMap | null): void;
+  setZIndex?(zIndex: number): void;
+  setIcon?(icon: unknown): void;
+  setLabel?(label: unknown): void;
   addListener(eventName: string, handler: () => void): { remove(): void };
+}
+
+export interface GoogleMapsMVCObject {
+  setMap(map: GoogleMapsMap | null): void;
+}
+
+export interface GoogleMapsLatLngBounds {
+  extend(latLng: { lat: number; lng: number }): GoogleMapsLatLngBounds;
 }
 
 export interface GoogleMapsNamespace {
@@ -27,9 +39,21 @@ export interface GoogleMapsNamespace {
     opts: Record<string, unknown>
   ) => GoogleMapsMap;
   Marker: new (opts: Record<string, unknown>) => GoogleMapsMarker;
+  Polygon?: new (opts: Record<string, unknown>) => GoogleMapsMVCObject;
+  Circle?: new (opts: Record<string, unknown>) => GoogleMapsMVCObject & {
+    setRadius?(r: number): void;
+    setCenter?(c: { lat: number; lng: number }): void;
+  };
+  Polyline?: new (opts: Record<string, unknown>) => GoogleMapsMVCObject;
+  LatLngBounds?: new () => GoogleMapsLatLngBounds;
+  Size?: new (width: number, height: number) => unknown;
+  Point?: new (x: number, y: number) => unknown;
   SymbolPath?: { CIRCLE: number };
-  event?: { clearInstanceListeners(instance: unknown): void };
-  importLibrary?: (name: string) => Promise<{ Map?: GoogleMapsNamespace['Map'] }>;
+  event?: {
+    clearInstanceListeners(instance: unknown): void;
+    trigger?(instance: unknown, eventName: string): void;
+  };
+  importLibrary?: (name: string) => Promise<Record<string, unknown>>;
 }
 
 declare global {
@@ -85,8 +109,11 @@ export function loadGoogleMapsJs(): Promise<GoogleMapsNamespace | null> {
     const existing = document.querySelector<HTMLScriptElement>('script[data-google-maps-loader="1"]');
     const finishCheck = async () => {
       try {
-        if (window.google?.maps?.importLibrary && !window.google.maps.Map) {
-          await window.google.maps.importLibrary('maps');
+        if (window.google?.maps?.importLibrary && (!window.google.maps.Map || !window.google.maps.Marker)) {
+          await Promise.all([
+            window.google.maps.importLibrary('maps'),
+            window.google.maps.importLibrary('marker'),
+          ]);
         }
         if (window.google?.maps?.Map && !authFailed) {
           resolve(window.google.maps);
@@ -114,7 +141,7 @@ export function loadGoogleMapsJs(): Promise<GoogleMapsNamespace | null> {
     script.defer = true;
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
       apiKey
-    )}&language=es&v=weekly&loading=async`;
+    )}&language=es&v=weekly`;
 
     const timeout = window.setTimeout(() => {
       if (!window.google?.maps?.Map) {

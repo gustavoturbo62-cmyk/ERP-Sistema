@@ -19,6 +19,12 @@ import {
   reverseGeocodeCoords,
   searchAddressSuggestions,
 } from '../../utils/addressSearchService';
+import {
+  GoogleMapsMVCObject,
+  GoogleMapsMap,
+  GoogleMapsMarker,
+  loadGoogleMapsJs,
+} from '../../utils/googleMapsLoader';
 
 interface CustomerAddressMapPickerProps {
   isOpen: boolean;
@@ -63,6 +69,10 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
   const mapRef = useRef<L.Map | null>(null);
   const customerMarkerRef = useRef<L.Marker | null>(null);
   const radiusCircleRef = useRef<L.Circle | null>(null);
+  const googleMapRef = useRef<GoogleMapsMap | null>(null);
+  const googleCustomerMarkerRef = useRef<GoogleMapsMarker | null>(null);
+  const googleBranchMarkerRef = useRef<GoogleMapsMarker | null>(null);
+  const googleRadiusCircleRef = useRef<GoogleMapsMVCObject | null>(null);
   const titleId = useId();
 
   // Sync native <dialog> into the browser's Top Layer so it always renders ABOVE parent <dialog> modals
@@ -131,6 +141,11 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
     setSelectedCoords(newCoords);
     setAddressInput(resolved.fullAddress);
     setSearchError('');
+    if (googleMapRef.current) {
+      googleMapRef.current.panTo({ lat: newCoords[0], lng: newCoords[1] });
+      googleMapRef.current.setZoom(16);
+      googleCustomerMarkerRef.current?.setPosition({ lat: newCoords[0], lng: newCoords[1] });
+    }
     if (mapRef.current) {
       mapRef.current.setView(newCoords, 16);
       if (customerMarkerRef.current) {
@@ -178,6 +193,11 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
         setIsLocatingGps(false);
         const newCoords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
         setSelectedCoords(newCoords);
+        if (googleMapRef.current) {
+          googleMapRef.current.panTo({ lat: newCoords[0], lng: newCoords[1] });
+          googleMapRef.current.setZoom(16);
+          googleCustomerMarkerRef.current?.setPosition({ lat: newCoords[0], lng: newCoords[1] });
+        }
         if (mapRef.current) {
           mapRef.current.setView(newCoords, 16);
           if (customerMarkerRef.current) {
@@ -194,11 +214,15 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
     );
   };
 
-  // Initialize Leaflet Map
+  // Initialize Google Maps (fallback to Leaflet if no API key)
   useEffect(() => {
     if (!isOpen || !mapContainerRef.current) return;
 
-    if (!mapRef.current) {
+    let cancelled = false;
+    const googleListeners: Array<{ remove(): void }> = [];
+
+    const initLeaflet = () => {
+      if (cancelled || !mapContainerRef.current || mapRef.current) return;
       const map = L.map(mapContainerRef.current, {
         center: selectedCoords,
         zoom: 15,
@@ -213,7 +237,6 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
 
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-      // 1. Branch Marker (Pizzeria)
       const branchIcon = L.divIcon({
         className: 'branch-marker-icon',
         html: `
@@ -226,7 +249,6 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
       });
       L.marker(branchCoords, { icon: branchIcon }).addTo(map);
 
-      // Delivery coverage radius circle
       const radiusMeters = (branchRadiusKm || 8) * 1000;
       const circle = L.circle(branchCoords, {
         radius: radiusMeters,
@@ -238,7 +260,6 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
       }).addTo(map);
       radiusCircleRef.current = circle;
 
-      // 2. Customer Draggable Delivery Pin
       const customerIcon = L.divIcon({
         className: 'customer-pin-icon',
         html: `
@@ -259,7 +280,6 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
       }).addTo(map);
       customerMarkerRef.current = marker;
 
-      // Drag event
       marker.on('dragend', () => {
         const latLng = marker.getLatLng();
         const newCoords: [number, number] = [latLng.lat, latLng.lng];
@@ -267,7 +287,6 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
         void fetchAddressFromCoords(latLng.lat, latLng.lng);
       });
 
-      // Map click event
       map.on('click', (e) => {
         const newCoords: [number, number] = [e.latlng.lat, e.latlng.lng];
         setSelectedCoords(newCoords);
@@ -275,13 +294,104 @@ export const CustomerAddressMapPicker: React.FC<CustomerAddressMapPickerProps> =
         void fetchAddressFromCoords(e.latlng.lat, e.latlng.lng);
       });
 
-      // Invalidate size once rendered in top-layer <dialog>
       setTimeout(() => {
         map.invalidateSize();
       }, 150);
-    }
+    };
+
+    const initGoogleOrLeaflet = async () => {
+      const gmaps = await loadGoogleMapsJs();
+      if (cancelled || !mapContainerRef.current) return;
+      if (!gmaps) {
+        initLeaflet();
+        return;
+      }
+
+      try {
+        const map = new gmaps.Map(mapContainerRef.current, {
+          center: { lat: selectedCoords[0], lng: selectedCoords[1] },
+          zoom: 15,
+          disableDefaultUI: true,
+          zoomControl: true,
+          gestureHandling: 'greedy',
+          clickableIcons: false,
+        });
+        googleMapRef.current = map;
+
+        const branchMarker = new gmaps.Marker({
+          position: { lat: branchCoords[0], lng: branchCoords[1] },
+          map,
+          title: branchName.replace('Gastro - ', ''),
+          label: { text: '🍕', fontSize: '14px' },
+        });
+        googleBranchMarkerRef.current = branchMarker;
+
+        if (gmaps.Circle) {
+          googleRadiusCircleRef.current = new gmaps.Circle({
+            center: { lat: branchCoords[0], lng: branchCoords[1] },
+            radius: (branchRadiusKm || 8) * 1000,
+            strokeColor: '#f59e0b',
+            strokeOpacity: 0.7,
+            strokeWeight: 2,
+            fillColor: '#f59e0b',
+            fillOpacity: 0.06,
+            clickable: false,
+            map,
+          });
+        }
+
+        const cMarker = new gmaps.Marker({
+          position: { lat: selectedCoords[0], lng: selectedCoords[1] },
+          map,
+          draggable: true,
+          title: 'Ubicación del cliente',
+        });
+        googleCustomerMarkerRef.current = cMarker;
+
+        googleListeners.push(
+          cMarker.addListener('dragend', () => {
+            const pos = cMarker.getPosition();
+            if (!pos) return;
+            const newCoords: [number, number] = [pos.lat(), pos.lng()];
+            setSelectedCoords(newCoords);
+            void fetchAddressFromCoords(pos.lat(), pos.lng());
+          })
+        );
+        googleListeners.push(
+          map.addListener('click', (e) => {
+            const pt = e?.latLng;
+            if (!pt) return;
+            const newCoords: [number, number] = [pt.lat(), pt.lng()];
+            setSelectedCoords(newCoords);
+            cMarker.setPosition({ lat: pt.lat(), lng: pt.lng() });
+            void fetchAddressFromCoords(pt.lat(), pt.lng());
+          })
+        );
+      } catch {
+        googleMapRef.current = null;
+        initLeaflet();
+      }
+    };
+
+    void initGoogleOrLeaflet();
 
     return () => {
+      cancelled = true;
+      googleListeners.forEach(l => {
+        try {
+          l.remove();
+        } catch {
+          // ignore
+        }
+      });
+      googleCustomerMarkerRef.current?.setMap(null);
+      googleCustomerMarkerRef.current = null;
+      googleBranchMarkerRef.current?.setMap(null);
+      googleBranchMarkerRef.current = null;
+      googleRadiusCircleRef.current?.setMap(null);
+      googleRadiusCircleRef.current = null;
+      googleMapRef.current = null;
+
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;

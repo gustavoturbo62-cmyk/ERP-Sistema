@@ -43,6 +43,13 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
   const lastEmittedRef = useRef<{ lat: number; lng: number }>({ lat, lng });
 
   const [isDraggingMap, setIsDraggingMap] = useState(false);
+  const [googleMapsRevision, setGoogleMapsRevision] = useState(0);
+
+  useEffect(() => {
+    const onMapsUpdated = () => setGoogleMapsRevision(r => r + 1);
+    window.addEventListener('gastro_google_maps_updated', onMapsUpdated);
+    return () => window.removeEventListener('gastro_google_maps_updated', onMapsUpdated);
+  }, []);
 
   useEffect(() => {
     onPinChangeRef.current = onPinChange;
@@ -247,7 +254,7 @@ export const AddressPinMap: React.FC<AddressPinMapProps> = ({
         leafletMarkerRef.current = null;
       }
     };
-  }, [accentColor, centerPinMode, showZoomControls]);
+  }, [accentColor, centerPinMode, showZoomControls, googleMapsRevision]);
 
   // Sincronizar cambios externos de coordenadas (GPS o búsqueda) sin disparar bucle
   useEffect(() => {
