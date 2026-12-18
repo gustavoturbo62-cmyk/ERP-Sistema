@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218145644",
-  "builtAt": "2026-12-18T14:56:44.189Z",
-  "commitSha": "c8a6f342",
-  "message": "feat(places): autocompletado estilo Google Maps desde 2 caracteres con distancia y respaldo JS SDK (release 20261218144855)",
+  "buildId": "20261218150538",
+  "builtAt": "2026-12-18T15:05:38.702Z",
+  "commitSha": "61afcb49",
+  "message": "feat(places): listado inline estilo Google Maps/Uber y Geocoder fallback (release 20261218145644)",
   "totalFiles": 179,
-  "manifestSha256": "6d7b87ff2a7358f702489347a39c2448d3b8c187a47a7527fea04f0ea3e0f420"
+  "manifestSha256": "1407f4b86b76a0e2b3b6ef9c6d6c2dfb960c63944d1eb4463ec2840c6ec25be9"
 }

@@ -337,6 +337,8 @@ if ($method === 'GET') {
                 'kh_product_categories_v1',
                 'kh_product_option_templates_v1',
                 'kh_erp_benefits_v1',
+                'gastro_google_maps_settings_v1',
+                'gastro_mapbox_settings_v1',
             ];
             if (!isset($_GET['h'])) {
                 header('Cache-Control: public, max-age=15, stale-while-revalidate=30');
@@ -352,6 +354,8 @@ if ($method === 'GET') {
                 'kh_product_option_templates_v1',
                 'kh_erp_benefits_v1',
                 'kh_reservation_settings_v1',
+                'gastro_google_maps_settings_v1',
+                'gastro_mapbox_settings_v1',
             ];
             if (!isset($_GET['h'])) {
                 header('Cache-Control: public, max-age=15, stale-while-revalidate=30');

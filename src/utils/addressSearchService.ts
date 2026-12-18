@@ -1,4 +1,4 @@
-import { getGoogleMapsSettings, isGoogleMapsKeyValid } from './googleMapsConfig';
+import { ensureGoogleMapsSettings, getGoogleMapsSettings, isGoogleMapsKeyValid } from './googleMapsConfig';
 import { getMapboxSettings, isMapboxTokenValid } from './mapboxConfig';
 
 export type AddressProvider = 'google' | 'mapbox' | 'photon' | 'nominatim';
@@ -479,7 +479,7 @@ export async function searchAddressSuggestions(
   const query = rawQuery.trim();
   if (query.length < 2) return [];
 
-  const gm = getGoogleMapsSettings();
+  const gm = await ensureGoogleMapsSettings();
   const mb = getMapboxSettings();
   const lat = Number.isFinite(options.nearLat) ? (options.nearLat as number) : mb.defaultLat || DEFAULT_LAT;
   const lng = Number.isFinite(options.nearLng) ? (options.nearLng as number) : mb.defaultLng || DEFAULT_LNG;
@@ -590,7 +590,7 @@ export async function resolveAddressSuggestion(
     const cached = getCached(detailsCache, suggestion.placeId);
     if (cached) return cached;
 
-    const gm = getGoogleMapsSettings();
+    const gm = await ensureGoogleMapsSettings();
     if (!gm.enabled || !isGoogleMapsKeyValid(gm.apiKey)) return null;
 
     try {
@@ -728,7 +728,7 @@ export async function reverseGeocodeCoords(
   const cached = getCached(reverseCache, cacheKey);
   if (cached) return cached;
 
-  const gm = getGoogleMapsSettings();
+  const gm = await ensureGoogleMapsSettings();
   const mb = getMapboxSettings();
 
   // 1. Google Geocoding API

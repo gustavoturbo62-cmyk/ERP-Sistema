@@ -14,6 +14,8 @@ const KH_PUBLIC_CACHE_INVALIDATION_KEYS = [
     'kh_product_option_templates_v1',
     'kh_erp_benefits_v1',
     'kh_reservation_settings_v1',
+    'gastro_google_maps_settings_v1',
+    'gastro_mapbox_settings_v1',
 ];
 
 function publicCacheDir(): string {

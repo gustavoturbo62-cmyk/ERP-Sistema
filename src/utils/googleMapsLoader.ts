@@ -1,4 +1,4 @@
-import { getGoogleMapsSettings, isGoogleMapsKeyValid } from './googleMapsConfig';
+import { ensureGoogleMapsSettings, getGoogleMapsSettings, isGoogleMapsKeyValid } from './googleMapsConfig';
 
 export interface GoogleMapsLatLng {
   lat(): number;
@@ -79,10 +79,10 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export function loadGoogleMapsJs(): Promise<GoogleMapsNamespace | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+export async function loadGoogleMapsJs(): Promise<GoogleMapsNamespace | null> {
+  if (typeof window === 'undefined') return null;
 
-  const gm = getGoogleMapsSettings();
+  const gm = await ensureGoogleMapsSettings();
   const apiKey = gm.apiKey.trim();
   if (!gm.enabled || !isGoogleMapsKeyValid(apiKey) || authFailed) {
     return Promise.resolve(null);
