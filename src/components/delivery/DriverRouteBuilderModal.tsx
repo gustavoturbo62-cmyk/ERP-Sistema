@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   X,
   Route,
@@ -67,6 +67,8 @@ export const DriverRouteBuilderModal: React.FC<DriverRouteBuilderModalProps> = (
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [computedRoute, setComputedRoute] = useState<OptimizedMultiStopRoute | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
+  const wasOpenRef = useRef(false);
+  const autoCalculatedRef = useRef(false);
 
   const origin = driverLocation || storeLocation || fallbackCenter;
 
@@ -90,9 +92,15 @@ export const DriverRouteBuilderModal: React.FC<DriverRouteBuilderModalProps> = (
     return out;
   }, [candidateOrders]);
 
-  // Inicializar selección al abrir
+  // Inicializar selección SOLO cuando el modal pasa de cerrado a abierto (no en re-renders del reloj 1s)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      autoCalculatedRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     const validSet = new Set(validStops.map((s) => s.orderId));
     const initial = preselectedOrderIds.filter((id) => validSet.has(id));
     setSelectedIds(initial.length > 0 ? initial : validStops.slice(0, 4).map((s) => s.orderId));
@@ -141,17 +149,24 @@ export const DriverRouteBuilderModal: React.FC<DriverRouteBuilderModalProps> = (
     [origin]
   );
 
-  // Calcular ruta automáticamente al abrir cuando hay paradas seleccionadas
+  // Calcular ruta automáticamente al abrir (una sola vez) cuando hay paradas seleccionadas
   useEffect(() => {
     if (!isOpen || selectedStops.length === 0 || computedRoute) return;
-    void runRouteCalculation(selectedStops, true);
+    if (!autoCalculatedRef.current) {
+      autoCalculatedRef.current = true;
+      void runRouteCalculation(selectedStops, true);
+    }
   }, [isOpen, selectedStops, computedRoute, runRouteCalculation]);
 
   const toggleStop = (orderId: string) => {
-    setComputedRoute(null);
-    setSelectedIds((prev) =>
-      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
-    );
+    const nextIds = selectedIds.includes(orderId)
+      ? selectedIds.filter((id) => id !== orderId)
+      : [...selectedIds, orderId];
+    setSelectedIds(nextIds);
+    const nextStops = nextIds
+      .map((id) => stopMap.get(id))
+      .filter((s): s is RouteStopInput => Boolean(s));
+    void runRouteCalculation(nextStops, false);
   };
 
   const moveStop = (index: number, delta: -1 | 1) => {

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261220172450",
-  "builtAt": "2026-12-20T17:24:50.380Z",
-  "commitSha": "7bceb537",
-  "message": "feat(delivery): cards minimalistas con Google Maps, columna unica movil y buscador ID/celular (release 20261220171127)",
+  "buildId": "20261220174234",
+  "builtAt": "2026-12-20T17:42:34.032Z",
+  "commitSha": "5b424a35",
+  "message": "feat(delivery): Google Maps en ruta activa, back Android APK, fix chat duplicado y Armar Ruta BETA (release 20261220172450)",
   "totalFiles": 183,
-  "manifestSha256": "800d48a0ed8a070a585e5a392031ebedb0edbc0fbe1ec5555a9cf900be8b74f5"
+  "manifestSha256": "3ea413a67baeeb40d1e772fdb96c12fb264de904f53884951b6b2e6e8a1fc085"
 }
