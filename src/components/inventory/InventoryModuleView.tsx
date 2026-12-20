@@ -9,6 +9,7 @@ import { AuditPanel } from './AuditPanel';
 import { ReportsPanel } from './ReportsPanel';
 import { LabelDesigner } from './LabelDesigner';
 import { ScanInput } from './ScanInput';
+import { M3DatePicker } from '../common/M3DatePicker';
 import {
   Boxes,
   Plus,
@@ -1718,11 +1719,12 @@ export const InventoryModuleView: React.FC = () => {
 
               <div>
                 <label className="text-xs text-zinc-500 block mb-1">Fecha de Vencimiento</label>
-                <input
-                  type="date"
+                <M3DatePicker
                   value={editLotExpires}
-                  onChange={(e) => setEditLotExpires(e.target.value)}
-                  className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono"
+                  onChange={(val) => setEditLotExpires(val)}
+                  allowClear
+                  ariaLabel="Fecha de Vencimiento"
+                  className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono text-zinc-900 dark:text-white"
                 />
               </div>
 

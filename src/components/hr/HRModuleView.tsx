@@ -3,6 +3,8 @@ import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { useHR, SHIFT_META, getLocalTodayIso } from '../../context/HRContext';
 import { PermissionGate } from '../common/PermissionGate';
+import { M3DatePicker } from '../common/M3DatePicker';
+import { M3TimePicker } from '../common/M3TimePicker';
 import { User } from '../../types/settings';
 import {
   HRSubTabId,
@@ -1851,13 +1853,13 @@ export const HRModuleView: React.FC = () => {
                 <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
                   Fecha de Cumpleaños
                 </label>
-                <input
-                  type="date"
+                <M3DatePicker
                   value={legajoForm.birthday || '1994-04-18'}
-                  onChange={e =>
-                    setLegajoForm({ ...legajoForm, birthday: e.target.value })
+                  onChange={(val) =>
+                    setLegajoForm({ ...legajoForm, birthday: val })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input"
+                  ariaLabel="Fecha de Cumpleaños"
+                  className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input text-left"
                 />
               </div>
 
@@ -1900,13 +1902,13 @@ export const HRModuleView: React.FC = () => {
                   <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
                     Hora Entrada
                   </label>
-                  <input
-                    type="time"
-                    value={legajoForm.scheduledEntryTime}
-                    onChange={e =>
-                      setLegajoForm({ ...legajoForm, scheduledEntryTime: e.target.value })
+                  <M3TimePicker
+                    value={legajoForm.scheduledEntryTime || ''}
+                    onChange={(val) =>
+                      setLegajoForm({ ...legajoForm, scheduledEntryTime: val })
                     }
-                    className="w-full px-2.5 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input"
+                    ariaLabel="Hora Entrada"
+                    className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input text-left"
                   />
                 </div>
                 <div>
@@ -1947,13 +1949,14 @@ export const HRModuleView: React.FC = () => {
                 <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
                   Vencimiento Carnet Sanidad
                 </label>
-                <input
-                  type="date"
-                  value={legajoForm.healthCardExpiry}
-                  onChange={e =>
-                    setLegajoForm({ ...legajoForm, healthCardExpiry: e.target.value })
+                <M3DatePicker
+                  value={legajoForm.healthCardExpiry || ''}
+                  onChange={(val) =>
+                    setLegajoForm({ ...legajoForm, healthCardExpiry: val })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input"
+                  allowClear
+                  ariaLabel="Vencimiento Carnet Sanidad"
+                  className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-mono saas-input text-left"
                 />
               </div>
 

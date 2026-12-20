@@ -9,6 +9,7 @@ import { buildLiveBusinessProfile, printThermalTicket } from '../../utils/therma
 import { OrderDeleteTotpModal } from './OrderDeleteTotpModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
+import { M3DatePicker } from '../common/M3DatePicker';
 import {
   ActiveFilterToken,
   FilterChipBar,
@@ -785,26 +786,32 @@ export const OrdersManagementView: React.FC = () => {
               showMobileDateRange || datePreset === 'custom' ? 'grid' : 'hidden'
             } lg:flex grid-cols-2 items-center gap-2`}
           >
-            <label className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
               <span>Desde</span>
-              <input
-                type="date"
-                aria-label="Fecha desde"
+              <M3DatePicker
                 value={startDate}
-                onChange={(e) => handleManualStartDate(e.target.value)}
-                className="w-full lg:w-auto h-8 px-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
+                variant="compact"
+                allowClear
+                placeholder="Desde"
+                ariaLabel="Fecha desde"
+                wrapperClassName="w-full lg:w-auto inline-flex"
+                onChange={(val) => handleManualStartDate(val)}
+                className="w-full lg:w-auto h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-zinc-400 dark:hover:border-zinc-600"
               />
-            </label>
-            <label className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
+            </div>
+            <div className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
               <span>Hasta</span>
-              <input
-                type="date"
-                aria-label="Fecha hasta"
+              <M3DatePicker
                 value={endDate}
-                onChange={(e) => handleManualEndDate(e.target.value)}
-                className="w-full lg:w-auto h-8 px-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
+                variant="compact"
+                allowClear
+                placeholder="Hasta"
+                ariaLabel="Fecha hasta"
+                wrapperClassName="w-full lg:w-auto inline-flex"
+                onChange={(val) => handleManualEndDate(val)}
+                className="w-full lg:w-auto h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-zinc-400 dark:hover:border-zinc-600"
               />
-            </label>
+            </div>
             {(startDate || endDate) && (
               <button
                 type="button"

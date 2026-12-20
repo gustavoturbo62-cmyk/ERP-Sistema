@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { M3TimePicker } from '../common/M3TimePicker';
 import { useStoreBuilder } from '../../context/StoreBuilderContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
@@ -738,28 +739,30 @@ export const PagesModuleView: React.FC = () => {
           </label>
           <div>
             <span className="text-[10px] text-zinc-500 block">Apertura</span>
-            <input
-              type="time"
+            <M3TimePicker
               value={resConfig.openTime}
-              onChange={(e) => {
-                const next = { ...resConfig, openTime: e.target.value };
+              onChange={(val) => {
+                const next = { ...resConfig, openTime: val };
                 setResConfig(next);
                 saveReservationSettingsForTenant(activeTenant.id, next);
               }}
-              className="w-full px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+              variant="compact"
+              ariaLabel="Hora de apertura"
+              className="w-full inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
             />
           </div>
           <div>
             <span className="text-[10px] text-zinc-500 block">Cierre</span>
-            <input
-              type="time"
+            <M3TimePicker
               value={resConfig.closeTime}
-              onChange={(e) => {
-                const next = { ...resConfig, closeTime: e.target.value };
+              onChange={(val) => {
+                const next = { ...resConfig, closeTime: val };
                 setResConfig(next);
                 saveReservationSettingsForTenant(activeTenant.id, next);
               }}
-              className="w-full px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+              variant="compact"
+              ariaLabel="Hora de cierre"
+              className="w-full inline-flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white"
             />
           </div>
           <div>

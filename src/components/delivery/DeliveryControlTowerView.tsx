@@ -4,6 +4,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { DriverLiveState } from '../../types/delivery';
 import { InAppDriverMap } from './InAppDriverMap';
+import { M3DatePicker } from '../common/M3DatePicker';
 import { getMapboxSettings } from '../../utils/mapboxConfig';
 import {
   DRIVER_FLEET_EVENT,
@@ -311,15 +312,13 @@ export const DeliveryControlTowerView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs">
-            <Calendar className="w-3.5 h-3.5 text-erp-muted" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-erp-text outline-none"
-            />
-          </div>
+          <M3DatePicker
+            value={selectedDate}
+            onChange={(val) => setSelectedDate(val)}
+            variant="compact"
+            ariaLabel="Fecha de tracking"
+            className="inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-semibold text-erp-text hover:border-erp-border-strong whitespace-nowrap"
+          />
 
           <button
             type="button"

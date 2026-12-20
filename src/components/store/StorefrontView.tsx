@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useId, useMemo, useCallback, Suspense } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { M3TimePicker } from '../common/M3TimePicker';
 import { flushSync } from 'react-dom';
 import { Product, PaymentMethod, InvoiceDocumentType, OrderItem } from '../../types/catalog';
 import {
@@ -4066,12 +4067,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({ onNavigateToAdmi
                     </button>
                   </div>
                   {scheduleMode === 'scheduled' && (
-                    <input
-                      type="time"
-                      aria-label="Hora programada de entrega"
+                    <M3TimePicker
                       value={scheduledTime}
-                      onChange={e => setScheduledTime(e.target.value)}
-                      className={`w-full px-3.5 py-2 border rounded-2xl text-xs sm:text-sm font-bold focus:outline-none focus:border-amber-500 ${
+                      onChange={(val) => setScheduledTime(val)}
+                      ariaLabel="Hora programada de entrega"
+                      className={`w-full inline-flex items-center justify-between gap-2 px-3.5 py-2 border rounded-2xl text-xs sm:text-sm font-bold focus:outline-none focus:border-amber-500 ${
                         isLightTheme
                           ? 'bg-white border-zinc-200 text-zinc-900'
                           : 'bg-neutral-950 border-neutral-800 text-white'

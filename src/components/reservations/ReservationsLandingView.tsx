@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { M3DatePicker } from '../common/M3DatePicker';
+import { M3TimePicker } from '../common/M3TimePicker';
 import {
   CalendarClock,
   Users,
@@ -444,20 +446,20 @@ export const ReservationsLandingView: React.FC<ReservationsLandingViewProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-[11px] font-bold text-zinc-400 block mb-1">Fecha</label>
-                  <input
-                    type="date"
+                  <M3DatePicker
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
+                    onChange={(val) => setDate(val)}
+                    ariaLabel="Fecha de reserva"
+                    className="w-full inline-flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white hover:border-zinc-700"
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-bold text-zinc-400 block mb-1">Hora</label>
-                  <input
-                    type="time"
+                  <M3TimePicker
                     value={time}
-                    onChange={(e) => setTime(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white"
+                    onChange={(val) => setTime(val)}
+                    ariaLabel="Hora de reserva"
+                    className="w-full inline-flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white hover:border-zinc-700"
                   />
                 </div>
                 {mode === 'mesa' ? (

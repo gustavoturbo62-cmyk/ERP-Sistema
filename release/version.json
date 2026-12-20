@@ -1,8 +1,8 @@
 {
-  "buildId": "20261218203801",
-  "builtAt": "2026-12-18T20:38:01.313Z",
-  "commitSha": "78c3838b",
-  "message": "feat(carta): autocompletado reforzado de WhatsApp y resumen compacto de local en Entrega y Pago (release 20261218164031)",
-  "totalFiles": 179,
-  "manifestSha256": "63eda8682b131ff4a01583ae350914f5a1ebd5396b34599d70fe0d62b25713ee"
+  "buildId": "20261220065236",
+  "builtAt": "2026-12-20T06:52:36.256Z",
+  "commitSha": "a9ecc3f3",
+  "message": "fix(delivery): tope maximo, extra por km configurable, alineacion WhatsApp y revalidacion rapida de cache (release 20261218203801)",
+  "totalFiles": 183,
+  "manifestSha256": "dbb12d52ccce096addeec60834ea38b261dc3cc22b06d8289434728287c400e2"
 }

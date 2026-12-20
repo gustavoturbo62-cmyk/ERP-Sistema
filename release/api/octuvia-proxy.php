@@ -4,6 +4,7 @@
  * cuando el servidor Node.js (/realtime) no está activo o no responde JSON en cPanel.
  */
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/storage-lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -15,6 +16,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['ok' => false, 'error' => 'Método no permitido']);
+    exit;
+}
+
+$reqTok = requestToken();
+$staffClaims = $reqTok !== '' ? verifyStaffToken($reqTok) : null;
+if ($staffClaims === null || !in_array((string)($staffClaims['roleId'] ?? ''), ['role-admin', 'role-manager'], true)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'Requiere sesión de administrador para probar credenciales']);
     exit;
 }
 
@@ -42,10 +51,13 @@ function proxyHttpRequest(string $url, array $headers = [], int $timeoutSec = 15
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_TIMEOUT        => $timeoutSec,
         CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_HTTPHEADER     => $headers,
     ]);
     $response = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

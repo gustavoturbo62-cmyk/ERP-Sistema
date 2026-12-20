@@ -124,14 +124,15 @@ function notifyFlowRealtimeBus(string $key, string $type = 'new_order'): void {
     $secret = defined('ERP_REALTIME_SECRET')
         ? (string)ERP_REALTIME_SECRET
         : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
-    $targets = [];
+    $targets = [
+        'http://127.0.0.1:3000/broadcast',
+        'http://127.0.0.1:3000/realtime/broadcast',
+        'http://127.0.0.1:3001/broadcast',
+    ];
     if (!empty($_SERVER['HTTP_HOST'])) {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $targets[] = $scheme . '://' . $_SERVER['HTTP_HOST'] . '/realtime/broadcast';
     }
-    $targets[] = 'http://127.0.0.1:3000/broadcast';
-    $targets[] = 'http://127.0.0.1:3000/realtime/broadcast';
-    $targets[] = 'http://127.0.0.1:3001/broadcast';
 
     $body = json_encode([
         'key'       => $key,
@@ -149,6 +150,7 @@ function notifyFlowRealtimeBus(string $key, string $type = 'new_order'): void {
 
     foreach ($targets as $url) {
         if (!function_exists('curl_init')) break;
+        $isLoopback = (strpos($url, 'http://127.0.0.1') === 0 || strpos($url, 'http://localhost') === 0);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST              => true,
@@ -157,8 +159,8 @@ function notifyFlowRealtimeBus(string $key, string $type = 'new_order'): void {
             CURLOPT_RETURNTRANSFER    => true,
             CURLOPT_CONNECTTIMEOUT_MS => 600,
             CURLOPT_TIMEOUT_MS        => 900,
-            CURLOPT_SSL_VERIFYPEER    => false,
-            CURLOPT_SSL_VERIFYHOST    => 0,
+            CURLOPT_SSL_VERIFYPEER    => !$isLoopback,
+            CURLOPT_SSL_VERIFYHOST    => $isLoopback ? 0 : 2,
         ]);
         $resp = @curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -280,37 +282,67 @@ function markFlowOrderPaidInStorage(PDO $pdo, string $orderId, string $orderNumb
         khRecordVerifiedPayment($pdo, $ref, (int)round($amountSoles * 100));
     }
 
-    $raw = kvGet($pdo, 'kh_orders_list');
-    $orders = $raw ? json_decode($raw, true) : null;
-    if (!is_array($orders)) return null;
-
-    $found = null;
-    $nowIso = gmdate('c');
-    foreach ($orders as &$ord) {
-        if (!is_array($ord)) continue;
-        $matchId = ($orderId !== '' && (string)($ord['id'] ?? '') === $orderId);
-        $matchNum = ($orderNumber !== '' && (string)($ord['orderNumber'] ?? '') === $orderNumber);
-        if ($matchId || $matchNum) {
-            if (($ord['paymentStatus'] ?? '') === 'pagado') {
-                return $ord;
-            }
-            $ord['paymentStatus'] = 'pagado';
-            $ord['paymentMethod'] = 'flow';
-            $ord['flowReference'] = $ref;
-            $ord['paidAt'] = $nowIso;
-            $ord['updatedAt'] = $nowIso;
-            if (($ord['status'] ?? '') === 'pendiente' || empty($ord['status'])) {
-                $ord['status'] = 'recibido';
-            }
-            $found = $ord;
-            break;
+    $mutation = kvMutateAtomic($pdo, 'kh_orders_list', function (?string $raw) use ($orderId, $orderNumber, $ref, $amountSoles) {
+        $orders = $raw ? json_decode($raw, true) : null;
+        if (!is_array($orders)) {
+            return ['save' => false, 'value' => null, 'result' => null];
         }
-    }
-    unset($ord);
 
-    if ($found === null) return null;
+        // Impedir reutilización de la misma referencia Flow en otro pedido distinto
+        foreach ($orders as $existing) {
+            if (!is_array($existing)) continue;
+            if ($ref !== '' && (string)($existing['flowReference'] ?? '') === $ref) {
+                $sameId = ($orderId !== '' && (string)($existing['id'] ?? '') === $orderId);
+                $sameNum = ($orderNumber !== '' && (string)($existing['orderNumber'] ?? '') === $orderNumber);
+                if ($sameId || $sameNum) {
+                    return ['save' => false, 'value' => null, 'result' => $existing];
+                }
+                return ['save' => false, 'value' => null, 'result' => null];
+            }
+        }
 
-    kvSet($pdo, 'kh_orders_list', json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $found = null;
+        $nowIso = gmdate('c');
+        foreach ($orders as &$ord) {
+            if (!is_array($ord)) continue;
+            $matchId = ($orderId !== '' && (string)($ord['id'] ?? '') === $orderId);
+            $matchNum = ($orderNumber !== '' && (string)($ord['orderNumber'] ?? '') === $orderNumber);
+            if ($matchId || $matchNum) {
+                if (($ord['paymentStatus'] ?? '') === 'pagado') {
+                    return ['save' => false, 'value' => null, 'result' => $ord];
+                }
+                $expectedTotal = (float)($ord['total'] ?? 0);
+                if ($amountSoles > 0 && $expectedTotal > 0 && ($amountSoles + 0.01) < $expectedTotal) {
+                    return ['save' => false, 'value' => null, 'result' => null];
+                }
+                $ord['paymentStatus'] = 'pagado';
+                $ord['paymentMethod'] = 'flow';
+                $ord['flowReference'] = $ref;
+                $ord['paidAt'] = $nowIso;
+                $ord['updatedAt'] = $nowIso;
+                if (($ord['status'] ?? '') === 'pendiente' || empty($ord['status'])) {
+                    $ord['status'] = 'recibido';
+                }
+                $found = $ord;
+                break;
+            }
+        }
+        unset($ord);
+
+        if ($found === null) {
+            return ['save' => false, 'value' => null, 'result' => null];
+        }
+        return [
+            'save'   => true,
+            'value'  => json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'result' => $found,
+        ];
+    });
+
+    $found = $mutation['result'];
+    if (!is_array($found)) return null;
+    if (!$mutation['saved']) return $found;
+
     try {
         $stmt = $pdo->prepare("UPDATE orders SET payment_status = 'pagado', payment_method = 'flow', updated_at = NOW() WHERE id = :id OR order_number = :num");
         $stmt->execute([':id' => (string)($found['id'] ?? $orderId), ':num' => (string)($found['orderNumber'] ?? $orderNumber)]);
@@ -332,6 +364,22 @@ $flowCfg = loadFlowConfig($pdo);
 // =========================================================================
 // MODO 1: PUENTE urlReturn DE FLOW (POST token -> verifica y redirige 302 a la SPA)
 // =========================================================================
+function isAllowedFlowReturnUrl(string $candidate): bool {
+    if (!preg_match('#^https?://#i', $candidate)) return false;
+    $host = strtolower((string)(parse_url($candidate, PHP_URL_HOST) ?? ''));
+    if ($host === '') return false;
+    $serverHost = strtolower((string)preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($serverHost !== '' && hash_equals($serverHost, $host)) return true;
+    $allowedEnv = trim((string)(getenv('CORS_ALLOWED_ORIGIN') ?: ''));
+    if ($allowedEnv !== '') {
+        foreach (array_filter(array_map('trim', explode(',', $allowedEnv))) as $origin) {
+            $oHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+            if ($oHost !== '' && hash_equals($oHost, $host)) return true;
+        }
+    }
+    return false;
+}
+
 if (isset($_GET['return']) && $_GET['return'] === '1') {
     $token = trim((string)($_POST['token'] ?? $_GET['token'] ?? ''));
     $orderIdParam = trim((string)($_GET['order'] ?? ''));
@@ -343,13 +391,13 @@ if (isset($_GET['return']) && $_GET['return'] === '1') {
     $destUrl = $defaultOrigin;
     if ($orderIdParam !== '') {
         $savedDest = kvGet($pdo, 'kh_flow_dest_' . substr(preg_replace('/[^A-Za-z0-9_-]/', '', $orderIdParam), 0, 48));
-        if (is_string($savedDest) && preg_match('#^https?://#i', $savedDest)) {
+        if (is_string($savedDest) && isAllowedFlowReturnUrl($savedDest)) {
             $destUrl = $savedDest;
         }
     }
     if ($destUrl === $defaultOrigin && $destB64 !== '') {
         $decodedDest = base64_decode(strtr($destB64, '-_', '+/'), true);
-        if (is_string($decodedDest) && preg_match('#^https?://#i', $decodedDest)) {
+        if (is_string($decodedDest) && isAllowedFlowReturnUrl($decodedDest)) {
             $destUrl = $decodedDest;
         }
     }
@@ -403,7 +451,7 @@ if (isset($_GET['return']) && $_GET['return'] === '1') {
 if (isset($_GET['webhook']) && $_GET['webhook'] === '1') {
     if ($flowCfg['webhookSecret'] !== '') {
         $provided = trim((string)($_GET['secret'] ?? $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? ''));
-        if ($provided !== '' && !hash_equals($flowCfg['webhookSecret'], $provided)) {
+        if ($provided === '' || !hash_equals($flowCfg['webhookSecret'], $provided)) {
             sendResponse(['ok' => false, 'error' => 'Secreto de webhook inválido'], 401);
         }
     }
@@ -469,8 +517,9 @@ $action = (string)($_GET['action'] ?? $payload['action'] ?? 'create_payment');
 // =========================================================================
 if ($action === 'test_connection') {
     $reqTok = requestToken();
-    if ($reqTok === '' || verifyToken($reqTok) === null) {
-        sendResponse(['ok' => false, 'error' => 'Sesión de administrador requerida'], 401);
+    $staff = $reqTok !== '' ? verifyStaffToken($reqTok) : null;
+    if ($staff === null || ($staff['roleId'] ?? '') !== 'role-admin') {
+        sendResponse(['ok' => false, 'error' => 'Sesión de administrador requerida'], 403);
     }
     $apiKey = trim((string)($payload['apiKey'] ?? $flowCfg['apiKey']));
     $secretKey = trim((string)($payload['secretKey'] ?? $flowCfg['secretKey']));
@@ -569,6 +618,24 @@ if ($flowCfg['apiKey'] === '' || $flowCfg['secretKey'] === '') {
 $orderId = trim((string)($payload['orderId'] ?? ''));
 $orderNumber = trim((string)($payload['orderNumber'] ?? ('PED-' . time())));
 $totalSoles = round((float)($payload['total'] ?? 0), 2);
+if ($orderId !== '' || $orderNumber !== '') {
+    $ordersRaw = kvGet($pdo, 'kh_orders_list');
+    $ordersArr = $ordersRaw ? json_decode($ordersRaw, true) : null;
+    if (is_array($ordersArr)) {
+        foreach ($ordersArr as $existingOrd) {
+            if (!is_array($existingOrd)) continue;
+            $matchId = ($orderId !== '' && (string)($existingOrd['id'] ?? '') === $orderId);
+            $matchNum = ($orderNumber !== '' && (string)($existingOrd['orderNumber'] ?? '') === $orderNumber);
+            if ($matchId || $matchNum) {
+                $serverTotal = round((float)($existingOrd['total'] ?? 0), 2);
+                if ($serverTotal > 0) {
+                    $totalSoles = $serverTotal;
+                }
+                break;
+            }
+        }
+    }
+}
 if ($totalSoles <= 0) {
     sendResponse(['ok' => false, 'error' => 'El monto total debe ser mayor a S/ 0.00'], 400);
 }
@@ -584,7 +651,7 @@ $backUrlBase = trim((string)($payload['backUrlBase'] ?? ($defaultOrigin . '/')))
 
 $commerceOrder = $orderId !== '' ? substr($orderId, 0, 45) : substr($orderNumber, 0, 45);
 $safeDestKey = 'kh_flow_dest_' . substr(preg_replace('/[^A-Za-z0-9_-]/', '', $commerceOrder), 0, 48);
-if ($backUrlBase !== '' && preg_match('#^https?://#i', $backUrlBase)) {
+if ($backUrlBase !== '' && isAllowedFlowReturnUrl($backUrlBase)) {
     kvSet($pdo, $safeDestKey, $backUrlBase);
 }
 

@@ -124,7 +124,7 @@ if ($method !== 'GET') {
 }
 
 $token = requestToken();
-if (verifyToken($token) === null) {
+if (verifyStaffToken($token) === null) {
     sendResponse(['success' => false, 'error' => 'No autorizado'], 401);
 }
 

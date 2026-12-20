@@ -76,7 +76,7 @@ if ($method === 'GET') {
         }
         // Listar preferencias de todos los clientes requiere sesión ERP autenticada
         $tok = requestToken();
-        if ($tok === '' || verifyToken($tok) === null) {
+        if ($tok === '' || verifyStaffToken($tok) === null) {
             sendResponse(['success' => true, 'preferencesMap' => new stdClass()]);
         }
         sendResponse(['success' => true, 'preferencesMap' => $all]);

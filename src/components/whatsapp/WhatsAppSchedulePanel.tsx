@@ -1,5 +1,6 @@
 import React from 'react';
 import { CalendarClock, Clock, Moon, Sparkles } from 'lucide-react';
+import { M3TimePicker } from '../common/M3TimePicker';
 import {
   WhatsAppAutoReplySchedule,
   WhatsAppModuleConfig,
@@ -253,22 +254,24 @@ export const WhatsAppSchedulePanel: React.FC<WhatsAppSchedulePanelProps> = ({
                   <label className="block text-[10px] font-semibold text-zinc-500 mb-1">
                     Desde
                   </label>
-                  <input
-                    type="time"
+                  <M3TimePicker
                     value={schedule.startTime}
-                    onChange={(e) => patchSchedule({ startTime: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                    onChange={(val) => patchSchedule({ startTime: val })}
+                    variant="compact"
+                    ariaLabel="Hora desde"
+                    className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div className="md:col-span-2">
                   <label className="block text-[10px] font-semibold text-zinc-500 mb-1">
                     Hasta
                   </label>
-                  <input
-                    type="time"
+                  <M3TimePicker
                     value={schedule.endTime}
-                    onChange={(e) => patchSchedule({ endTime: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                    onChange={(val) => patchSchedule({ endTime: val })}
+                    variant="compact"
+                    ariaLabel="Hora hasta"
+                    className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white"
                   />
                 </div>
               </>

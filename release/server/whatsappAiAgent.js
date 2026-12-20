@@ -3,6 +3,7 @@
  * Cero dependencias externas. Compatible con Node.js 18+ en cPanel / VPS.
  */
 
+const crypto = require('crypto');
 const {
   isModelNoReply,
   extractAndStripLeakedCtaCall,
@@ -1564,9 +1565,9 @@ async function executeErpTool(toolName, args, ctx) {
       };
     }
 
-    const tempPin = String(Math.floor(100000 + Math.random() * 900000));
+    const tempPin = String(crypto.randomInt(100000, 1000000));
     const newAccount = {
-      id: `cust_wa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `cust_wa_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       fullName,
       dni: cleanDni,
       phone: normalizedPhone,

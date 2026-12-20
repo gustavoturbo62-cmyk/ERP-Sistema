@@ -30,61 +30,59 @@ $rootTarget = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
  */
 function fetchRemoteData(string $url, int $timeout = 60): ?string {
     $cacheBustUrl = $url . (strpos($url, '?') === false ? '?' : '&') . '_cb=' . time() . mt_rand(100, 999);
+    $caBundle = __DIR__ . '/cacert.pem';
 
     if (function_exists('curl_init')) {
-        foreach ([true, false] as $verifySsl) {
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $cacheBustUrl);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-            curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
-            curl_setopt($ch, CURLOPT_USERAGENT, 'GastroERP-Updater/2.0');
-            curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, $verifySsl);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $verifySsl ? 2 : 0);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                'Cache-Control: no-cache, no-store',
-                'Pragma: no-cache',
-                'Accept: application/vnd.github.v3+json, application/json, */*'
-            ]);
-            $result = curl_exec($ch);
-            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $errno = curl_errno($ch);
-            curl_close($ch);
-
-            if ($httpCode >= 200 && $httpCode < 300 && is_string($result) && strlen($result) > 0) {
-                return $result;
-            }
-            // Si falló por certificado SSL local en cPanel, reintentar en el segundo pase; si fue 404, salir
-            if ($httpCode === 404) {
-                return null;
-            }
-            if ($verifySsl && $errno === 0 && $httpCode >= 400) {
-                break;
-            }
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $cacheBustUrl);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+        curl_setopt($ch, CURLOPT_USERAGENT, 'GastroERP-Updater/2.0');
+        curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        if (is_file($caBundle)) {
+            curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
         }
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Cache-Control: no-cache, no-store',
+            'Pragma: no-cache',
+            'Accept: application/vnd.github.v3+json, application/json, */*'
+        ]);
+        $result = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($httpCode >= 200 && $httpCode < 300 && is_string($result) && strlen($result) > 0) {
+            return $result;
+        }
+        return null;
     }
 
-    foreach ([true, false] as $verifySsl) {
-        $opts = [
-            'http' => [
-                'method' => 'GET',
-                'header' => "User-Agent: GastroERP-Updater/2.0\r\nCache-Control: no-cache\r\nAccept: */*\r\n",
-                'follow_location' => 1,
-                'max_redirects' => 5,
-                'timeout' => $timeout,
-            ],
-            'ssl' => [
-                'verify_peer' => $verifySsl,
-                'verify_peer_name' => $verifySsl,
-            ],
-        ];
-        $context = stream_context_create($opts);
-        $data = @file_get_contents($cacheBustUrl, false, $context);
-        if (is_string($data) && strlen($data) > 0) {
-            return $data;
-        }
+    $sslOpts = [
+        'verify_peer' => true,
+        'verify_peer_name' => true,
+    ];
+    if (is_file($caBundle)) {
+        $sslOpts['cafile'] = $caBundle;
+    }
+    $opts = [
+        'http' => [
+            'method' => 'GET',
+            'header' => "User-Agent: GastroERP-Updater/2.0\r\nCache-Control: no-cache\r\nAccept: */*\r\n",
+            'follow_location' => 1,
+            'max_redirects' => 5,
+            'timeout' => $timeout,
+        ],
+        'ssl' => $sslOpts,
+    ];
+    $context = stream_context_create($opts);
+    $data = @file_get_contents($cacheBustUrl, false, $context);
+    if (is_string($data) && strlen($data) > 0) {
+        return $data;
     }
 
     return null;
@@ -201,10 +199,10 @@ function getSafeDbConnection(): ?PDO {
  */
 function isAuthorizedForDeploy(): bool {
     $token = requestToken();
-    $claims = verifyToken($token);
+    $claims = verifyStaffToken($token);
     if (is_array($claims)) {
         $roleId = (string)($claims['roleId'] ?? '');
-        if ($roleId === 'role-admin' || $roleId === 'role-manager' || $roleId === '') {
+        if ($roleId === 'role-admin') {
             return true;
         }
     }

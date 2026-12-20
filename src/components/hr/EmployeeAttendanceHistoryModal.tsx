@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useId, useMemo, useState } from 'react';
 import { User } from '../../types/settings';
 import { AttendanceRecord, EmployeeHRProfile } from '../../types/hr';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
+import { M3DatePicker } from '../common/M3DatePicker';
 import {
   X,
   Calendar,
@@ -249,26 +250,32 @@ export const EmployeeAttendanceHistoryModal: React.FC<EmployeeAttendanceHistoryM
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs">
-                  <input
-                    type="date"
-                    aria-label="Fecha desde"
+                  <M3DatePicker
                     value={startDate}
-                    onChange={(e) => {
-                      setStartDate(e.target.value);
+                    variant="compact"
+                    allowClear
+                    ariaLabel="Fecha desde"
+                    placeholder="Desde"
+                    wrapperClassName="inline-flex"
+                    className="h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white tabular-nums whitespace-nowrap"
+                    onChange={(val) => {
+                      setStartDate(val);
                       setRangePreset('all');
                     }}
-                    className="h-8 px-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white tabular-nums"
                   />
                   <span className="text-zinc-400">—</span>
-                  <input
-                    type="date"
-                    aria-label="Fecha hasta"
+                  <M3DatePicker
                     value={endDate}
-                    onChange={(e) => {
-                      setEndDate(e.target.value);
+                    variant="compact"
+                    allowClear
+                    ariaLabel="Fecha hasta"
+                    placeholder="Hasta"
+                    wrapperClassName="inline-flex"
+                    className="h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white tabular-nums whitespace-nowrap"
+                    onChange={(val) => {
+                      setEndDate(val);
                       setRangePreset('all');
                     }}
-                    className="h-8 px-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white tabular-nums"
                   />
                 </div>
               </div>

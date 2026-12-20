@@ -3,6 +3,7 @@ import { useInventory } from '../../context/InventoryContext';
 import { useSettings } from '../../context/SettingsContext';
 import { PurchaseOrder, Supplier } from '../../types/inventory';
 import { calculateReplenishmentSuggestion } from '../../utils/inventoryEngine';
+import { M3DatePicker } from '../common/M3DatePicker';
 import { Plus, Truck, Clock, ArrowUpRight, FileText, Pencil, Trash2, Sparkles, X } from 'lucide-react';
 
 export const PurchasesPanel: React.FC = () => {
@@ -824,14 +825,14 @@ export const PurchasesPanel: React.FC = () => {
                       </div>
                       <div>
                         <label className="text-[11px] text-zinc-500 block mb-1">Fecha Vence (Lote)</label>
-                        <input
-                          type="date"
+                        <M3DatePicker
                           value={line.expiresAt || ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          onChange={(val) => {
                             setReceiveLines(prev => prev.map((l, i) => i === idx ? { ...l, expiresAt: val } : l));
                           }}
-                          className="w-full px-3 py-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono"
+                          allowClear
+                          ariaLabel="Fecha Vence (Lote)"
+                          className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono text-zinc-900 dark:text-white"
                         />
                       </div>
                     </div>

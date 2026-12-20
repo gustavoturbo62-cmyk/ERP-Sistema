@@ -7,6 +7,7 @@ import {
   TableReservation,
 } from '../../types/catalog';
 import { lookupRucFacturalo } from '../../utils/facturaloApi';
+import { M3TimePicker } from '../common/M3TimePicker';
 import {
   X,
   Plus,
@@ -175,11 +176,11 @@ export const TableOperationsModal: React.FC<TableOperationsModalProps> = ({
                 <label className="block text-[11px] font-bold uppercase text-zinc-500 mb-1">
                   Hora
                 </label>
-                <input
-                  type="time"
+                <M3TimePicker
                   value={resTime}
-                  onChange={(e) => setResTime(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-mono"
+                  onChange={(val) => setResTime(val)}
+                  ariaLabel="Hora de reserva"
+                  className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-xl saas-input font-mono text-left"
                 />
               </div>
               <div>

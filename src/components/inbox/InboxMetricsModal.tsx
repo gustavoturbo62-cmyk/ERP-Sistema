@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { M3TimePicker } from '../common/M3TimePicker';
 import {
   X,
   BarChart3,
@@ -377,20 +378,22 @@ export const InboxMetricsModal: React.FC<InboxMetricsModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] text-zinc-500 mb-1">Inicio turno noche</label>
-                      <input
-                        type="time"
+                      <M3TimePicker
                         value={opsConfig.nightShiftStart}
-                        onChange={(e) => onUpdateOpsConfig({ nightShiftStart: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                        onChange={(val) => onUpdateOpsConfig({ nightShiftStart: val })}
+                        variant="compact"
+                        ariaLabel="Inicio turno noche"
+                        className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white"
                       />
                     </div>
                     <div>
                       <label className="block text-[11px] text-zinc-500 mb-1">Fin turno noche</label>
-                      <input
-                        type="time"
+                      <M3TimePicker
                         value={opsConfig.nightShiftEnd}
-                        onChange={(e) => onUpdateOpsConfig({ nightShiftEnd: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                        onChange={(val) => onUpdateOpsConfig({ nightShiftEnd: val })}
+                        variant="compact"
+                        ariaLabel="Fin turno noche"
+                        className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white"
                       />
                     </div>
                   </div>

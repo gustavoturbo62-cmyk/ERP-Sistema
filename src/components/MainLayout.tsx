@@ -10,6 +10,7 @@ import { NotificationCenterDrawer } from './common/NotificationCenterDrawer';
 import { ToastContainer } from './common/ToastContainer';
 import { UnsavedChangesModal } from './common/UnsavedChangesModal';
 import { SystemNoticeModal } from './common/SystemNoticeModal';
+import { M3DatePicker } from './common/M3DatePicker';
 import { SeasonalOverlay } from './common/SeasonalOverlay';
 import { ModuleWorkspaceSkeleton } from './common/AppSurfaceSkeleton';
 const MediaGalleryModal = lazyWithRetry(() =>
@@ -2379,11 +2380,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                       <label className="block text-[11px] font-semibold text-erp-muted mb-1">
                         Fecha de Cumpleaños
                       </label>
-                      <input
-                        type="date"
+                      <M3DatePicker
                         value={getEmployeeProfile(currentUser).birthday || '1994-04-18'}
-                        onChange={(e) => updateEmployeeProfile(currentUser.id, { birthday: e.target.value })}
-                        className="w-full px-3 py-2 text-xs font-mono saas-input"
+                        onChange={(val) => updateEmployeeProfile(currentUser.id, { birthday: val })}
+                        ariaLabel="Fecha de Cumpleaños"
+                        className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 text-xs font-mono saas-input text-left"
                       />
                     </div>
                   </div>
@@ -3077,11 +3078,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
                   Fecha de Cumpleaños
                 </label>
-                <input
-                  type="date"
+                <M3DatePicker
                   value={getEmployeeProfile(currentUser).birthday || '1994-04-18'}
-                  onChange={e => updateEmployeeProfile(currentUser.id, { birthday: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl text-xs font-mono saas-input"
+                  onChange={(val) => updateEmployeeProfile(currentUser.id, { birthday: val })}
+                  ariaLabel="Fecha de Cumpleaños"
+                  className="w-full inline-flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl text-xs font-mono saas-input text-left"
                 />
               </div>
             </div>

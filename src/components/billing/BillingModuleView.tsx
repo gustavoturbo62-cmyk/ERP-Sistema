@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { M3DatePicker } from '../common/M3DatePicker';
 import {
   FileCheck2,
   Search,
@@ -1338,11 +1339,12 @@ export const BillingModuleView: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
+                <M3DatePicker
                   value={tcDate}
-                  onChange={(e) => setTcDate(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-xl bg-erp-subcard border border-erp-border text-xs"
+                  onChange={(val) => setTcDate(val)}
+                  variant="compact"
+                  ariaLabel="Fecha tipo de cambio"
+                  className="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-erp-subcard border border-erp-border text-xs text-erp-text hover:border-erp-border-strong whitespace-nowrap"
                 />
                 <button
                   type="button"
@@ -2251,20 +2253,22 @@ export const BillingModuleView: React.FC = () => {
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="text-[10px] font-bold text-zinc-500 block mb-0.5">Fecha emisión</label>
-                            <input
-                              type="date"
+                            <M3DatePicker
                               value={manualIssueDate}
-                              onChange={(e) => setManualIssueDate(e.target.value)}
-                              className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                              onChange={(val) => setManualIssueDate(val)}
+                              variant="compact"
+                              ariaLabel="Fecha emisión"
+                              className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
                             />
                           </div>
                           <div>
                             <label className="text-[10px] font-bold text-zinc-500 block mb-0.5">Fecha vencimiento</label>
-                            <input
-                              type="date"
+                            <M3DatePicker
                               value={effectiveDueDate}
-                              onChange={(e) => setManualDueDate(e.target.value)}
-                              className="w-full px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
+                              onChange={(val) => setManualDueDate(val)}
+                              variant="compact"
+                              ariaLabel="Fecha vencimiento"
+                              className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-erp-border text-xs text-zinc-900 dark:text-white"
                             />
                           </div>
                         </div>
