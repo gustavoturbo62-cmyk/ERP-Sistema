@@ -1,6 +1,11 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Copy, ExternalLink, MapPin, Navigation } from 'lucide-react';
 import { formatExactCoords } from './InAppDriverMap';
+import {
+  ensureGoogleMapsSettings,
+  getGoogleMapsSettings,
+  isGoogleMapsKeyValid,
+} from '../../utils/googleMapsConfig';
 
 interface OrderMiniMapPreviewProps {
   coords: [number, number] | null;
@@ -17,6 +22,40 @@ interface OrderMiniMapPreviewProps {
 
 const TILE_SIZE = 256;
 const ZOOM = 16;
+
+const GOOGLE_DARK_MAP_STYLES = [
+  'element:geometry|color:0x212121',
+  'element:labels.text.fill|color:0x8a8a8a',
+  'element:labels.text.stroke|color:0x212121',
+  'feature:road|element:geometry.fill|color:0x2c2c2c',
+  'feature:road.arterial|element:geometry|color:0x373737',
+  'feature:road.highway|element:geometry|color:0x3c3c3c',
+  'feature:water|element:geometry|color:0x0f172a',
+];
+
+function buildGoogleStaticMapUrl(
+  lat: number,
+  lng: number,
+  apiKey: string,
+  darkMap: boolean,
+  isDetail: boolean
+): string {
+  const params = new URLSearchParams({
+    center: `${lat.toFixed(6)},${lng.toFixed(6)}`,
+    zoom: String(ZOOM),
+    size: isDetail ? '640x240' : '640x320',
+    scale: '2',
+    maptype: 'roadmap',
+    language: 'es',
+    key: apiKey.trim(),
+  });
+  if (darkMap) {
+    for (const style of GOOGLE_DARK_MAP_STYLES) {
+      params.append('style', style);
+    }
+  }
+  return `https://maps.googleapis.com/maps/api/staticmap?${params.toString()}`;
+}
 
 function computeSlippyTiles(lat: number, lng: number) {
   const n = Math.pow(2, ZOOM);
@@ -68,53 +107,100 @@ export const OrderMiniMapPreview: React.FC<OrderMiniMapPreviewProps> = memo(
     darkMap = false,
     variant = 'card',
   }) => {
-    const slippy = useMemo(() => {
-      if (!coords) return null;
-      return computeSlippyTiles(coords[0], coords[1]);
-    }, [coords]);
+    const [googleMapsSettings, setGoogleMapsSettings] = useState(() => getGoogleMapsSettings());
+    const [googleStaticFailedKey, setGoogleStaticFailedKey] = useState<string | null>(null);
+
+    useEffect(() => {
+      let active = true;
+      void ensureGoogleMapsSettings().then((cfg) => {
+        if (active) setGoogleMapsSettings(cfg);
+      });
+      const onMapsUpdated = () => {
+        setGoogleStaticFailedKey(null);
+        setGoogleMapsSettings(getGoogleMapsSettings());
+      };
+      window.addEventListener('gastro_google_maps_updated', onMapsUpdated);
+      return () => {
+        active = false;
+        window.removeEventListener('gastro_google_maps_updated', onMapsUpdated);
+      };
+    }, []);
 
     const coordsText = coords ? formatExactCoords(coords) : null;
     const isDetail = variant === 'detail';
 
+    const googleStaticUrl = useMemo(() => {
+      if (!coords) return null;
+      if (!googleMapsSettings.enabled || !isGoogleMapsKeyValid(googleMapsSettings.apiKey)) {
+        return null;
+      }
+      return buildGoogleStaticMapUrl(
+        coords[0],
+        coords[1],
+        googleMapsSettings.apiKey,
+        darkMap,
+        isDetail
+      );
+    }, [coords, googleMapsSettings.enabled, googleMapsSettings.apiKey, darkMap, isDetail]);
+
+    const useGoogleStatic = Boolean(googleStaticUrl && googleStaticFailedKey !== googleStaticUrl);
+
+    const slippy = useMemo(() => {
+      if (!coords || useGoogleStatic) return null;
+      return computeSlippyTiles(coords[0], coords[1]);
+    }, [coords, useGoogleStatic]);
+
     return (
       <div
         className={`relative w-full overflow-hidden bg-[#EEF2F8] dark:bg-zinc-900 select-none ${
-          isDetail ? 'h-[176px]' : 'h-[108px] sm:h-[146px]'
+          isDetail ? 'h-[176px]' : 'h-[210px] sm:h-[224px]'
         }`}
       >
-        {slippy && coords ? (
+        {coords && (useGoogleStatic || slippy) ? (
           <>
-            {/* Rejilla liviana de tiles OSM centrada al píxel exacto de la coordenada (cero Leaflet) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 w-[768px] h-[512px]"
-              style={{
-                transform: `translate3d(${slippy.offsetX.toFixed(1)}px, ${slippy.offsetY.toFixed(1)}px, 0)`,
-                filter: darkMap
-                  ? 'invert(100%) hue-rotate(180deg) brightness(90%) contrast(94%)'
-                  : 'contrast(104%) saturate(106%)',
-              }}
-            >
-              {slippy.tiles.map((t) => (
-                <img
-                  key={t.key}
-                  src={t.url}
-                  alt=""
-                  width={TILE_SIZE}
-                  height={TILE_SIZE}
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                  style={{
-                    position: 'absolute',
-                    left: `${t.col * TILE_SIZE}px`,
-                    top: `${t.row * TILE_SIZE}px`,
-                    width: `${TILE_SIZE}px`,
-                    height: `${TILE_SIZE}px`,
-                  }}
-                />
-              ))}
-            </div>
+            {useGoogleStatic && googleStaticUrl ? (
+              <img
+                src={googleStaticUrl}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                onError={() => setGoogleStaticFailedKey(googleStaticUrl)}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+              />
+            ) : slippy ? (
+              /* Rejilla de respaldo OSM si Google Static Maps no está habilitado o falla */
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 w-[768px] h-[512px]"
+                style={{
+                  transform: `translate3d(${slippy.offsetX.toFixed(1)}px, ${slippy.offsetY.toFixed(1)}px, 0)`,
+                  filter: darkMap
+                    ? 'invert(100%) hue-rotate(180deg) brightness(90%) contrast(94%)'
+                    : 'contrast(104%) saturate(106%)',
+                }}
+              >
+                {slippy.tiles.map((t) => (
+                  <img
+                    key={t.key}
+                    src={t.url}
+                    alt=""
+                    width={TILE_SIZE}
+                    height={TILE_SIZE}
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                    style={{
+                      position: 'absolute',
+                      left: `${t.col * TILE_SIZE}px`,
+                      top: `${t.row * TILE_SIZE}px`,
+                      width: `${TILE_SIZE}px`,
+                      height: `${TILE_SIZE}px`,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
 
             {/* Gradiente sutil superior e inferior para contraste de badges sin blur pesado */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/45 to-transparent" />

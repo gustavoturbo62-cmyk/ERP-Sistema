@@ -407,8 +407,23 @@ export const DriverModeView: React.FC = () => {
   );
 
   const [homeTab, setHomeTab] = useState<DriverHomeTab>('activos');
+  const [orderSearchQuery, setOrderSearchQuery] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return String((window as unknown as Record<string, unknown>).__khDriverSearchQuery || '');
+  });
   const [activeRoute, setActiveRoute] = useState<ActiveNavigationRoute | null>(null);
   const [inspectedOrderId, setInspectedOrderId] = useState<string | null>(null);
+
+  // Sincronización del buscador de pedidos ubicado en la cabecera superior (MainLayout)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSearch = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ query?: string }>).detail;
+      setOrderSearchQuery(String(detail?.query ?? ''));
+    };
+    window.addEventListener('kh:driver-search', onSearch);
+    return () => window.removeEventListener('kh:driver-search', onSearch);
+  }, []);
 
   // Sincronización inmediata al entrar
   useEffect(() => {
@@ -1388,7 +1403,7 @@ export const DriverModeView: React.FC = () => {
     customization.logoLight || customization.favicon || customization.logoDark || ''
   );
 
-  const visibleHomeOrdersRaw =
+  const visibleHomeOrdersBase =
     homeTab === 'activos'
       ? activeAllOrders
       : homeTab === 'listos'
@@ -1396,6 +1411,27 @@ export const DriverModeView: React.FC = () => {
         : homeTab === 'cocina'
           ? kitchenOrders
           : myDeliveredToday;
+
+  const trimmedSearchQuery = orderSearchQuery.trim();
+  const visibleHomeOrdersRaw = useMemo(() => {
+    if (!trimmedSearchQuery) return visibleHomeOrdersBase;
+    const qLower = trimmedSearchQuery.toLowerCase();
+    const qClean = qLower.replace(/^#+/, '').replace(/[\s-]+/g, '');
+    const qDigits = trimmedSearchQuery.replace(/\D/g, '');
+
+    return visibleHomeOrdersBase.filter((order) => {
+      const idLower = String(order.id || '').toLowerCase();
+      const numLower = String(order.orderNumber || '').toLowerCase();
+      const numClean = numLower.replace(/^#+/, '').replace(/[\s-]+/g, '');
+      const phoneDigits = String(order.customerPhone || '').replace(/\D/g, '');
+
+      if (idLower.includes(qLower)) return true;
+      if (numLower.includes(qLower)) return true;
+      if (qClean && numClean.includes(qClean)) return true;
+      if (qDigits && phoneDigits.includes(qDigits)) return true;
+      return false;
+    });
+  }, [visibleHomeOrdersBase, trimmedSearchQuery]);
 
   const visibleHomeOrdersRouted = useMemo(
     () =>
@@ -2334,21 +2370,22 @@ export const DriverModeView: React.FC = () => {
           <div className="py-12 px-5 rounded-[24px] bg-white dark:bg-[#181A20] border border-zinc-200/80 dark:border-zinc-800 text-center space-y-2">
             <ShoppingBag className="w-8 h-8 mx-auto text-zinc-300 dark:text-zinc-700" />
             <p className="text-sm font-bold text-zinc-700 dark:text-zinc-300">
-              {homeTab === 'entregados'
-                ? 'Aún no tienes entregas completadas'
-                : 'No hay pedidos en esta sección'}
+              {trimmedSearchQuery
+                ? `No se encontraron pedidos para «${trimmedSearchQuery}»`
+                : homeTab === 'entregados'
+                  ? 'Aún no tienes entregas completadas'
+                  : 'No hay pedidos en esta sección'}
             </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Los pedidos nuevos aprobados y en cocina aparecerán aquí automáticamente.
+              {trimmedSearchQuery
+                ? 'Verifica el ID de pedido o número de celular del cliente.'
+                : 'Los pedidos nuevos aprobados y en cocina aparecerán aquí automáticamente.'}
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
             {visibleHomeOrdersRouted.map((routed) => {
               const { order, exactCoords, stopNumber, distanceBadge } = routed;
-              const pay = formatPaymentBadge(order.paymentMethod);
-              const PayIcon = pay.icon;
-              const takeaway = isOrderTakeaway(order);
               const statusMeta = getStatusLabel(order.status);
               const isReadyToPick =
                 order.status === 'listo' || (order.status === 'en_ruta' && !order.assignedDriverId);
@@ -2362,11 +2399,6 @@ export const DriverModeView: React.FC = () => {
                 order.status === 'en_ruta' &&
                 Boolean(order.assignedDriverId) &&
                 order.assignedDriverId !== currentUser.id;
-              const orderBranch =
-                tenants.find((t) => t.id === order.tenantId)?.name.replace('Gastro - ', '') ||
-                branchCleanName;
-              const elapsedLabel = formatElapsedCompact(order.createdAt, nowMs);
-              const itemsCount = order.items.reduce((sum, it) => sum + (it.quantity || 1), 0);
 
               return (
                 <article
@@ -2380,9 +2412,9 @@ export const DriverModeView: React.FC = () => {
                       setInspectedOrderId(order.id);
                     }
                   }}
-                  className="carta-card-deferred overflow-hidden rounded-[22px] sm:rounded-[28px] bg-white dark:bg-[#1B1F27] border border-[#E4E7F0] dark:border-white/8 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_4px_12px_rgba(15,23,42,0.04)] active:scale-[0.985] transition-transform flex flex-col min-w-0 cursor-pointer text-left"
+                  className="carta-card-deferred overflow-hidden rounded-[24px] sm:rounded-[28px] bg-white dark:bg-[#1B1F27] border border-[#E4E7F0] dark:border-white/8 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_4px_12px_rgba(15,23,42,0.04)] active:scale-[0.985] transition-transform flex flex-col min-w-0 cursor-pointer text-left"
                 >
-                  {/* Mapa liviano con pin exacto, parada #N y estado */}
+                  {/* Mapa grande con pin exacto, parada #N y estado */}
                   <OrderMiniMapPreview
                     variant="card"
                     coords={exactCoords}
@@ -2396,57 +2428,11 @@ export const DriverModeView: React.FC = () => {
                     darkMap={isDarkResolved}
                   />
 
-                  {/* Contenido Material Design 3 limpio y moderno */}
-                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
-                    <div className="space-y-1.5 sm:space-y-2 min-w-0">
-                      {/* Meta superior: Código + Tiempo | Precio */}
-                      <div className="flex items-center justify-between gap-1.5 min-w-0">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
-                            {formatOrderCode(order.orderNumber)}
-                          </span>
-                          <span className="text-[10px] text-zinc-300 dark:text-zinc-600">·</span>
-                          <span className="text-[10px] sm:text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0">
-                            {elapsedLabel}
-                          </span>
-                        </div>
-
-                        <p className="text-[13px] sm:text-[15px] font-black text-zinc-950 dark:text-white tabular-nums leading-none shrink-0">
-                          S/ {order.total.toFixed(2)}
-                        </p>
-                      </div>
-
-                      {/* Nombre del cliente */}
-                      <h3 className="text-[14px] sm:text-[15px] font-bold tracking-[-0.01em] text-zinc-950 dark:text-white truncate leading-snug">
-                        {order.customerName}
-                      </h3>
-
-                      {/* Dirección limpia sin caja anidada pesada */}
-                      <p className="text-[11px] sm:text-xs font-medium text-zinc-600 dark:text-zinc-400 leading-snug line-clamp-2 flex items-start gap-1">
-                        <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-500 shrink-0 mt-0.5" />
-                        <span>
-                          {takeaway ? `Recojo en ${orderBranch}` : order.deliveryAddress || 'Sin dirección'}
-                        </span>
-                      </p>
-
-                      {/* Chips tonales M3: Pago + Cantidad de ítems (+ Sucursal en consolidado) */}
-                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                        <span
-                          className={`inline-flex items-center gap-0.5 sm:gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold ${pay.cls}`}
-                        >
-                          <PayIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                          {pay.label}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[9.5px] sm:text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 tabular-nums">
-                          {itemsCount} {itemsCount === 1 ? 'ítem' : 'ítems'}
-                        </span>
-                        {branchScope === 'consolidated' && (
-                          <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[10px] font-bold text-zinc-600 dark:text-zinc-300 truncate max-w-[120px]">
-                            {orderBranch}
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                  {/* Contenido minimalista: solo Número de Pedido y botón Aceptar */}
+                  <div className="p-3 sm:p-3.5 flex items-center justify-between gap-3 min-w-0">
+                    <span className="text-base sm:text-lg font-black tracking-tight text-zinc-950 dark:text-white tabular-nums truncate min-w-0">
+                      {formatOrderCode(order.orderNumber)}
+                    </span>
 
                     {/* Botón CTA M3 (tocar botón ejecuta acción directa; tocar card abre detalle) */}
                     {order.status !== 'entregado' && (
@@ -2457,10 +2443,10 @@ export const DriverModeView: React.FC = () => {
                             e.stopPropagation();
                             handleTakeOrder(order);
                           }}
-                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#0B875B] hover:bg-emerald-600 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          className="carta-m3-press min-h-[42px] px-5 rounded-full bg-[#0B875B] hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
                         >
-                          <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                          <span className="truncate">Recoger</span>
+                          <PackageCheck className="w-4 h-4 shrink-0" />
+                          <span>Recoger</span>
                         </button>
                       ) : isInKitchen ? (
                         <button
@@ -2469,10 +2455,10 @@ export const DriverModeView: React.FC = () => {
                             e.stopPropagation();
                             handleTakeOrder(order);
                           }}
-                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#1A73E8] hover:bg-blue-600 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          className="carta-m3-press min-h-[42px] px-5 rounded-full bg-[#1A73E8] hover:bg-blue-600 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
                         >
-                          <PackageCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                          <span className="truncate">Aceptar</span>
+                          <PackageCheck className="w-4 h-4 shrink-0" />
+                          <span>Aceptar</span>
                         </button>
                       ) : isMineInRoute ? (
                         <button
@@ -2482,13 +2468,13 @@ export const DriverModeView: React.FC = () => {
                             setSelectedActiveOrderId(order.id);
                             setShowPickupBoard(false);
                           }}
-                          className="carta-m3-press w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#1C1B1F] dark:bg-[#E6E1E5] text-white dark:text-[#1C1B1F] text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                          className="carta-m3-press min-h-[42px] px-5 rounded-full bg-[#1C1B1F] dark:bg-[#E6E1E5] text-white dark:text-[#1C1B1F] text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
                         >
-                          <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                          <span className="truncate">Ver ruta</span>
+                          <Bike className="w-4 h-4 shrink-0" />
+                          <span>Ver ruta</span>
                         </button>
                       ) : isOtherInRoute ? (
-                        <div className="w-full min-h-[38px] sm:min-h-[44px] px-2.5 sm:px-4 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1.5">
+                        <div className="min-h-[42px] px-4 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 max-w-[160px]">
                           <Bike className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">
                             {order.assignedDriverName || 'En ruta'}
@@ -2509,7 +2495,7 @@ export const DriverModeView: React.FC = () => {
                             subtitle: order.customerName,
                           });
                         }}
-                        className="carta-m3-press w-full min-h-[36px] sm:min-h-[42px] px-2 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-[11px] sm:text-xs font-bold text-zinc-700 dark:text-zinc-200 cursor-pointer truncate"
+                        className="carta-m3-press min-h-[40px] px-4 rounded-full bg-[#EEF2F8] dark:bg-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-200 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Ver evidencia
                       </button>

@@ -142,6 +142,7 @@ import {
   EyeOff,
   Map as MapIcon,
   UtensilsCrossed,
+  Search,
 } from 'lucide-react';
 
 export type MainModuleId =
@@ -276,6 +277,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
   const [profileOffcanvasView, setProfileOffcanvasView] = useState<'summary' | 'edit'>('summary');
   const [opsMenuOpen, setOpsMenuOpen] = useState(false);
   const [driverRouteFullscreen, setDriverRouteFullscreen] = useState(false);
+  const [driverSearchQuery, setDriverSearchQuery] = useState('');
+
+  const handleDriverSearchChange = (value: string) => {
+    setDriverSearchQuery(value);
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__khDriverSearchQuery = value;
+      window.dispatchEvent(new CustomEvent('kh:driver-search', { detail: { query: value } }));
+    }
+  };
   const opsDropdownDesktopRef = useRef<HTMLDivElement>(null);
   const opsDropdownMobileRef = useRef<HTMLDivElement>(null);
 
@@ -829,7 +839,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     onClick={() => setIsStationTenantMenuOpen((v) => !v)}
                     className={
                       isDeliveryRole
-                        ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] text-xs font-bold hover:brightness-95 transition-all max-w-[230px] cursor-pointer'
+                        ? 'inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-[var(--m3-secondary-container)] text-[var(--m3-on-secondary-container)] text-xs font-bold hover:brightness-95 transition-all max-w-[138px] sm:max-w-[230px] cursor-pointer'
                         : 'flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors truncate max-w-[200px]'
                     }
                   >
@@ -925,6 +935,36 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
               )}
             </div>
           </div>
+
+          {/* Center (Delivery only): Buscador por ID de pedido o número de celular */}
+          {isDeliveryRole && (
+            <div className="flex-1 min-w-0 max-w-xs sm:max-w-sm mx-1.5 sm:mx-3">
+              <div className="relative flex items-center">
+                <Search
+                  className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-2.5 pointer-events-none shrink-0"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={driverSearchQuery}
+                  onChange={(e) => handleDriverSearchChange(e.target.value)}
+                  placeholder="ID o celular..."
+                  aria-label="Buscar pedido por ID o celular del cliente"
+                  className="w-full h-9 pl-8 pr-7 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/70 text-xs font-semibold text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500/60 transition-all [&::-webkit-search-cancel-button]:hidden"
+                />
+                {driverSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => handleDriverSearchChange('')}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-1.5 p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Center (POS only, md+): M3 Segmented Switcher for Carta / Plano de Salón */}
           {isCashierRole && (

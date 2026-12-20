@@ -1,8 +1,8 @@
 {
-  "buildId": "20261220070544",
-  "builtAt": "2026-12-20T07:05:44.656Z",
-  "commitSha": "46c08db2",
-  "message": "feat(ui): selector de periodo en Dashboard, M3DatePicker, M3TimePicker y rediseño de Finanzas (release 20261220065236)",
+  "buildId": "20261220171127",
+  "builtAt": "2026-12-20T17:11:27.726Z",
+  "commitSha": "4f67128e",
+  "message": "feat(brand): firma Quipu ERP (Autor: Cesar Mendoza) y fix warning AudioContext (release 20261220070544)",
   "totalFiles": 183,
-  "manifestSha256": "bafddf0f72f8c60cf2d39f6448d171295f0d8838471b9ded299ddf22188272bc"
+  "manifestSha256": "4fb81f771b4c6838b7853744e765761be8bd3229411ed81dffcafde2f6b712a3"
 }
