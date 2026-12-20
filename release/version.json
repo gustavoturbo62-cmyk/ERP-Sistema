@@ -1,8 +1,8 @@
 {
-  "buildId": "20261220171127",
-  "builtAt": "2026-12-20T17:11:27.726Z",
-  "commitSha": "4f67128e",
-  "message": "feat(brand): firma Quipu ERP (Autor: Cesar Mendoza) y fix warning AudioContext (release 20261220070544)",
+  "buildId": "20261220172450",
+  "builtAt": "2026-12-20T17:24:50.380Z",
+  "commitSha": "7bceb537",
+  "message": "feat(delivery): cards minimalistas con Google Maps, columna unica movil y buscador ID/celular (release 20261220171127)",
   "totalFiles": 183,
-  "manifestSha256": "4fb81f771b4c6838b7853744e765761be8bd3229411ed81dffcafde2f6b712a3"
+  "manifestSha256": "800d48a0ed8a070a585e5a392031ebedb0edbc0fbe1ec5555a9cf900be8b74f5"
 }

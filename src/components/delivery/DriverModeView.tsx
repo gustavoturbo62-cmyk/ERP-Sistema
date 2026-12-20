@@ -9,6 +9,7 @@ import { useRBAC } from '../../context/RBACContext';
 import { InAppDriverMap, extractExactOrderCoords, formatExactCoords } from './InAppDriverMap';
 import { OrderMiniMapPreview } from './OrderMiniMapPreview';
 import { DriverOrderDetailSheet } from './DriverOrderDetailSheet';
+import { DriverRouteBuilderModal } from './DriverRouteBuilderModal';
 import { ProofPhotoCaptureModal } from './ProofPhotoCaptureModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
@@ -68,6 +69,7 @@ import {
   CheckCheck,
   Plus,
   Copy,
+  Route,
 } from 'lucide-react';
 
 type DriverHomeTab = 'activos' | 'listos' | 'cocina' | 'entregados';
@@ -313,6 +315,7 @@ export const DriverModeView: React.FC = () => {
   // All active orders explicitly picked up by this driver (soporta 2, 3 o más pedidos simultáneos)
   const [selectedActiveOrderId, setSelectedActiveOrderId] = useState<string | null>(null);
   const [showPickupBoard, setShowPickupBoard] = useState<boolean>(false);
+  const [routeBuilderOpen, setRouteBuilderOpen] = useState<boolean>(false);
   // Cards colapsables M3 en la vista de ruta activa + expansión cuando hay más de 5 pedidos
   const [routeCardOpen, setRouteCardOpen] = useState<boolean>(false);
   const [itemsCardOpen, setItemsCardOpen] = useState<boolean>(false);
@@ -470,7 +473,8 @@ export const DriverModeView: React.FC = () => {
             continue;
           }
           const existing = next[idx];
-          const srvMsgMap = new Map((srv.messages || []).map((m) => [m.id, m]));
+          const srvMessages = srv.messages || [];
+          const srvMsgMap = new Map(srvMessages.map((m) => [m.id, m]));
           let mutated = false;
           const updatedMsgs = existing.messages.map((m) => {
             const remote = srvMsgMap.get(m.id);
@@ -481,13 +485,37 @@ export const DriverModeView: React.FC = () => {
             }
             return m;
           });
-          const existingIds = new Set(existing.messages.map((m) => m.id));
-          const newMsgs = (srv.messages || []).filter((m) => !existingIds.has(m.id));
-          if (newMsgs.length === 0 && !mutated) continue;
-          const mergedMsgs = [...updatedMsgs, ...newMsgs].sort(
+          const existingIds = new Set(updatedMsgs.map((m) => m.id));
+          const remainingSrvMsgs: WhatsAppChatMessage[] = [];
+          for (const remote of srvMessages) {
+            if (existingIds.has(remote.id)) continue;
+            // Reconciliar mensaje optimista local (drv_…) si el SSE llegó antes que la respuesta HTTP
+            const remoteTs = Date.parse(remote.timestamp);
+            const optIdx = updatedMsgs.findIndex(
+              (m) =>
+                m.id.startsWith('drv_') &&
+                m.sender === remote.sender &&
+                m.text.trim() === String(remote.text || '').trim() &&
+                Number.isFinite(remoteTs) &&
+                Math.abs(Date.parse(m.timestamp) - remoteTs) <= 30000
+            );
+            if (optIdx >= 0) {
+              updatedMsgs[optIdx] = { ...updatedMsgs[optIdx], ...remote };
+              existingIds.add(remote.id);
+              mutated = true;
+              continue;
+            }
+            remainingSrvMsgs.push(remote);
+          }
+          if (remainingSrvMsgs.length === 0 && !mutated) continue;
+          const dedupMap = new Map<string, WhatsAppChatMessage>();
+          for (const m of [...updatedMsgs, ...remainingSrvMsgs]) {
+            dedupMap.set(m.id, m);
+          }
+          const mergedMsgs = Array.from(dedupMap.values()).sort(
             (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
           );
-          const newCustomerCount = newMsgs.filter((m) => m.sender === 'customer').length;
+          const newCustomerCount = remainingSrvMsgs.filter((m) => m.sender === 'customer').length;
           next[idx] = {
             ...existing,
             customerName: srv.customerName || existing.customerName,
@@ -756,7 +784,8 @@ export const DriverModeView: React.FC = () => {
   // GESTOS NATIVOS PARA RETROCEDER EN LA APP (Edge Swipe-Right M3 + Botón Atrás)
   // ============================================================================
   const canGoBackInApp = Boolean(
-    lightboxState.isOpen ||
+    routeBuilderOpen ||
+      lightboxState.isOpen ||
       photoModalState.isOpen ||
       inspectedOrderId ||
       chatExpanded ||
@@ -766,6 +795,10 @@ export const DriverModeView: React.FC = () => {
   );
 
   const handleInAppBack = useCallback((): boolean => {
+    if (routeBuilderOpen) {
+      setRouteBuilderOpen(false);
+      return true;
+    }
     if (lightboxState.isOpen) {
       setLightboxState((s) => ({ ...s, isOpen: false }));
       return true;
@@ -796,6 +829,7 @@ export const DriverModeView: React.FC = () => {
     }
     return false;
   }, [
+    routeBuilderOpen,
     lightboxState.isOpen,
     photoModalState.isOpen,
     inspectedOrderId,
@@ -833,7 +867,16 @@ export const DriverModeView: React.FC = () => {
       }
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const onAndroidBack = (ev: Event) => {
+      if (handleInAppBack()) {
+        ev.preventDefault();
+      }
+    };
+    window.addEventListener('kh-android-back', onAndroidBack);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('kh-android-back', onAndroidBack);
+    };
   }, [handleInAppBack]);
 
   // Gesto táctil Predictive Back desde el borde izquierdo (1:1 sin re-renders por frame)
@@ -1329,26 +1372,35 @@ export const DriverModeView: React.FC = () => {
         if (c.channel !== 'whatsapp' || (cNorm !== cleanPhone && cNorm.slice(-9) !== tail)) {
           return c;
         }
+        const mappedMessages = c.messages.map((m) =>
+          m.id === optimisticId
+            ? {
+                ...m,
+                ...(res.messageId ? { id: res.messageId } : {}),
+                status: deliveredReal ? ('sent' as const) : ('failed' as const),
+                ...(deliveredReal
+                  ? {}
+                  : {
+                      errorMessage:
+                        res.error ||
+                        (res.simulated
+                          ? 'WhatsApp API inactiva en el servidor'
+                          : 'No se pudo entregar el mensaje'),
+                    }),
+              }
+            : m
+        );
+        // Evitar duplicado si el evento SSE ya insertó el mismo res.messageId
+        const dedupedMessages: WhatsAppChatMessage[] = [];
+        const seenIds = new Set<string>();
+        for (const msg of mappedMessages) {
+          if (seenIds.has(msg.id)) continue;
+          seenIds.add(msg.id);
+          dedupedMessages.push(msg);
+        }
         return {
           ...c,
-          messages: c.messages.map((m) =>
-            m.id === optimisticId
-              ? {
-                  ...m,
-                  ...(res.messageId ? { id: res.messageId } : {}),
-                  status: deliveredReal ? ('sent' as const) : ('failed' as const),
-                  ...(deliveredReal
-                    ? {}
-                    : {
-                        errorMessage:
-                          res.error ||
-                          (res.simulated
-                            ? 'WhatsApp API inactiva en el servidor'
-                            : 'No se pudo entregar el mensaje'),
-                      }),
-                }
-              : m
-          ),
+          messages: dedupedMessages,
         };
       });
       saveWhatsAppConversations(latest);
@@ -2284,6 +2336,18 @@ export const DriverModeView: React.FC = () => {
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setRouteBuilderOpen(true)}
+            className="carta-m3-press h-9 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border border-blue-500/35 bg-white dark:bg-[#191C22] text-blue-700 dark:text-blue-300 cursor-pointer transition-colors hover:bg-blue-50 dark:hover:bg-blue-500/15"
+          >
+            <Route className="w-3.5 h-3.5 shrink-0" />
+            <span>Armar ruta</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 text-[9px] font-black uppercase leading-none">
+              BETA
+            </span>
+          </button>
         </div>
       </nav>
 
@@ -2603,6 +2667,25 @@ export const DriverModeView: React.FC = () => {
           />
         );
       })()}
+
+      {/* Modal Modo Conductor: Armar Ruta multi-parada (BETA) */}
+      <DriverRouteBuilderModal
+        isOpen={routeBuilderOpen}
+        onClose={() => setRouteBuilderOpen(false)}
+        candidateOrders={activeAllOrders}
+        preselectedOrderIds={myActiveOrders.map((o) => o.id)}
+        driverLocation={driverPos}
+        fallbackCenter={defaultBranchCenter}
+        storeLocation={defaultBranchCenter}
+        storeLabel={branchCleanName}
+        storeLogoUrl={branchLogoUrl}
+        mapTheme={isDarkResolved ? 'night' : 'day'}
+        onApplyRouteOrder={(orderedIds) => {
+          if (orderedIds.length > 0) {
+            setSelectedActiveOrderId(orderedIds[0]);
+          }
+        }}
+      />
 
       {/* Lightbox */}
       <ImageLightboxModal

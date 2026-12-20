@@ -11,6 +11,7 @@ export interface GoogleMapsMap {
   panTo(latLng: { lat: number; lng: number }): void;
   getZoom(): number | undefined;
   setZoom(zoom: number): void;
+  setOptions?(opts: Record<string, unknown>): void;
   fitBounds?(bounds: GoogleMapsLatLngBounds, padding?: number | Record<string, number>): void;
   addListener(eventName: string, handler: (e?: { latLng?: GoogleMapsLatLng }) => void): { remove(): void };
 }
@@ -45,6 +46,19 @@ export interface GoogleMapsNamespace {
     setCenter?(c: { lat: number; lng: number }): void;
   };
   Polyline?: new (opts: Record<string, unknown>) => GoogleMapsMVCObject;
+  OverlayView?: new () => {
+    setMap(map: GoogleMapsMap | null): void;
+    getProjection(): {
+      fromLatLngToDivPixel(latLng: { lat: number; lng: number }): { x: number; y: number } | null;
+    } | null;
+    getPanes(): {
+      overlayMouseTarget?: HTMLElement;
+      floatPane?: HTMLElement;
+    } | null;
+    onAdd?(): void;
+    draw?(): void;
+    onRemove?(): void;
+  };
   LatLngBounds?: new () => GoogleMapsLatLngBounds;
   Size?: new (width: number, height: number) => unknown;
   Point?: new (x: number, y: number) => unknown;

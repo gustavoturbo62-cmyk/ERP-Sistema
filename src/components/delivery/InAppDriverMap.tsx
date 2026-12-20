@@ -1,10 +1,80 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Order } from '../../types/catalog';
 import { ActiveNavigationRoute, DriverLiveState, DriverTrailPoint } from '../../types/delivery';
 import { resolveMediaUrl } from '../../utils/serverUrl';
+import {
+  GoogleMapsMap,
+  GoogleMapsMVCObject,
+  GoogleMapsNamespace,
+  loadGoogleMapsJs,
+} from '../../utils/googleMapsLoader';
 import { Crosshair } from 'lucide-react';
+
+const GOOGLE_NIGHT_MAP_STYLES = [
+  { elementType: 'geometry', stylers: [{ color: '#1b1f27' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#1b1f27' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#8a94a6' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2b313d' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1b1f27' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3b4454' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f172a' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#1c2b24' }] },
+];
+
+function createGoogleHtmlOverlay(
+  gmaps: GoogleMapsNamespace,
+  map: GoogleMapsMap,
+  position: [number, number],
+  html: string,
+  zIndex: number,
+  anchorCenter = false,
+  onClick?: () => void
+): GoogleMapsMVCObject | null {
+  if (!gmaps.OverlayView) return null;
+  const OverlayBase = gmaps.OverlayView;
+  class HtmlOverlay extends OverlayBase {
+    private div: HTMLDivElement | null = null;
+    onAdd() {
+      const div = document.createElement('div');
+      div.style.position = 'absolute';
+      div.style.zIndex = String(zIndex);
+      div.style.pointerEvents = onClick ? 'auto' : 'none';
+      if (onClick) {
+        div.style.cursor = 'pointer';
+        div.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onClick();
+        });
+      }
+      div.innerHTML = html;
+      this.div = div;
+      const panes = this.getPanes();
+      (panes?.overlayMouseTarget || panes?.floatPane)?.appendChild(div);
+    }
+    draw() {
+      if (!this.div) return;
+      const projection = this.getProjection();
+      if (!projection) return;
+      const pt = projection.fromLatLngToDivPixel({ lat: position[0], lng: position[1] });
+      if (!pt) return;
+      this.div.style.left = `${pt.x}px`;
+      this.div.style.top = `${pt.y}px`;
+      this.div.style.transform = anchorCenter ? 'translate(-50%, -50%)' : 'none';
+    }
+    onRemove() {
+      if (this.div && this.div.parentNode) {
+        this.div.parentNode.removeChild(this.div);
+      }
+      this.div = null;
+    }
+  }
+  const overlay = new HtmlOverlay();
+  overlay.setMap(map);
+  return overlay;
+}
 
 interface InAppDriverMapProps {
   center: [number, number];
@@ -132,36 +202,111 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const googleMapRef = useRef<GoogleMapsMap | null>(null);
+  const googleNamespaceRef = useRef<GoogleMapsNamespace | null>(null);
+  const googleOverlaysRef = useRef<GoogleMapsMVCObject[]>([]);
   const lastFittedKeyRef = useRef<string>('');
+  const initialCenterRef = useRef<[number, number]>(center);
+  const initialThemeRef = useRef<'day' | 'night'>(mapTheme);
 
-  // Initialize Leaflet map once
+  const [mapEngine, setMapEngine] = useState<'loading' | 'google' | 'leaflet'>('loading');
+  const [googleMapsRevision, setGoogleMapsRevision] = useState(0);
+
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-
-    const map = L.map(containerRef.current, {
-      center,
-      zoom: 15,
-      zoomControl: false,
-      attributionControl: false,
-    });
-
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-    }).addTo(map);
-
-    const group = L.layerGroup().addTo(map);
-    mapRef.current = map;
-    layerGroupRef.current = group;
-
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      layerGroupRef.current = null;
-    };
+    const onMapsUpdated = () => setGoogleMapsRevision((r) => r + 1);
+    window.addEventListener('gastro_google_maps_updated', onMapsUpdated);
+    return () => window.removeEventListener('gastro_google_maps_updated', onMapsUpdated);
   }, []);
 
-  // Apply Day (high-contrast) or Night (anti-glare dark) filter to tile pane
+  // Initialize Google Maps JS if configured, otherwise fallback to Leaflet/OSM
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let cancelled = false;
+    lastFittedKeyRef.current = '';
+
+    const clearGoogle = () => {
+      for (const obj of googleOverlaysRef.current) {
+        try {
+          obj.setMap(null);
+        } catch {
+          // noop
+        }
+      }
+      googleOverlaysRef.current = [];
+      googleMapRef.current = null;
+      googleNamespaceRef.current = null;
+    };
+
+    const clearLeaflet = () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        layerGroupRef.current = null;
+      }
+    };
+
+    const initLeaflet = () => {
+      if (cancelled || !containerRef.current || mapRef.current) return;
+      clearGoogle();
+      const map = L.map(containerRef.current, {
+        center: initialCenterRef.current,
+        zoom: 15,
+        zoomControl: false,
+        attributionControl: false,
+      });
+
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+      }).addTo(map);
+
+      const group = L.layerGroup().addTo(map);
+      mapRef.current = map;
+      layerGroupRef.current = group;
+      setMapEngine('leaflet');
+    };
+
+    void loadGoogleMapsJs().then((gmaps) => {
+      if (cancelled || !containerRef.current) return;
+      if (!gmaps) {
+        initLeaflet();
+        return;
+      }
+      clearLeaflet();
+      containerRef.current.innerHTML = '';
+      try {
+        const gmap = new gmaps.Map(containerRef.current, {
+          center: { lat: initialCenterRef.current[0], lng: initialCenterRef.current[1] },
+          zoom: 15,
+          disableDefaultUI: true,
+          gestureHandling: 'greedy',
+          clickableIcons: false,
+          styles: initialThemeRef.current === 'night' ? GOOGLE_NIGHT_MAP_STYLES : [],
+        });
+        googleNamespaceRef.current = gmaps;
+        googleMapRef.current = gmap;
+        setMapEngine('google');
+      } catch {
+        initLeaflet();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      clearGoogle();
+      clearLeaflet();
+    };
+  }, [googleMapsRevision]);
+
+  // Apply Day (high-contrast) or Night (anti-glare dark) theme
+  useEffect(() => {
+    if (mapEngine === 'google' && googleMapRef.current?.setOptions) {
+      googleMapRef.current.setOptions({
+        styles: mapTheme === 'night' ? GOOGLE_NIGHT_MAP_STYLES : [],
+      });
+      return;
+    }
     const map = mapRef.current;
     if (!map) return;
     const tilePane = map.getPane('tilePane');
@@ -171,10 +316,233 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
     } else {
       tilePane.style.filter = 'contrast(106%) saturate(108%)';
     }
-  }, [mapTheme]);
+  }, [mapTheme, mapEngine]);
 
-  // Re-render markers, polylines, and geofence rings
+  // Render overlays on Google Maps when active
   useEffect(() => {
+    if (mapEngine !== 'google') return;
+    const gmaps = googleNamespaceRef.current;
+    const gmap = googleMapRef.current;
+    if (!gmaps || !gmap) return;
+
+    for (const obj of googleOverlaysRef.current) {
+      try {
+        obj.setMap(null);
+      } catch {
+        // noop
+      }
+    }
+    const nextOverlays: GoogleMapsMVCObject[] = [];
+    const pushOverlay = (o: GoogleMapsMVCObject | null) => {
+      if (o) nextOverlays.push(o);
+    };
+
+    // 1. Store origin marker
+    if (storeLocation) {
+      const safeLabel = String(storeLabel || 'Local').replace(/[<>"'&]/g, '');
+      const initials = safeLabel.slice(0, 2).toUpperCase() || 'LO';
+      const resolvedLogo = resolveMediaUrl(String(storeLogoUrl || '').trim());
+      const safeLogo = resolvedLogo.replace(/"/g, '&quot;');
+      const innerVisual = safeLogo
+        ? `<img src="${safeLogo}" alt="${safeLabel}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" style="width:100%;height:100%;object-fit:contain;padding:4px;border-radius:12px;" /><span style="display:none;align-items:center;justify-content:center;width:100%;height:100%;font-weight:800;font-size:14px;color:#18181b;">${initials}</span>`
+        : `<span style="font-weight:800;font-size:14px;color:#18181b;">${initials}</span>`;
+      const html = `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-21px);">
+        <div style="width:42px;height:42px;border-radius:14px;background:#ffffff;display:flex;align-items:center;justify-content:center;border:2.5px solid #18181b;box-shadow:0 6px 18px rgba(0,0,0,0.28);overflow:hidden;">
+          ${innerVisual}
+        </div>
+        <div style="margin-top:3px;padding:1px 7px;border-radius:9999px;background:rgba(24,24,27,0.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2);">${safeLabel}</div>
+      </div>`;
+      pushOverlay(createGoogleHtmlOverlay(gmaps, gmap, storeLocation, html, 500));
+    }
+
+    // 2. Historical breadcrumb trail
+    if (trailPoints.length > 1 && gmaps.Polyline) {
+      const path = trailPoints.map((pt) => ({ lat: pt.lat, lng: pt.lng }));
+      pushOverlay(
+        new gmaps.Polyline({
+          map: gmap,
+          path,
+          strokeColor: '#6366f1',
+          strokeOpacity: 0.75,
+          strokeWeight: 4,
+        })
+      );
+    }
+
+    // 3. Active route polyline
+    if (route && route.coordinates.length > 1 && gmaps.Polyline) {
+      const path = route.coordinates.map(([lat, lng]) => ({ lat, lng }));
+      pushOverlay(
+        new gmaps.Polyline({
+          map: gmap,
+          path,
+          strokeColor: '#1d4ed8',
+          strokeOpacity: 0.28,
+          strokeWeight: 9,
+          zIndex: 10,
+        })
+      );
+      pushOverlay(
+        new gmaps.Polyline({
+          map: gmap,
+          path,
+          strokeColor: '#2563eb',
+          strokeOpacity: 0.96,
+          strokeWeight: 5,
+          zIndex: 11,
+        })
+      );
+    }
+
+    // 4. Available ready orders
+    availableOrders.forEach((order) => {
+      if (activeOrder && order.id === activeOrder.id) return;
+      const coords = extractExactOrderCoords(order);
+      if (!coords) return;
+      const ordCode = order.orderNumber.startsWith('#') ? order.orderNumber : `#${order.orderNumber}`;
+      const html = `<div style="display:inline-flex;padding:4px 8px;border-radius:9999px;background:#10b981;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 4px 12px rgba(16,185,129,0.38);white-space:nowrap;">${ordCode}</div>`;
+      pushOverlay(
+        createGoogleHtmlOverlay(
+          gmaps,
+          gmap,
+          coords,
+          html,
+          400,
+          true,
+          onSelectOrder ? () => onSelectOrder(order) : undefined
+        )
+      );
+    });
+
+    // 5. Active order destination + 70m arrival geofence
+    const activeDestCoords = extractExactOrderCoords(activeOrder);
+    if (activeOrder && activeDestCoords) {
+      if (gmaps.Circle) {
+        pushOverlay(
+          new gmaps.Circle({
+            map: gmap,
+            center: { lat: activeDestCoords[0], lng: activeDestCoords[1] },
+            radius: 70,
+            strokeColor: '#ef4444',
+            strokeOpacity: 0.8,
+            strokeWeight: 1.5,
+            fillColor: '#ef4444',
+            fillOpacity: 0.12,
+          })
+        );
+      }
+      const activeCode = activeOrder.orderNumber.startsWith('#')
+        ? activeOrder.orderNumber
+        : `#${activeOrder.orderNumber}`;
+      const safeCustomerFirst = String(activeOrder.customerName || 'Cliente')
+        .split(' ')[0]
+        .replace(/[<>"'&]/g, '');
+      const html = `<div style="transform:translate(-50%,calc(-100% + 5px));display:inline-flex;flex-direction:column;align-items:center;">
+        <div style="padding:4px 9px;border-radius:9999px;background:#ef4444;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 6px 16px rgba(239,68,68,0.4);white-space:nowrap;">${safeCustomerFirst} · ${activeCode}</div>
+        <div style="width:10px;height:10px;border-radius:9999px;background:#ef4444;border:2px solid #fff;margin-top:2px;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>
+      </div>`;
+      pushOverlay(createGoogleHtmlOverlay(gmaps, gmap, activeDestCoords, html, 800));
+    }
+
+    // 6. Fleet drivers
+    fleetDrivers.forEach((drv) => {
+      if (!drv.lastLocation) return;
+      const color = STATUS_COLOR[drv.status] || '#71717a';
+      const initials = drv.driverName
+        .split(' ')
+        .slice(0, 2)
+        .map((n) => n[0])
+        .join('')
+        .toUpperCase();
+      const html = `<div style="display:flex;align-items:center;gap:4px;padding:3px 8px 3px 4px;border-radius:9999px;background:#18181b;color:#fff;border:2px solid ${color};box-shadow:0 4px 12px rgba(0,0,0,0.3);white-space:nowrap;">
+        <span style="width:20px;height:20px;border-radius:9999px;background:${color};display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;">${initials}</span>
+        <span style="font-size:11px;font-weight:700;">${drv.driverName.split(' ')[0]}</span>
+      </div>`;
+      pushOverlay(
+        createGoogleHtmlOverlay(
+          gmaps,
+          gmap,
+          [drv.lastLocation.lat, drv.lastLocation.lng],
+          html,
+          700,
+          true,
+          onSelectDriver ? () => onSelectDriver(drv) : undefined
+        )
+      );
+    });
+
+    // 7. Current driver live marker with heading arrow
+    if (driverLocation) {
+      const html = `<div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;">
+        <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(37,99,235,0.22);"></div>
+        <div style="width:22px;height:22px;border-radius:9999px;background:#2563eb;border:3px solid #fff;box-shadow:0 3px 10px rgba(37,99,235,0.55);display:flex;align-items:center;justify-content:center;transform:rotate(${Math.round(
+          driverHeading
+        )}deg);">
+          <div style="width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid #fff;margin-top:-2px;"></div>
+        </div>
+      </div>`;
+      pushOverlay(createGoogleHtmlOverlay(gmaps, gmap, driverLocation, html, 1000, true));
+    }
+
+    googleOverlaysRef.current = nextOverlays;
+
+    // Auto-encuadrar
+    const hasMatchingRoute =
+      Boolean(route && route.coordinates.length > 1) &&
+      (!activeOrder || route?.orderId === activeOrder.id);
+    const fitKey = activeOrder
+      ? `order:${activeOrder.id}:${activeDestCoords ? activeDestCoords.join(',') : 'none'}:${hasMatchingRoute ? 'routed' : 'direct'}`
+      : driverLocation
+      ? 'driver'
+      : 'init';
+
+    if (lastFittedKeyRef.current !== fitKey) {
+      lastFittedKeyRef.current = fitKey;
+      const padding = {
+        top: 80,
+        right: 36,
+        bottom: Math.max(80, bottomOffsetPx + 32),
+        left: 36,
+      };
+      if (hasMatchingRoute && route && gmaps.LatLngBounds && gmap.fitBounds) {
+        const bounds = new gmaps.LatLngBounds();
+        route.coordinates.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+        if (activeDestCoords) bounds.extend({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        if (driverLocation) bounds.extend({ lat: driverLocation[0], lng: driverLocation[1] });
+        gmap.fitBounds(bounds, padding);
+      } else if (activeDestCoords && driverLocation && gmaps.LatLngBounds && gmap.fitBounds) {
+        const bounds = new gmaps.LatLngBounds();
+        bounds.extend({ lat: driverLocation[0], lng: driverLocation[1] });
+        bounds.extend({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        gmap.fitBounds(bounds, padding);
+      } else if (activeDestCoords) {
+        gmap.setCenter({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        gmap.setZoom(16);
+      } else if (driverLocation) {
+        gmap.setCenter({ lat: driverLocation[0], lng: driverLocation[1] });
+        gmap.setZoom(15);
+      }
+    }
+  }, [
+    mapEngine,
+    driverLocation,
+    driverHeading,
+    storeLocation,
+    storeLabel,
+    storeLogoUrl,
+    activeOrder,
+    availableOrders,
+    route,
+    fleetDrivers,
+    trailPoints,
+    bottomOffsetPx,
+    onSelectOrder,
+    onSelectDriver,
+  ]);
+
+  // Re-render markers, polylines, and geofence rings (Leaflet fallback)
+  useEffect(() => {
+    if (mapEngine !== 'leaflet') return;
     const map = mapRef.current;
     const group = layerGroupRef.current;
     if (!map || !group) return;
@@ -397,12 +765,47 @@ export const InAppDriverMap: React.FC<InAppDriverMapProps> = ({
     bottomOffsetPx,
     onSelectOrder,
     onSelectDriver,
+    mapEngine,
   ]);
 
   const handleRecenter = () => {
+    const activeDestCoords = extractExactOrderCoords(activeOrder);
+
+    if (mapEngine === 'google' && googleMapRef.current && googleNamespaceRef.current) {
+      const gmap = googleMapRef.current;
+      const gmaps = googleNamespaceRef.current;
+      const padding = {
+        top: 80,
+        right: 36,
+        bottom: Math.max(80, bottomOffsetPx + 32),
+        left: 36,
+      };
+      if (route && route.coordinates.length > 1 && gmaps.LatLngBounds && gmap.fitBounds) {
+        const bounds = new gmaps.LatLngBounds();
+        route.coordinates.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+        if (activeDestCoords) bounds.extend({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        if (driverLocation) bounds.extend({ lat: driverLocation[0], lng: driverLocation[1] });
+        gmap.fitBounds(bounds, padding);
+      } else if (activeDestCoords && driverLocation && gmaps.LatLngBounds && gmap.fitBounds) {
+        const bounds = new gmaps.LatLngBounds();
+        bounds.extend({ lat: driverLocation[0], lng: driverLocation[1] });
+        bounds.extend({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        gmap.fitBounds(bounds, padding);
+      } else if (activeDestCoords) {
+        gmap.panTo({ lat: activeDestCoords[0], lng: activeDestCoords[1] });
+        gmap.setZoom(16);
+      } else if (driverLocation) {
+        gmap.panTo({ lat: driverLocation[0], lng: driverLocation[1] });
+        gmap.setZoom(16);
+      } else {
+        gmap.panTo({ lat: center[0], lng: center[1] });
+        gmap.setZoom(15);
+      }
+      return;
+    }
+
     const map = mapRef.current;
     if (!map) return;
-    const activeDestCoords = extractExactOrderCoords(activeOrder);
     const fitPadding = {
       paddingTopLeft: [36, 80] as [number, number],
       paddingBottomRight: [36, Math.max(80, bottomOffsetPx + 32)] as [number, number],
