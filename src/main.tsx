@@ -25,8 +25,57 @@ const setBootStage = (stage: string) => {
 
 setBootStage('main-loaded')
 
+// Firma en consola de DevTools
+if (typeof console !== 'undefined' && typeof console.log === 'function') {
+  console.log(
+    '%c Quipu ERP %c Hecho por Quipu ERP · Autor: Cesar Mendoza ',
+    'background:#18181b;color:#ffffff;font-weight:700;font-size:12px;padding:4px 8px;border-radius:6px 0 0 6px;',
+    'background:#2563eb;color:#ffffff;font-weight:500;font-size:12px;padding:4px 10px;border-radius:0 6px 6px 0;'
+  )
+}
+
 // 0. Recuperación automática ante chunks JS obsoletos tras nuevos despliegues
 installChunkErrorRecovery()
+
+// 0. Protección disuasoria de imágenes: bloquear clic derecho, arrastre y copiado directo
+if (typeof document !== 'undefined') {
+  const isProtectedImageTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Element)) return false
+    if (target.closest('img, picture, canvas[data-protect="true"]')) return true
+    const styleBg = target.getAttribute('style') || ''
+    return /background-image\s*:\s*url\(/i.test(styleBg)
+  }
+
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (isProtectedImageTarget(e.target)) {
+        e.preventDefault()
+      }
+    },
+    { capture: true }
+  )
+
+  document.addEventListener(
+    'dragstart',
+    (e) => {
+      if (isProtectedImageTarget(e.target)) {
+        e.preventDefault()
+      }
+    },
+    { capture: true }
+  )
+
+  document.addEventListener(
+    'copy',
+    (e) => {
+      if (isProtectedImageTarget(e.target)) {
+        e.preventDefault()
+      }
+    },
+    { capture: true }
+  )
+}
 
 // 0. Enrutar /api y /realtime al servidor remoto cuando corre como APK / modo Bandeja
 installServerApiBridge()

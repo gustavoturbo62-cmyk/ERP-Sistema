@@ -1,8 +1,8 @@
 {
-  "buildId": "20261220065236",
-  "builtAt": "2026-12-20T06:52:36.256Z",
-  "commitSha": "a9ecc3f3",
-  "message": "fix(delivery): tope maximo, extra por km configurable, alineacion WhatsApp y revalidacion rapida de cache (release 20261218203801)",
+  "buildId": "20261220070544",
+  "builtAt": "2026-12-20T07:05:44.656Z",
+  "commitSha": "46c08db2",
+  "message": "feat(ui): selector de periodo en Dashboard, M3DatePicker, M3TimePicker y rediseño de Finanzas (release 20261220065236)",
   "totalFiles": 183,
-  "manifestSha256": "dbb12d52ccce096addeec60834ea38b261dc3cc22b06d8289434728287c400e2"
+  "manifestSha256": "bafddf0f72f8c60cf2d39f6448d171295f0d8838471b9ded299ddf22188272bc"
 }
