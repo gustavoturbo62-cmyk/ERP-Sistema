@@ -34,7 +34,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
     $realtimeSecret = defined('ERP_REALTIME_SECRET')
         ? (string)ERP_REALTIME_SECRET
         : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
-    $isAuthorized = ($reqTok !== '' && verifyStaffToken($reqTok) !== null)
+    $isAuthorized = ($reqTok !== '' && verifyToken($reqTok) !== null)
         || ($realtimeSecret !== '' && $reqTok !== '' && hash_equals($realtimeSecret, $reqTok));
     if (!$isAuthorized) {
         sendResponse(['ok' => false, 'error' => 'No autorizado para registrar pedidos WhatsApp'], 401);
@@ -48,26 +48,22 @@ if (isset($_GET['action']) && $_GET['action'] === 'register_wa_order') {
     if (strpos($ordId, 'ord_wa_') !== 0 && strpos((string)$newOrd['orderNumber'], 'WA-') !== 0) {
         sendResponse(['ok' => false, 'error' => 'Solo pedidos WhatsApp permitidos en este endpoint'], 403);
     }
-    $mutation = kvMutateAtomic($pdo, 'kh_orders_list', function (?string $rawList) use ($ordId, $newOrd) {
-        $ordersList = $rawList ? json_decode($rawList, true) : [];
-        if (!is_array($ordersList)) $ordersList = [];
-        foreach ($ordersList as $existing) {
-            if (is_array($existing) && (string)($existing['id'] ?? '') === $ordId) {
-                return ['save' => false, 'value' => null, 'result' => true];
-            }
+    $rawList = kvGet($pdo, 'kh_orders_list');
+    $ordersList = $rawList ? json_decode($rawList, true) : [];
+    if (!is_array($ordersList)) $ordersList = [];
+    $exists = false;
+    foreach ($ordersList as $existing) {
+        if (is_array($existing) && (string)($existing['id'] ?? '') === $ordId) {
+            $exists = true;
+            break;
         }
+    }
+    if (!$exists) {
         array_unshift($ordersList, $newOrd);
         if (count($ordersList) > 600) {
             $ordersList = array_slice($ordersList, 0, 600);
         }
-        return [
-            'save'   => true,
-            'value'  => json_encode($ordersList, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'result' => false,
-        ];
-    });
-    $exists = (bool)$mutation['result'];
-    if (!$exists) {
+        kvSet($pdo, 'kh_orders_list', json_encode($ordersList, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         notifyRealtimeBus('kh_orders_list', 'new_order');
     }
     sendResponse(['ok' => true, 'orderId' => $ordId, 'created' => !$exists]);
@@ -110,15 +106,14 @@ function notifyRealtimeBus(string $key, string $type = 'new_order'): void {
     $secret = defined('ERP_REALTIME_SECRET')
         ? (string)ERP_REALTIME_SECRET
         : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
-    $targets = [
-        'http://127.0.0.1:3000/broadcast',
-        'http://127.0.0.1:3000/realtime/broadcast',
-        'http://127.0.0.1:3001/broadcast',
-    ];
+    $targets = [];
     if (!empty($_SERVER['HTTP_HOST'])) {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $targets[] = $scheme . '://' . $_SERVER['HTTP_HOST'] . '/realtime/broadcast';
     }
+    $targets[] = 'http://127.0.0.1:3000/broadcast';
+    $targets[] = 'http://127.0.0.1:3000/realtime/broadcast';
+    $targets[] = 'http://127.0.0.1:3001/broadcast';
 
     $body = json_encode([
         'key'       => $key,
@@ -137,7 +132,6 @@ function notifyRealtimeBus(string $key, string $type = 'new_order'): void {
     }
 
     foreach ($targets as $url) {
-        $isLoopback = (strpos($url, 'http://127.0.0.1') === 0 || strpos($url, 'http://localhost') === 0);
         if (function_exists('curl_init')) {
             $ch = curl_init($url);
             curl_setopt_array($ch, [
@@ -147,8 +141,8 @@ function notifyRealtimeBus(string $key, string $type = 'new_order'): void {
                 CURLOPT_RETURNTRANSFER    => true,
                 CURLOPT_CONNECTTIMEOUT_MS => 600,
                 CURLOPT_TIMEOUT_MS        => 900,
-                CURLOPT_SSL_VERIFYPEER    => !$isLoopback,
-                CURLOPT_SSL_VERIFYHOST    => $isLoopback ? 0 : 2,
+                CURLOPT_SSL_VERIFYPEER    => false,
+                CURLOPT_SSL_VERIFYHOST    => 0,
             ]);
             $resp = @curl_exec($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -165,8 +159,8 @@ function notifyRealtimeBus(string $key, string $type = 'new_order'): void {
                     'timeout' => 0.7,
                 ],
                 'ssl' => [
-                    'verify_peer'      => !$isLoopback,
-                    'verify_peer_name' => !$isLoopback,
+                    'verify_peer'      => false,
+                    'verify_peer_name' => false,
                 ],
             ]);
             if (@file_get_contents($url, false, $ctx) !== false) {

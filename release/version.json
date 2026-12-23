@@ -1,8 +1,8 @@
 {
-  "buildId": "20261220174234",
-  "builtAt": "2026-12-20T17:42:34.032Z",
-  "commitSha": "5b424a35",
-  "message": "feat(delivery): Google Maps en ruta activa, back Android APK, fix chat duplicado y Armar Ruta BETA (release 20261220172450)",
-  "totalFiles": 183,
-  "manifestSha256": "3ea413a67baeeb40d1e772fdb96c12fb264de904f53884951b6b2e6e8a1fc085"
+  "buildId": "20261223095638",
+  "builtAt": "2026-12-23T09:56:38.069Z",
+  "commitSha": "cc74d05",
+  "message": "fix(delivery): evitar reinicio de seleccion en Armar Ruta BETA por reloj 1s (release 20261220174234)",
+  "totalFiles": 182,
+  "manifestSha256": "86517bd44808b4a655bd55bed41d919d63ee0f4a8d76c7229437916f57e65489"
 }

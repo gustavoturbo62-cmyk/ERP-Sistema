@@ -17,7 +17,7 @@ require_once __DIR__ . '/storage-lib.php';
 function gw_require_admin(): array
 {
     $token = requestToken();
-    $admin = $token !== '' ? verifyStaffToken($token) : null;
+    $admin = $token !== '' ? verifyToken($token) : null;
     if ($admin === null) {
         gw_json_response(401, ['success' => false, 'error' => 'Autenticación de administrador requerida.']);
     }

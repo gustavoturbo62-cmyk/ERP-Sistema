@@ -720,7 +720,7 @@ if ($action === 'notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 // =========================================================================
 if ($action === 'status_notify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = requestToken();
-    $admin = $token !== '' ? verifyStaffToken($token) : null;
+    $admin = $token !== '' ? verifyToken($token) : null;
     if ($admin === null) {
         sendResponse(['ok' => false, 'error' => 'No autorizado'], 401);
     }

@@ -31,7 +31,7 @@ $querySecret = isset($_GET['secret']) ? trim((string)$_GET['secret']) : '';
 $providedSecret = $headerSecret !== '' ? $headerSecret : $querySecret;
 
 $token = requestToken();
-$admin = $token !== '' ? verifyStaffToken($token) : null;
+$admin = $token !== '' ? verifyToken($token) : null;
 
 $authorizedBySecret = $configuredSecret !== '' && $providedSecret !== '' && hash_equals($configuredSecret, $providedSecret);
 if (!$authorizedBySecret && $admin === null) {

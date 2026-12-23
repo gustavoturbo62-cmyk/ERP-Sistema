@@ -452,10 +452,10 @@ if ($action === 'upload-branding') {
         ], 400);
     }
 
-    // Seguridad XSS: bloquear SVGs con scripts, foreignObject, animate/set, estilos activos o manejadores de eventos
+    // Seguridad XSS: bloquear SVGs con scripts, foreignObject o manejadores de eventos embebidos
     if ($detectedMime === 'image/svg+xml') {
         $svgRaw = (string)@file_get_contents($tmpPath);
-        if (preg_match('/<\s*(script|foreignObject|iframe|object|embed|animate|animateTransform|set|style|use|image)\b|[\s\/]on[a-z]+\s*=|javascript\s*:|data\s*:|xlink\s*:\s*href\s*=\s*["\']?\s*(?!#)/i', $svgRaw) === 1) {
+        if (preg_match('/<\s*(script|foreignObject|iframe|object|embed)\b|on[a-z]+\s*=|javascript\s*:/i', $svgRaw) === 1) {
             jsonOut([
                 'success' => false,
                 'error'   => 'El archivo SVG contiene elementos activos no permitidos por seguridad.',

@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   ExternalLink,
   GraduationCap,
   Inbox,
@@ -14,6 +15,7 @@ import {
   MapPin,
   MessageSquareQuote,
   Mic,
+  PhoneOff,
   Plus,
   Receipt,
   RefreshCw,
@@ -39,6 +41,7 @@ import {
   WhatsAppAiTone,
   WhatsAppAiTrainingExample,
   WhatsAppAiUnknownPolicy,
+  WhatsAppExcludedPhone,
   WhatsAppInboxTrainingInsights,
   WhatsAppKnowledgeCategory,
   WhatsAppKnowledgeEntry,
@@ -226,6 +229,8 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
 
   const [activeSubTab, setActiveSubTab] = useState<'coach' | 'behavior' | 'goals' | 'knowledge'>('coach');
   const [newGuardrail, setNewGuardrail] = useState('');
+  const [newExcludedPhone, setNewExcludedPhone] = useState('');
+  const [newExcludedLabel, setNewExcludedLabel] = useState('');
   const [coachInput, setCoachInput] = useState('');
   const [isCoachLoading, setIsCoachLoading] = useState(false);
   const [inboxInsights, setInboxInsights] = useState<WhatsAppInboxTrainingInsights | null>(null);
@@ -1149,6 +1154,205 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
               >
                 {config.orderMode === 'carta_only' ? 'Desactivar Solo /carta' : 'Activar Solo /carta'}
               </button>
+            </div>
+
+            {/* Ahorro de Mensajes Meta & Números Excluidos del Bot */}
+            <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <PhoneOff className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-xs font-bold text-zinc-900 dark:text-white">
+                      Ahorro de Mensajes Meta &amp; Números Excluidos
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    Evita que el bot responda a números internos del equipo y controla la agrupación de ráfagas para reducir cobros de WhatsApp API.
+                  </p>
+                </div>
+              </div>
+
+              {/* Presets de Debounce y Cooldown CTA */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 space-y-2">
+                  <label className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-emerald-500" />
+                    Agrupación de ráfagas (Debounce)
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { ms: 2800, label: '2.8s · Rápido' },
+                      { ms: 5000, label: '5s · Ideal' },
+                      { ms: 8000, label: '8s · Ahorro' },
+                    ].map((opt) => {
+                      const currentMs = typeof ai.debounceMs === 'number' ? ai.debounceMs : 4500;
+                      const isActive = Math.abs(currentMs - opt.ms) <= 500;
+                      return (
+                        <button
+                          key={opt.ms}
+                          type="button"
+                          onClick={() => updateAi({ debounceMs: opt.ms })}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'border-emerald-500 bg-emerald-600 text-white'
+                              : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-emerald-400'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-zinc-500">
+                    Espera unos segundos antes de responder para unir mensajes seguidos del cliente en 1 sola respuesta.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 space-y-2">
+                  <label className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    Cooldown anti-duplicado botón /carta
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { sec: 60, label: '1 min' },
+                      { sec: 180, label: '3 min · Ideal' },
+                      { sec: 300, label: '5 min' },
+                    ].map((opt) => {
+                      const currentSec = typeof ai.ctaCooldownSeconds === 'number' ? ai.ctaCooldownSeconds : 180;
+                      const isActive = currentSec === opt.sec;
+                      return (
+                        <button
+                          key={opt.sec}
+                          type="button"
+                          onClick={() => updateAi({ ctaCooldownSeconds: opt.sec })}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'border-emerald-500 bg-emerald-600 text-white'
+                              : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-emerald-400'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-zinc-500">
+                    Impide reenviar el mismo botón /carta dos veces seguidas en el mismo chat.
+                  </p>
+                </div>
+              </div>
+
+              {/* Lista de números excluidos */}
+              <div className="space-y-2">
+                <label className="text-[11px] font-bold text-zinc-700 dark:text-zinc-200 block">
+                  Números excluidos del bot (Equipo, Repartidores, Coordinación)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newExcludedPhone}
+                    onChange={(e) => setNewExcludedPhone(e.target.value)}
+                    placeholder="Ej. 987654321 o +51 987654321"
+                    className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={newExcludedLabel}
+                    onChange={(e) => setNewExcludedLabel(e.target.value)}
+                    placeholder="Etiqueta (ej. Cocina, Delivery 1)"
+                    className="sm:w-48 px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-900 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const digits = newExcludedPhone.replace(/\D+/g, '');
+                      if (digits.length < 7) {
+                        dispatchToast(
+                          'Número inválido',
+                          'Ingresa al menos 7 dígitos (ej. 987654321 o 51987654321).',
+                          'warning'
+                        );
+                        return;
+                      }
+                      const existing: WhatsAppExcludedPhone[] = Array.isArray(config.excludedPhones)
+                        ? config.excludedPhones
+                        : [];
+                      const normNew = digits.length >= 9 ? digits.slice(-9) : digits;
+                      const alreadyExists = existing.some((item) => {
+                        const d = String(item.phone || '').replace(/\D+/g, '');
+                        return d === digits || (d.length >= 9 && d.slice(-9) === normNew);
+                      });
+                      if (alreadyExists) {
+                        dispatchToast(
+                          'Número ya registrado',
+                          'Ese número ya está en la lista de excluidos del bot.',
+                          'info'
+                        );
+                        return;
+                      }
+                      const nextItem: WhatsAppExcludedPhone = {
+                        id: `excl_${Date.now()}`,
+                        phone: digits,
+                        label: newExcludedLabel.trim() || undefined,
+                        createdAt: new Date().toISOString(),
+                      };
+                      onUpdateConfig((prev) => ({
+                        ...prev,
+                        excludedPhones: [...(Array.isArray(prev.excludedPhones) ? prev.excludedPhones : []), nextItem],
+                      }));
+                      setNewExcludedPhone('');
+                      setNewExcludedLabel('');
+                      dispatchToast(
+                        'Número excluido agregado',
+                        'Recuerda pulsar Guardar / Sincronizar para aplicarlo en el servidor.',
+                        'success'
+                      );
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Excluir número
+                  </button>
+                </div>
+
+                {Array.isArray(config.excludedPhones) && config.excludedPhones.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {config.excludedPhones.map((item) => (
+                      <div
+                        key={item.id}
+                        className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs"
+                      >
+                        <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-100">
+                          {item.phone}
+                        </span>
+                        {item.label && (
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            · {item.label}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateConfig((prev) => ({
+                              ...prev,
+                              excludedPhones: (prev.excludedPhones || []).filter((x) => x.id !== item.id),
+                            }))
+                          }
+                          className="text-zinc-400 hover:text-rose-500 transition-colors"
+                          title="Quitar de excluidos"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-zinc-500 italic">
+                    Aún no hay números excluidos. Agrega los números de tu equipo para que el bot nunca les responda.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Permisos / Herramientas ERP */}

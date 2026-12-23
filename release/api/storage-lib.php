@@ -91,12 +91,14 @@ const KH_PUBLIC_WRITE_KEYS = [
     'kh_public_reservations_v1',
     'gastro_erp_complaints_v1',
     'gastro_erp_hr_v1',
+    'gastro_mapbox_settings_v1',
+    'gastro_google_maps_settings_v1',
 ];
 
 const KH_SETTINGS_KEY = 'gastro_erp_settings_v3';
 const KH_RBAC_KEY = 'gastro_erp_rbac_v3';
 const KH_SESSION_COOKIE = 'kh_erp_session';
-const KH_TOKEN_TTL = 60 * 60 * 12; // 12 horas
+const KH_TOKEN_TTL = 60 * 60 * 24 * 7; // 7 días
 
 function kvInit(PDO $pdo): void {
     static $initialized = false;
@@ -578,13 +580,7 @@ function b64uDecode(string $s): string {
 
 function createToken(string $userId, string $name, string $roleId = 'role-admin'): array {
     $exp = time() + KH_TOKEN_TTL;
-    $payload = b64u(json_encode([
-        'typ'    => 'staff',
-        'uid'    => $userId,
-        'name'   => $name,
-        'roleId' => $roleId,
-        'exp'    => $exp,
-    ]));
+    $payload = b64u(json_encode(['uid' => $userId, 'name' => $name, 'roleId' => $roleId, 'exp' => $exp]));
     $sig = b64u(hash_hmac('sha256', $payload, tokenSecret(), true));
     return ['token' => $payload . '.' . $sig, 'expires' => $exp];
 }
@@ -784,70 +780,6 @@ function verifyToken(string $token): ?array {
     $data = json_decode(b64uDecode($payload), true);
     if (!is_array($data) || !isset($data['exp']) || $data['exp'] < time()) return null;
     return $data;
-}
-
-/**
- * Verifica estrictamente que el token pertenezca a personal ERP autenticado.
- * Impide que tokens de clientes de tienda (role='customer') o OTP escalen privilegios.
- */
-function verifyStaffToken(string $token): ?array {
-    $data = verifyToken($token);
-    if ($data === null) return null;
-    if (($data['typ'] ?? '') !== 'staff') return null;
-    if (($data['role'] ?? '') === 'customer') return null;
-    if (trim((string)($data['roleId'] ?? '')) === '') return null;
-    return $data;
-}
-
-/**
- * Muta una clave de `kv_storage` dentro de una transacción InnoDB con bloqueo `FOR UPDATE`
- * para eliminar condiciones de carrera (lost updates) en pedidos y conversaciones concurrentes.
- *
- * El mutador recibe (?string $currentValue) y debe devolver:
- *   ['save' => bool, 'value' => ?string, 'result' => mixed]
- */
-function kvMutateAtomic(PDO $pdo, string $key, callable $mutator): array {
-    kvInit($pdo);
-    $startedTx = false;
-    if (!$pdo->inTransaction()) {
-        $pdo->beginTransaction();
-        $startedTx = true;
-    }
-    try {
-        $st = $pdo->prepare('SELECT v, rev FROM kv_storage WHERE k = :k FOR UPDATE');
-        $st->execute([':k' => $key]);
-        $row = $st->fetch();
-        $currentVal = $row ? (string)$row['v'] : null;
-        $currentRev = $row ? (int)$row['rev'] : 0;
-
-        $outcome = $mutator($currentVal, $currentRev);
-        $shouldSave = !empty($outcome['save']);
-        $newVal = $outcome['value'] ?? null;
-        $newRev = $currentRev;
-
-        if ($shouldSave && is_string($newVal)) {
-            $up = $pdo->prepare(
-                'INSERT INTO kv_storage (k, v, rev) VALUES (:k, :v, 1)
-                 ON DUPLICATE KEY UPDATE v = VALUES(v), rev = rev + 1'
-            );
-            $up->execute([':k' => $key, ':v' => $newVal]);
-            $newRev = $row ? ($currentRev + 1) : 1;
-        }
-
-        if ($startedTx && $pdo->inTransaction()) {
-            $pdo->commit();
-        }
-        return [
-            'saved'  => $shouldSave,
-            'rev'    => $newRev,
-            'result' => $outcome['result'] ?? null,
-        ];
-    } catch (Throwable $e) {
-        if ($startedTx && $pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
-    }
 }
 
 // ----------------------------- Saneamiento de pedidos -----------------------------

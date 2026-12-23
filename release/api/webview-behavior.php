@@ -282,7 +282,7 @@ if ($method === 'POST') {
 // Rutas protegidas (GET / DELETE) -> Requieren sesión ERP autenticada
 // =========================================================================
 $token = requestToken();
-if (verifyStaffToken($token) === null) {
+if (verifyToken($token) === null) {
     sendResponse(['success' => false, 'error' => 'No autorizado'], 401);
 }
 

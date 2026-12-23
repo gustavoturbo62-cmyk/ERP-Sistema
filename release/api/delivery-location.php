@@ -15,7 +15,7 @@ if ($method === 'OPTIONS') {
 }
 
 $token = requestToken();
-$admin = $token !== '' ? verifyStaffToken($token) : null;
+$admin = $token !== '' ? verifyToken($token) : null;
 if ($admin === null) {
     sendResponse(['success' => false, 'error' => 'No autorizado'], 401);
 }

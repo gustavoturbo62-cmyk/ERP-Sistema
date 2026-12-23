@@ -118,15 +118,14 @@ function notifyMpRealtimeBus(string $key, string $type = 'new_order'): void {
     $secret = defined('ERP_REALTIME_SECRET')
         ? (string)ERP_REALTIME_SECRET
         : (string)(getenv('ERP_REALTIME_SECRET') ?: '');
-    $targets = [
-        'http://127.0.0.1:3000/broadcast',
-        'http://127.0.0.1:3000/realtime/broadcast',
-        'http://127.0.0.1:3001/broadcast',
-    ];
+    $targets = [];
     if (!empty($_SERVER['HTTP_HOST'])) {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $targets[] = $scheme . '://' . $_SERVER['HTTP_HOST'] . '/realtime/broadcast';
     }
+    $targets[] = 'http://127.0.0.1:3000/broadcast';
+    $targets[] = 'http://127.0.0.1:3000/realtime/broadcast';
+    $targets[] = 'http://127.0.0.1:3001/broadcast';
 
     $body = json_encode([
         'key'       => $key,
@@ -144,7 +143,6 @@ function notifyMpRealtimeBus(string $key, string $type = 'new_order'): void {
 
     foreach ($targets as $url) {
         if (!function_exists('curl_init')) break;
-        $isLoopback = (strpos($url, 'http://127.0.0.1') === 0 || strpos($url, 'http://localhost') === 0);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST              => true,
@@ -153,8 +151,8 @@ function notifyMpRealtimeBus(string $key, string $type = 'new_order'): void {
             CURLOPT_RETURNTRANSFER    => true,
             CURLOPT_CONNECTTIMEOUT_MS => 600,
             CURLOPT_TIMEOUT_MS        => 900,
-            CURLOPT_SSL_VERIFYPEER    => !$isLoopback,
-            CURLOPT_SSL_VERIFYHOST    => $isLoopback ? 0 : 2,
+            CURLOPT_SSL_VERIFYPEER    => false,
+            CURLOPT_SSL_VERIFYHOST    => 0,
         ]);
         $resp = @curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -278,71 +276,38 @@ function notifyMpWhatsAppOrderPaid(PDO $pdo, array $order, string $ref, string $
 /**
  * Marca el pedido como pagado en kh_orders_list y dispara SSE + WhatsApp.
  */
-function markMpOrderPaidInStorage(PDO $pdo, string $orderId, string $orderNumber, string $ref, string $mpMethodId = '', ?float $paidAmount = null, string $currencyId = 'PEN'): ?array {
-    if (strtoupper($currencyId) !== 'PEN') {
-        return null;
+function markMpOrderPaidInStorage(PDO $pdo, string $orderId, string $orderNumber, string $ref, string $mpMethodId = ''): ?array {
+    $raw = kvGet($pdo, 'kh_orders_list');
+    $orders = $raw ? json_decode($raw, true) : null;
+    if (!is_array($orders)) return null;
+
+    $found = null;
+    $nowIso = gmdate('c');
+    foreach ($orders as &$ord) {
+        if (!is_array($ord)) continue;
+        $matchId = ($orderId !== '' && (string)($ord['id'] ?? '') === $orderId);
+        $matchNum = ($orderNumber !== '' && (string)($ord['orderNumber'] ?? '') === $orderNumber);
+        if ($matchId || $matchNum) {
+            if (($ord['paymentStatus'] ?? '') === 'pagado') {
+                return $ord;
+            }
+            $ord['paymentStatus'] = 'pagado';
+            $ord['paymentMethod'] = 'mercadopago';
+            $ord['mercadoPagoReference'] = $ref;
+            $ord['paidAt'] = $nowIso;
+            $ord['updatedAt'] = $nowIso;
+            if (($ord['status'] ?? '') === 'pendiente' || empty($ord['status'])) {
+                $ord['status'] = 'recibido';
+            }
+            $found = $ord;
+            break;
+        }
     }
-    $mutation = kvMutateAtomic($pdo, 'kh_orders_list', function (?string $raw) use ($orderId, $orderNumber, $ref, $paidAmount) {
-        $orders = $raw ? json_decode($raw, true) : null;
-        if (!is_array($orders)) {
-            return ['save' => false, 'value' => null, 'result' => null];
-        }
+    unset($ord);
 
-        // Impedir reutilización del mismo paymentId en otro pedido distinto
-        foreach ($orders as $existing) {
-            if (!is_array($existing)) continue;
-            if ($ref !== '' && (string)($existing['mercadoPagoReference'] ?? '') === $ref) {
-                $sameId = ($orderId !== '' && (string)($existing['id'] ?? '') === $orderId);
-                $sameNum = ($orderNumber !== '' && (string)($existing['orderNumber'] ?? '') === $orderNumber);
-                if ($sameId || $sameNum) {
-                    return ['save' => false, 'value' => null, 'result' => $existing];
-                }
-                return ['save' => false, 'value' => null, 'result' => null];
-            }
-        }
+    if ($found === null) return null;
 
-        $found = null;
-        $nowIso = gmdate('c');
-        foreach ($orders as &$ord) {
-            if (!is_array($ord)) continue;
-            $matchId = ($orderId !== '' && (string)($ord['id'] ?? '') === $orderId);
-            $matchNum = ($orderNumber !== '' && (string)($ord['orderNumber'] ?? '') === $orderNumber);
-            if ($matchId || $matchNum) {
-                if (($ord['paymentStatus'] ?? '') === 'pagado') {
-                    return ['save' => false, 'value' => null, 'result' => $ord];
-                }
-                $expectedTotal = (float)($ord['total'] ?? 0);
-                if ($paidAmount !== null && $expectedTotal > 0 && ($paidAmount + 0.01) < $expectedTotal) {
-                    return ['save' => false, 'value' => null, 'result' => null];
-                }
-                $ord['paymentStatus'] = 'pagado';
-                $ord['paymentMethod'] = 'mercadopago';
-                $ord['mercadoPagoReference'] = $ref;
-                $ord['paidAt'] = $nowIso;
-                $ord['updatedAt'] = $nowIso;
-                if (($ord['status'] ?? '') === 'pendiente' || empty($ord['status'])) {
-                    $ord['status'] = 'recibido';
-                }
-                $found = $ord;
-                break;
-            }
-        }
-        unset($ord);
-
-        if ($found === null) {
-            return ['save' => false, 'value' => null, 'result' => null];
-        }
-        return [
-            'save'   => true,
-            'value'  => json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'result' => $found,
-        ];
-    });
-
-    $found = $mutation['result'];
-    if (!is_array($found)) return null;
-    if (!$mutation['saved']) return $found;
-
+    kvSet($pdo, 'kh_orders_list', json_encode($orders, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     try {
         $stmt = $pdo->prepare("UPDATE orders SET payment_status = 'pagado', payment_method = 'mercadopago', updated_at = NOW() WHERE id = :id OR order_number = :num");
         $stmt->execute([':id' => (string)($found['id'] ?? $orderId), ':num' => (string)($found['orderNumber'] ?? $orderNumber)]);
@@ -368,7 +333,7 @@ $mpCfg = loadMercadoPagoConfig($pdo);
 if (isset($_GET['webhook']) && $_GET['webhook'] === '1') {
     if ($mpCfg['webhookSecret'] !== '') {
         $provided = trim((string)($_GET['secret'] ?? $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? ''));
-        if ($provided === '' || !hash_equals($mpCfg['webhookSecret'], $provided)) {
+        if ($provided !== '' && !hash_equals($mpCfg['webhookSecret'], $provided)) {
             sendResponse(['ok' => false, 'error' => 'Secreto de webhook inválido'], 401);
         }
     }
@@ -409,11 +374,9 @@ if (isset($_GET['webhook']) && $_GET['webhook'] === '1') {
     $orderId = trim((string)($meta['order_id'] ?? $extRef));
     $orderNum = trim((string)($meta['order_number'] ?? ''));
     $mpMethodId = (string)($pay['payment_method_id'] ?? '');
-    $mpAmount = isset($pay['transaction_amount']) ? (float)$pay['transaction_amount'] : null;
-    $mpCurrency = (string)($pay['currency_id'] ?? 'PEN');
     $mpRef = 'MP-' . $paymentId;
 
-    $updated = markMpOrderPaidInStorage($pdo, $orderId, $orderNum, $mpRef, $mpMethodId, $mpAmount, $mpCurrency);
+    $updated = markMpOrderPaidInStorage($pdo, $orderId, $orderNum, $mpRef, $mpMethodId);
     sendResponse([
         'ok'      => true,
         'status'  => $status,
@@ -429,9 +392,8 @@ $action = (string)($_GET['action'] ?? $payload['action'] ?? 'create_preference')
 // =========================================================================
 if ($action === 'test_connection') {
     $reqTok = requestToken();
-    $staff = $reqTok !== '' ? verifyStaffToken($reqTok) : null;
-    if ($staff === null || ($staff['roleId'] ?? '') !== 'role-admin') {
-        sendResponse(['ok' => false, 'error' => 'Sesión de administrador requerida'], 403);
+    if ($reqTok === '' || verifyToken($reqTok) === null) {
+        sendResponse(['ok' => false, 'error' => 'Sesión de administrador requerida'], 401);
     }
     $tokenToTest = trim((string)($payload['accessToken'] ?? $mpCfg['accessToken']));
     if ($tokenToTest === '') {
@@ -481,20 +443,8 @@ if ($action === 'verify_payment') {
     $extRef = trim((string)($pay['external_reference'] ?? ''));
     $meta = is_array($pay['metadata'] ?? null) ? $pay['metadata'] : [];
 
-    $resolvedOrderId = trim((string)($meta['order_id'] ?? $extRef));
-    $resolvedOrderNumber = trim((string)($meta['order_number'] ?? ''));
-    $mpAmount = isset($pay['transaction_amount']) ? (float)$pay['transaction_amount'] : null;
-    $mpCurrency = (string)($pay['currency_id'] ?? 'PEN');
-
-    // Exigir coincidencia cuando el cliente envía orderId/orderNumber
-    if ($orderId !== '' && $resolvedOrderId !== '' && $orderId !== $resolvedOrderId) {
-        sendResponse(['ok' => false, 'error' => 'El pago no corresponde al pedido indicado.'], 403);
-    }
-    if ($orderNumber !== '' && $resolvedOrderNumber !== '' && $orderNumber !== $resolvedOrderNumber) {
-        sendResponse(['ok' => false, 'error' => 'El pago no corresponde al número de pedido indicado.'], 403);
-    }
-    if ($resolvedOrderId === '' && $orderId !== '') $resolvedOrderId = $orderId;
-    if ($resolvedOrderNumber === '' && $orderNumber !== '') $resolvedOrderNumber = $orderNumber;
+    $resolvedOrderId = $orderId !== '' ? $orderId : trim((string)($meta['order_id'] ?? $extRef));
+    $resolvedOrderNumber = $orderNumber !== '' ? $orderNumber : trim((string)($meta['order_number'] ?? ''));
 
     $updatedOrder = null;
     if ($status === 'approved' && ($resolvedOrderId !== '' || $resolvedOrderNumber !== '')) {
@@ -503,13 +453,8 @@ if ($action === 'verify_payment') {
             $resolvedOrderId,
             $resolvedOrderNumber,
             'MP-' . $paymentId,
-            $mpMethodId,
-            $mpAmount,
-            $mpCurrency
+            $mpMethodId
         );
-        if ($updatedOrder === null) {
-            sendResponse(['ok' => false, 'error' => 'Pago inválido, monto insuficiente o ya asociado a otro pedido.'], 409);
-        }
     }
 
     sendResponse([

@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   isParaphrasedDuplicateReply,
+  isDuplicateCtaUrlReply,
+  isPhoneExcluded,
   isModelNoReply,
   isNonActionableAck,
   extractAndStripLeakedCtaCall,
@@ -376,3 +378,91 @@ test('collectEffectiveWallets y enforcePaymentNumbersFirewall bloquean alucinaci
   assert.equal(cleanRes.firewallTriggered, false);
   assert.equal(cleanRes.copyableWalletPhone, '935292793');
 });
+
+test('isPhoneExcluded detecta números internos en formatos 9 dígitos, 51... y +51 con espacios', () => {
+  const excluded = [
+    { id: '1', phone: '987654321', label: 'Cocina' },
+    { id: '2', phone: '+51 912 345 678', label: 'Repartidor 1' },
+  ];
+
+  const m1 = isPhoneExcluded('51987654321', excluded);
+  assert.ok(m1);
+  assert.equal(m1.label, 'Cocina');
+
+  const m2 = isPhoneExcluded('912345678', excluded);
+  assert.ok(m2);
+  assert.equal(m2.label, 'Repartidor 1');
+
+  assert.equal(isPhoneExcluded('51999888777', excluded), null);
+  assert.equal(isPhoneExcluded('51987654321', []), null);
+});
+
+test('isDuplicateCtaUrlReply bloquea reenvío duplicado del botón /carta dentro del cooldown y permite solicitud explícita tras 30s', () => {
+  const now = Date.now();
+  const conv = {
+    messages: [
+      {
+        sender: 'bot',
+        text: '¡Haz tu pedido fácil! Explora nuestra carta.',
+        interactiveType: 'cta_url',
+        ctaUrl: 'https://pizzakhalessi.com/carta?branch=1',
+        timestamp: new Date(now - 60_000).toISOString(),
+        status: 'sent',
+      },
+    ],
+  };
+
+  // Mismo destino /carta con texto distinto y mensaje genérico -> bloqueado
+  const blocked = isDuplicateCtaUrlReply(
+    {
+      text: '¡Claro que sí! Aquí tienes nuestra carta.',
+      interactiveType: 'cta_url',
+      ctaUrl: 'https://pizzakhalessi.com/carta?utm=test',
+    },
+    conv,
+    { cooldownMs: 180_000, lastUserText: 'buenas tardes', nowMs: now }
+  );
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.reason, 'duplicate_cta_cooldown');
+
+  // Si el cliente pide explícitamente la carta después de 30s -> permitido
+  const allowedExplicit = isDuplicateCtaUrlReply(
+    {
+      text: 'Aquí tienes nuevamente el enlace.',
+      interactiveType: 'cta_url',
+      ctaUrl: 'https://pizzakhalessi.com/carta',
+    },
+    conv,
+    { cooldownMs: 180_000, lastUserText: 'pásame la carta porfa', nowMs: now }
+  );
+  assert.equal(allowedExplicit.blocked, false);
+  assert.equal(allowedExplicit.reason, 'explicit_link_request');
+});
+
+test('isNonActionableAck silencia cierres cortos tras preguntas de cortesía pero no tras preguntas operativas', () => {
+  const now = Date.now();
+  const convCourtesy = {
+    messages: [
+      {
+        sender: 'bot',
+        text: 'Tu pedido #1081 ya está en camino 🛵 ¿Te puedo ayudar en algo más?',
+        timestamp: new Date(now - 8 * 60 * 1000).toISOString(), // 8 min (<15 min)
+      },
+    ],
+  };
+  assert.equal(isNonActionableAck({ userText: 'ok', conv: convCourtesy, nowMs: now }), true);
+  assert.equal(isNonActionableAck({ userText: '👍', conv: convCourtesy, nowMs: now }), true);
+
+  const convOperational = {
+    messages: [
+      {
+        sender: 'bot',
+        text: '¿Deseas delivery o recojo en tienda?',
+        timestamp: new Date(now - 60 * 1000).toISOString(),
+      },
+    ],
+  };
+  assert.equal(isNonActionableAck({ userText: 'ok', conv: convOperational, nowMs: now }), false);
+  assert.equal(isNonActionableAck({ userText: 'muchas gracias', conv: convOperational, nowMs: now }), true);
+});
+

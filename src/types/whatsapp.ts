@@ -230,10 +230,12 @@ export interface WhatsAppAiAgentConfig {
   enablePaymentVoucherVision: boolean;
   autoHandoffOnComplaint: boolean;
   maxHistoryTurns: number;
-  /** Ventana de agrupación de ráfagas en ms (por defecto 2800ms) */
+  /** Ventana de agrupación de ráfagas en ms (por defecto 4500ms) */
   debounceMs?: number;
   /** Activa el filtro anti-parafraseo en salida (por defecto true) */
   antiParaphraseEnabled?: boolean;
+  /** Cooldown en segundos para evitar reenvíos repetidos del mismo botón cta_url (por defecto 180s) */
+  ctaCooldownSeconds?: number;
   /** Horas tras las cuales un carrito inactivo se considera antiguo (por defecto 6h) */
   staleCartHours?: number;
   knowledgeBase: WhatsAppKnowledgeEntry[];
@@ -490,6 +492,13 @@ export interface WhatsAppOtpConfig {
   messageTemplate: string;
 }
 
+export interface WhatsAppExcludedPhone {
+  id: string;
+  phone: string;
+  label?: string;
+  createdAt?: string;
+}
+
 export interface WhatsAppModuleConfig {
   numberMode: WhatsAppNumberMode;
   salesMode: WhatsAppSalesMode;
@@ -503,6 +512,8 @@ export interface WhatsAppModuleConfig {
   cartaOnlyRejectAudioOrLongText?: boolean;
   /** Umbral de caracteres para considerar un texto largo de pedido (por defecto 80) */
   cartaOnlyLongTextThreshold?: number;
+  /** Lista de números excluidos del bot (equipo interno / repartidores / coordinación) */
+  excludedPhones?: WhatsAppExcludedPhone[];
   autoReplyEnabled: boolean;
   autoReplySchedule?: WhatsAppAutoReplySchedule;
   humanHandoffMinutes: number;

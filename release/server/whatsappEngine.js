@@ -9,6 +9,8 @@ const path = require('path');
 const { runAiAgentTurn, runAiCoachTurn } = require('./whatsappAiAgent');
 const {
   isParaphrasedDuplicateReply,
+  isDuplicateCtaUrlReply,
+  isPhoneExcluded,
   isNonActionableAck,
   sanitizeWhatsAppReply,
   resolveSmartFlowNode,
@@ -20,14 +22,22 @@ const {
 } = require('./whatsappBotStability');
 
 const inboundMessageDedup = new InboundDeduplicator({ maxEntries: 5000, ttlMs: 24 * 60 * 60 * 1000 });
-const turnCoordinator = new ConversationTurnCoordinator({ debounceMs: 2800 });
+const turnCoordinator = new ConversationTurnCoordinator({ debounceMs: 4500 });
 
 function getEffectiveDebounceMs() {
   const raw = state?.config?.aiAgent?.debounceMs;
   if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return Math.max(0, Math.min(8000, Math.round(raw)));
+    return Math.max(0, Math.min(15000, Math.round(raw)));
   }
-  return 2800;
+  return 4500;
+}
+
+function getEffectiveCtaCooldownMs() {
+  const raw = state?.config?.aiAgent?.ctaCooldownSeconds;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(600, Math.round(raw))) * 1000;
+  }
+  return 180_000;
 }
 
 function isAntiParaphraseEnabled() {
@@ -4428,6 +4438,20 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
 
         // Auto-respuesta del chatbot (respeta esquema 24/7, 24/6 o horario personalizado)
         if (conv.controlMode === 'bot') {
+          const excludedMatch = isPhoneExcluded(fromPhone, state.config?.excludedPhones);
+          if (excludedMatch) {
+            appendLog({
+              direction: 'outbound',
+              channelType: 'bot_guard',
+              branchId: conv.branchId || 'central',
+              toPhone: fromPhone,
+              summary: `Silenciado (número excluido del bot${excludedMatch.label ? `: ${excludedMatch.label}` : ''})`,
+              status: 'received',
+            });
+            persistState();
+            continue;
+          }
+
           const isStickerMsg = msg.type === 'sticker';
           if (
             isNonActionableAck({
@@ -4653,6 +4677,24 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                   persistState();
                   return;
                 }
+              }
+
+              const ctaDupCheck = isDuplicateCtaUrlReply(reply, conv, {
+                cooldownMs: getEffectiveCtaCooldownMs(),
+                stateMutated,
+                lastUserText: batch.userText,
+              });
+              if (ctaDupCheck.blocked) {
+                appendLog({
+                  direction: 'outbound',
+                  channelType: 'bot_guard',
+                  branchId: conv.branchId || 'central',
+                  toPhone: fromPhone,
+                  summary: `Bloqueado por cooldown CTA /carta (ya enviado hace ${ctaDupCheck.elapsedSeconds}s)`,
+                  status: 'received',
+                });
+                persistState();
+                return;
               }
 
               if (reply._typingSeconds && reply._typingSeconds > 0 && conv.octuviaConversationId) {
@@ -6271,6 +6313,20 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
     }
 
     if (conv.controlMode === 'bot' && !options.skipBotReply) {
+      const excludedMatch = isPhoneExcluded(fromPhone, state.config?.excludedPhones);
+      if (excludedMatch) {
+        appendLog({
+          direction: 'outbound',
+          channelType: 'bot_guard',
+          branchId: conv.branchId || branchId,
+          toPhone: fromPhone,
+          summary: `Silenciado (número excluido del bot${excludedMatch.label ? `: ${excludedMatch.label}` : ''})`,
+          status: 'received',
+        });
+        persistState();
+        return;
+      }
+
       if (
         isNonActionableAck({
           userText,
@@ -6590,6 +6646,24 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
               persistState();
               return;
             }
+          }
+
+          const ctaDupCheck = isDuplicateCtaUrlReply(reply, conv, {
+            cooldownMs: getEffectiveCtaCooldownMs(),
+            stateMutated,
+            lastUserText: batch.userText,
+          });
+          if (ctaDupCheck.blocked) {
+            appendLog({
+              direction: 'outbound',
+              channelType: 'bot_guard',
+              branchId: conv.branchId || branchId,
+              toPhone: fromPhone,
+              summary: `Bloqueado por cooldown CTA /carta (ya enviado hace ${ctaDupCheck.elapsedSeconds}s)`,
+              status: 'received',
+            });
+            persistState();
+            return;
           }
 
           if (reply._typingSeconds && reply._typingSeconds > 0 && conv.octuviaConversationId) {

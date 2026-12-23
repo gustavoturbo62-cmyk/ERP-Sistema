@@ -38,9 +38,15 @@ const INTERNAL_TOOL_NAMES = [
 ];
 
 const SHORT_ACK_PATTERNS = [
-  /^(ok|oki|okis|okay|okey|vale|listo|ya|va|dale|genial|perfecto|chevere|bacan|super|excelente|entendido|claro|gracias|muchas gracias|mil gracias|te agradezco|graciass+|de acuerdo|bien|esta bien|ta bien|bueno|aja|sip|si gracias|ok gracias|ya gracias|listo gracias|dale gracias|perfecto gracias|chevere gracias|todo bien|nada mas|eso es todo|por ahora no|no gracias)$/i,
+  /^(ok|oki|okis|oks|okay|okey|vale|listo|ya|ya esta|va|dale|genial|perfecto|chevere|bacan|super|excelente|entendido|claro|gracias|muchas gracias|mil gracias|te agradezco|graciass+|grx|de acuerdo|bien|muy bien|esta bien|ta bien|esta bien gracias|bueno|bueno gracias|aja|sip|si gracias|ok gracias|ya gracias|listo gracias|dale gracias|va gracias|perfecto gracias|chevere gracias|excelente gracias|todo bien|nada mas|eso es todo|por ahora no|no gracias|hasta luego|chao|chau|nos vemos|bendiciones)$/i,
   /^[\p{Emoji}\p{Emoji_Presentation}\p{Extended_Pictographic}\s!?.,]+$/u,
 ];
+
+const COURTESY_CLOSING_QUESTION_REGEX =
+  /¿?[^?¿.\n]*(?:algo\s+m[aá]s|en\s+qu[eé]\s+m[aá]s\s+te\s+(?:puedo\s+)?ayud|te\s+puedo\s+ayudar\s+en\s+algo|deseas\s+algo\s+m[aá]s|necesitas\s+algo\s+m[aá]s|alguna\s+otra\s+(?:duda|consulta))[^?¿.\n]*\??/gi;
+
+const EXPLICIT_LINK_REQUEST_REGEX =
+  /\b(carta|menu|link|enlace|catalogo|tienda|web|volver\s+a\s+enviar|reenvia|pasame\s+la\s+carta|enviame\s+la\s+carta)\b/i;
 
 function normalizeForComparison(text) {
   return String(text || '')
@@ -248,7 +254,7 @@ function isNonActionableAck({ userText, buttonId, mediaType, isSticker, location
   const matchesAck = SHORT_ACK_PATTERNS.some((re) => re.test(normalized));
   if (!matchesAck) return false;
 
-  // Verificar si el último mensaje del bot fue reciente (<5 min) y NO contiene una pregunta abierta
+  // Verificar si el último mensaje del bot fue reciente (<15 min) y NO contiene una pregunta operativa abierta
   const messages = Array.isArray(conv?.messages) ? conv.messages : [];
   let lastBot = null;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -261,20 +267,133 @@ function isNonActionableAck({ userText, buttonId, mediaType, isSticker, location
   if (!lastBot) return false;
 
   const lastBotTs = Date.parse(lastBot.timestamp || '');
-  if (!Number.isFinite(lastBotTs) || nowMs - lastBotTs > 5 * 60 * 1000) {
+  if (!Number.isFinite(lastBotTs) || nowMs - lastBotTs > 15 * 60 * 1000) {
     return false;
   }
 
-  // Si el bot hizo una pregunta directa (ej. "¿Delivery o recojo?"), "ok" o "dale" puede ser una respuesta válida
-  const botAskedQuestion = /[?¿]/.test(String(lastBot.text || ''));
+  // Si el bot hizo una pregunta directa (ej. "¿Delivery o recojo?"), "ok" o "dale" puede ser una respuesta válida,
+  // SALVO que la única pregunta sea una fórmula de cortesía al cierre ("¿Te puedo ayudar en algo más?")
+  const lastBotText = String(lastBot.text || '');
+  const botAskedQuestion = /[?¿]/.test(lastBotText);
   if (botAskedQuestion) {
-    // Solo silenciar agradecimientos explícitos de despedida ("gracias", "muchas gracias", "eso es todo", "nada mas")
-    return /^(gracias|muchas gracias|mil gracias|te agradezco|graciass+|nada mas|eso es todo|no gracias|ok gracias|listo gracias|perfecto gracias|todo bien)$/i.test(
+    const nonCourtesyRemainder = lastBotText.replace(COURTESY_CLOSING_QUESTION_REGEX, '');
+    const hasOperationalQuestion = /[?¿]/.test(nonCourtesyRemainder);
+    if (!hasOperationalQuestion) {
+      return true;
+    }
+    // Si hay pregunta operativa real, solo silenciar agradecimientos/despedidas explícitas
+    return /^(gracias|muchas gracias|mil gracias|te agradezco|graciass+|grx|nada mas|eso es todo|no gracias|ok gracias|ya gracias|listo gracias|perfecto gracias|bueno gracias|esta bien gracias|todo bien|hasta luego|chao|chau|nos vemos|bendiciones)$/i.test(
       normalized
     );
   }
 
   return true;
+}
+
+/**
+ * Determina si un número de teléfono entrante pertenece a la lista de números excluidos del bot
+ * (ej. números internos del equipo, repartidores o coordinación).
+ * Soporta formatos "+51 987 654 321", "51987654321" o "987654321".
+ */
+function isPhoneExcluded(incomingPhone, excludedPhones) {
+  if (!Array.isArray(excludedPhones) || excludedPhones.length === 0) return null;
+  const rawDigits = String(incomingPhone || '').replace(/\D+/g, '');
+  if (!rawDigits) return null;
+  const incomingPe9 = rawDigits.length >= 9 ? rawDigits.slice(-9) : '';
+
+  for (const entry of excludedPhones) {
+    const phoneStr = typeof entry === 'string' ? entry : entry && entry.phone;
+    const entryDigits = String(phoneStr || '').replace(/\D+/g, '');
+    if (!entryDigits || entryDigits.length < 6) continue;
+
+    const exactMatch = entryDigits === rawDigits;
+    const entryPe9 = entryDigits.length >= 9 ? entryDigits.slice(-9) : '';
+    const pe9Match =
+      Boolean(incomingPe9 && entryPe9) &&
+      incomingPe9.startsWith('9') &&
+      entryPe9.startsWith('9') &&
+      incomingPe9 === entryPe9;
+
+    if (exactMatch || pe9Match) {
+      return typeof entry === 'string'
+        ? { phone: entry, label: '' }
+        : { phone: String(entry.phone || ''), label: String(entry.label || '').trim() };
+    }
+  }
+  return null;
+}
+
+function normalizeUrlForCooldown(url) {
+  const raw = String(url || '').trim().toLowerCase();
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return raw.split('?')[0].replace(/\/+$/, '');
+  }
+}
+
+/**
+ * Evita reenviar el mismo botón cta_url (ej. /carta) repetidamente dentro del cooldown configurado,
+ * incluso cuando cambia el texto acompañante (ej. router carta_only vs IA).
+ */
+function isDuplicateCtaUrlReply(candidateReply, conv, options = {}) {
+  const {
+    cooldownMs = 180_000,
+    minRepeatMs = 30_000,
+    stateMutated = false,
+    lastUserText = '',
+    nowMs = Date.now(),
+  } = options;
+
+  if (stateMutated || !candidateReply || candidateReply.interactiveType !== 'cta_url') {
+    return { blocked: false, reason: 'not_cta_url' };
+  }
+  if (!Number.isFinite(cooldownMs) || cooldownMs <= 0) {
+    return { blocked: false, reason: 'cooldown_disabled' };
+  }
+
+  const candidateUrl = normalizeUrlForCooldown(candidateReply.ctaUrl);
+  if (!candidateUrl) {
+    return { blocked: false, reason: 'missing_cta_url' };
+  }
+
+  const messages = Array.isArray(conv?.messages) ? conv.messages : [];
+  let lastMatchingTs = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || m.sender !== 'bot' || m.status === 'failed') continue;
+    if (m.interactiveType !== 'cta_url' || !m.ctaUrl) continue;
+    if (normalizeUrlForCooldown(m.ctaUrl) === candidateUrl) {
+      const ts = Date.parse(m.timestamp || '');
+      if (Number.isFinite(ts)) {
+        lastMatchingTs = ts;
+        break;
+      }
+    }
+  }
+
+  if (lastMatchingTs === null) {
+    return { blocked: false, reason: 'no_recent_cta' };
+  }
+
+  const elapsedMs = nowMs - lastMatchingTs;
+  if (elapsedMs < 0 || elapsedMs > cooldownMs) {
+    return { blocked: false, reason: 'cooldown_expired' };
+  }
+
+  // Si el cliente pidió explícitamente el link/carta y ya pasaron al menos 30s, permitir reenvío
+  const normUser = normalizeKeywordText(lastUserText);
+  if (elapsedMs >= minRepeatMs && normUser && EXPLICIT_LINK_REQUEST_REGEX.test(normUser)) {
+    return { blocked: false, reason: 'explicit_link_request' };
+  }
+
+  return {
+    blocked: true,
+    reason: 'duplicate_cta_cooldown',
+    elapsedSeconds: Math.round(elapsedMs / 1000),
+  };
 }
 
 /**
@@ -1082,6 +1201,8 @@ module.exports = {
   enforcePaymentNumbersFirewall,
   computeReplySimilarity,
   isParaphrasedDuplicateReply,
+  isDuplicateCtaUrlReply,
+  isPhoneExcluded,
   isModelNoReply,
   isNonActionableAck,
   extractAndStripLeakedCtaCall,
