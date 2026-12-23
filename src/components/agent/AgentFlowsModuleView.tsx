@@ -1,9 +1,10 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import type { WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
+  WHATSAPP_CONFIG_KEY,
   buildWhatsAppCompanyProfile,
   loadWhatsAppConfig,
   saveWhatsAppConfig,
@@ -11,6 +12,7 @@ import {
   syncAgentFlowsToServer,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
+import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import { WhatsAppSimulatorDrawer } from '../whatsapp/WhatsAppSimulatorDrawer';
 import { AgentFlowHorizontalCanvas } from './AgentFlowHorizontalCanvas';
 import {
@@ -352,48 +354,56 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   const [scriptText, setScriptText] = useState('');
   const [scriptError, setScriptError] = useState<string | null>(null);
 
-  // Unified simulator tab state (shared engine with Flujos, Agente IA & real WhatsApp)
+  // Unified simulator & AI Agent tab state (shared engine with Flujos, Agente IA & real WhatsApp)
   const [waConfigForSim, setWaConfigForSim] = useState<WhatsAppModuleConfig>(() => loadWhatsAppConfig());
+  const waAutoSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (activeSubmodule === 'simulator') {
+    return () => {
+      if (waAutoSyncTimerRef.current) {
+        window.clearTimeout(waAutoSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeSubmodule === 'simulator' || activeSubmodule === 'wa_ai') {
       setWaConfigForSim(loadWhatsAppConfig());
     }
   }, [activeSubmodule]);
 
-  // Hidratar flujos en vivo cuando MySQL / otro navegador sincronice kh_agent_flows_v1
+  // Hidratar flujos y configuración WhatsApp en vivo cuando MySQL / otro navegador sincronice
   useEffect(() => {
     const refreshFromStorage = () => {
       const fresh = loadInitialFlows();
       setFlows(fresh);
       setActiveFlowId((curr) => (fresh.some((f) => f.id === curr) ? curr : fresh[0]?.id || DEFAULT_FLOWS[0].id));
     };
+    const refreshWaConfig = () => {
+      setWaConfigForSim(loadWhatsAppConfig());
+    };
     const onStorage = (ev: StorageEvent) => {
       if (!ev.key || ev.key === STORAGE_KEY) refreshFromStorage();
+      if (!ev.key || ev.key === WHATSAPP_CONFIG_KEY) refreshWaConfig();
     };
     const onServerSync = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;
       if (!detail?.key || detail.key === STORAGE_KEY) refreshFromStorage();
+      if (!detail?.key || detail.key === WHATSAPP_CONFIG_KEY) refreshWaConfig();
+    };
+    const onHydrated = () => {
+      refreshFromStorage();
+      refreshWaConfig();
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('kh-server-sync', onServerSync);
-    window.addEventListener('kh-storage-hydrated', refreshFromStorage);
+    window.addEventListener('kh-storage-hydrated', onHydrated);
     return () => {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('kh-server-sync', onServerSync);
-      window.removeEventListener('kh-storage-hydrated', refreshFromStorage);
+      window.removeEventListener('kh-storage-hydrated', onHydrated);
     };
   }, []);
-
-  const handleUpdateWaConfigFromSim = (
-    updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
-  ) => {
-    setWaConfigForSim((prev) => {
-      const next = updater(prev);
-      saveWhatsAppConfig(next);
-      return next;
-    });
-  };
 
   const handleSyncWaConfigFromSim = (nextConfig: WhatsAppModuleConfig) => {
     void syncWhatsAppConfigToServer({
@@ -408,6 +418,22 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       },
       brandName: customization.appName,
       companyProfile: buildWhatsAppCompanyProfile(companyInfo, customization),
+    });
+  };
+
+  const handleUpdateWaConfigFromSim = (
+    updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig
+  ) => {
+    setWaConfigForSim((prev) => {
+      const saved = saveWhatsAppConfig(updater(prev));
+      void forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(saved)).catch(() => null);
+      if (waAutoSyncTimerRef.current) {
+        window.clearTimeout(waAutoSyncTimerRef.current);
+      }
+      waAutoSyncTimerRef.current = window.setTimeout(() => {
+        handleSyncWaConfigFromSim(saved);
+      }, 600);
+      return saved;
     });
   };
 

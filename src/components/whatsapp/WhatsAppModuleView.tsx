@@ -29,6 +29,7 @@ import {
   serializeBranchesForWhatsAppAi,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
+import { forcePersistKeyToServer } from '../../utils/diskPersistence';
 import {
   getNodeVisualMeta,
   WhatsAppFlowCanvas,
@@ -108,6 +109,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
   const updateConfig = (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => {
     setConfig((prev) => {
       const next = saveWhatsAppConfig(updater(prev));
+      void forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(next)).catch(() => null);
       if (autoSyncTimerRef.current) {
         window.clearTimeout(autoSyncTimerRef.current);
       }

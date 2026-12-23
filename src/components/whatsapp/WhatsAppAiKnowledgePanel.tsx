@@ -1304,8 +1304,8 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                       setNewExcludedPhone('');
                       setNewExcludedLabel('');
                       dispatchToast(
-                        'Número excluido agregado',
-                        'Recuerda pulsar Guardar / Sincronizar para aplicarlo en el servidor.',
+                        'Número excluido guardado',
+                        'Se guardó en la base de datos y se sincronizó automáticamente con el servidor del bot.',
                         'success'
                       );
                     }}
