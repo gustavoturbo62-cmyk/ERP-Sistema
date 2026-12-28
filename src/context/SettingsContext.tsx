@@ -2066,17 +2066,19 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
 
     // La campanita del ERP solo almacena notificaciones del backend/admin (nunca de la tienda pública)
     if (targetScope === 'admin') {
-      setNotifications(prev => [
-        {
-          id,
-          title,
-          message,
-          type,
-          createdAt,
-          read: false,
-        },
-        ...prev,
-      ].slice(0, 80));
+      queueMicrotask(() => {
+        setNotifications(prev => [
+          {
+            id,
+            title,
+            message,
+            type,
+            createdAt,
+            read: false,
+          },
+          ...prev,
+        ].slice(0, 80));
+      });
     }
 
     // Aislamiento estricto: si la notificación pertenece a otra superficie, no se muestra ni suena aquí
@@ -2091,19 +2093,21 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
           : 2800
         : 5200;
 
-    setToasts(prev => {
-      const next: ToastItem = {
-        id,
-        title,
-        message,
-        type,
-        scope: targetScope,
-        pinned: isPinned,
-        createdAt,
-        durationMs,
-      };
-      // Newest toast sits at the front (index 0) for 3D Dynamic Island stacking
-      return [next, ...prev].slice(0, 8);
+    queueMicrotask(() => {
+      setToasts(prev => {
+        const next: ToastItem = {
+          id,
+          title,
+          message,
+          type,
+          scope: targetScope,
+          pinned: isPinned,
+          createdAt,
+          durationMs,
+        };
+        // Newest toast sits at the front (index 0) for 3D Dynamic Island stacking
+        return [next, ...prev].slice(0, 8);
+      });
     });
 
     soundSynth.play(customization.toastAudioTheme);

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228043345",
-  "builtAt": "2026-12-28T04:33:45.701Z",
-  "commitSha": "15e70c8d",
-  "message": "feat(catalog): cabecera responsive balanceada y cards de producto Material Design 3",
+  "buildId": "20261228043552",
+  "builtAt": "2026-12-28T04:35:52.973Z",
+  "commitSha": "7797a75c",
+  "message": "feat(catalog): KPIs en 1 fila, chips de categoria M3 y ocultar desplegables de tipo/estado",
   "totalFiles": 191,
-  "manifestSha256": "5f8889f5498fc3dd99dd48c601802410707ea3cba87c0520324939655be05425"
+  "manifestSha256": "35d089677240c259bec81fff8b3946a684d1e1b4b870cff8731b33c60360cd9b"
 }
