@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from 'react';
 import { useHR } from '../../context/HRContext';
 import { useSettings } from '../../context/SettingsContext';
+import { M3Select } from '../common/M3Select';
 import {
   JobPostingFormConfig,
   JobFormField,
@@ -452,57 +453,57 @@ export const ApplicantsTabView: React.FC = () => {
                 {jobApplications.filter(a => a.status === 'contratado').length}
               </span>
             </div>
-            <div className="saas-card p-3 col-span-2 sm:col-span-1">
+            <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-3.5 col-span-2 sm:col-span-1">
               <span className="text-xs font-medium text-zinc-500 block">Puestos activos</span>
-              <span className="text-xl font-semibold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
+              <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
                 {jobPostings.filter(p => p.isActive).length} / {jobPostings.length}
               </span>
             </div>
           </div>
 
-          <div className="saas-card p-5 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
               <search className="flex-1">
                 <div className="relative">
-                  <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                  <Search className="h-4 w-4 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
                     placeholder="Buscar postulante por nombre, DNI, código o puesto..."
-                    className="w-full pl-9 pr-4 py-2 rounded-xl saas-input text-xs sm:text-sm"
+                    className="w-full h-11 pl-11 pr-4 rounded-full bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none transition-all"
                   />
                 </div>
               </search>
 
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Filtrar por puesto"
+                <M3Select
+                  ariaLabel="Filtrar por puesto"
+                  title="Filtrar por puesto"
                   value={positionFilter}
-                  onChange={e => setPositionFilter(e.target.value)}
-                  className="px-3 py-2 rounded-xl saas-input text-xs font-semibold"
-                >
-                  <option value="all">Todos los Puestos</option>
-                  {jobPostings.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.positionTitle}
-                    </option>
-                  ))}
-                </select>
+                  onChange={next => setPositionFilter(next)}
+                  options={[
+                    { value: 'all', label: 'Todos los Puestos' },
+                    ...jobPostings.map(p => ({ value: p.id, label: p.positionTitle })),
+                  ]}
+                  triggerClassName="h-11 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40"
+                />
 
-                <select
-                  aria-label="Filtrar por etapa"
+                <M3Select
+                  ariaLabel="Filtrar por etapa"
+                  title="Filtrar por etapa"
                   value={statusFilter}
-                  onChange={e => setStatusFilter(e.target.value as 'all' | ApplicantStatus)}
-                  className="px-3 py-2 rounded-xl saas-input text-xs font-semibold"
-                >
-                  <option value="all">Todas las Etapas</option>
-                  <option value="nuevo">Nuevos</option>
-                  <option value="en_revision">En Revisión</option>
-                  <option value="entrevista">Entrevista</option>
-                  <option value="contratado">Contratados</option>
-                  <option value="descartado">Descartados</option>
-                </select>
+                  onChange={next => setStatusFilter(next as 'all' | ApplicantStatus)}
+                  options={[
+                    { value: 'all', label: 'Todas las Etapas' },
+                    { value: 'nuevo', label: 'Nuevos', dotClass: 'bg-sky-500' },
+                    { value: 'en_revision', label: 'En Revisión', dotClass: 'bg-amber-500' },
+                    { value: 'entrevista', label: 'Entrevista', dotClass: 'bg-violet-500' },
+                    { value: 'contratado', label: 'Contratados', dotClass: 'bg-emerald-500' },
+                    { value: 'descartado', label: 'Descartados', dotClass: 'bg-zinc-400' },
+                  ]}
+                  triggerClassName="h-11 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40"
+                />
               </div>
             </div>
 

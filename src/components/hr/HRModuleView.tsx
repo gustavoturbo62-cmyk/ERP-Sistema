@@ -4,6 +4,7 @@ import { useRBAC } from '../../context/RBACContext';
 import { useHR, SHIFT_META, getLocalTodayIso } from '../../context/HRContext';
 import { PermissionGate } from '../common/PermissionGate';
 import { M3DatePicker } from '../common/M3DatePicker';
+import { M3Select } from '../common/M3Select';
 import { M3TimePicker } from '../common/M3TimePicker';
 import { User } from '../../types/settings';
 import {
@@ -724,7 +725,7 @@ export const HRModuleView: React.FC = () => {
             </p>
           </div>
 
-          <div className="saas-card p-4 space-y-1.5">
+          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold text-zinc-500 dark:text-zinc-400">
               <span>Alertas Carnet Sanidad</span>
               <AlertTriangle
@@ -733,7 +734,7 @@ export const HRModuleView: React.FC = () => {
                 }`}
               />
             </div>
-            <p className="text-2xl font-bold text-zinc-950 dark:text-white">{kpis.sanidadAlerts}</p>
+            <p className="text-2xl font-bold tabular-nums text-zinc-950 dark:text-white">{kpis.sanidadAlerts}</p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               {kpis.sanidadAlerts > 0
                 ? 'Colaboradores por renovar o vencidos'
@@ -741,12 +742,12 @@ export const HRModuleView: React.FC = () => {
             </p>
           </div>
 
-          <div className="saas-card p-4 space-y-1.5">
+          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold text-zinc-500 dark:text-zinc-400">
               <span>Pre-Planilla Neta Estimada</span>
               <Wallet className="h-4 w-4 text-sky-500" />
             </div>
-            <p className="text-2xl font-bold font-mono text-zinc-950 dark:text-white">
+            <p className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
               S/ {kpis.estimatedPayroll.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
             </p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -756,12 +757,12 @@ export const HRModuleView: React.FC = () => {
         </div>
       )}
 
-      {/* 3. SINGLE-ROW ACCESSIBLE TABLIST (per modern-web-guidance tabs) */}
-      <div className="border-b border-zinc-200 dark:border-zinc-800">
+      {/* 3. STICKY M3 PILL TABLIST */}
+      <div className="sticky top-0 z-20 p-1.5 rounded-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 shadow-sm overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div
           role="tablist"
           aria-label="Secciones de Recursos Humanos"
-          className="erp-tablist gap-1"
+          className="flex items-center gap-1 min-w-max"
         >
           {availableTabs.map(tab => {
             const Icon = tab.icon;
@@ -777,10 +778,10 @@ export const HRModuleView: React.FC = () => {
                 id={`${baseTabId}-tab-${tab.id}`}
                 aria-selected={selected}
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`px-4 py-3 text-xs sm:text-sm font-semibold flex items-center gap-2 transition-colors whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+                className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
                   selected
-                    ? 'text-zinc-950 dark:text-white'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/70 border border-transparent'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -1616,19 +1617,17 @@ export const HRModuleView: React.FC = () => {
                 </div>
               </div>
 
-              <select
-                aria-label="Seleccionar llave Google Authenticator a configurar"
+              <M3Select
+                ariaLabel="Seleccionar llave Google Authenticator a configurar"
+                title="Llave Google Authenticator"
                 value={selectedTotpTarget}
-                onChange={e => setSelectedTotpTarget(e.target.value)}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold saas-input"
-              >
-                <option value="master">🔑 Llave Maestra Supervisión</option>
-                {users.map(u => (
-                  <option key={u.id} value={u.id}>
-                    👤 {u.name}
-                  </option>
-                ))}
-              </select>
+                onChange={next => setSelectedTotpTarget(next)}
+                options={[
+                  { value: 'master', label: '🔑 Llave Maestra Supervisión' },
+                  ...users.map(u => ({ value: u.id, label: `👤 ${u.name}` })),
+                ]}
+                triggerClassName="h-10 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-900 dark:text-white shrink-0"
+              />
             </div>
 
             {/* QR + Base32 Secret Box */}
@@ -1812,41 +1811,39 @@ export const HRModuleView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Puesto Operativo
                 </label>
-                <select
+                <M3Select
+                  variant="field"
+                  fullWidth
+                  ariaLabel="Puesto Operativo"
+                  title="Puesto Operativo"
                   value={legajoForm.position}
-                  onChange={e =>
-                    setLegajoForm({ ...legajoForm, position: e.target.value as HRPosition })
+                  onChange={next =>
+                    setLegajoForm({ ...legajoForm, position: next as HRPosition })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm saas-input"
-                >
-                  {POSITIONS_LIST.map(pos => (
-                    <option key={pos} value={pos}>
-                      {pos}
-                    </option>
-                  ))}
-                </select>
+                  options={POSITIONS_LIST.map(pos => ({ value: pos, label: pos }))}
+                  triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-sm font-medium text-zinc-900 dark:text-white"
+                />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Modalidad Contractual
                 </label>
-                <select
+                <M3Select
+                  variant="field"
+                  fullWidth
+                  ariaLabel="Modalidad Contractual"
+                  title="Modalidad Contractual"
                   value={legajoForm.contractType}
-                  onChange={e =>
-                    setLegajoForm({ ...legajoForm, contractType: e.target.value as ContractType })
+                  onChange={next =>
+                    setLegajoForm({ ...legajoForm, contractType: next as ContractType })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm saas-input"
-                >
-                  {CONTRACTS_LIST.map(ct => (
-                    <option key={ct} value={ct}>
-                      {ct}
-                    </option>
-                  ))}
-                </select>
+                  options={CONTRACTS_LIST.map(ct => ({ value: ct, label: ct }))}
+                  triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-sm font-medium text-zinc-900 dark:text-white"
+                />
               </div>
 
               <div>

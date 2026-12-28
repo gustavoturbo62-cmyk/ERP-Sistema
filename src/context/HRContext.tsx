@@ -494,6 +494,19 @@ interface HRContextType {
 
 const HRContext = createContext<HRContextType | undefined>(undefined);
 
+function dedupeApplications(list: JobApplication[]): JobApplication[] {
+  const seen = new Set<string>();
+  const out: JobApplication[] = [];
+  for (const app of list) {
+    if (!app || typeof app !== 'object') continue;
+    const key = String(app.id || app.applicationCode || '').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(app);
+  }
+  return out;
+}
+
 function loadFreshHydratedHR(): PersistedHRData | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -513,7 +526,9 @@ function loadFreshHydratedHR(): PersistedHRData | null {
         ...(parsed.securityPolicy || {}),
       },
       jobPostings: Array.isArray(parsed.jobPostings) ? parsed.jobPostings : undefined,
-      jobApplications: Array.isArray(parsed.jobApplications) ? parsed.jobApplications : undefined,
+      jobApplications: Array.isArray(parsed.jobApplications)
+        ? dedupeApplications(parsed.jobApplications)
+        : undefined,
     };
   } catch {
     return null;
@@ -536,7 +551,9 @@ function loadPersistedHR(): PersistedHRData | null {
         ...(parsed.securityPolicy || {}),
       },
       jobPostings: Array.isArray(parsed.jobPostings) ? parsed.jobPostings : undefined,
-      jobApplications: Array.isArray(parsed.jobApplications) ? parsed.jobApplications : undefined,
+      jobApplications: Array.isArray(parsed.jobApplications)
+        ? dedupeApplications(parsed.jobApplications)
+        : undefined,
     };
   } catch {
     return null;
@@ -1347,27 +1364,26 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
       createdAt: new Date().toISOString(),
       status: 'nuevo',
     };
-    setJobApplications(prev => {
-      const next = [created, ...prev];
-      if (!isAuthenticated) {
-        try {
-          const existingRaw = localStorage.getItem(HR_STORAGE_KEY);
-          const existingObj = existingRaw ? (JSON.parse(existingRaw) as Record<string, unknown>) : {};
-          localStorage.setItem(
-            HR_STORAGE_KEY,
-            JSON.stringify({
-              ...existingObj,
-              jobPostings,
-              jobApplications: next,
-              __public: true,
-            })
-          );
-        } catch {
-          // ignore storage quota errors
-        }
+    const nextList = dedupeApplications([created, ...jobApplications]);
+    setJobApplications(nextList);
+    // Persistir fuera del updater de React (evita duplicados en StrictMode)
+    if (!isAuthenticated) {
+      try {
+        const existingRaw = localStorage.getItem(HR_STORAGE_KEY);
+        const existingObj = existingRaw ? (JSON.parse(existingRaw) as Record<string, unknown>) : {};
+        localStorage.setItem(
+          HR_STORAGE_KEY,
+          JSON.stringify({
+            ...existingObj,
+            jobPostings,
+            jobApplications: nextList,
+            __public: true,
+          })
+        );
+      } catch {
+        // ignore storage quota errors
       }
-      return next;
-    });
+    }
     logAuditEvent(
       'hr',
       'info',

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228041821",
-  "builtAt": "2026-12-28T04:18:21.212Z",
-  "commitSha": "066e2106",
-  "message": "feat(crm): eliminar cabecera, mover Registrar Cliente junto a sedes y tabla en cards M3",
+  "buildId": "20261228042516",
+  "builtAt": "2026-12-28T04:25:16.753Z",
+  "commitSha": "dc78c9a4",
+  "message": "feat(crm,catalog): modal M3 de cliente y barra sticky M3 en Productos y creador",
   "totalFiles": 191,
-  "manifestSha256": "0a12bb9c77e17e2044430a529efbbc1e1f26ba7b77be1918dd172038d1da3e10"
+  "manifestSha256": "84f6b72521f9d47a7e840c9786fcbbb95abb23a68c3c891d6aa16f3d6fda177f"
 }
