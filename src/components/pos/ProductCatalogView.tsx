@@ -12,7 +12,6 @@ import {
 } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
-import { M3Select } from '../common/M3Select';
 import {
   Package,
   Pizza,
@@ -1567,49 +1566,56 @@ export const ProductCatalogView: React.FC = () => {
         />
       </div>
 
-      {/* Quiet Operational Summary Strip — M3 Tonal Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Total productos</span>
-          <span className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
+      {/* Quiet Operational Summary Strip — Single Row M3 Tonal Cards */}
+      <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        <div className="px-2.5 py-2.5 sm:px-4 sm:py-3.5 rounded-2xl sm:rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs min-w-0">
+          <span className="text-[10px] sm:text-xs text-zinc-500 dark:text-zinc-400 block truncate">Total</span>
+          <span className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.total}
           </span>
         </div>
-        <div className="px-4 py-3.5 rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20">
-          <span className="text-xs text-emerald-700 dark:text-emerald-300 block">En venta</span>
-          <span className="text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 block">
+        <div className="px-2.5 py-2.5 sm:px-4 sm:py-3.5 rounded-2xl sm:rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20 min-w-0">
+          <span className="text-[10px] sm:text-xs text-emerald-700 dark:text-emerald-300 block truncate">En venta</span>
+          <span className="text-lg sm:text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 block">
             {catalogMetrics.available}
           </span>
         </div>
-        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Pausados</span>
-          <span className="text-xl font-bold tabular-nums text-zinc-700 dark:text-zinc-300 mt-0.5 block">
+        <div className="px-2.5 py-2.5 sm:px-4 sm:py-3.5 rounded-2xl sm:rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs min-w-0">
+          <span className="text-[10px] sm:text-xs text-zinc-500 dark:text-zinc-400 block truncate">Pausados</span>
+          <span className="text-lg sm:text-xl font-bold tabular-nums text-zinc-700 dark:text-zinc-300 mt-0.5 block">
             {catalogMetrics.paused}
           </span>
         </div>
-        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Ajustes por sede</span>
-          <span className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
+        <div className="px-2.5 py-2.5 sm:px-4 sm:py-3.5 rounded-2xl sm:rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs min-w-0">
+          <span className="text-[10px] sm:text-xs text-zinc-500 dark:text-zinc-400 block truncate">Por sede</span>
+          <span className="text-lg sm:text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.branchCustomized}
           </span>
         </div>
       </div>
 
-      {/* Category Filter Chips + M3Select Type/Status Filters + Table/Grid Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+      {/* Modern M3 Category Filter Chips + Table/Grid Switch */}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar flex-1 min-w-0">
           <button
             type="button"
             onClick={() => setActiveTab('todos')}
-            className={`h-8 px-3.5 rounded-full text-xs font-medium transition-all whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
+            className={`h-9 px-3.5 rounded-full text-xs transition-all whitespace-nowrap inline-flex items-center gap-2 border active:scale-[0.97] shrink-0 ${
               activeTab === 'todos'
-                ? 'text-white shadow-xs font-semibold'
-                : 'bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium'
             }`}
-            style={activeTab === 'todos' ? { backgroundColor: customization.primaryColor } : undefined}
           >
             <span>Todos</span>
-            <span className="text-[11px] font-mono opacity-80">{products.length}</span>
+            <span
+              className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold tabular-nums inline-flex items-center justify-center ${
+                activeTab === 'todos'
+                  ? 'bg-brand-500 text-white'
+                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+              }`}
+            >
+              {products.length}
+            </span>
           </button>
 
           {categories.map((cat) => {
@@ -1620,81 +1626,61 @@ export const ProductCatalogView: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveTab(cat.id)}
-                className={`h-8 px-3.5 rounded-full text-xs font-medium capitalize transition-all whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
+                className={`h-9 pl-2 pr-3 rounded-full text-xs capitalize transition-all whitespace-nowrap inline-flex items-center gap-2 border active:scale-[0.97] shrink-0 ${
                   isSelected
-                    ? 'text-white shadow-xs font-semibold'
-                    : 'bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                    : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium'
                 }`}
-                style={isSelected ? { backgroundColor: customization.primaryColor } : undefined}
               >
-                <CategoryIconBadge category={cat} alt={cat.name} size="xs" />
+                <span className="w-6 h-6 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center shrink-0 overflow-hidden">
+                  <CategoryIconBadge category={cat} alt={cat.name} size="xs" />
+                </span>
                 <span>{cat.name}</span>
-                <span className="text-[11px] font-mono opacity-75">{count}</span>
+                <span
+                  className={`min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold tabular-nums inline-flex items-center justify-center ${
+                    isSelected
+                      ? 'bg-brand-500 text-white'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {count}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Right Filter Controls — M3Select */}
-        <div className="flex items-center gap-2 ml-auto flex-wrap">
-          <M3Select
-            ariaLabel="Filtrar por tipo de producto"
-            title="Tipo de producto"
-            value={typeFilter}
-            onChange={(next) => setTypeFilter(next as 'all' | ProductType)}
-            options={[
-              { value: 'all', label: 'Todos los tipos' },
-              { value: 'standard', label: 'Producto Extra' },
-              { value: 'apparel', label: 'Producto Ropa' },
-              { value: 'half_and_half', label: 'Pizza Mitad y Mitad' },
-            ]}
-            triggerClassName="h-9 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-brand-500/40"
-          />
-
-          <M3Select
-            ariaLabel="Filtrar por estado"
-            title="Estado"
-            value={statusFilter}
-            onChange={(next) => setStatusFilter(next as 'all' | 'available' | 'paused')}
-            options={[
-              { value: 'all', label: 'Todos los estados' },
-              { value: 'available', label: 'En venta', dotClass: 'bg-emerald-500' },
-              { value: 'paused', label: 'Pausados', dotClass: 'bg-zinc-400' },
-            ]}
-            triggerClassName="h-9 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-brand-500/40"
-          />
-
-          {catalogViewMode === 'catalog' && (
-            <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
-              <button
-                type="button"
-                onClick={() => setCatalogLayout('table')}
-                className={`p-1.5 rounded-full transition-all ${
-                  catalogLayout === 'table'
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-                title="Vista tabla"
-                aria-label="Vista tabla"
-              >
-                <List className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogLayout('grid')}
-                className={`p-1.5 rounded-full transition-all ${
-                  catalogLayout === 'grid'
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-                title="Vista cuadrícula"
-                aria-label="Vista cuadrícula"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
+        {/* Desktop Table/Grid Switch */}
+        {catalogViewMode === 'catalog' && (
+          <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCatalogLayout('table')}
+              className={`p-1.5 rounded-full transition-all ${
+                catalogLayout === 'table'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+              title="Vista tabla"
+              aria-label="Vista tabla"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCatalogLayout('grid')}
+              className={`p-1.5 rounded-full transition-all ${
+                catalogLayout === 'grid'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+              title="Vista cuadrícula"
+              aria-label="Vista cuadrícula"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {catalogViewMode === 'branch_pricing' ? (
