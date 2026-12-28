@@ -1485,14 +1485,9 @@ export const ProductCatalogView: React.FC = () => {
     <div className="w-full space-y-4 text-zinc-900 dark:text-zinc-100">
       {!(isEditModalOpen && tempProduct) ? (
         <>
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-erp-card border border-erp-border rounded-2xl shadow-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <h2 className="text-base sm:text-lg font-semibold text-zinc-900 dark:text-white flex items-center gap-2 min-w-0">
-            <Package className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
-            <span className="truncate">Productos</span>
-          </h2>
-
+      {/* Sticky M3 Top Controls Bar (sin cabecera redundante) */}
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-3xl shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
           {tenants.length > 0 && (
             <div className="inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
               <button
@@ -2310,13 +2305,13 @@ export const ProductCatalogView: React.FC = () => {
       ) : (
         /* Redesigned 2-Column Contextual Product Editor */
         <form onSubmit={handleSaveProduct} className="space-y-5">
-          {/* Translucent Sticky Top Header Bar */}
-          <div className="sticky top-2 z-20 px-4 py-3 sm:px-5 sm:py-3.5 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-zinc-200/90 dark:border-zinc-800 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3">
+          {/* Translucent Sticky Top Header Bar — Material Design 3 */}
+          <div className="sticky top-0 z-20 px-4 py-3 sm:px-5 sm:py-3.5 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-3xl shadow-sm flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={handleRequestCloseEditor}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors active:scale-[0.97] whitespace-nowrap shrink-0"
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Volver</span>
@@ -2327,7 +2322,7 @@ export const ProductCatalogView: React.FC = () => {
                   <h3 className="font-semibold text-sm sm:text-base tracking-tight text-zinc-950 dark:text-white truncate">
                     {isCreatingProduct ? 'Nuevo producto' : tempProduct.name || 'Editar producto'}
                   </h3>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700 whitespace-nowrap shrink-0">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 whitespace-nowrap shrink-0">
                     {tempProduct.productType === 'apparel' ? (
                       <>
                         <Shirt className="w-3 h-3" />

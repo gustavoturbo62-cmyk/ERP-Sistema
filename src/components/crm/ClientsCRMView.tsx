@@ -517,14 +517,14 @@ export const ClientsCRMView: React.FC = () => {
         {isEditorOpen && (
           <form
             onSubmit={handleSaveCustomer}
-            className="rounded-3xl bg-erp-card border border-erp-border text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden"
+            className="rounded-[2rem] bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xl overflow-hidden"
           >
-            <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950">
-              <div>
-                <h3 id={editorTitleId} className="font-black text-base text-zinc-950 dark:text-white">
+            <div className="p-5 border-b border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 id={editorTitleId} className="font-bold text-base text-zinc-950 dark:text-white">
                   {editingCustomerId ? 'Editar Ficha de Cliente' : 'Registrar Nuevo Cliente'}
                 </h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                   Consulta automática por API de DNI o registro manual completo
                 </p>
               </div>
@@ -532,18 +532,18 @@ export const ClientsCRMView: React.FC = () => {
                 type="button"
                 aria-label="Cerrar ventana"
                 onClick={() => setIsEditorOpen(false)}
-                className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center transition-colors shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-3.5 max-h-[75vh] overflow-y-auto">
+            <div className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto">
               {/* DNI + API Lookup */}
               <div>
                 <label
                   htmlFor="crm-dni-input"
-                  className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                  className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   DNI (8 dígitos — Opcional)
                 </label>
@@ -556,13 +556,14 @@ export const ClientsCRMView: React.FC = () => {
                     value={dniInput}
                     onChange={(e) => setDniInput(e.target.value.replace(/\D/g, ''))}
                     placeholder="Ej: 45892134"
-                    className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm font-mono font-bold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="flex-1 h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm font-mono font-semibold text-zinc-900 dark:text-white focus:outline-none transition-all"
                   />
                   <button
                     type="button"
                     disabled={isLookingUpDni}
                     onClick={handleDniSearch}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-zinc-950 font-black text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="h-11 px-4 rounded-full disabled:opacity-60 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-all hover:opacity-95 active:scale-[0.97]"
+                    style={{ backgroundColor: customization.primaryColor }}
                   >
                     {isLookingUpDni ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -577,7 +578,7 @@ export const ClientsCRMView: React.FC = () => {
               <div>
                 <label
                   htmlFor="crm-name-input"
-                  className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                  className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Nombres y Apellidos *
                 </label>
@@ -589,7 +590,7 @@ export const ClientsCRMView: React.FC = () => {
                   value={fullNameInput}
                   onChange={(e) => setFullNameInput(e.target.value)}
                   placeholder="Ej: Valeria Gómez Paredes"
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm text-zinc-900 dark:text-white focus:outline-none transition-all"
                 />
               </div>
 
@@ -597,7 +598,7 @@ export const ClientsCRMView: React.FC = () => {
                 <div>
                   <label
                     htmlFor="crm-whatsapp-input"
-                    className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                    className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                   >
                     WhatsApp / Celular
                   </label>
@@ -609,14 +610,14 @@ export const ClientsCRMView: React.FC = () => {
                     value={whatsappInput}
                     onChange={(e) => setWhatsappInput(e.target.value)}
                     placeholder="+51 987 654 321"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm text-zinc-900 dark:text-white focus:outline-none transition-all"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="crm-email-input"
-                    className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                    className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                   >
                     Correo Electrónico
                   </label>
@@ -627,7 +628,7 @@ export const ClientsCRMView: React.FC = () => {
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="cliente@correo.com"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm text-zinc-900 dark:text-white focus:outline-none transition-all"
                   />
                 </div>
               </div>
@@ -635,7 +636,7 @@ export const ClientsCRMView: React.FC = () => {
               <div>
                 <label
                   htmlFor="crm-address-input"
-                  className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                  className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                 >
                   Dirección de Entrega
                 </label>
@@ -646,7 +647,7 @@ export const ClientsCRMView: React.FC = () => {
                   value={addressInput}
                   onChange={(e) => setAddressInput(e.target.value)}
                   placeholder="Av. / Calle / Número / Urbanización"
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm text-zinc-900 dark:text-white focus:outline-none transition-all"
                 />
               </div>
 
@@ -654,7 +655,7 @@ export const ClientsCRMView: React.FC = () => {
                 <div>
                   <label
                     htmlFor="crm-ref-input"
-                    className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
+                    className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5"
                   >
                     Referencia de Ubicación
                   </label>
@@ -665,44 +666,40 @@ export const ClientsCRMView: React.FC = () => {
                     value={referenceInput}
                     onChange={(e) => setReferenceInput(e.target.value)}
                     placeholder="Ej: Frente al parque, portón negro"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-sm text-zinc-900 dark:text-white focus:outline-none transition-all"
                   />
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="crm-branch-select"
-                    className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1"
-                  >
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Sucursal Principal
                   </label>
-                  <select
-                    id="crm-branch-select"
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Sucursal Principal"
+                    title="Sucursal Principal"
                     value={customerTenantId}
-                    onChange={(e) => setCustomerTenantId(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  >
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => setCustomerTenantId(next)}
+                    options={tenants.map((t) => ({ value: t.id, label: t.name }))}
+                    triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-sm font-medium text-zinc-900 dark:text-white"
+                  />
                 </div>
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2.5 bg-zinc-50 dark:bg-zinc-950">
+            <div className="px-5 py-3.5 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-end gap-2.5 bg-zinc-50/70 dark:bg-zinc-950/60">
               <button
                 type="button"
                 onClick={() => setIsEditorOpen(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs sm:text-sm font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 transition-colors"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs sm:text-sm font-black shadow-sm whitespace-nowrap shrink-0"
+                className="h-10 px-5 rounded-full text-white text-xs font-semibold shadow-xs whitespace-nowrap shrink-0 transition-all hover:opacity-95 active:scale-[0.97]"
+                style={{ backgroundColor: customization.primaryColor }}
               >
                 Guardar Cliente
               </button>

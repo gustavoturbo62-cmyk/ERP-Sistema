@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228041223",
-  "builtAt": "2026-12-28T04:12:23.990Z",
-  "commitSha": "0aaeb688",
-  "message": "feat(crm,catalog): estilo Material Design 3 y M3Select en Clientes y Productos",
+  "buildId": "20261228041821",
+  "builtAt": "2026-12-28T04:18:21.212Z",
+  "commitSha": "066e2106",
+  "message": "feat(crm): eliminar cabecera, mover Registrar Cliente junto a sedes y tabla en cards M3",
   "totalFiles": 191,
-  "manifestSha256": "2b1faf8b4c4034661b030fd312761f25a6b24d91ed1822165339d55b93326bbb"
+  "manifestSha256": "0a12bb9c77e17e2044430a529efbbc1e1f26ba7b77be1918dd172038d1da3e10"
 }
