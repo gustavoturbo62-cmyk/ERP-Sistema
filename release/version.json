@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228035636",
-  "builtAt": "2026-12-28T03:56:36.342Z",
-  "commitSha": "421ec892",
-  "message": "feat(orders): tabla, dropdown de estado y acciones (detalle/cancelar/eliminar) en estilo Material Design 3",
+  "buildId": "20261228040049",
+  "builtAt": "2026-12-28T04:00:49.165Z",
+  "commitSha": "779194a2",
+  "message": "feat(dashboard): rediseno Material Design 3 con graficos modernos (area/barras, donut pagos y gauge salud)",
   "totalFiles": 190,
-  "manifestSha256": "aef6beec1e9cb5994925a00151490cf707bfbbed7bb694ee6469e78f9af4c35b"
+  "manifestSha256": "8ea587d368629857028a539a3e1bc90c0d428354105b35af58343428c96ab35d"
 }

@@ -2559,3 +2559,17 @@ details.kh-details-smooth[open]::details-content {
   border-radius: 9999px;
 }
 
+
+/* ── Material Design 3 Dropdown / Select Standard (AGENTS.md §5) ── */
+.m3-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: none;
+}
+
+@media (pointer: coarse) {
+  .m3-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
