@@ -92,6 +92,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [orderQuickFilter, setOrderQuickFilter] = useState<'all' | 'kitchen' | 'route'>('all');
   const [ordersFeedScope, setOrdersFeedScope] = useState<'latest' | 'period'>('latest');
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [chartType, setChartType] = useState<'area' | 'bars'>('area');
   const [webviewReport, setWebviewReport] = useState<WebviewMetricsReport | null>(null);
   const [period, setPeriod] = useState<PeriodPreset>('today');
   const [nowMs] = useState(() => Date.now());
@@ -514,7 +515,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={() => jumpToTab('appearance')}
-          className="saas-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold shrink-0 active:scale-95"
+          className="h-10 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700/70 text-erp-text inline-flex items-center gap-2 text-xs font-semibold shrink-0 transition-all active:scale-95"
           aria-label="Personalizar vista"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -522,8 +523,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </header>
 
-      {/* 2. UNIFIED SINGLE-ROW HORIZONTAL BRANCH + PERIOD STRIP */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 2. UNIFIED SINGLE-ROW HORIZONTAL BRANCH + PERIOD STRIP (M3 Filter Chips) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div
           className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none"
           style={{ scrollSnapType: 'x proximity', WebkitOverflowScrolling: 'touch' }}
@@ -532,10 +533,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             type="button"
             onClick={() => switchTenant('consolidated')}
             style={{ scrollSnapAlign: 'start' }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
+            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
               branchScope === 'consolidated'
-                ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 font-semibold'
-                : 'bg-erp-card text-erp-muted border-erp-border hover:text-erp-text font-medium'
+                ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                : 'bg-white dark:bg-zinc-900 text-erp-muted border-zinc-200/80 dark:border-zinc-700/80 hover:text-erp-text hover:bg-zinc-100 dark:hover:bg-zinc-800/70 font-medium'
             }`}
           >
             <Globe2 className="h-3.5 w-3.5 shrink-0" />
@@ -551,10 +552,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 onClick={() => switchTenant(t.id)}
                 style={{ scrollSnapAlign: 'start' }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
+                className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs transition-all whitespace-nowrap shrink-0 border active:scale-95 ${
                   active
-                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 font-semibold'
-                    : 'bg-erp-card text-erp-muted border-erp-border hover:text-erp-text font-medium'
+                    ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                    : 'bg-white dark:bg-zinc-900 text-erp-muted border-zinc-200/80 dark:border-zinc-700/80 hover:text-erp-text hover:bg-zinc-100 dark:hover:bg-zinc-800/70 font-medium'
                 }`}
               >
                 <Store className="h-3 w-3 shrink-0 opacity-75" />
@@ -580,12 +581,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         />
       </div>
 
-      {/* 2B. KPI RÁPIDO: VISITAS CARTA WEBVIEW */}
+      {/* 2B. KPI RÁPIDO: VISITAS CARTA WEBVIEW (M3 Banner Pill) */}
       {webviewPeriodSummary && (
-        <div className="saas-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white shadow-xs"
               style={{ backgroundColor: customization.primaryColor }}
             >
               <BarChart3 className="h-4 w-4" />
@@ -594,7 +595,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <p className="text-xs font-semibold text-erp-text">
                 Carta WebView {periodRange.titleSuffix} (/carta)
               </p>
-              <p className="text-[11px] text-erp-muted">
+              <p className="text-[11px] text-erp-muted tabular-nums">
                 {webviewPeriodSummary.uniqueVisitors} personas únicas · {webviewPeriodSummary.totalViews} visitas · {webviewPeriodSummary.conversionRate}% conversión ({webviewPeriodSummary.ordersCompleted} pedidos)
               </p>
             </div>
@@ -603,28 +604,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateToModule('marketing')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-erp-text hover:opacity-80 transition-opacity whitespace-nowrap shrink-0"
+              className="h-8 px-3.5 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-brand-500/12 hover:text-brand-600 dark:hover:text-brand-400 inline-flex items-center gap-1 text-xs font-semibold text-erp-text transition-colors whitespace-nowrap shrink-0"
             >
-              Ver reporte completo
+              Ver reporte
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       )}
 
-      {/* 3. HERO BENTO ROW: VENTAS PROTAGONISTA + SALUD OPERATIVA */}
+      {/* 3. HERO BENTO ROW: VENTAS PROTAGONISTA (GRÁFICO ÁREA/BARRAS) + SALUD OPERATIVA (GAUGE RING) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5">
         {/* Protagonist Revenue Card */}
-        <section className="lg:col-span-7 xl:col-span-8 saas-card p-4 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2">
+        <section className="lg:col-span-7 xl:col-span-8 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-erp-muted">
                   {branchScope === 'consolidated'
                     ? `Ventas consolidadas ${periodRange.titleSuffix}`
                     : `Ventas netas ${periodRange.titleSuffix}`}
                 </span>
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <span className="inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">
                   <ArrowUpRight className="h-3 w-3" />
                   {salesGrowthLabel}
                 </span>
@@ -637,149 +638,293 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
 
-            <div className="hidden sm:flex flex-col items-end text-right shrink-0">
-              <span className="text-[11px] text-erp-muted">Encargado en turno</span>
-              <span className="text-xs font-semibold text-erp-text">
-                {currentBranchProfile.managerName}
+            <div className="flex flex-col items-end gap-2 shrink-0">
+              <div className="inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setChartType('area')}
+                  className={`h-7 px-3 rounded-full text-[11px] font-semibold transition-all ${
+                    chartType === 'area'
+                      ? 'bg-white dark:bg-zinc-800 text-erp-text shadow-xs'
+                      : 'text-erp-muted hover:text-erp-text'
+                  }`}
+                >
+                  Área
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartType('bars')}
+                  className={`h-7 px-3 rounded-full text-[11px] font-semibold transition-all ${
+                    chartType === 'bars'
+                      ? 'bg-white dark:bg-zinc-800 text-erp-text shadow-xs'
+                      : 'text-erp-muted hover:text-erp-text'
+                  }`}
+                >
+                  Barras
+                </button>
+              </div>
+              <span className="hidden sm:block text-[11px] text-erp-muted">
+                Turno: <strong className="text-erp-text font-semibold">{currentBranchProfile.managerName}</strong>
               </span>
             </div>
           </div>
 
-          {/* Bar Chart with X-axis hours, Y-axis goal hint, interactive tooltip & legend */}
+          {/* Modern Interactive Chart (Area Spline OR M3 Rounded Bars) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] text-erp-muted">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-xs bg-zinc-300 dark:bg-white/15" />
-                  <span>{periodRange.isSingleDay ? 'Turno regular' : 'Venta diaria'}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2 h-2 rounded-xs"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  />
-                  <span>{periodRange.isSingleDay ? 'Horas pico (19h–21h)' : 'Día más alto'}</span>
-                </span>
-              </div>
-              <span className="font-mono text-[10px] tabular-nums">
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: customization.primaryColor }}
+                />
+                <span>{periodRange.isSingleDay ? 'Ritmo de ventas por hora' : 'Evolución diaria de ventas'}</span>
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-erp-text font-semibold text-[11px] tabular-nums">
                 {hoveredBarIdx !== null && salesBars[hoveredBarIdx]
-                  ? `${salesBars[hoveredBarIdx].label}: S/ ${salesBars[hoveredBarIdx].amountSoles.toLocaleString('es-PE')}`
-                  : periodRange.isSingleDay
-                    ? 'Ritmo por hora'
-                    : 'Ritmo por día'}
+                  ? `${salesBars[hoveredBarIdx].label}: S/ ${salesBars[hoveredBarIdx].amountSoles.toLocaleString('es-PE', { minimumFractionDigits: 2 })}`
+                  : `Máx: S/ ${Math.max(...salesBars.map((b) => b.amountSoles), 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}`}
               </span>
             </div>
 
-            <div className="relative pt-3">
-              <div
-                className="absolute inset-x-0 top-4 border-t border-dashed border-erp-border-strong/70 pointer-events-none"
-                aria-hidden="true"
-              />
-              <div
-                className="grid items-end h-24"
-                style={{
-                  gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))`,
-                  gap: salesBars.length > 14 ? '0.25rem' : '0.5rem',
-                }}
-              >
-                {salesBars.map((bar) => (
-                  <button
-                    key={bar.id}
-                    type="button"
-                    onMouseEnter={() => setHoveredBarIdx(bar.id)}
-                    onMouseLeave={() => setHoveredBarIdx(null)}
-                    onFocus={() => setHoveredBarIdx(bar.id)}
-                    onBlur={() => setHoveredBarIdx(null)}
-                    title={`${bar.label} — S/ ${bar.amountSoles.toLocaleString('es-PE')}`}
-                    className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
-                  >
-                    <div
-                      className={`w-full rounded-t-md transition-all duration-200 ${
-                        hoveredBarIdx === bar.id ? 'opacity-100 ring-2 ring-brand-500/30' : 'opacity-90 group-hover:opacity-100'
-                      }`}
-                      style={{
-                        height: `${bar.heightPct}%`,
-                        backgroundColor: bar.isPeak ? customization.primaryColor : undefined,
-                      }}
+            {chartType === 'area' ? (
+              (() => {
+                const width = 600;
+                const height = 132;
+                const padX = 16;
+                const padY = 14;
+                const maxVal = Math.max(...salesBars.map((b) => b.amountSoles), 1);
+                const coords = salesBars.map((b, i) => {
+                  const x =
+                    salesBars.length > 1
+                      ? padX + (i / (salesBars.length - 1)) * (width - padX * 2)
+                      : width / 2;
+                  const y = height - padY - (b.amountSoles / maxVal) * (height - padY * 2);
+                  return { x, y, bar: b, idx: i };
+                });
+                const linePath = coords.reduce((path, pt, i, arr) => {
+                  if (i === 0) return `M ${pt.x} ${pt.y}`;
+                  const prev = arr[i - 1];
+                  const cx = (prev.x + pt.x) / 2;
+                  return `${path} C ${cx} ${prev.y}, ${cx} ${pt.y}, ${pt.x} ${pt.y}`;
+                }, '');
+                const areaPath =
+                  coords.length > 0
+                    ? `${linePath} L ${coords[coords.length - 1].x} ${height - padY} L ${coords[0].x} ${height - padY} Z`
+                    : '';
+                return (
+                  <div className="space-y-1">
+                    <svg
+                      viewBox={`0 0 ${width} ${height}`}
+                      className="w-full h-36 overflow-visible"
+                      preserveAspectRatio="none"
                     >
-                      {!bar.isPeak && (
-                        <div className="w-full h-full rounded-t-md bg-zinc-200/90 dark:bg-white/12 group-hover:bg-zinc-300 dark:group-hover:bg-white/20 transition-colors" />
+                      <defs>
+                        <linearGradient id="m3SalesAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={customization.primaryColor} stopOpacity="0.28" />
+                          <stop offset="100%" stopColor={customization.primaryColor} stopOpacity="0.01" />
+                        </linearGradient>
+                      </defs>
+                      {[0.25, 0.5, 0.75].map((ratio) => (
+                        <line
+                          key={ratio}
+                          x1={padX}
+                          x2={width - padX}
+                          y1={padY + (height - padY * 2) * ratio}
+                          y2={padY + (height - padY * 2) * ratio}
+                          stroke="currentColor"
+                          className="text-zinc-200 dark:text-zinc-800"
+                          strokeDasharray="4 4"
+                          strokeWidth="1"
+                        />
+                      ))}
+                      {areaPath && <path d={areaPath} fill="url(#m3SalesAreaGrad)" />}
+                      {linePath && (
+                        <path
+                          d={linePath}
+                          fill="none"
+                          stroke={customization.primaryColor}
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
                       )}
+                      {coords.map((pt) => {
+                        const isHover = hoveredBarIdx === pt.idx;
+                        const showDot = isHover || pt.bar.isPeak || pt.bar.amountSoles > 0;
+                        return (
+                          <g
+                            key={pt.idx}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setHoveredBarIdx(pt.idx)}
+                            onMouseLeave={() => setHoveredBarIdx(null)}
+                          >
+                            <rect
+                              x={pt.x - 16}
+                              y={0}
+                              width={32}
+                              height={height}
+                              fill="transparent"
+                            />
+                            {showDot && (
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={isHover ? 5.5 : pt.bar.isPeak ? 4 : 2.8}
+                                fill={isHover || pt.bar.isPeak ? customization.primaryColor : '#fff'}
+                                stroke={customization.primaryColor}
+                                strokeWidth="2"
+                              />
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+                    <div
+                      className="grid"
+                      style={{ gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))` }}
+                    >
+                      {salesBars.map((bar) => (
+                        <span
+                          key={bar.id}
+                          className={`text-[10px] font-mono tabular-nums text-center whitespace-nowrap ${
+                            hoveredBarIdx === bar.id ? 'text-erp-text font-semibold' : 'text-erp-muted'
+                          }`}
+                        >
+                          {bar.showAxisLabel || hoveredBarIdx === bar.id ? bar.shortLabel : ''}
+                        </span>
+                      ))}
                     </div>
-                  </button>
-                ))}
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="relative pt-2">
+                <div
+                  className="grid items-end h-32"
+                  style={{
+                    gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))`,
+                    gap: salesBars.length > 14 ? '0.25rem' : '0.5rem',
+                  }}
+                >
+                  {salesBars.map((bar) => (
+                    <button
+                      key={bar.id}
+                      type="button"
+                      onMouseEnter={() => setHoveredBarIdx(bar.id)}
+                      onMouseLeave={() => setHoveredBarIdx(null)}
+                      onFocus={() => setHoveredBarIdx(bar.id)}
+                      onBlur={() => setHoveredBarIdx(null)}
+                      title={`${bar.label} — S/ ${bar.amountSoles.toLocaleString('es-PE')}`}
+                      className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
+                    >
+                      <div
+                        className={`w-full rounded-full transition-all duration-200 ${
+                          hoveredBarIdx === bar.id ? 'opacity-100 scale-x-105' : 'opacity-90 group-hover:opacity-100'
+                        }`}
+                        style={{
+                          height: `${bar.heightPct}%`,
+                          backgroundColor: bar.isPeak ? customization.primaryColor : undefined,
+                        }}
+                      >
+                        {!bar.isPeak && (
+                          <div className="w-full h-full rounded-full bg-zinc-200/90 dark:bg-white/12 group-hover:bg-zinc-300 dark:group-hover:bg-white/25 transition-colors" />
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <div
+                  className="grid mt-2"
+                  style={{
+                    gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))`,
+                    gap: salesBars.length > 14 ? '0.25rem' : '0.5rem',
+                  }}
+                >
+                  {salesBars.map((bar) => (
+                    <span
+                      key={bar.id}
+                      className={`text-[10px] font-mono tabular-nums text-center whitespace-nowrap ${
+                        hoveredBarIdx === bar.id ? 'text-erp-text font-semibold' : 'text-erp-muted'
+                      }`}
+                    >
+                      {bar.showAxisLabel || hoveredBarIdx === bar.id ? bar.shortLabel : ''}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div
-                className="grid mt-1.5"
-                style={{
-                  gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))`,
-                  gap: salesBars.length > 14 ? '0.25rem' : '0.5rem',
-                }}
-              >
-                {salesBars.map((bar) => (
-                  <span
-                    key={bar.id}
-                    className={`text-[10px] font-mono tabular-nums text-center whitespace-nowrap ${
-                      hoveredBarIdx === bar.id ? 'text-erp-text font-semibold' : 'text-erp-muted'
-                    }`}
-                  >
-                    {bar.showAxisLabel || hoveredBarIdx === bar.id ? bar.shortLabel : ''}
-                  </span>
-                ))}
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* 3-Column Financial Breakdown */}
-          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-erp-border">
-            <div className="min-w-0">
-              <StatusDot tone="success" label="Cobrado" className="text-[11px] text-erp-muted" />
-              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+          {/* 3-Column M3 Tonal Financial Pills */}
+          <div className="grid grid-cols-3 gap-2.5 pt-2">
+            <div className="p-3 rounded-2xl bg-emerald-500/8 dark:bg-emerald-500/10 min-w-0">
+              <StatusDot tone="success" label="Cobrado" className="text-[11px] text-emerald-700 dark:text-emerald-300" />
+              <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
                 S/ {paidTotalPeriod.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
               </div>
             </div>
-            <div className="min-w-0">
-              <StatusDot tone="warning" label="Pendiente" className="text-[11px] text-erp-muted" />
-              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+            <div className="p-3 rounded-2xl bg-amber-500/8 dark:bg-amber-500/10 min-w-0">
+              <StatusDot tone="warning" label="Pendiente" className="text-[11px] text-amber-700 dark:text-amber-300" />
+              <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
                 S/ {pendingOrdersSales.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
               </div>
             </div>
-            <div className="min-w-0">
+            <div className="p-3 rounded-2xl bg-zinc-100/80 dark:bg-zinc-800/60 min-w-0">
               <StatusDot tone="neutral" label="Ticket prom." className="text-[11px] text-erp-muted" />
-              <div className="mt-0.5 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
+              <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
                 S/ {avgTicket.toFixed(0)}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Operational Health Compact Card */}
-        <section className="lg:col-span-5 xl:col-span-4 saas-card p-4 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-erp-muted">Salud operativa</span>
+        {/* Operational Health Card with Modern SVG Radial Gauge Ring */}
+        <section className="lg:col-span-5 xl:col-span-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-erp-muted block">Salud operativa</span>
               <StatusDot
                 tone={lowStockInfo.count === 0 ? 'success' : 'warning'}
                 label={lowStockInfo.count === 0 ? 'Óptimo' : 'Atención'}
               />
+              <p className="text-[11px] text-erp-muted pt-1">SLA cocina y stock</p>
             </div>
 
-            <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-bold tracking-tight text-erp-text tabular-nums">
-                {operationalHealthPct}%
-              </span>
-              <span className="text-xs text-erp-muted">SLA cocina y stock</span>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-erp-subcard overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-300"
-                style={{
-                  width: `${operationalHealthPct}%`,
-                  backgroundColor: customization.primaryColor,
-                }}
-              />
-            </div>
+            {(() => {
+              const r = 34;
+              const circ = 2 * Math.PI * r;
+              const dashOffset = circ * (1 - Math.min(100, Math.max(0, operationalHealthPct)) / 100);
+              return (
+                <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+                  <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r={r}
+                      fill="none"
+                      stroke="currentColor"
+                      className="text-zinc-100 dark:text-zinc-800"
+                      strokeWidth="7"
+                    />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r={r}
+                      fill="none"
+                      stroke={customization.primaryColor}
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      strokeDasharray={circ}
+                      strokeDashoffset={dashOffset}
+                      className="transition-all duration-500"
+                    />
+                  </svg>
+                  <span className="absolute text-base font-bold tabular-nums text-erp-text">
+                    {operationalHealthPct}%
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3 Clean Actionable Metric Rows */}
@@ -860,55 +1005,186 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       </div>
 
-      {/* 3B. CAJA POR MÉTODO DE PAGO + TOP 5 PRODUCTOS */}
+      {/* 3B. CAJA POR MÉTODO DE PAGO (DONUT SVG) + TOP 5 PRODUCTOS (M3 RANKING) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5">
-        {/* Métodos de pago */}
-        <section className="lg:col-span-5 saas-card p-4 sm:p-5 space-y-3.5">
+        {/* Métodos de pago con Donut SVG moderno */}
+        <section className="lg:col-span-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-erp-text flex items-center gap-2">
-              <Wallet className="h-4 w-4 text-erp-muted" />
+              <Wallet className="h-4 w-4 text-brand-500" />
               <span>Métodos de pago</span>
             </h2>
-            <span className="text-[11px] text-erp-muted capitalize">{periodRange.shortLabel}</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-medium text-erp-muted capitalize">
+              {periodRange.shortLabel}
+            </span>
           </div>
 
           {paymentBreakdown.length === 0 ? (
-            <p className="text-xs text-erp-muted py-6 text-center">
+            <p className="text-xs text-erp-muted py-10 text-center">
               Sin cobros registrados en este período.
             </p>
           ) : (
-            <div className="space-y-2.5">
-              {paymentBreakdown.map((pm) => {
-                const pct =
-                  totalSalesPeriod > 0 ? Math.round((pm.total / totalSalesPeriod) * 100) : 0;
-                return (
-                  <div key={pm.method} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: pm.color }}
-                        />
-                        <span className="font-medium text-erp-text truncate">{pm.label}</span>
-                        <span className="text-[10px] text-erp-muted tabular-nums shrink-0">
-                          {pm.count} ped.
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-2 shrink-0 tabular-nums">
-                        <span className="font-semibold text-erp-text">
-                          S/ {pm.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </span>
-                        <span className="text-[10px] font-mono text-erp-muted w-8 text-right">
-                          {pct}%
-                        </span>
+            (() => {
+              const radius = 36;
+              const circumference = 2 * Math.PI * radius;
+              const total = Math.max(
+                paymentBreakdown.reduce((s, pm) => s + pm.total, 0),
+                1
+              );
+              let offset = 0;
+              return (
+                <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5">
+                  <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
+                    <svg viewBox="0 0 100 100" className="w-28 h-28 -rotate-90">
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={radius}
+                        fill="none"
+                        stroke="currentColor"
+                        className="text-zinc-100 dark:text-zinc-800"
+                        strokeWidth="12"
+                      />
+                      {paymentBreakdown.map((pm) => {
+                        const segLen = (pm.total / total) * circumference;
+                        const currentOffset = offset;
+                        offset += segLen;
+                        return (
+                          <circle
+                            key={pm.method}
+                            cx="50"
+                            cy="50"
+                            r={radius}
+                            fill="none"
+                            stroke={pm.color}
+                            strokeWidth="12"
+                            strokeDasharray={`${segLen} ${circumference}`}
+                            strokeDashoffset={-currentOffset}
+                            className="transition-all duration-300"
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-[10px] text-erp-muted leading-none">Total</span>
+                      <span className="text-xs font-bold tabular-nums text-erp-text mt-0.5">
+                        S/ {totalSalesPeriod.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-erp-subcard overflow-hidden">
+                  </div>
+
+                  <div className="flex-1 w-full space-y-2.5 min-w-0">
+                    {paymentBreakdown.map((pm) => {
+                      const pct =
+                        totalSalesPeriod > 0 ? Math.round((pm.total / totalSalesPeriod) * 100) : 0;
+                      return (
+                        <div key={pm.method} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: pm.color }}
+                              />
+                              <span className="font-medium text-erp-text truncate">{pm.label}</span>
+                            </span>
+                            <span className="flex items-center gap-2 shrink-0 tabular-nums">
+                              <span className="font-semibold text-erp-text">
+                                S/ {pm.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-erp-muted">
+                                {pct}%
+                              </span>
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-[width] duration-300"
+                              style={{
+                                width: `${Math.max(4, pct)}%`,
+                                backgroundColor: pm.color,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()
+          )}
+        </section>
+
+        {/* Top 5 Productos + Margen estimado con barras M3 */}
+        <section className="lg:col-span-7 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-erp-text flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-brand-500" />
+              <span>Top 5 productos</span>
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-medium text-erp-muted capitalize">
+              {periodRange.shortLabel}
+            </span>
+          </div>
+
+          {topProductsPeriod.length === 0 ? (
+            <p className="text-xs text-erp-muted py-10 text-center">
+              Sin ventas registradas en este período.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {topProductsPeriod.map((prod, idx) => {
+                const maxRev = Math.max(topProductsPeriod[0]?.revenue || 1, 1);
+                const barPct = Math.max(8, Math.round((prod.revenue / maxRev) * 100));
+                return (
+                  <div
+                    key={prod.key}
+                    className="p-2.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-950/60 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                            idx === 0
+                              ? 'text-white'
+                              : 'bg-white dark:bg-zinc-800 text-erp-muted border border-zinc-200/70 dark:border-zinc-700'
+                          }`}
+                          style={idx === 0 ? { backgroundColor: customization.primaryColor } : undefined}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-erp-text truncate">{prod.name}</p>
+                          <p className="text-[11px] text-erp-muted tabular-nums">
+                            {prod.qty} {prod.qty === 1 ? 'unidad' : 'unidades'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                        {prod.marginPct !== null && (
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                              prod.marginPct >= 50
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                            }`}
+                            title="Margen estimado según receta e insumos"
+                          >
+                            {prod.marginPct}% mg
+                          </span>
+                        )}
+                        <span className="text-xs font-bold text-erp-text">
+                          S/ {prod.revenue.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-200/70 dark:bg-zinc-800 overflow-hidden">
                       <div
                         className="h-full rounded-full transition-[width] duration-300"
                         style={{
-                          width: `${Math.max(4, pct)}%`,
-                          backgroundColor: pm.color,
+                          width: `${barPct}%`,
+                          backgroundColor: idx === 0 ? customization.primaryColor : '#94a3b8',
                         }}
                       />
                     </div>
@@ -918,76 +1194,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </section>
-
-        {/* Top 5 Productos + Margen estimado */}
-        <section className="lg:col-span-7 saas-card p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-erp-text flex items-center gap-2">
-              <Trophy className="h-4 w-4 text-erp-muted" />
-              <span>Top 5 productos</span>
-            </h2>
-            <span className="text-[11px] text-erp-muted capitalize">{periodRange.shortLabel}</span>
-          </div>
-
-          {topProductsPeriod.length === 0 ? (
-            <p className="text-xs text-erp-muted py-6 text-center">
-              Sin ventas registradas en este período.
-            </p>
-          ) : (
-            <div className="divide-y divide-erp-border">
-              {topProductsPeriod.map((prod, idx) => (
-                <div
-                  key={prod.key}
-                  className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
-                        idx === 0
-                          ? 'text-white'
-                          : 'bg-erp-subcard text-erp-muted border border-erp-border'
-                      }`}
-                      style={idx === 0 ? { backgroundColor: customization.primaryColor } : undefined}
-                    >
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-erp-text truncate">{prod.name}</p>
-                      <p className="text-[11px] text-erp-muted tabular-nums">
-                        {prod.qty} {prod.qty === 1 ? 'unidad' : 'unidades'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-                    {prod.marginPct !== null && (
-                      <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                          prod.marginPct >= 50
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                        }`}
-                        title="Margen estimado según receta e insumos"
-                      >
-                        {prod.marginPct}% mg
-                      </span>
-                    )}
-                    <span className="text-xs font-bold text-erp-text">
-                      S/ {prod.revenue.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       </div>
 
       {/* 4. LOWER BENTO: INTERACTIVE LIVE ORDERS FEED + BRANCH RANKING & SHORTCUTS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* Live Orders Feed (Filterable + Clickable) */}
-        <div className="lg:col-span-7 xl:col-span-8 saas-card overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-erp-border flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-7 xl:col-span-8 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-erp-border flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Flame className="h-4 w-4 text-brand-500 shrink-0" />
               <h2 className="text-sm font-semibold text-erp-text truncate">Comandas en vivo</h2>
@@ -1001,10 +1214,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setOrderQuickFilter(tab.id)}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`h-7 px-3 rounded-full text-[11px] font-medium transition-all whitespace-nowrap ${
                       orderQuickFilter === tab.id
-                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-semibold'
-                        : 'text-erp-muted hover:text-erp-text hover:bg-erp-subcard'
+                        ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 font-semibold'
+                        : 'text-erp-muted hover:text-erp-text hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
                     }`}
                   >
                     {tab.label}
@@ -1013,13 +1226,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-erp-subcard border border-erp-border">
+              <div className="inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setOrdersFeedScope('latest')}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition-colors whitespace-nowrap ${
+                  className={`h-7 px-3 rounded-full text-[11px] transition-all whitespace-nowrap ${
                     ordersFeedScope === 'latest'
-                      ? 'bg-erp-card text-erp-text font-semibold shadow-sm'
+                      ? 'bg-white dark:bg-zinc-800 text-erp-text font-semibold shadow-xs'
                       : 'text-erp-muted hover:text-erp-text'
                   }`}
                 >
@@ -1028,9 +1241,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setOrdersFeedScope('period')}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition-colors whitespace-nowrap ${
+                  className={`h-7 px-3 rounded-full text-[11px] transition-all whitespace-nowrap ${
                     ordersFeedScope === 'period'
-                      ? 'bg-erp-card text-erp-text font-semibold shadow-sm'
+                      ? 'bg-white dark:bg-zinc-800 text-erp-text font-semibold shadow-xs'
                       : 'text-erp-muted hover:text-erp-text'
                   }`}
                 >
@@ -1099,7 +1312,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Right Rail: Branch Comparison with Goal % + Quick Settings */}
         <div className="lg:col-span-5 xl:col-span-4 space-y-4">
-          <div className="saas-card p-4 sm:p-5 space-y-3.5">
+          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-erp-text flex items-center gap-2">
@@ -1176,7 +1389,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="saas-card p-4 sm:p-5 space-y-2.5">
+          <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-erp-text">Accesos directos</span>
               <span className="text-[11px] text-erp-muted tabular-nums">Configuración</span>

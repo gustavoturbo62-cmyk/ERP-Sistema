@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228035243",
-  "builtAt": "2026-12-28T03:52:43.170Z",
-  "commitSha": "80e0e6f3",
-  "message": "feat(orders): barra de filtros sticky al hacer scroll y chips de fecha ancho completo en movil",
+  "buildId": "20261228035636",
+  "builtAt": "2026-12-28T03:56:36.342Z",
+  "commitSha": "421ec892",
+  "message": "feat(orders): tabla, dropdown de estado y acciones (detalle/cancelar/eliminar) en estilo Material Design 3",
   "totalFiles": 190,
-  "manifestSha256": "d42dc5290b0cba6a9bb2b523f792c7a44bc52e238c783d742221736663ead693"
+  "manifestSha256": "aef6beec1e9cb5994925a00151490cf707bfbbed7bb694ee6469e78f9af4c35b"
 }
