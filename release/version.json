@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228042516",
-  "builtAt": "2026-12-28T04:25:16.753Z",
-  "commitSha": "dc78c9a4",
-  "message": "feat(crm,catalog): modal M3 de cliente y barra sticky M3 en Productos y creador",
+  "buildId": "20261228043049",
+  "builtAt": "2026-12-28T04:30:49.071Z",
+  "commitSha": "0adc987a",
+  "message": "feat(hr): estilo Material Design 3 con M3Select y fix de postulantes duplicados en localStorage",
   "totalFiles": 191,
-  "manifestSha256": "84f6b72521f9d47a7e840c9786fcbbb95abb23a68c3c891d6aa16f3d6fda177f"
+  "manifestSha256": "b0d500fa15c6ce46eef533ec7b58fc9a27b3b3abf859a47b2180b8471aaebd97"
 }

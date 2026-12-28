@@ -1485,15 +1485,15 @@ export const ProductCatalogView: React.FC = () => {
     <div className="w-full space-y-4 text-zinc-900 dark:text-zinc-100">
       {!(isEditModalOpen && tempProduct) ? (
         <>
-      {/* Sticky M3 Top Controls Bar (sin cabecera redundante) */}
-      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-3xl shadow-sm">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Sticky M3 Top Controls Bar (balanced full-width on mobile) */}
+      <div className="sticky top-0 z-20 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 p-3 sm:px-4 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-3xl shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto">
           {tenants.length > 0 && (
-            <div className="inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
+            <div className="grid grid-cols-2 sm:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setCatalogViewMode('catalog')}
-                className={`whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                className={`whitespace-nowrap shrink-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-medium text-center transition-all ${
                   catalogViewMode === 'catalog'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1504,20 +1504,20 @@ export const ProductCatalogView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCatalogViewMode('branch_pricing')}
-                className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                className={`whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full text-xs font-medium transition-all ${
                   catalogViewMode === 'branch_pricing'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
                 }`}
               >
-                <Store className="w-3.5 h-3.5" />
-                <span>Precios por sucursal</span>
+                <Store className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Precios por sede</span>
               </button>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0 sm:ml-auto">
           {/* Search Box (Desktop inline M3 Pill) */}
           <div className="relative hidden md:block w-56">
             <Search className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1534,9 +1534,9 @@ export const ProductCatalogView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsCategoryModalOpen(true)}
-            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
+            className="h-10 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-full border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
           >
-            <FolderPlus className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+            <FolderPlus className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
             <span className="hidden sm:inline">+ Categoría</span>
             <span className="sm:hidden">Categoría</span>
           </button>
@@ -1545,10 +1545,10 @@ export const ProductCatalogView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="h-10 inline-flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-semibold shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
+            className="h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-full text-white text-xs font-semibold shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
             style={{ backgroundColor: customization.primaryColor }}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">Nuevo producto</span>
             <span className="sm:hidden">Nuevo</span>
           </button>
@@ -2119,13 +2119,13 @@ export const ProductCatalogView: React.FC = () => {
           filteredProducts.map((prod) => (
             <div
               key={`mob-${prod.id}`}
-              className={`p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs space-y-3 transition-colors ${
+              className={`p-4 rounded-3xl border border-zinc-200/75 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs space-y-3 transition-all ${
                 !prod.isAvailable ? 'opacity-65' : ''
               }`}
             >
               {/* Header: Photo + Info + Status */}
               <div className="flex items-start gap-3">
-                <div className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 shadow-xs">
+                <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 border border-zinc-200/70 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950">
                   <img
                     src={prod.imageUrl}
                     alt={prod.name}
@@ -2133,167 +2133,158 @@ export const ProductCatalogView: React.FC = () => {
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700">
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 truncate max-w-[55%]">
                       {getCategoryName(prod.category)}
                     </span>
                     <button
                       type="button"
                       onClick={() => toggleProductAvailability(prod.id)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide shrink-0 transition-colors ${
                         prod.isAvailable
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${prod.isAvailable ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                      <span>{prod.isAvailable ? 'En Venta' : 'Pausado'}</span>
+                      <span>{prod.isAvailable ? 'En venta' : 'Pausado'}</span>
                     </button>
                   </div>
-                  <h4 className="font-black text-sm text-zinc-900 dark:text-white leading-tight">
+                  <h4 className="font-bold text-sm text-zinc-950 dark:text-white leading-snug line-clamp-2">
                     {prod.name}
                   </h4>
                   <div className="flex items-center gap-1 mt-1 flex-wrap">
                     {prod.productType === 'half_and_half' && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-zinc-950 text-brand-400 border border-amber-400/50">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
                         Mitad y Mitad
                       </span>
                     )}
                     {prod.productType === 'apparel' && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/40">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/12 text-sky-700 dark:text-sky-300">
                         Ropa / Variantes
                       </span>
                     )}
                     {hasBranchPriceOverride(prod, activeTenant?.id) && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300">
                         Precio Sede
                       </span>
                     )}
                     {prod.badge && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-brand-500 text-zinc-950">
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold text-white"
+                        style={{ backgroundColor: customization.primaryColor }}
+                      >
                         {prod.badge}
                       </span>
                     )}
                   </div>
-                  {prod.description && (
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-1">
-                      {prod.description}
-                    </p>
-                  )}
                 </div>
               </div>
 
-              {/* Sizes & Prices Chips */}
-              <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-100 dark:border-zinc-800/80">
-                <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 block mb-1.5">
-                  Tamaños & Precios
-                </span>
+              {/* Sizes & Prices + Options Strip (M3 tonal surface) */}
+              <div className="p-3 rounded-2xl bg-zinc-50/90 dark:bg-zinc-950/60 border border-zinc-100 dark:border-zinc-800/80 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-zinc-500 dark:text-zinc-400">
+                    Tamaños & Precios
+                  </span>
+                  <span className="text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                    {(prod.subOptions || []).filter((o) => o.enabled !== false).length} grupos ·{' '}
+                    {(prod.allowedExtras || []).filter((e) => e.enabled !== false).length} extras
+                  </span>
+                </div>
                 {prod.hasSizes && prod.sizes.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {prod.sizes.map((s) => (
                       <span
                         key={s.id}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] border font-medium ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium ${
                           s.enabled
-                            ? 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 shadow-xs'
-                            : 'border-zinc-200/50 dark:border-zinc-800 text-zinc-400 line-through'
+                            ? 'bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/70 dark:border-zinc-700'
+                            : 'text-zinc-400 line-through bg-zinc-100 dark:bg-zinc-900'
                         }`}
                       >
                         {s.imageUrl && (
                           <img
                             src={s.imageUrl}
                             alt={s.name}
-                            className="w-3.5 h-3.5 rounded object-cover"
+                            className="w-3.5 h-3.5 rounded-full object-cover"
                           />
                         )}
                         <span>{s.name}:</span>
-                        <strong className="text-brand-600 dark:text-brand-400 font-bold">
+                        <strong className="font-bold tabular-nums" style={{ color: customization.primaryColor }}>
                           S/ {resolveSizePrice(prod, s, activeTenant?.id).toFixed(2)}
                         </strong>
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <span className="text-xs font-bold text-brand-600 dark:text-brand-400">
+                  <span className="text-sm font-bold tabular-nums block" style={{ color: customization.primaryColor }}>
                     Precio base: S/ {resolveProductBasePrice(prod, activeTenant?.id).toFixed(2)}
                   </span>
                 )}
               </div>
 
-              {/* Modifiers & Quick Actions */}
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
-                <div className="flex items-center gap-2.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span className="flex items-center gap-1">
-                    <Sliders className="w-3 h-3 text-brand-500 shrink-0" />
-                    <span>
-                      {(prod.subOptions || []).filter((o) => o.enabled !== false).length} grupos ({
-                        (prod.subOptions || []).reduce((acc, g) => acc + (g.choices?.length || 0), 0)
-                      } opc.)
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-brand-500 shrink-0" />
-                    <span>{(prod.allowedExtras || []).filter((e) => e.enabled !== false).length} extras</span>
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5">
+              {/* Clean Full-Width M3 Action Row */}
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(prod)}
+                  className="flex-1 h-10 px-4 rounded-full text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap"
+                  style={{ backgroundColor: customization.primaryColor }}
+                >
+                  <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Editar</span>
+                </button>
+                {tenants.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setPreviewProduct(prod)}
-                    className="whitespace-nowrap shrink-0 p-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors active:scale-[0.97]"
-                    title="Vista previa 100% real"
+                    onClick={() => setBranchDrawerProductId(prod.id)}
+                    className="h-10 px-3.5 rounded-full bg-zinc-100/90 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-semibold text-xs inline-flex items-center gap-1.5 transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
                   >
-                    <Monitor className="w-3.5 h-3.5" />
+                    <Store className="w-3.5 h-3.5 shrink-0" />
+                    <span>Sedes</span>
                   </button>
-                  {tenants.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setBranchDrawerProductId(prod.id)}
-                      className="whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 font-medium text-xs flex items-center gap-1 transition-colors active:scale-[0.97]"
-                    >
-                      <Store className="w-3 h-3" />
-                      <span>Sedes</span>
-                    </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewProduct(prod)}
+                  className="h-10 w-10 rounded-full bg-zinc-100/90 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                  title="Vista previa"
+                  aria-label="Vista previa"
+                >
+                  <Monitor className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateProduct(prod)}
+                  className="h-10 w-10 rounded-full bg-zinc-100/90 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                  title="Duplicar producto"
+                  aria-label="Duplicar producto"
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleProductAvailability(prod.id)}
+                  className="h-10 w-10 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                  title={prod.isAvailable ? 'Pausar producto' : 'Activar producto'}
+                  aria-label={prod.isAvailable ? 'Pausar producto' : 'Activar producto'}
+                >
+                  {prod.isAvailable ? (
+                    <Eye className="w-4 h-4" />
+                  ) : (
+                    <EyeOff className="w-4 h-4 text-zinc-400" />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(prod)}
-                    className="whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-xl text-white font-semibold text-xs flex items-center gap-1 shadow-xs transition-opacity hover:opacity-95 active:scale-[0.97]"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    <Edit2 className="w-3 h-3" />
-                    <span>Editar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDuplicateProduct(prod)}
-                    className="whitespace-nowrap shrink-0 p-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors active:scale-[0.97]"
-                    title="Duplicar producto"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleProductAvailability(prod.id)}
-                    className="whitespace-nowrap shrink-0 p-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors active:scale-[0.97]"
-                    title={prod.isAvailable ? 'Pausar producto' : 'Activar producto'}
-                  >
-                    {prod.isAvailable ? (
-                      <Eye className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                    className="whitespace-nowrap shrink-0 p-1.5 rounded-lg bg-zinc-100 hover:bg-rose-50 dark:bg-zinc-800 dark:hover:bg-rose-950/40 text-zinc-700 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 transition-colors active:scale-[0.97]"
-                    title="Eliminar producto"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteProduct(prod.id, prod.name)}
+                  className="h-10 w-10 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                  title="Eliminar producto"
+                  aria-label="Eliminar producto"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             </div>
           ))
