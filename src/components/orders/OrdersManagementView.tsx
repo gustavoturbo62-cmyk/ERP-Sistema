@@ -573,8 +573,8 @@ export const OrdersManagementView: React.FC = () => {
 
   return (
     <div className="w-full space-y-2.5 sm:space-y-3.5 touch-surface">
-      {/* Unified 2-Row Control Bar — Material Design 3 */}
-      <div className="p-3 sm:p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-xs space-y-2.5">
+      {/* Unified 2-Row Sticky Control Bar — Material Design 3 */}
+      <div className="sticky top-0 z-20 p-3 sm:p-3.5 rounded-3xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 shadow-sm space-y-2.5">
         {/* Row 1: M3 Search Pill + Date Range Pill + Filter Pills */}
         <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
@@ -640,13 +640,14 @@ export const OrdersManagementView: React.FC = () => {
             type="button"
             onClick={() => setShowMobileDateRange((v) => !v)}
             aria-expanded={showMobileDateRange || datePreset === 'custom'}
-            className={`lg:hidden h-11 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+            aria-label="Rango de fechas"
+            className={`lg:hidden h-11 w-11 sm:w-auto sm:px-3.5 rounded-full border text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
               showMobileDateRange || datePreset === 'custom'
                 ? 'border-brand-500/40 bg-brand-500/15 text-brand-700 dark:text-brand-300'
                 : 'border-zinc-200/90 dark:border-zinc-700/80 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300'
             }`}
           >
-            <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
+            <Calendar className="w-4 h-4 shrink-0" strokeWidth={2} />
             <span className="hidden sm:inline">Rango</span>
           </button>
 
@@ -656,9 +657,9 @@ export const OrdersManagementView: React.FC = () => {
               onClick={resetAllFilters}
               aria-label="Limpiar filtros"
               title="Limpiar filtros"
-              className="h-11 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
+              className="h-11 w-11 sm:w-auto sm:px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
             >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
+              <RotateCcw className="w-4 h-4 shrink-0" strokeWidth={2} />
               <span className="hidden sm:inline">Limpiar</span>
             </button>
           )}
@@ -667,13 +668,13 @@ export const OrdersManagementView: React.FC = () => {
             type="button"
             onClick={() => setIsFiltersOpen(true)}
             aria-label="Más filtros"
-            className={`h-11 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
+            className={`h-11 w-11 sm:w-auto sm:px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
               advancedFiltersCount > 0
                 ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 hover:bg-brand-500/20'
                 : 'bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2} />
+            <SlidersHorizontal className="w-4 h-4 shrink-0" strokeWidth={2} />
             <span className="hidden sm:inline">Filtros</span>
             {advancedFiltersCount > 0 && (
               <span
@@ -686,9 +687,9 @@ export const OrdersManagementView: React.FC = () => {
           </button>
         </div>
 
-        {/* Row 2: M3 Date Preset Chips + Status Filter Chips side-by-side */}
+        {/* Row 2: M3 Date Preset Chips (full width on mobile) + Status Filter Chips */}
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 py-0.5 shrink-0">
+          <div className="grid grid-cols-5 xl:flex items-center gap-1 sm:gap-1.5 w-full xl:w-auto min-w-0 py-0.5 shrink-0">
             {datePresets.map((preset) => {
               const isActive = datePreset === preset.id;
               return (
@@ -699,14 +700,14 @@ export const OrdersManagementView: React.FC = () => {
                     applyDatePreset(preset.id);
                     setShowMobileDateRange(false);
                   }}
-                  className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap inline-flex items-center gap-1 border transition-all active:scale-[0.97] ${
+                  className={`h-8 w-full xl:w-auto px-1 sm:px-3 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap inline-flex items-center justify-center gap-1 border transition-all active:scale-[0.97] ${
                     isActive
                       ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
                       : 'bg-transparent text-zinc-600 dark:text-zinc-300 border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
                   }`}
                 >
-                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
-                  <span>{preset.label}</span>
+                  {isActive && <Check className="hidden sm:inline w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
+                  <span className="truncate">{preset.label}</span>
                 </button>
               );
             })}
