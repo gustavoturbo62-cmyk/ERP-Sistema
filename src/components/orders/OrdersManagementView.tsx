@@ -1523,6 +1523,37 @@ export const OrdersManagementView: React.FC = () => {
                       {inspectedOrder.orderNumber}
                     </h3>
                     {renderChannelTag(inspectedOrder)}
+                    {(() => {
+                      const isPickup =
+                        /para llevar|recojo/i.test(inspectedOrder.deliveryAddress || '') ||
+                        (inspectedOrder as any).fulfillmentType === 'pickup';
+                      const isTable = Boolean(inspectedOrder.tableNumber);
+                      if (isTable) {
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-500/10 text-violet-700 dark:text-violet-300 text-xs font-medium">
+                            <UtensilsCrossed className="w-3 h-3" strokeWidth={2} />
+                            <span>Salón · Mesa {inspectedOrder.tableNumber}</span>
+                          </span>
+                        );
+                      }
+                      if (isPickup) {
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-medium">
+                            <ShoppingBag className="w-3 h-3" strokeWidth={2} />
+                            <span>Para llevar</span>
+                          </span>
+                        );
+                      }
+                      if (inspectedOrder.deliveryAddress) {
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 text-xs font-medium">
+                            <Bike className="w-3 h-3" strokeWidth={2} />
+                            <span>Delivery</span>
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                     {inspectedOrder.paymentStatus === 'pagado' ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
                         <CheckCircle2 className="w-3 h-3" strokeWidth={2} />
@@ -1545,6 +1576,20 @@ export const OrdersManagementView: React.FC = () => {
                       minute: '2-digit',
                       hour12: false,
                     })}
+                    {(() => {
+                      const diffMin = Math.floor((Date.now() - new Date(inspectedOrder.createdAt).getTime()) / 60000);
+                      if (!Number.isFinite(diffMin) || diffMin < 0 || inspectedOrder.status === 'entregado' || inspectedOrder.status === 'cancelado') {
+                        return null;
+                      }
+                      const label = diffMin < 1 ? 'ahora' : diffMin < 60 ? `hace ${diffMin} min` : `hace ${Math.floor(diffMin / 60)}h ${diffMin % 60}m`;
+                      const cls = diffMin >= 30 ? 'text-rose-600 dark:text-rose-400 font-semibold' : diffMin >= 18 ? 'text-amber-600 dark:text-amber-400 font-medium' : 'text-emerald-600 dark:text-emerald-400 font-medium';
+                      return (
+                        <>
+                          {' · '}
+                          <span className={cls}>{label}</span>
+                        </>
+                      );
+                    })()}
                   </p>
                 </div>
 
@@ -1558,29 +1603,91 @@ export const OrdersManagementView: React.FC = () => {
                 </button>
               </div>
 
-              {/* Inline Status Control Strip */}
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200/70 dark:border-zinc-800">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotClass(inspectedOrder.status)}`}
-                  />
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">Estado actual</span>
-                </div>
-                <select
-                  aria-label={`Cambiar estado de ${inspectedOrder.orderNumber}`}
-                  value={inspectedOrder.status}
-                  onChange={(e) =>
-                    updateOrderStatus(inspectedOrder.id, e.target.value as OrderStatus)
-                  }
-                  className="h-8 px-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400 transition-colors"
-                >
-                  {statusOptions.map((st) => (
-                    <option key={st.value} value={st.value}>
-                      {st.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Inline Status Stepper + Quick Advance */}
+              {(() => {
+                const progressSteps = statusOptions.filter((st) => st.value !== 'cancelado');
+                const currentIdx = progressSteps.findIndex((st) => st.value === inspectedOrder.status);
+                const nextStep = currentIdx >= 0 && currentIdx < progressSteps.length - 1 ? progressSteps[currentIdx + 1] : null;
+                return (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200/70 dark:border-zinc-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotClass(inspectedOrder.status)}`}
+                        />
+                        <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                          Estado actual
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {nextStep && inspectedOrder.status !== 'cancelado' && (
+                          <button
+                            type="button"
+                            onClick={() => updateOrderStatus(inspectedOrder.id, nextStep.value)}
+                            className="h-8 px-2.5 rounded-lg bg-brand-500/12 hover:bg-brand-500/20 text-brand-600 dark:text-brand-400 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            <span>Pasar a {nextStep.label}</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        <select
+                          aria-label={`Cambiar estado de ${inspectedOrder.orderNumber}`}
+                          value={inspectedOrder.status}
+                          onChange={(e) =>
+                            updateOrderStatus(inspectedOrder.id, e.target.value as OrderStatus)
+                          }
+                          className="h-8 px-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400 transition-colors"
+                        >
+                          {statusOptions.map((st) => (
+                            <option key={st.value} value={st.value}>
+                              {st.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {inspectedOrder.status !== 'cancelado' && (
+                      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${progressSteps.length}, minmax(0, 1fr))` }}>
+                        {progressSteps.map((st, idx) => {
+                          const reached = currentIdx >= idx;
+                          const isCurrent = currentIdx === idx;
+                          return (
+                            <button
+                              key={st.value}
+                              type="button"
+                              onClick={() => updateOrderStatus(inspectedOrder.id, st.value)}
+                              className="text-left group focus:outline-none"
+                              title={`Marcar como ${st.label}`}
+                            >
+                              <div
+                                className={`h-1.5 rounded-full transition-all ${
+                                  reached
+                                    ? isCurrent
+                                      ? getStatusDotClass(st.value)
+                                      : 'bg-emerald-500/70'
+                                    : 'bg-zinc-200 dark:bg-zinc-800 group-hover:bg-zinc-300 dark:group-hover:bg-zinc-700'
+                                }`}
+                              />
+                              <span
+                                className={`block mt-1 text-[10px] truncate ${
+                                  isCurrent
+                                    ? 'font-semibold text-zinc-900 dark:text-white'
+                                    : reached
+                                      ? 'font-medium text-zinc-600 dark:text-zinc-400'
+                                      : 'text-zinc-400 dark:text-zinc-500'
+                                }`}
+                              >
+                                {st.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Scrollable Body */}
@@ -1606,15 +1713,43 @@ export const OrdersManagementView: React.FC = () => {
 
                     {(inspectedOrder.customerPhone || inspectedOrder.customerEmail) && (
                       <div className="flex flex-wrap items-center gap-2">
-                        {inspectedOrder.customerPhone && (
-                          <a
-                            href={`tel:${inspectedOrder.customerPhone}`}
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 tabular-nums transition-colors"
-                          >
-                            <Phone className="w-3 h-3 text-zinc-400" strokeWidth={1.75} />
-                            <span>{inspectedOrder.customerPhone}</span>
-                          </a>
-                        )}
+                        {inspectedOrder.customerPhone && (() => {
+                          const waDigits = inspectedOrder.customerPhone.replace(/\D/g, '');
+                          const waPhone = waDigits.length === 9 ? `51${waDigits}` : waDigits;
+                          return (
+                            <div className="inline-flex items-center gap-1 flex-wrap">
+                              <a
+                                href={`tel:${inspectedOrder.customerPhone}`}
+                                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 tabular-nums transition-colors"
+                                title="Llamar al cliente"
+                              >
+                                <Phone className="w-3 h-3 text-zinc-400" strokeWidth={1.75} />
+                                <span>{inspectedOrder.customerPhone}</span>
+                              </a>
+                              {waPhone && (
+                                <a
+                                  href={`https://wa.me/${waPhone}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium transition-colors"
+                                  title="Abrir chat en WhatsApp"
+                                >
+                                  <MessageCircle className="w-3 h-3" strokeWidth={1.75} />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleCopyReference(inspectedOrder.customerPhone!)}
+                                className="p-1 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors"
+                                title="Copiar teléfono"
+                                aria-label="Copiar teléfono"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })()}
                         {inspectedOrder.customerEmail && (
                           <a
                             href={`mailto:${inspectedOrder.customerEmail}`}
@@ -1630,31 +1765,56 @@ export const OrdersManagementView: React.FC = () => {
                 </div>
 
                 {/* Delivery / Table Row */}
-                {(inspectedOrder.deliveryAddress || inspectedOrder.tableNumber) && (
-                  <div className="px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
-                    <MapPin
-                      className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5"
-                      strokeWidth={1.75}
-                    />
-                    <div className="min-w-0 space-y-0.5">
-                      {inspectedOrder.tableNumber && (
-                        <p className="font-medium text-zinc-900 dark:text-white">
-                          Mesa: {inspectedOrder.tableNumber}
-                        </p>
-                      )}
-                      {inspectedOrder.deliveryAddress && (
-                        <p className="font-medium text-zinc-800 dark:text-zinc-200 break-words">
-                          {inspectedOrder.deliveryAddress}
-                        </p>
-                      )}
-                      {inspectedOrder.deliveryReference && (
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                          Ref: {inspectedOrder.deliveryReference}
-                        </p>
-                      )}
+                {(inspectedOrder.deliveryAddress || inspectedOrder.tableNumber) && (() => {
+                  const isPickup =
+                    /para llevar|recojo/i.test(inspectedOrder.deliveryAddress || '') ||
+                    (inspectedOrder as any).fulfillmentType === 'pickup';
+                  const rawRef = (inspectedOrder.deliveryReference || '').trim();
+                  const mapsMatch = rawRef.match(/https?:\/\/[^\s]+/i);
+                  const mapsUrl = mapsMatch ? mapsMatch[0] : null;
+                  const cleanRef = rawRef
+                    .replace(/https?:\/\/[^\s]+/gi, '')
+                    .replace(/^\s*(GPS|Ref)\s*:\s*/gi, '')
+                    .replace(/\s*·\s*$/, '')
+                    .trim();
+                  return (
+                    <div className="px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                      <MapPin
+                        className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5"
+                        strokeWidth={1.75}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {inspectedOrder.tableNumber && (
+                          <p className="font-medium text-zinc-900 dark:text-white">
+                            Mesa: {inspectedOrder.tableNumber}
+                          </p>
+                        )}
+                        {inspectedOrder.deliveryAddress && (
+                          <p className="font-medium text-zinc-800 dark:text-zinc-200 break-words">
+                            {inspectedOrder.deliveryAddress}
+                          </p>
+                        )}
+                        {cleanRef && (
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            Referencia: {cleanRef}
+                          </p>
+                        )}
+                        {mapsUrl && !isPickup && (
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 mt-0.5 px-2.5 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-[11px] font-semibold transition-colors"
+                          >
+                            <MapPin className="w-3 h-3" strokeWidth={2} />
+                            <span>Ver ubicación en Google Maps</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Billing & Payment Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200/70 dark:divide-zinc-800/80 text-xs">
@@ -1965,10 +2125,10 @@ export const OrdersManagementView: React.FC = () => {
                     setInspectedOrderId(null);
                     setOrderPendingDelete(target);
                   }}
-                  title="Eliminar pedido con Google Authenticator"
-                  className="h-9 px-3 rounded-xl border border-rose-200/90 dark:border-rose-500/30 bg-white dark:bg-zinc-900 hover:bg-rose-500/10 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
+                  title="Eliminar pedido (requiere Google Authenticator)"
+                  className="h-9 px-3 rounded-xl border border-transparent hover:border-rose-200/90 dark:hover:border-rose-500/30 bg-transparent hover:bg-rose-500/10 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Eliminar</span>
                 </button>
               </div>
@@ -1978,7 +2138,7 @@ export const OrdersManagementView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => markOrderPaid(inspectedOrder.id)}
-                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
+                    className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                     <span>Confirmar pago</span>
@@ -1987,7 +2147,7 @@ export const OrdersManagementView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setInspectedOrderId(null)}
-                  className="h-9 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-xs font-medium whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 active:scale-[0.98]"
+                  className="h-9 px-4 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
                 >
                   Cerrar
                 </button>
