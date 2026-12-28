@@ -10,6 +10,7 @@ import { OrderDeleteTotpModal } from './OrderDeleteTotpModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { OrderItemBreakdown } from '../common/OrderItemBreakdown';
 import { M3DatePicker } from '../common/M3DatePicker';
+import { M3Select } from '../common/M3Select';
 import {
   ActiveFilterToken,
   FilterChipBar,
@@ -1137,29 +1138,19 @@ export const OrdersManagementView: React.FC = () => {
                     )}
                   </div>
 
-                  {/* M3 Tonal Status Pill Select */}
-                  <div className="relative inline-flex items-center shrink-0">
-                    <span
-                      className={`w-2 h-2 rounded-full absolute left-3 pointer-events-none ${getStatusDotClass(liveOrder.status)}`}
-                    />
-                    <select
-                      aria-label={`Cambiar estado de ${liveOrder.orderNumber}`}
-                      value={liveOrder.status}
-                      onChange={(e) => updateOrderStatus(liveOrder.id, e.target.value as OrderStatus)}
-                      className={`h-10 pl-7 pr-8 rounded-full border appearance-none text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all ${statusToneClasses[liveOrder.status]}`}
-                    >
-                      {statusOptions.map((st) => (
-                        <option
-                          key={st.value}
-                          value={st.value}
-                          className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
-                        >
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 pointer-events-none opacity-70" />
-                  </div>
+                  {/* M3 Custom Status Pill Dropdown (no native OS popup) */}
+                  <M3Select
+                    ariaLabel={`Cambiar estado de ${liveOrder.orderNumber}`}
+                    title={`Estado de ${liveOrder.orderNumber}`}
+                    value={liveOrder.status}
+                    options={statusOptions.map((st) => ({
+                      value: st.value,
+                      label: st.label,
+                      dotClass: st.dotClass,
+                    }))}
+                    onChange={(nextStatus) => updateOrderStatus(liveOrder.id, nextStatus)}
+                    triggerClassName={`h-10 pl-3.5 pr-3 rounded-full border text-xs font-semibold shrink-0 ${statusToneClasses[liveOrder.status]}`}
+                  />
 
                   {/* M3 Tonal Pill / Circular Action Buttons */}
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1291,60 +1282,60 @@ export const OrdersManagementView: React.FC = () => {
                   <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400 block">
                     Canal de venta
                   </label>
-                  <div className="relative">
-                    <select
-                      aria-label="Filtrar por canal"
-                      value={channelFilter}
-                      onChange={(e) =>
-                        setChannelFilter(
-                          e.target.value as
-                            | 'all'
-                            | OrderChannel
-                            | 'source:whatsapp'
-                            | 'source:facebook'
-                            | 'source:instagram'
-                        )
-                      }
-                      className="m3-select w-full h-10 pl-4 pr-9 rounded-2xl bg-erp-subcard border border-erp-border text-xs font-medium text-erp-text appearance-none focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500/50 transition-all cursor-pointer"
-                    >
-                      <option value="all" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Todos los canales</option>
-                      <option value="source:whatsapp" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">WhatsApp</option>
-                      <option value="source:facebook" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Facebook</option>
-                      <option value="source:instagram" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Instagram</option>
-                      <option value="kiosco-salon" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Kiosco salón</option>
-                      <option value="kiosco-takeaway" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Kiosco llevar</option>
-                      <option value="pos-salon" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Salón (mesas)</option>
-                      <option value="pos-takeaway" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Para llevar</option>
-                      <option value="pos-delivery" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Delivery POS</option>
-                      <option value="online" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Tienda web</option>
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-erp-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Filtrar por canal"
+                    title="Canal de venta"
+                    value={channelFilter}
+                    onChange={(next) =>
+                      setChannelFilter(
+                        next as
+                          | 'all'
+                          | OrderChannel
+                          | 'source:whatsapp'
+                          | 'source:facebook'
+                          | 'source:instagram'
+                      )
+                    }
+                    options={[
+                      { value: 'all', label: 'Todos los canales' },
+                      { value: 'source:whatsapp', label: 'WhatsApp' },
+                      { value: 'source:facebook', label: 'Facebook' },
+                      { value: 'source:instagram', label: 'Instagram' },
+                      { value: 'kiosco-salon', label: 'Kiosco salón' },
+                      { value: 'kiosco-takeaway', label: 'Kiosco llevar' },
+                      { value: 'pos-salon', label: 'Salón (mesas)' },
+                      { value: 'pos-takeaway', label: 'Para llevar' },
+                      { value: 'pos-delivery', label: 'Delivery POS' },
+                      { value: 'online', label: 'Tienda web' },
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400 block">
                     Estado específico
                   </label>
-                  <div className="relative">
-                    <select
-                      aria-label="Filtrar por estado"
-                      value={statusFilter}
-                      onChange={(e) => {
-                        setStatusFilter(e.target.value as 'all' | OrderStatus);
-                        if (e.target.value !== 'all') setStatusTab('all');
-                      }}
-                      className="m3-select w-full h-10 pl-4 pr-9 rounded-2xl bg-erp-subcard border border-erp-border text-xs font-medium text-erp-text appearance-none focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500/50 transition-all cursor-pointer"
-                    >
-                      <option value="all" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Todos los estados</option>
-                      {statusOptions.map((st) => (
-                        <option key={st.value} value={st.value} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-erp-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Filtrar por estado"
+                    title="Estado específico"
+                    value={statusFilter}
+                    onChange={(next) => {
+                      setStatusFilter(next as 'all' | OrderStatus);
+                      if (next !== 'all') setStatusTab('all');
+                    }}
+                    options={[
+                      { value: 'all', label: 'Todos los estados' },
+                      ...statusOptions.map((st) => ({
+                        value: st.value,
+                        label: st.label,
+                        dotClass: st.dotClass,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1354,40 +1345,38 @@ export const OrdersManagementView: React.FC = () => {
                   <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400 block">
                     Turno horario
                   </label>
-                  <div className="relative">
-                    <select
-                      value={hourRangeFilter}
-                      onChange={(e) => setHourRangeFilter(e.target.value)}
-                      className="m3-select w-full h-10 pl-4 pr-9 rounded-2xl bg-erp-subcard border border-erp-border text-xs font-medium text-erp-text appearance-none focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500/50 transition-all cursor-pointer"
-                    >
-                      <option value="all" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Todas las horas</option>
-                      <option value="morning" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Mañana (06:00 - 14:00)</option>
-                      <option value="afternoon" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Tarde (14:00 - 19:00)</option>
-                      <option value="night" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Noche (19:00 - 05:59)</option>
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-erp-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Turno horario"
+                    title="Turno horario"
+                    value={hourRangeFilter}
+                    onChange={(next) => setHourRangeFilter(next)}
+                    options={[
+                      { value: 'all', label: 'Todas las horas' },
+                      { value: 'morning', label: 'Mañana (06:00 - 14:00)' },
+                      { value: 'afternoon', label: 'Tarde (14:00 - 19:00)' },
+                      { value: 'night', label: 'Noche (19:00 - 05:59)' },
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-zinc-600 dark:text-zinc-400 block">
                     Repartidor / Autoriza
                   </label>
-                  <div className="relative">
-                    <select
-                      value={driverFilter}
-                      onChange={(e) => setDriverFilter(e.target.value)}
-                      className="m3-select w-full h-10 pl-4 pr-9 rounded-2xl bg-erp-subcard border border-erp-border text-xs font-medium text-erp-text appearance-none focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500/50 transition-all cursor-pointer"
-                    >
-                      <option value="all" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Todos los operadores</option>
-                      {availableDrivers.map((d) => (
-                        <option key={d} value={d} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-erp-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Repartidor o autoriza"
+                    title="Repartidor / Autoriza"
+                    value={driverFilter}
+                    onChange={(next) => setDriverFilter(next)}
+                    options={[
+                      { value: 'all', label: 'Todos los operadores' },
+                      ...availableDrivers.map((d) => ({ value: d, label: d })),
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -1549,30 +1538,18 @@ export const OrdersManagementView: React.FC = () => {
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         )}
-                        <div className="relative inline-flex items-center shrink-0">
-                          <span
-                            className={`w-2 h-2 rounded-full absolute left-3 pointer-events-none ${getStatusDotClass(inspectedOrder.status)}`}
-                          />
-                          <select
-                            aria-label={`Cambiar estado de ${inspectedOrder.orderNumber}`}
-                            value={inspectedOrder.status}
-                            onChange={(e) =>
-                              updateOrderStatus(inspectedOrder.id, e.target.value as OrderStatus)
-                            }
-                            className="m3-select h-10 pl-7 pr-8 rounded-full bg-erp-card border border-erp-border appearance-none text-xs font-semibold text-erp-text cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500/50 transition-all whitespace-nowrap"
-                          >
-                            {statusOptions.map((st) => (
-                              <option
-                                key={st.value}
-                                value={st.value}
-                                className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
-                              >
-                                {st.label}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown className="w-3.5 h-3.5 text-erp-muted absolute right-2.5 pointer-events-none" />
-                        </div>
+                        <M3Select
+                          ariaLabel={`Cambiar estado de ${inspectedOrder.orderNumber}`}
+                          title={`Estado de ${inspectedOrder.orderNumber}`}
+                          value={inspectedOrder.status}
+                          options={statusOptions.map((st) => ({
+                            value: st.value,
+                            label: st.label,
+                            dotClass: st.dotClass,
+                          }))}
+                          onChange={(nextStatus) => updateOrderStatus(inspectedOrder.id, nextStatus)}
+                          triggerClassName="h-10 pl-3.5 pr-3 rounded-full bg-erp-card border border-erp-border text-xs font-semibold text-erp-text shrink-0"
+                        />
                       </div>
                     </div>
 

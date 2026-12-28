@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228040049",
-  "builtAt": "2026-12-28T04:00:49.165Z",
-  "commitSha": "779194a2",
-  "message": "feat(dashboard): rediseno Material Design 3 con graficos modernos (area/barras, donut pagos y gauge salud)",
+  "buildId": "20261228040505",
+  "builtAt": "2026-12-28T04:05:05.263Z",
+  "commitSha": "ad1d5cce",
+  "message": "feat(ui): regla M3_DROPDOWN_STANDARD en AGENTS.md, clase .m3-select y selects M3 en Pedidos",
   "totalFiles": 190,
-  "manifestSha256": "8ea587d368629857028a539a3e1bc90c0d428354105b35af58343428c96ab35d"
+  "manifestSha256": "2c30ceb3df556a6c6921c9671456e1797b2f0d7e9a8126bd4ebc32fd1f27aeef"
 }
