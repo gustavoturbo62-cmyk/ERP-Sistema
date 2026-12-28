@@ -26,6 +26,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { useHR } from '../../context/HRContext';
+import { useInventory } from '../../context/InventoryContext';
 import { M3Select } from '../common/M3Select';
 import { FuelExpenseSource, getLocalIsoDate } from '../../utils/deliveryOperations';
 import {
@@ -58,7 +59,8 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
   const { orders, fuelExpenses, recordFuelExpense } = useOrderCatalog();
   const { activeTenant, branchScope, tenants, users, switchTenant, openNoticeModal, dispatchToast } = useSettings();
   const { currentUser } = useRBAC();
-  const { profiles } = useHR();
+  const { profiles, payrollMovements } = useHR();
+  const { purchases, suppliers } = useInventory();
 
   const [activeTab, setActiveTab] = useState<FinanceTab>(initialTab || 'cuadre');
 
@@ -174,10 +176,68 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
         canDelete: true,
       }));
 
-    return [...fuelItems, ...otherItems]
+    const purchaseItems = (purchases || [])
+      .filter((po) => {
+        if (po.status === 'cancelada' || po.status === 'borrador') return false;
+        if (scopeTenantId !== 'consolidated' && po.tenantId !== scopeTenantId) return false;
+        return toLocalIsoDate(po.receivedAt || po.createdAt) === selectedDate;
+      })
+      .map((po) => {
+        const total = (po.lines || []).reduce((sum, l) => {
+          const qty = po.status === 'recibida' && l.receivedQty > 0 ? l.receivedQty : l.qty;
+          return sum + (Number(qty) || 0) * (Number(l.unitCost) || 0);
+        }, 0);
+        const supplierName = (suppliers || []).find((s) => s.id === po.supplierId)?.name || 'Proveedor';
+        return {
+          id: `po-${po.id}`,
+          kind: 'compra_inventario' as const,
+          tenantId: po.tenantId,
+          categoryLabel: 'Compra Inventario (OC)',
+          categoryKey: 'insumos' as const,
+          amount: Math.round((total + Number.EPSILON) * 100) / 100,
+          sourceLabel: `OC ${po.number}`,
+          description: `${supplierName}${po.notes ? ` — ${po.notes}` : ''}`,
+          createdAt: po.receivedAt || po.createdAt,
+          canDelete: false,
+        };
+      })
+      .filter((item) => item.amount > 0);
+
+    const payrollItems = (payrollMovements || [])
+      .filter((mv) => {
+        if (scopeTenantId !== 'consolidated' && mv.branchId !== scopeTenantId) return false;
+        return toLocalIsoDate(mv.date) === selectedDate;
+      })
+      .map((mv) => {
+        const empName =
+          users.find((u) => u.id === mv.userId)?.name || 'Colaborador';
+        const typeLabel =
+          mv.type === 'adelanto'
+            ? 'Adelanto'
+            : mv.type === 'bono_puntualidad'
+              ? 'Bono'
+              : mv.type === 'hora_extra'
+                ? 'Hora extra'
+                : 'Consumo';
+        return {
+          id: `hr-${mv.id}`,
+          kind: 'rrhh_planilla' as const,
+          tenantId: mv.branchId,
+          categoryLabel: 'RRHH / Planilla',
+          categoryKey: 'planilla' as const,
+          amount: Math.round((Number(mv.amountSoles) || 0) * 100) / 100,
+          sourceLabel: `RRHH · ${typeLabel}`,
+          description: `${empName}${mv.description ? ` — ${mv.description}` : ''}`,
+          createdAt: mv.date.includes('T') ? mv.date : `${mv.date}T12:00:00`,
+          canDelete: false,
+        };
+      })
+      .filter((item) => item.amount > 0);
+
+    return [...fuelItems, ...otherItems, ...purchaseItems, ...payrollItems]
       .filter((item) => categoryFilter === 'all' || item.categoryKey === categoryFilter)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [fuelExpenses, financeExpenses, scopeTenantId, selectedDate, categoryFilter]);
+  }, [fuelExpenses, financeExpenses, purchases, suppliers, payrollMovements, profiles, users, scopeTenantId, selectedDate, categoryFilter]);
 
   const filteredClosings = useMemo(
     () =>
