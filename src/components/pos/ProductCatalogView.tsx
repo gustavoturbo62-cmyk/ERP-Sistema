@@ -12,6 +12,7 @@ import {
 } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
+import { M3Select } from '../common/M3Select';
 import {
   Package,
   Pizza,
@@ -1493,11 +1494,11 @@ export const ProductCatalogView: React.FC = () => {
           </h2>
 
           {tenants.length > 0 && (
-            <div className="inline-flex items-center p-0.5 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
+            <div className="inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => setCatalogViewMode('catalog')}
-                className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`whitespace-nowrap shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
                   catalogViewMode === 'catalog'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1508,7 +1509,7 @@ export const ProductCatalogView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCatalogViewMode('branch_pricing')}
-                className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
                   catalogViewMode === 'branch_pricing'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1522,15 +1523,15 @@ export const ProductCatalogView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 ml-auto">
-          {/* Search Box (Desktop inline) */}
-          <div className="relative hidden md:block w-52">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          {/* Search Box (Desktop inline M3 Pill) */}
+          <div className="relative hidden md:block w-56">
+            <Search className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar producto..."
-              className="w-full pl-8 pr-3 py-2 bg-erp-subcard border border-erp-border rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
+              className="w-full h-10 pl-9 pr-4 bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 rounded-full text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-500 focus:outline-none transition-all"
             />
           </div>
 
@@ -1538,7 +1539,7 @@ export const ProductCatalogView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsCategoryModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-medium shadow-xs transition-colors active:scale-[0.97] whitespace-nowrap shrink-0"
+            className="h-10 inline-flex items-center gap-1.5 px-3.5 rounded-full border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0"
           >
             <FolderPlus className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
             <span className="hidden sm:inline">+ Categoría</span>
@@ -1549,7 +1550,7 @@ export const ProductCatalogView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-semibold shadow-sm transition-opacity hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
+            className="h-10 inline-flex items-center gap-1.5 px-4 rounded-full text-white text-xs font-semibold shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
             style={{ backgroundColor: customization.primaryColor }}
           >
             <Plus className="w-4 h-4" />
@@ -1559,56 +1560,56 @@ export const ProductCatalogView: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Search Box */}
+      {/* Mobile Search Box (M3 Pill) */}
       <div className="relative md:hidden">
-        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Buscar producto..."
-          className="w-full min-h-[40px] pl-10 pr-3 py-2 bg-erp-card border border-erp-border rounded-xl text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400"
+          className="w-full h-11 pl-11 pr-4 bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 rounded-full text-xs font-medium text-zinc-900 dark:text-white placeholder-zinc-500 focus:outline-none transition-all"
         />
       </div>
 
-      {/* Quiet Operational Summary Strip */}
+      {/* Quiet Operational Summary Strip — M3 Tonal Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
+        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Total productos</span>
-          <span className="text-xl font-semibold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
+          <span className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.total}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 block">En venta</span>
-          <span className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+        <div className="px-4 py-3.5 rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20">
+          <span className="text-xs text-emerald-700 dark:text-emerald-300 block">En venta</span>
+          <span className="text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5 block">
             {catalogMetrics.available}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
+        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Pausados</span>
-          <span className="text-xl font-semibold tabular-nums text-zinc-700 dark:text-zinc-300 mt-0.5 block">
+          <span className="text-xl font-bold tabular-nums text-zinc-700 dark:text-zinc-300 mt-0.5 block">
             {catalogMetrics.paused}
           </span>
         </div>
-        <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border">
+        <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
           <span className="text-xs text-zinc-500 dark:text-zinc-400 block">Ajustes por sede</span>
-          <span className="text-xl font-semibold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
+          <span className="text-xl font-bold tabular-nums text-zinc-950 dark:text-white mt-0.5 block">
             {catalogMetrics.branchCustomized}
           </span>
         </div>
       </div>
 
-      {/* Category Filter Tabs + Type/Status Filters + Table/Grid Switch */}
+      {/* Category Filter Chips + M3Select Type/Status Filters + Table/Grid Switch */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab('todos')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
+            className={`h-8 px-3.5 rounded-full text-xs font-medium transition-all whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
               activeTab === 'todos'
                 ? 'text-white shadow-xs font-semibold'
-                : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                : 'bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
             }`}
             style={activeTab === 'todos' ? { backgroundColor: customization.primaryColor } : undefined}
           >
@@ -1624,10 +1625,10 @@ export const ProductCatalogView: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveTab(cat.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-medium capitalize transition-colors whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
+                className={`h-8 px-3.5 rounded-full text-xs font-medium capitalize transition-all whitespace-nowrap flex items-center gap-1.5 active:scale-[0.97] ${
                   isSelected
                     ? 'text-white shadow-xs font-semibold'
-                    : 'bg-erp-card border border-erp-border text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                    : 'bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
                 style={isSelected ? { backgroundColor: customization.primaryColor } : undefined}
               >
@@ -1639,37 +1640,41 @@ export const ProductCatalogView: React.FC = () => {
           })}
         </div>
 
-        {/* Right Filter Controls */}
+        {/* Right Filter Controls — M3Select */}
         <div className="flex items-center gap-2 ml-auto flex-wrap">
-          <select
+          <M3Select
+            ariaLabel="Filtrar por tipo de producto"
+            title="Tipo de producto"
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | ProductType)}
-            aria-label="Filtrar por tipo de producto"
-            className="px-2.5 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
-          >
-            <option value="all">Todos los tipos</option>
-            <option value="standard">Producto Extra</option>
-            <option value="apparel">Producto Ropa</option>
-            <option value="half_and_half">Pizza Mitad y Mitad</option>
-          </select>
+            onChange={(next) => setTypeFilter(next as 'all' | ProductType)}
+            options={[
+              { value: 'all', label: 'Todos los tipos' },
+              { value: 'standard', label: 'Producto Extra' },
+              { value: 'apparel', label: 'Producto Ropa' },
+              { value: 'half_and_half', label: 'Pizza Mitad y Mitad' },
+            ]}
+            triggerClassName="h-9 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-brand-500/40"
+          />
 
-          <select
+          <M3Select
+            ariaLabel="Filtrar por estado"
+            title="Estado"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'available' | 'paused')}
-            aria-label="Filtrar por estado"
-            className="px-2.5 py-1.5 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-300 focus:outline-none focus:border-zinc-400"
-          >
-            <option value="all">Todos los estados</option>
-            <option value="available">En venta</option>
-            <option value="paused">Pausados</option>
-          </select>
+            onChange={(next) => setStatusFilter(next as 'all' | 'available' | 'paused')}
+            options={[
+              { value: 'all', label: 'Todos los estados' },
+              { value: 'available', label: 'En venta', dotClass: 'bg-emerald-500' },
+              { value: 'paused', label: 'Pausados', dotClass: 'bg-zinc-400' },
+            ]}
+            triggerClassName="h-9 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-brand-500/40"
+          />
 
           {catalogViewMode === 'catalog' && (
-            <div className="hidden md:inline-flex items-center p-0.5 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+            <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => setCatalogLayout('table')}
-                className={`p-1.5 rounded-lg transition-colors ${
+                className={`p-1.5 rounded-full transition-all ${
                   catalogLayout === 'table'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1682,7 +1687,7 @@ export const ProductCatalogView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCatalogLayout('grid')}
-                className={`p-1.5 rounded-lg transition-colors ${
+                className={`p-1.5 rounded-full transition-all ${
                   catalogLayout === 'grid'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1733,7 +1738,7 @@ export const ProductCatalogView: React.FC = () => {
               return (
                 <div
                   key={`grid-${prod.id}`}
-                  className={`group rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-[border-color,box-shadow] flex flex-col ${
+                  className={`group rounded-3xl border border-zinc-200/75 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-[border-color,box-shadow] flex flex-col ${
                     !prod.isAvailable ? 'opacity-65' : ''
                   }`}
                 >

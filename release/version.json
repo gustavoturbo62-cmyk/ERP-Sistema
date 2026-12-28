@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228040641",
-  "builtAt": "2026-12-28T04:06:41.510Z",
-  "commitSha": "739b2a54",
-  "message": "feat(ui): componente M3Select real (popover M3 + bottom-sheet movil) aplicado a todo Pedidos",
-  "totalFiles": 190,
-  "manifestSha256": "dc8351b7a80578135cda6aa8ec472040729befdbf16bf9f7975488eb4a322c98"
+  "buildId": "20261228041000",
+  "builtAt": "2026-12-28T04:10:00.867Z",
+  "commitSha": "99811e1f",
+  "message": "fix(ui): calcular posicion de M3Select antes de abrir para evitar salto desde esquina superior izquierda",
+  "totalFiles": 191,
+  "manifestSha256": "69f4da8c2b70712cdc697da9c05498cec5f40e47e8438ff16234168bf5f19dff"
 }

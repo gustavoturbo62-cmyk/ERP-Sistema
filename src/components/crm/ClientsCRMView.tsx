@@ -9,6 +9,7 @@ import {
   hydrateBotPreferencesFromServer,
 } from '../../utils/orderBotEngine';
 import { FilterChipBar } from '../common/DesignPrimitives';
+import { M3Select } from '../common/M3Select';
 import { CustomerQuickInspectorModal } from './CustomerQuickInspectorModal';
 import {
   Users,
@@ -212,10 +213,12 @@ export const ClientsCRMView: React.FC = () => {
 
   return (
     <div className="w-full space-y-4 touch-surface">
-      {/* Header */}
-      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
-        <h2 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-white flex items-center gap-2 min-w-0">
-          <Users className="w-5 h-5 text-zinc-500 dark:text-zinc-400 shrink-0" />
+      {/* Header — Material Design 3 */}
+      <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs flex items-center justify-between gap-2.5">
+        <h2 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-white flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-full bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4" />
+          </span>
           <span className="truncate sm:hidden">Clientes CRM</span>
           <span className="hidden sm:inline truncate">Directorio de Clientes CRM</span>
         </h2>
@@ -223,7 +226,7 @@ export const ClientsCRMView: React.FC = () => {
         <button
           type="button"
           onClick={openNewCustomerModal}
-          className="px-3.5 py-2 rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-opacity hover:opacity-95 whitespace-nowrap shrink-0"
+          className="h-10 px-4 rounded-full text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
           style={{ backgroundColor: customization.primaryColor }}
         >
           <UserPlus className="w-4 h-4 shrink-0" />
@@ -232,30 +235,30 @@ export const ClientsCRMView: React.FC = () => {
         </button>
       </div>
 
-      {/* KPI Strip + Filters */}
+      {/* KPI Strip + M3 Search & Branch Select */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
         <div className={`lg:col-span-5 ${showKpis ? 'grid' : 'hidden md:grid'} grid-cols-3 gap-2.5`}>
-          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
+          <div className="p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
               Total clientes
             </span>
-            <span className="text-xl font-semibold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
+            <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
               {filteredCustomers.length}
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
+          <div className="p-3.5 rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20">
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 block">
               Con DNI (8d)
             </span>
-            <span className="text-xl font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 block tabular-nums">
+            <span className="text-xl font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 block tabular-nums">
               {verifiedDniCount}
             </span>
           </div>
-          <div className="p-3 rounded-2xl bg-erp-card border border-erp-border">
+          <div className="p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
               Con dirección
             </span>
-            <span className="text-xl font-semibold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
+            <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
               {filteredCustomers.filter((c) => Boolean(c.address)).length}
             </span>
           </div>
@@ -263,40 +266,36 @@ export const ClientsCRMView: React.FC = () => {
 
         <div className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-2">
           <div className="relative flex-1 min-w-[160px]">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar DNI, nombre, WhatsApp..."
               aria-label="Buscar cliente"
-              className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-erp-card border border-erp-border text-xs sm:text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400"
+              className="w-full h-11 pl-11 pr-4 rounded-full bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none transition-all"
             />
           </div>
 
-          <div className="flex items-center gap-2 px-2.5 min-h-[40px] rounded-xl bg-erp-card border border-erp-border shrink-0">
-            <Store className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            <select
-              aria-label="Filtrar por sucursal"
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="bg-transparent text-xs font-medium text-zinc-900 dark:text-white focus:outline-none max-w-[130px] sm:max-w-none"
-            >
-              <option value="all" className="bg-white dark:bg-zinc-900">
-                Todas las Sedes
-              </option>
-              {tenants.map((t) => (
-                <option key={t.id} value={t.id} className="bg-white dark:bg-zinc-900">
-                  {t.name.replace('Gastro - ', '')}
-                </option>
-              ))}
-            </select>
-          </div>
+          <M3Select
+            ariaLabel="Filtrar por sucursal"
+            title="Filtrar por sucursal"
+            value={branchFilter}
+            onChange={(next) => setBranchFilter(next)}
+            options={[
+              { value: 'all', label: 'Todas las Sedes' },
+              ...tenants.map((t) => ({
+                value: t.id,
+                label: t.name.replace('Gastro - ', ''),
+              })),
+            ]}
+            triggerClassName="h-11 px-4 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40 shrink-0"
+          />
 
           <button
             type="button"
             onClick={() => setShowKpis((v) => !v)}
-            className="md:hidden min-h-[40px] px-2.5 py-2 rounded-xl bg-erp-card border border-erp-border text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="md:hidden h-11 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <span className="tabular-nums">{filteredCustomers.length}</span>
             {showKpis ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
@@ -364,7 +363,7 @@ export const ClientsCRMView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="erp-table-wrapper rounded-2xl bg-erp-card border border-erp-border shadow-sm overflow-hidden">
+        <div className="erp-table-wrapper rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="erp-stack-table w-full text-left border-collapse">
               <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-medium text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
