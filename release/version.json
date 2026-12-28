@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228034333",
-  "builtAt": "2026-12-28T03:43:33.185Z",
-  "commitSha": "35eff7d0",
-  "message": "feat(orders): mejorar modal de detalle con stepper de estado, acciones rapidas WA, badge tipo entrega y link limpio Maps",
+  "buildId": "20261228034605",
+  "builtAt": "2026-12-28T03:46:05.700Z",
+  "commitSha": "be18950b",
+  "message": "feat(orders): cabecera minimalista y barra de busqueda/filtros/fechas estilo Material Design 3",
   "totalFiles": 190,
-  "manifestSha256": "51674c5de9f397a3d0d78af20869101e856136964afe79d75cea4c585c13e34b"
+  "manifestSha256": "bdebc3796762f7ac7007bd704efc9519ff861028b7d9b9f1fbebf16579a24f76"
 }

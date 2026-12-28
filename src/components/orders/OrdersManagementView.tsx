@@ -572,40 +572,12 @@ export const OrdersManagementView: React.FC = () => {
   ];
 
   return (
-    <div className="w-full space-y-2.5 sm:space-y-4 touch-surface">
-      {/* Compact Header Bar — limpio y minimalista */}
-      <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-4 h-4" strokeWidth={1.9} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-white truncate">
-                Central de pedidos
-              </h2>
-              <span
-                className="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400 shrink-0"
-                title={`Última sincronización: ${new Date(lastRealtimeSyncAt).toLocaleTimeString()}`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                <span>En vivo</span>
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate tabular-nums">
-              {selectedBranch === 'all'
-                ? `Todas las sucursales · ${filteredOrders.length} pedidos`
-                : `${getBranchName(selectedBranch)} · ${filteredOrders.length} pedidos`}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Unified Control Bar — Material Design 3 */}
-      <div className="p-3 sm:p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-xs space-y-3">
-        {/* Row 1: M3 Search Pill + Filter Pills */}
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1 min-w-0">
+    <div className="w-full space-y-2.5 sm:space-y-3.5 touch-surface">
+      {/* Unified 2-Row Control Bar — Material Design 3 */}
+      <div className="p-3 sm:p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-xs space-y-2.5">
+        {/* Row 1: M3 Search Pill + Date Range Pill + Filter Pills */}
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
             <Search
               className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none"
               strokeWidth={2}
@@ -620,13 +592,71 @@ export const OrdersManagementView: React.FC = () => {
             />
           </div>
 
+          {/* M3 Date Range Pill Container (desktop inline in row 1, collapsible on mobile) */}
+          <div
+            className={`${
+              showMobileDateRange || datePreset === 'custom' ? 'flex' : 'hidden'
+            } lg:inline-flex items-center gap-1 p-1 rounded-full bg-zinc-100/85 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 shrink-0 order-last lg:order-none w-full lg:w-auto`}
+          >
+            <M3DatePicker
+              value={startDate}
+              variant="compact"
+              allowClear
+              placeholder="Desde"
+              ariaLabel="Fecha desde"
+              wrapperClassName="flex-1 lg:flex-initial inline-flex min-w-0"
+              onChange={(val) => handleManualStartDate(val)}
+              className="w-full lg:w-auto h-9 inline-flex items-center justify-between gap-1.5 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
+            />
+            <span className="text-zinc-400 text-xs px-0.5 select-none">→</span>
+            <M3DatePicker
+              value={endDate}
+              variant="compact"
+              allowClear
+              placeholder="Hasta"
+              ariaLabel="Fecha hasta"
+              wrapperClassName="flex-1 lg:flex-initial inline-flex min-w-0"
+              onChange={(val) => handleManualEndDate(val)}
+              className="w-full lg:w-auto h-9 inline-flex items-center justify-between gap-1.5 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
+            />
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  applyDatePreset('all');
+                  setShowMobileDateRange(false);
+                }}
+                aria-label="Quitar filtro de fecha"
+                title="Quitar filtro de fecha"
+                className="h-8 w-8 rounded-full hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white inline-flex items-center justify-center transition-colors shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Mobile toggle for custom date range */}
+          <button
+            type="button"
+            onClick={() => setShowMobileDateRange((v) => !v)}
+            aria-expanded={showMobileDateRange || datePreset === 'custom'}
+            className={`lg:hidden h-11 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+              showMobileDateRange || datePreset === 'custom'
+                ? 'border-brand-500/40 bg-brand-500/15 text-brand-700 dark:text-brand-300'
+                : 'border-zinc-200/90 dark:border-zinc-700/80 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
+            <span className="hidden sm:inline">Rango</span>
+          </button>
+
           {hasAnyFilter && (
             <button
               type="button"
               onClick={resetAllFilters}
               aria-label="Limpiar filtros"
               title="Limpiar filtros"
-              className="h-11 px-3.5 sm:px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
+              className="h-11 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
             >
               <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
               <span className="hidden sm:inline">Limpiar</span>
@@ -637,7 +667,7 @@ export const OrdersManagementView: React.FC = () => {
             type="button"
             onClick={() => setIsFiltersOpen(true)}
             aria-label="Más filtros"
-            className={`h-11 px-3.5 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
+            className={`h-11 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
               advancedFiltersCount > 0
                 ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 hover:bg-brand-500/20'
                 : 'bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
@@ -656,163 +686,102 @@ export const OrdersManagementView: React.FC = () => {
           </button>
         </div>
 
-        {/* Row 2: M3 Date Preset Filter Chips + M3 Date Range Pill */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 py-0.5">
-              {datePresets.map((preset) => {
-                const isActive = datePreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      applyDatePreset(preset.id);
-                      setShowMobileDateRange(false);
-                    }}
-                    className={`h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 border transition-all active:scale-[0.97] ${
-                      isActive
-                        ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
-                        : 'bg-transparent text-zinc-600 dark:text-zinc-300 border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
-                    }`}
-                  >
-                    {isActive && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Mobile toggle for custom date range */}
-            <button
-              type="button"
-              onClick={() => setShowMobileDateRange((v) => !v)}
-              aria-expanded={showMobileDateRange || datePreset === 'custom'}
-              className={`lg:hidden h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                showMobileDateRange || datePreset === 'custom'
-                  ? 'border-brand-500/40 bg-brand-500/15 text-brand-700 dark:text-brand-300'
-                  : 'border-zinc-200/90 dark:border-zinc-700/80 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
-              <span>Rango</span>
-            </button>
+        {/* Row 2: M3 Date Preset Chips + Status Filter Chips side-by-side */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 py-0.5 shrink-0">
+            {datePresets.map((preset) => {
+              const isActive = datePreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    applyDatePreset(preset.id);
+                    setShowMobileDateRange(false);
+                  }}
+                  className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap inline-flex items-center gap-1 border transition-all active:scale-[0.97] ${
+                    isActive
+                      ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                      : 'bg-transparent text-zinc-600 dark:text-zinc-300 border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
+                  }`}
+                >
+                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
+                  <span>{preset.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* M3 Date Range Pill Container */}
-          <div
-            className={`${
-              showMobileDateRange || datePreset === 'custom' ? 'flex' : 'hidden'
-            } lg:inline-flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-zinc-100/85 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800`}
-          >
-            <M3DatePicker
-              value={startDate}
-              variant="compact"
-              allowClear
-              placeholder="Desde"
-              ariaLabel="Fecha desde"
-              wrapperClassName="flex-1 sm:flex-initial inline-flex min-w-0"
-              onChange={(val) => handleManualStartDate(val)}
-              className="w-full sm:w-auto h-8 inline-flex items-center justify-between gap-2 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
-            />
-            <span className="text-zinc-400 text-xs px-0.5 select-none">→</span>
-            <M3DatePicker
-              value={endDate}
-              variant="compact"
-              allowClear
-              placeholder="Hasta"
-              ariaLabel="Fecha hasta"
-              wrapperClassName="flex-1 sm:flex-initial inline-flex min-w-0"
-              onChange={(val) => handleManualEndDate(val)}
-              className="w-full sm:w-auto h-8 inline-flex items-center justify-between gap-2 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
-            />
-            {(startDate || endDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  applyDatePreset('all');
-                  setShowMobileDateRange(false);
-                }}
-                aria-label="Quitar filtro de fecha"
-                title="Quitar filtro de fecha"
-                className="h-8 w-8 rounded-full hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white inline-flex items-center justify-center transition-colors shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="min-w-0 xl:flex xl:justify-end">
+            {(() => {
+              const activeTokens: ActiveFilterToken[] = [];
+              if (selectedBranch !== 'all' && branchScope === 'consolidated') {
+                activeTokens.push({
+                  id: 'branch',
+                  label: `Sede: ${getBranchName(selectedBranch)}`,
+                  onRemove: () => setSelectedBranch('all'),
+                });
+              }
+              if (channelFilter !== 'all') {
+                activeTokens.push({
+                  id: 'channel',
+                  label: `Canal: ${channelFilter.replace('_', ' ')}`,
+                  onRemove: () => setChannelFilter('all'),
+                });
+              }
+              if (datePreset !== 'all') {
+                activeTokens.push({
+                  id: 'date',
+                  label: `Fecha: ${datePreset === 'custom' ? `${startDate || '...'} → ${endDate || '...'}` : datePreset}`,
+                  onRemove: () => {
+                    setDatePreset('all');
+                    setStartDate('');
+                    setEndDate('');
+                  },
+                });
+              }
+              if (driverFilter !== 'all') {
+                activeTokens.push({
+                  id: 'driver',
+                  label: `Repartidor: ${driverFilter}`,
+                  onRemove: () => setDriverFilter('all'),
+                });
+              }
+              if (searchQuery.trim()) {
+                activeTokens.push({
+                  id: 'search',
+                  label: `Búsqueda: "${searchQuery.trim()}"`,
+                  onRemove: () => setSearchQuery(''),
+                });
+              }
+
+              const tabToneMap: Record<StatusTab, StatusTone | undefined> = {
+                all: undefined,
+                active: 'warning',
+                ready: 'info',
+                delivered: 'success',
+                cancelled: 'neutral',
+              };
+
+              return (
+                <FilterChipBar
+                  value={statusTab}
+                  onChange={(next) => {
+                    setStatusTab(next);
+                    if (statusFilter !== 'all') setStatusFilter('all');
+                  }}
+                  chips={statusTabs.map((tab) => ({
+                    value: tab.id,
+                    label: tab.label,
+                    count: tab.count,
+                    tone: tabToneMap[tab.id],
+                  }))}
+                  activeTokens={activeTokens}
+                  onClearAll={activeTokens.length > 0 ? resetAllFilters : undefined}
+                />
+              );
+            })()}
           </div>
-        </div>
-
-        {/* Row 3: Quick Status Filter Chips + Active Filter Tokens (Maydin Reports style) */}
-        <div className="pt-2 border-t border-erp-border">
-          {(() => {
-            const activeTokens: ActiveFilterToken[] = [];
-            if (selectedBranch !== 'all' && branchScope === 'consolidated') {
-              activeTokens.push({
-                id: 'branch',
-                label: `Sede: ${getBranchName(selectedBranch)}`,
-                onRemove: () => setSelectedBranch('all'),
-              });
-            }
-            if (channelFilter !== 'all') {
-              activeTokens.push({
-                id: 'channel',
-                label: `Canal: ${channelFilter.replace('_', ' ')}`,
-                onRemove: () => setChannelFilter('all'),
-              });
-            }
-            if (datePreset !== 'all') {
-              activeTokens.push({
-                id: 'date',
-                label: `Fecha: ${datePreset === 'custom' ? `${startDate || '...'} → ${endDate || '...'}` : datePreset}`,
-                onRemove: () => {
-                  setDatePreset('all');
-                  setStartDate('');
-                  setEndDate('');
-                },
-              });
-            }
-            if (driverFilter !== 'all') {
-              activeTokens.push({
-                id: 'driver',
-                label: `Repartidor: ${driverFilter}`,
-                onRemove: () => setDriverFilter('all'),
-              });
-            }
-            if (searchQuery.trim()) {
-              activeTokens.push({
-                id: 'search',
-                label: `Búsqueda: "${searchQuery.trim()}"`,
-                onRemove: () => setSearchQuery(''),
-              });
-            }
-
-            const tabToneMap: Record<StatusTab, StatusTone | undefined> = {
-              all: undefined,
-              active: 'warning',
-              ready: 'info',
-              delivered: 'success',
-              cancelled: 'neutral',
-            };
-
-            return (
-              <FilterChipBar
-                value={statusTab}
-                onChange={(next) => {
-                  setStatusTab(next);
-                  if (statusFilter !== 'all') setStatusFilter('all');
-                }}
-                chips={statusTabs.map((tab) => ({
-                  value: tab.id,
-                  label: tab.label,
-                  count: tab.count,
-                  tone: tabToneMap[tab.id],
-                }))}
-                activeTokens={activeTokens}
-                onClearAll={activeTokens.length > 0 ? resetAllFilters : undefined}
-              />
-            );
-          })()}
         </div>
       </div>
 
