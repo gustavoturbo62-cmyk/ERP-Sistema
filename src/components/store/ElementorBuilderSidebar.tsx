@@ -28,13 +28,9 @@ import {
   InspectorTab,
   InspectorMode,
 } from './FloatingWidgetInspectorCard';
-import { ElementorHeaderBuilderPanel } from './ElementorHeaderBuilderPanel';
-import { ElementorFooterBuilderPanel } from './ElementorFooterBuilderPanel';
-import { HeaderFooterCustomizerPanel } from './HeaderFooterCustomizerPanel';
 import { MediaGalleryModal } from '../media/MediaGalleryModal';
 import {
   Bell,
-  ChevronLeft,
   X,
   LayoutGrid,
   Package,
@@ -79,8 +75,6 @@ import {
   Clock,
   Mail,
   GripVertical,
-  PanelTop,
-  PanelBottom,
 } from 'lucide-react';
 
 const AdvancedOptionsAccordion: React.FC<{
@@ -1513,12 +1507,6 @@ export const ElementorBuilderSidebar: React.FC = () => {
     copiedStyleType,
     copyBlockStyles,
     pasteBlockStyles,
-    activeEditingHeaderId,
-    setActiveEditingHeaderId,
-    openActiveThemeHeaderEditor,
-    activeEditingFooterId,
-    setActiveEditingFooterId,
-    openActiveThemeFooterEditor,
   } = useStoreBuilder();
 
   const { products } = useOrderCatalog();
@@ -1698,134 +1686,6 @@ export const ElementorBuilderSidebar: React.FC = () => {
         };
     }
   };
-
-  /* ==========================================================================
-     MODO CONSTRUCTOR DE CABECERAS (HEADER BUILDER)
-     ========================================================================== */
-  if (activeEditingHeaderId) {
-    return (
-      <aside className="builder-m3-scope bm3-sidebar w-full lg:w-[368px] xl:w-[388px] shrink-0 flex flex-col h-full select-none">
-        <div className="px-4 py-3 border-b border-[#49454F]/70 flex items-center justify-between gap-2 bg-[#211F26]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setActiveEditingHeaderId(null)}
-              title="Volver al cuerpo de la página"
-              className="bm3-icon-btn bg-[#2B2930] border border-[#49454F] shrink-0"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFB2BE] leading-none mb-0.5">
-                Header Builder
-              </span>
-              <h3 className="text-xs font-bold text-[#E6E0E9] truncate">Constructor de Cabeceras</h3>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={undo}
-              title="Deshacer (Ctrl+Z)"
-              className="bm3-icon-btn"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={redo}
-              title="Rehacer (Ctrl+Y)"
-              className="bm3-icon-btn"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveEditingHeaderId(null);
-                setIsBuilderOpen(false);
-              }}
-              title="Salir del Constructor"
-              className="bm3-icon-btn"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto bg-[#141218] custom-scrollbar">
-          <ElementorHeaderBuilderPanel />
-        </div>
-      </aside>
-    );
-  }
-
-  /* ==========================================================================
-     MODO CONSTRUCTOR DE FOOTERS (FOOTER BUILDER)
-     ========================================================================== */
-  if (activeEditingFooterId) {
-    return (
-      <aside className="builder-m3-scope bm3-sidebar w-full lg:w-[368px] xl:w-[388px] shrink-0 flex flex-col h-full select-none">
-        <div className="px-4 py-3 border-b border-[#49454F]/70 flex items-center justify-between gap-2 bg-[#211F26]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setActiveEditingFooterId(null)}
-              title="Volver al cuerpo de la página"
-              className="bm3-icon-btn bg-[#2B2930] border border-[#49454F] shrink-0"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <span className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFB2BE] leading-none mb-0.5">
-                Footer Builder
-              </span>
-              <h3 className="text-xs font-bold text-[#E6E0E9] truncate">Constructor de Footers</h3>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={undo}
-              title="Deshacer (Ctrl+Z)"
-              className="bm3-icon-btn"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={redo}
-              title="Rehacer (Ctrl+Y)"
-              className="bm3-icon-btn"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveEditingFooterId(null);
-                setIsBuilderOpen(false);
-              }}
-              title="Salir del Constructor"
-              className="bm3-icon-btn"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto bg-[#141218] custom-scrollbar">
-          <ElementorFooterBuilderPanel />
-        </div>
-      </aside>
-    );
-  }
 
   /* ==========================================================================
      INSPECTOR DE BLOQUE SELECCIONADO (Flotante movible o Acoplado con 3 pestañas)
@@ -3672,11 +3532,11 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
       {/* Mode Switcher Tabs (M3 Navigation Pill Bar) */}
       <div className="p-2.5 bg-[#1D1B20] border-b border-[#49454F]/70">
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-full bg-[#2B2930] border border-[#49454F]">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#2B2930] border border-[#49454F]">
           <button
             type="button"
             onClick={() => setRootTab('widgets')}
-            className={`py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+            className={`py-2 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
               rootTab === 'widgets'
                 ? 'bg-[#7B2840] text-[#FFD9DF] shadow-sm'
                 : 'text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]'
@@ -3688,26 +3548,8 @@ export const ElementorBuilderSidebar: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => openActiveThemeHeaderEditor()}
-            className="py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]"
-          >
-            <PanelTop className="w-3.5 h-3.5 shrink-0" />
-            <span>Header</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openActiveThemeFooterEditor()}
-            className="py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]"
-          >
-            <PanelBottom className="w-3.5 h-3.5 shrink-0" />
-            <span>Footer</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setRootTab('templates')}
-            className={`py-2 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+            className={`py-2 px-2 rounded-full text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
               rootTab === 'templates'
                 ? 'bg-[#7B2840] text-[#FFD9DF] shadow-sm'
                 : 'text-[#CAC4D0] hover:text-[#E6E0E9] hover:bg-[#36343B]'
@@ -3994,24 +3836,6 @@ export const ElementorBuilderSidebar: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1">
-                  Estilo del Footer Fiscal
-                </label>
-                <select
-                  value={activeTemplate.footerTheme}
-                  onChange={e =>
-                    updateActiveTemplateMeta({
-                      footerTheme: e.target.value as 'light' | 'dark',
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-[#161821] border border-[#262938] text-xs font-semibold text-white"
-                >
-                  <option value="light">Blanco Corporativo (Imagen 4)</option>
-                  <option value="dark">Oscuro Nocturno</option>
-                </select>
-              </div>
-
-              <div>
                 <label className="block text-[10px] font-bold uppercase text-zinc-400 mb-1.5">
                   Color Sólido de Acento / Destacados
                 </label>
@@ -4176,47 +4000,6 @@ export const ElementorBuilderSidebar: React.FC = () => {
                   </div>
                 </div>
               </div>
-
-              {/* Header Cart Button Visibility Switcher */}
-              <div className="p-3.5 rounded-2xl border border-[#262a3b] bg-[#151823] flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="block text-[11px] font-bold text-white">
-                    Botón de Carrito en Cabecera
-                  </span>
-                  <span className="block text-[10px] text-zinc-400 leading-snug">
-                    Muestra u oculta el botón con el total y cantidad en la barra superior
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={activeTemplate.showHeaderCartButton !== false}
-                  aria-label="Mostrar botón de carrito en cabecera"
-                  onClick={() =>
-                    updateActiveTemplateMeta({
-                      showHeaderCartButton: activeTemplate.showHeaderCartButton === false,
-                    })
-                  }
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
-                    activeTemplate.showHeaderCartButton !== false ? 'bg-emerald-500' : 'bg-zinc-700'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      activeTemplate.showHeaderCartButton !== false ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Header & Footer Theme Customizer */}
-              {!activeEditingPageId && (
-                <HeaderFooterCustomizerPanel
-                  template={activeTemplate}
-                  surface="builder"
-                  onUpdateMeta={updateActiveTemplateMeta}
-                />
-              )}
 
               {/* Toast Position Selector (Live Config for Alerts / Notifications) */}
               <div className="p-3.5 rounded-2xl border border-[#262a3b] bg-[#151823] space-y-2.5">
