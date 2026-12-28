@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228040505",
-  "builtAt": "2026-12-28T04:05:05.263Z",
-  "commitSha": "ad1d5cce",
-  "message": "feat(ui): regla M3_DROPDOWN_STANDARD en AGENTS.md, clase .m3-select y selects M3 en Pedidos",
+  "buildId": "20261228040641",
+  "builtAt": "2026-12-28T04:06:41.510Z",
+  "commitSha": "739b2a54",
+  "message": "feat(ui): componente M3Select real (popover M3 + bottom-sheet movil) aplicado a todo Pedidos",
   "totalFiles": 190,
-  "manifestSha256": "2c30ceb3df556a6c6921c9671456e1797b2f0d7e9a8126bd4ebc32fd1f27aeef"
+  "manifestSha256": "dc8351b7a80578135cda6aa8ec472040729befdbf16bf9f7975488eb4a322c98"
 }

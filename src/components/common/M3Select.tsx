@@ -39,12 +39,21 @@ export function M3Select<T extends string = string>({
   disabled = false,
 }: M3SelectProps<T>) {
   const [open, setOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    openUp: boolean;
+    ready: boolean;
+  }>({
     top: 0,
     left: 0,
     width: 196,
     openUp: false,
+    ready: false,
   });
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +79,7 @@ export function M3Select<T extends string = string>({
     const width = Math.max(rect.width, 192);
     const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
     const top = openUp ? rect.top - 8 : rect.bottom + 8;
-    setCoords({ top, left, width, openUp });
+    setCoords({ top, left, width, openUp, ready: true });
   };
 
   useLayoutEffect(() => {
@@ -119,7 +128,7 @@ export function M3Select<T extends string = string>({
   };
 
   const menuPortal =
-    open && typeof document !== 'undefined'
+    open && typeof document !== 'undefined' && (isMobile || coords.ready)
       ? createPortal(
           isMobile ? (
             <div className="fixed inset-0 z-[120] flex flex-col justify-end sm:hidden">
@@ -191,8 +200,9 @@ export function M3Select<T extends string = string>({
                 left: coords.left,
                 minWidth: coords.width,
                 transform: coords.openUp ? 'translateY(-100%)' : undefined,
+                transformOrigin: coords.openUp ? 'bottom right' : 'top right',
               }}
-              className={`z-[120] ${menuWidthClass} max-h-72 overflow-y-auto p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xl ring-1 ring-black/5 dark:ring-white/5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100`}
+              className={`z-[120] ${menuWidthClass} max-h-72 overflow-y-auto p-1.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 shadow-xl ring-1 ring-black/5 dark:ring-white/5 space-y-0.5 animate-in fade-in zoom-in-95 duration-120`}
             >
               {options.map((opt) => {
                 const isActive = opt.value === value;
@@ -236,7 +246,10 @@ export function M3Select<T extends string = string>({
         aria-controls={listboxId}
         aria-label={ariaLabel}
         title={title}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open && !isMobile) updatePosition();
+          setOpen((v) => !v);
+        }}
         className={`inline-flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all active:scale-[0.98] disabled:opacity-50 ${
           fullWidth ? 'w-full' : ''
         } ${triggerClassName || defaultBase}`}
