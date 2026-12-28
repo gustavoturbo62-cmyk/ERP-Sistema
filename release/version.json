@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228031753",
-  "builtAt": "2026-12-28T03:17:53.218Z",
-  "commitSha": "3ce93090",
-  "message": "merge: integrar origin/main y regenerar release 20261228031301 con Copiloto IA",
+  "buildId": "20261228032540",
+  "builtAt": "2026-12-28T03:25:40.127Z",
+  "commitSha": "eb1c9be5",
+  "message": "fix(updater): reducir concurrencia a 5, reintentos con backoff y respaldo jsDelivr en system-update.php",
   "totalFiles": 190,
-  "manifestSha256": "983a3877b0ba4dcbc057314a9943b6be53eb51fc891aeaef7cb83d3e3942fa58"
+  "manifestSha256": "03976f5b9058fb07b72b16654244425e27ccbf0e979e6af6e4631976ea165db8"
 }

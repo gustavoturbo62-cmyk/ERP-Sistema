@@ -2755,14 +2755,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
           <div
             className={`flex-1 min-h-0 w-full ${
-              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery'
+              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery' || activeMainModule === 'copilot'
                 ? 'overflow-hidden p-0 lg:p-3'
                 : 'saas-scroll'
             }`}
           >
           <div
             className={
-              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery'
+              activeMainModule === 'inbox' || activeMainModule === 'messages' || activeMainModule === 'agent' || activeMainModule === 'delivery' || activeMainModule === 'copilot'
                 ? 'w-full h-full'
                 : `max-w-[1600px] mx-auto w-full px-3 pt-4 sm:px-5 sm:pt-5 lg:px-5 lg:py-5 xl:px-8 xl:py-6 ${
                     activeMainModule !== 'pos'

@@ -411,7 +411,7 @@ export const CopilotView: React.FC<CopilotViewProps> = ({ onNavigateToModule }) 
   const firstName = (currentUser?.name || 'Equipo').split(' ')[0];
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] w-full overflow-hidden rounded-2xl border border-erp-border bg-erp-canvas relative">
+    <div className="flex h-full min-h-0 w-full overflow-hidden lg:rounded-2xl lg:border border-erp-border bg-erp-canvas relative">
       {/* Desktop Sidebar */}
       <div className="hidden lg:block w-64 shrink-0 h-full">
         <CopilotSidebar

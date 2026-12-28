@@ -152,7 +152,16 @@ async function handleCopilotRoute(req, res, parsedUrl, apiPathname, maxBodyBytes
     return sendJson(res, 200, { ok: true, thread: nextThread });
   }
 
-  // 3. DELETE /api/copilot/threads/:id
+  // 3. POST /api/copilot/threads/delete o DELETE /api/copilot/threads/:id
+  if (req.method === 'POST' && apiPathname === '/api/copilot/threads/delete') {
+    const body = await readJsonBody(req, maxBodyBytes);
+    const id = String((body && body.id) || '').trim();
+    if (!id) return sendJson(res, 400, { ok: false, error: 'ID inválido' });
+    const all = readThreadsStore();
+    const next = all.filter((t) => t.id !== id);
+    writeThreadsStore(next);
+    return sendJson(res, 200, { ok: true, deletedId: id });
+  }
   if (req.method === 'DELETE' && apiPathname.startsWith('/api/copilot/threads/')) {
     const id = decodeURIComponent(apiPathname.slice('/api/copilot/threads/'.length)).trim();
     if (!id) return sendJson(res, 400, { ok: false, error: 'ID inválido' });

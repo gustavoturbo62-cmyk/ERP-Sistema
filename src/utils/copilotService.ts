@@ -8,6 +8,11 @@ import {
 } from '../types/copilot';
 
 const THREADS_STORAGE_KEY = 'gastro_erp_copilot_threads_v1';
+let remoteCopilotAvailable: boolean | null = null;
+
+function isUnsupportedStatus(status: number): boolean {
+  return status === 404 || status === 405 || status === 501;
+}
 
 export function loadLocalCopilotThreads(): CopilotThread[] {
   try {
@@ -29,12 +34,18 @@ export function saveLocalCopilotThreads(threads: CopilotThread[]): void {
 }
 
 export async function fetchRemoteCopilotThreads(userId?: string): Promise<CopilotThread[] | null> {
+  if (remoteCopilotAvailable === false) return null;
   try {
     const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
     const resp = await fetch(`/api/copilot/threads${qs}`, { credentials: 'include' });
+    if (isUnsupportedStatus(resp.status)) {
+      remoteCopilotAvailable = false;
+      return null;
+    }
     if (!resp.ok) return null;
     const data = await resp.json();
     if (data && data.ok && Array.isArray(data.threads)) {
+      remoteCopilotAvailable = true;
       return data.threads;
     }
     return null;
@@ -44,24 +55,35 @@ export async function fetchRemoteCopilotThreads(userId?: string): Promise<Copilo
 }
 
 export async function upsertRemoteCopilotThread(thread: CopilotThread): Promise<void> {
+  if (remoteCopilotAvailable === false) return;
   try {
-    await fetch('/api/copilot/threads', {
+    const resp = await fetch('/api/copilot/threads', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ thread }),
     });
+    if (isUnsupportedStatus(resp.status)) {
+      remoteCopilotAvailable = false;
+    }
   } catch {
     // persistencia local sigue activa como respaldo
   }
 }
 
 export async function deleteRemoteCopilotThread(threadId: string): Promise<void> {
+  if (remoteCopilotAvailable === false) return;
   try {
-    await fetch(`/api/copilot/threads/${encodeURIComponent(threadId)}`, {
-      method: 'DELETE',
+    // Usamos POST en lugar de DELETE para evitar bloqueos 501 en proxies/Apache de cPanel
+    const resp = await fetch('/api/copilot/threads/delete', {
+      method: 'POST',
       credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: threadId }),
     });
+    if (isUnsupportedStatus(resp.status)) {
+      remoteCopilotAvailable = false;
+    }
   } catch {
     // ignore
   }
