@@ -26,6 +26,7 @@ import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useRBAC } from '../../context/RBACContext';
 import { useHR } from '../../context/HRContext';
+import { M3Select } from '../common/M3Select';
 import { FuelExpenseSource, getLocalIsoDate } from '../../utils/deliveryOperations';
 import {
   FinanceExpense,
@@ -779,24 +780,26 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
 
       {/* Tab 2: Egresos y Combustible */}
       {activeTab === 'egresos' && (
-        <div className="saas-card p-5 space-y-4">
+        <div className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-zinc-950 dark:text-white">
               Detalle de Egresos y Combustible ({selectedDate})
             </h2>
-            <select
+            <M3Select
+              ariaLabel="Filtrar egresos por categoría"
+              title="Categoría de egreso"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as 'all' | 'combustible' | ExpenseCategory)}
-              className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-100"
-            >
-              <option value="all">Todas las categorías</option>
-              <option value="combustible">Combustible Motorizado</option>
-              {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => setCategoryFilter(next as 'all' | 'combustible' | ExpenseCategory)}
+              options={[
+                { value: 'all', label: 'Todas las categorías' },
+                { value: 'combustible', label: 'Combustible Motorizado', dotClass: 'bg-amber-500' },
+                ...Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => ({
+                  value: k,
+                  label,
+                })),
+              ]}
+              triggerClassName="h-10 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:border-brand-500/40"
+            />
           </div>
 
           {unifiedDayOutflows.length === 0 ? (
@@ -973,24 +976,26 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
             <form onSubmit={handleSaveExpense} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                  <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                     Sucursal
                   </label>
-                  <select
+                  <M3Select
+                    variant="field"
+                    fullWidth
+                    ariaLabel="Sucursal"
+                    title="Sucursal"
                     value={formTenantId}
-                    onChange={(e) => setFormTenantId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
-                  >
-                    {tenants.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name.replace('Gastro - ', '')}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => setFormTenantId(next)}
+                    options={tenants.map((t) => ({
+                      value: t.id,
+                      label: t.name.replace('Gastro - ', ''),
+                    }))}
+                    triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-xs font-semibold text-zinc-900 dark:text-white"
+                  />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                  <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                     Monto (S/)
                   </label>
                   <input
@@ -1001,7 +1006,7 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
                     placeholder="30.00"
                     value={formAmount}
                     onChange={(e) => setFormAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
+                    className="w-full h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none transition-all"
                   />
                 </div>
               </div>
@@ -1009,72 +1014,80 @@ export const FinanceModuleView: React.FC<FinanceModuleViewProps> = ({ initialTab
               {expenseKind === 'operativo' ? (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Categoría
                     </label>
-                    <select
+                    <M3Select
+                      variant="field"
+                      fullWidth
+                      ariaLabel="Categoría"
+                      title="Categoría"
                       value={formCategory}
-                      onChange={(e) => setFormCategory(e.target.value as ExpenseCategory)}
-                      className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
-                    >
-                      {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => (
-                        <option key={k} value={k}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(next) => setFormCategory(next as ExpenseCategory)}
+                      options={Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, label]) => ({
+                        value: k,
+                        label,
+                      }))}
+                      triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-xs font-semibold text-zinc-900 dark:text-white"
+                    />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Fuente de Pago
                     </label>
-                    <select
+                    <M3Select
+                      variant="field"
+                      fullWidth
+                      ariaLabel="Fuente de Pago"
+                      title="Fuente de Pago"
                       value={formSource}
-                      onChange={(e) => setFormSource(e.target.value as ExpensePaymentSource)}
-                      className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
-                    >
-                      {Object.entries(EXPENSE_SOURCE_LABELS).map(([k, label]) => (
-                        <option key={k} value={k}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(next) => setFormSource(next as ExpensePaymentSource)}
+                      options={Object.entries(EXPENSE_SOURCE_LABELS).map(([k, label]) => ({
+                        value: k,
+                        label,
+                      }))}
+                      triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-xs font-semibold text-zinc-900 dark:text-white"
+                    />
                   </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Motorizado
                     </label>
-                    <select
+                    <M3Select
+                      variant="field"
+                      fullWidth
+                      ariaLabel="Motorizado"
+                      title="Motorizado"
                       value={formDriverId}
-                      onChange={(e) => setFormDriverId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
-                    >
-                      {driverProfiles.length > 0 ? (
-                        driverProfiles.map((p) => (
-                          <option key={p.userId} value={p.userId}>
-                            {p.fullName}
-                          </option>
-                        ))
-                      ) : (
-                        <option value={currentUser.id}>{currentUser.name}</option>
-                      )}
-                    </select>
+                      onChange={(next) => setFormDriverId(next)}
+                      options={
+                        driverProfiles.length > 0
+                          ? driverProfiles.map((p) => ({ value: p.userId, label: p.fullName }))
+                          : [{ value: currentUser.id, label: currentUser.name }]
+                      }
+                      triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-xs font-semibold text-zinc-900 dark:text-white"
+                    />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1">
+                    <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400 mb-1.5">
                       Origen del Dinero
                     </label>
-                    <select
+                    <M3Select
+                      variant="field"
+                      fullWidth
+                      ariaLabel="Origen del Dinero"
+                      title="Origen del Dinero"
                       value={formFuelSource}
-                      onChange={(e) => setFormFuelSource(e.target.value as FuelExpenseSource)}
-                      className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white"
-                    >
-                      <option value="caja_chica">Caja Chica (Efectivo)</option>
-                      <option value="efectivo_ruta">Efectivo de Ruta</option>
-                    </select>
+                      onChange={(next) => setFormFuelSource(next as FuelExpenseSource)}
+                      options={[
+                        { value: 'caja_chica', label: 'Caja Chica (Efectivo)' },
+                        { value: 'efectivo_ruta', label: 'Efectivo de Ruta' },
+                      ]}
+                      triggerClassName="h-11 px-4 rounded-2xl bg-zinc-100/90 dark:bg-zinc-950 border border-transparent hover:border-brand-500/40 text-xs font-semibold text-zinc-900 dark:text-white"
+                    />
                   </div>
                 </div>
               )}
