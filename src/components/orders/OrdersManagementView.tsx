@@ -573,11 +573,11 @@ export const OrdersManagementView: React.FC = () => {
 
   return (
     <div className="w-full space-y-2.5 sm:space-y-4 touch-surface">
-      {/* Compact Header Bar — collapses redundant title on mobile where topbar already shows "Pedidos" */}
-      <div className="px-3 py-2 sm:px-4 sm:py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 flex items-center justify-between gap-2.5">
-        <div className="hidden sm:flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/60 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-4 h-4 text-zinc-600 dark:text-zinc-300" strokeWidth={1.75} />
+      {/* Compact Header Bar — limpio y minimalista */}
+      <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-full bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
+            <ClipboardList className="w-4 h-4" strokeWidth={1.9} />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
@@ -592,107 +592,23 @@ export const OrdersManagementView: React.FC = () => {
                 <span>En vivo</span>
               </span>
             </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate tabular-nums">
               {selectedBranch === 'all'
                 ? `Todas las sucursales · ${filteredOrders.length} pedidos`
                 : `${getBranchName(selectedBranch)} · ${filteredOrders.length} pedidos`}
             </p>
           </div>
         </div>
-
-        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowBreakdown((v) => !v)}
-            className="h-9 px-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 text-xs font-medium text-zinc-800 dark:text-zinc-200 inline-flex items-center justify-between sm:justify-center gap-2 flex-1 sm:flex-initial whitespace-nowrap transition-colors active:scale-[0.98]"
-          >
-            <span className="inline-flex items-center gap-1.5 tabular-nums truncate">
-              <span
-                className="sm:hidden w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"
-                aria-hidden="true"
-              />
-              <span className="font-semibold text-zinc-950 dark:text-white">
-                S/ {totalRevenue.toFixed(2)}
-              </span>
-              <span className="text-zinc-400">·</span>
-              <span className="text-zinc-500 dark:text-zinc-400">{inProgressCount} en curso</span>
-            </span>
-            {showBreakdown ? (
-              <ChevronUp className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            )}
-          </button>
-
-          <SegmentedViewSwitch
-            value={viewMode}
-            onChange={setViewMode}
-            ariaLabel="Modo de vista de pedidos"
-            options={[
-              { value: 'list', label: 'Lista', icon: <List className="w-3.5 h-3.5" /> },
-              { value: 'board', label: 'Tablero', icon: <Columns3 className="w-3.5 h-3.5" /> },
-            ]}
-          />
-
-          <button
-            type="button"
-            onClick={() => setIsThermalModalOpen(true)}
-            aria-label="Constructor de ticket térmico"
-            title="Ticket térmico"
-            className="h-9 px-2.5 sm:px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
-          >
-            <Printer className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
-            <span className="hidden sm:inline">Ticket térmico</span>
-          </button>
-        </div>
       </div>
 
-      {/* Collapsible Financial Breakdown */}
-      {showBreakdown && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800">
-            <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block">
-              Subtotal productos
-            </span>
-            <span className="text-sm sm:text-base font-semibold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
-              S/ {totalSubtotal.toFixed(2)}
-            </span>
-          </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800">
-            <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block">
-              Fletes delivery
-            </span>
-            <span className="text-sm sm:text-base font-semibold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
-              S/ {totalDeliveryFees.toFixed(2)}
-            </span>
-          </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800">
-            <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block">
-              Descuentos
-            </span>
-            <span className="text-sm sm:text-base font-semibold text-rose-600 dark:text-rose-400 mt-0.5 block tabular-nums">
-              - S/ {totalDiscounts.toFixed(2)}
-            </span>
-          </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800">
-            <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block">
-              Total cobrado
-            </span>
-            <span className="text-sm sm:text-base font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 block tabular-nums">
-              S/ {totalRevenue.toFixed(2)}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Unified Control Bar: Search + Direct Date Filter + Status Tabs */}
-      <div className="p-2.5 sm:p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 space-y-2 sm:space-y-3">
-        {/* Row 1: Search & Filters — always on ONE row */}
-        <div className="flex items-center gap-2">
+      {/* Unified Control Bar — Material Design 3 */}
+      <div className="p-3 sm:p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-xs space-y-3">
+        {/* Row 1: M3 Search Pill + Filter Pills */}
+        <div className="flex items-center gap-2.5">
           <div className="relative flex-1 min-w-0">
             <Search
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
-              strokeWidth={1.75}
+              className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none"
+              strokeWidth={2}
             />
             <input
               type="search"
@@ -700,7 +616,7 @@ export const OrdersManagementView: React.FC = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar #pedido, cliente, DNI..."
               aria-label="Buscar pedido"
-              className="w-full h-9 sm:h-10 pl-9 pr-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
+              className="w-full h-11 pl-11 pr-4 rounded-full bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 dark:placeholder:text-zinc-400 focus:outline-none transition-all"
             />
           </div>
 
@@ -710,9 +626,9 @@ export const OrdersManagementView: React.FC = () => {
               onClick={resetAllFilters}
               aria-label="Limpiar filtros"
               title="Limpiar filtros"
-              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-300 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
+              className="h-11 px-3.5 sm:px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
             >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
               <span className="hidden sm:inline">Limpiar</span>
             </button>
           )}
@@ -721,13 +637,17 @@ export const OrdersManagementView: React.FC = () => {
             type="button"
             onClick={() => setIsFiltersOpen(true)}
             aria-label="Más filtros"
-            className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
+            className={`h-11 px-3.5 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-all active:scale-[0.98] ${
+              advancedFiltersCount > 0
+                ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30 hover:bg-brand-500/20'
+                : 'bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
+            }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
-            <span className="hidden sm:inline">Más filtros</span>
+            <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2} />
+            <span className="hidden sm:inline">Filtros</span>
             {advancedFiltersCount > 0 && (
               <span
-                className="px-1.5 py-0.5 rounded-md text-[11px] font-mono tabular-nums text-white"
+                className="min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums text-white inline-flex items-center justify-center"
                 style={{ backgroundColor: customization.primaryColor }}
               >
                 {advancedFiltersCount}
@@ -736,32 +656,31 @@ export const OrdersManagementView: React.FC = () => {
           </button>
         </div>
 
-        {/* Row 2: Direct Date Presets + Compact Range Toggle on Mobile / Inline Inputs on Desktop */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+        {/* Row 2: M3 Date Preset Filter Chips + M3 Date Range Pill */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
-              <div className="inline-flex items-center p-0.5 rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800">
-                {datePresets.map((preset) => {
-                  const isActive = datePreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        applyDatePreset(preset.id);
-                        setShowMobileDateRange(false);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                        isActive
-                          ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 py-0.5">
+              {datePresets.map((preset) => {
+                const isActive = datePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      applyDatePreset(preset.id);
+                      setShowMobileDateRange(false);
+                    }}
+                    className={`h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 border transition-all active:scale-[0.97] ${
+                      isActive
+                        ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35 font-semibold'
+                        : 'bg-transparent text-zinc-600 dark:text-zinc-300 border-zinc-200/90 dark:border-zinc-700/80 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
+                    }`}
+                  >
+                    {isActive && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />}
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Mobile toggle for custom date range */}
@@ -769,49 +688,44 @@ export const OrdersManagementView: React.FC = () => {
               type="button"
               onClick={() => setShowMobileDateRange((v) => !v)}
               aria-expanded={showMobileDateRange || datePreset === 'custom'}
-              className={`lg:hidden h-8 px-2.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`lg:hidden h-8 px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                 showMobileDateRange || datePreset === 'custom'
-                  ? 'border-zinc-900 dark:border-zinc-200 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300'
+                  ? 'border-brand-500/40 bg-brand-500/15 text-brand-700 dark:text-brand-300'
+                  : 'border-zinc-200/90 dark:border-zinc-700/80 bg-zinc-100/70 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
               <span>Rango</span>
             </button>
           </div>
 
-          {/* Custom Date Range: always visible on desktop (lg:), collapsible on mobile */}
+          {/* M3 Date Range Pill Container */}
           <div
             className={`${
-              showMobileDateRange || datePreset === 'custom' ? 'grid' : 'hidden'
-            } lg:flex grid-cols-2 items-center gap-2`}
+              showMobileDateRange || datePreset === 'custom' ? 'flex' : 'hidden'
+            } lg:inline-flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-zinc-100/85 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800`}
           >
-            <div className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
-              <span>Desde</span>
-              <M3DatePicker
-                value={startDate}
-                variant="compact"
-                allowClear
-                placeholder="Desde"
-                ariaLabel="Fecha desde"
-                wrapperClassName="w-full lg:w-auto inline-flex"
-                onChange={(val) => handleManualStartDate(val)}
-                className="w-full lg:w-auto h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-zinc-400 dark:hover:border-zinc-600"
-              />
-            </div>
-            <div className="flex flex-col lg:flex-row lg:items-center gap-1 lg:gap-1.5 text-[11px] lg:text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
-              <span>Hasta</span>
-              <M3DatePicker
-                value={endDate}
-                variant="compact"
-                allowClear
-                placeholder="Hasta"
-                ariaLabel="Fecha hasta"
-                wrapperClassName="w-full lg:w-auto inline-flex"
-                onChange={(val) => handleManualEndDate(val)}
-                className="w-full lg:w-auto h-8 inline-flex items-center justify-between gap-1.5 px-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-zinc-400 dark:hover:border-zinc-600"
-              />
-            </div>
+            <M3DatePicker
+              value={startDate}
+              variant="compact"
+              allowClear
+              placeholder="Desde"
+              ariaLabel="Fecha desde"
+              wrapperClassName="flex-1 sm:flex-initial inline-flex min-w-0"
+              onChange={(val) => handleManualStartDate(val)}
+              className="w-full sm:w-auto h-8 inline-flex items-center justify-between gap-2 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
+            />
+            <span className="text-zinc-400 text-xs px-0.5 select-none">→</span>
+            <M3DatePicker
+              value={endDate}
+              variant="compact"
+              allowClear
+              placeholder="Hasta"
+              ariaLabel="Fecha hasta"
+              wrapperClassName="flex-1 sm:flex-initial inline-flex min-w-0"
+              onChange={(val) => handleManualEndDate(val)}
+              className="w-full sm:w-auto h-8 inline-flex items-center justify-between gap-2 px-3 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-medium text-zinc-900 dark:text-white tabular-nums whitespace-nowrap hover:border-brand-500/50 transition-colors"
+            />
             {(startDate || endDate) && (
               <button
                 type="button"
@@ -821,10 +735,9 @@ export const OrdersManagementView: React.FC = () => {
                 }}
                 aria-label="Quitar filtro de fecha"
                 title="Quitar filtro de fecha"
-                className="col-span-2 lg:col-span-1 h-7 lg:h-8 lg:w-8 px-2 lg:px-0 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white inline-flex items-center justify-center gap-1 transition-colors"
+                className="h-8 w-8 rounded-full hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white inline-flex items-center justify-center transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
-                <span className="lg:hidden">Quitar fechas</span>
               </button>
             )}
           </div>
