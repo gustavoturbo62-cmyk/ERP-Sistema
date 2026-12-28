@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228034943",
-  "builtAt": "2026-12-28T03:49:43.983Z",
-  "commitSha": "2edd84e5",
-  "message": "feat(orders): eliminar cabecera superior y compactar filtros en 2 filas M3",
+  "buildId": "20261228035243",
+  "builtAt": "2026-12-28T03:52:43.170Z",
+  "commitSha": "80e0e6f3",
+  "message": "feat(orders): barra de filtros sticky al hacer scroll y chips de fecha ancho completo en movil",
   "totalFiles": 190,
-  "manifestSha256": "9fa4fab4009a524663523db37f08d1af2e4fd6fa07e60f6d2ee4682391d91f90"
+  "manifestSha256": "d42dc5290b0cba6a9bb2b523f792c7a44bc52e238c783d742221736663ead693"
 }

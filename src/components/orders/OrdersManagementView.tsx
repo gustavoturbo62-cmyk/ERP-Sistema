@@ -970,41 +970,50 @@ export const OrdersManagementView: React.FC = () => {
           );
         })()
       ) : (
-        <div className="rounded-2xl bg-erp-card border border-erp-border divide-y divide-erp-border overflow-hidden">
+        <div className="space-y-2.5">
           {filteredOrders.map((liveOrder) => {
             const isCancelled = liveOrder.status === 'cancelado';
             const canCancel = liveOrder.status !== 'cancelado' && liveOrder.status !== 'entregado';
+            const statusToneClasses: Record<OrderStatus, string> = {
+              recibido: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25',
+              en_cocina: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25',
+              en_horno: 'bg-orange-500/12 text-orange-700 dark:text-orange-300 border-orange-500/25',
+              listo: 'bg-teal-500/12 text-teal-700 dark:text-teal-300 border-teal-500/25',
+              en_ruta: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
+              entregado: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+              cancelado: 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-400/25',
+            };
 
             return (
               <div
                 key={liveOrder.id}
-                className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30 ${
-                  isCancelled ? 'opacity-60' : ''
+                className={`p-3.5 sm:p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 transition-all ${
+                  isCancelled ? 'opacity-65' : ''
                 }`}
               >
                 {/* Left: Order Identity, Customer & Items */}
                 <div className="space-y-1.5 flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-2 font-semibold text-sm text-zinc-950 dark:text-white tabular-nums">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-2 font-bold text-sm text-zinc-950 dark:text-white tabular-nums mr-0.5">
                       <span className={`w-2 h-2 rounded-full shrink-0 ${getStatusDotClass(liveOrder.status)}`} />
                       <span>{liveOrder.orderNumber}</span>
                     </span>
                     {renderChannelTag(liveOrder)}
-                    <span className="px-2 py-0.5 rounded-md text-xs text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/50">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium text-zinc-600 dark:text-zinc-300 bg-zinc-100/90 dark:bg-zinc-800/70">
                       {getBranchName(liveOrder.tenantId)}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
                       <Clock className="w-3 h-3 shrink-0" strokeWidth={1.75} />
                       <span>{formatOrderTimestamp(liveOrder.createdAt)}</span>
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs min-w-0">
-                    <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate max-w-[260px]">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs min-w-0">
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate max-w-[260px]">
                       {liveOrder.customerName}
                     </span>
                     {liveOrder.invoiceType === 'factura_ruc' && liveOrder.invoiceDocument && (
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-mono text-[11px]">
+                      <span className="px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 font-mono text-[11px]">
                         RUC {liveOrder.invoiceDocument}
                       </span>
                     )}
@@ -1014,7 +1023,7 @@ export const OrdersManagementView: React.FC = () => {
                       </span>
                     )}
                     {liveOrder.scheduledFor && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
                         <Clock className="w-3 h-3" />
                         <span>Programado: {liveOrder.scheduledFor}</span>
                       </span>
@@ -1066,7 +1075,7 @@ export const OrdersManagementView: React.FC = () => {
                               },
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
                         >
                           <Camera className="w-3.5 h-3.5 text-zinc-500" strokeWidth={1.75} />
                           <span>Foto salida</span>
@@ -1089,7 +1098,7 @@ export const OrdersManagementView: React.FC = () => {
                               },
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                           <span>Foto entrega</span>
@@ -1099,10 +1108,10 @@ export const OrdersManagementView: React.FC = () => {
                   )}
                 </div>
 
-                {/* Right: Amount, Status Control & Actions */}
+                {/* Right: Amount, M3 Status Pill Dropdown & M3 Action Buttons */}
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-2.5 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-100 dark:border-zinc-800 shrink-0">
-                  <div className="text-left sm:text-right mr-1 min-w-[110px]">
-                    <span className="font-semibold text-sm sm:text-base text-zinc-950 dark:text-white block tabular-nums whitespace-nowrap">
+                  <div className="text-left sm:text-right mr-0.5 min-w-[110px]">
+                    <span className="font-bold text-sm sm:text-base text-zinc-950 dark:text-white block tabular-nums whitespace-nowrap">
                       S/ {liveOrder.total.toFixed(2)}
                     </span>
                     <div className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
@@ -1112,41 +1121,56 @@ export const OrdersManagementView: React.FC = () => {
                       )}
                     </div>
                     {liveOrder.paymentStatus === 'pagado' ? (
-                      <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 block mt-0.5">
-                        Pagado · {formatPaymentMethod(liveOrder.paymentMethod)}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded-full bg-emerald-500/10 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                        <Check className="w-3 h-3" strokeWidth={2.5} />
+                        <span>Pagado · {formatPaymentMethod(liveOrder.paymentMethod)}</span>
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => markOrderPaid(liveOrder.id)}
-                        className="text-[11px] font-medium text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:text-amber-500 block mt-0.5"
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 mt-1 rounded-full bg-amber-500/12 hover:bg-amber-500/20 text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap transition-colors active:scale-[0.97]"
                       >
-                        Cobrar pendiente
+                        <Clock className="w-3 h-3" strokeWidth={2.2} />
+                        <span>Cobrar pendiente</span>
                       </button>
                     )}
                   </div>
 
-                  <select
-                    aria-label={`Cambiar estado de ${liveOrder.orderNumber}`}
-                    value={liveOrder.status}
-                    onChange={(e) => updateOrderStatus(liveOrder.id, e.target.value as OrderStatus)}
-                    className="h-9 px-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500 transition-colors"
-                  >
-                    {statusOptions.map((st) => (
-                      <option key={st.value} value={st.value}>
-                        {st.label}
-                      </option>
-                    ))}
-                  </select>
+                  {/* M3 Tonal Status Pill Select */}
+                  <div className="relative inline-flex items-center shrink-0">
+                    <span
+                      className={`w-2 h-2 rounded-full absolute left-3 pointer-events-none ${getStatusDotClass(liveOrder.status)}`}
+                    />
+                    <select
+                      aria-label={`Cambiar estado de ${liveOrder.orderNumber}`}
+                      value={liveOrder.status}
+                      onChange={(e) => updateOrderStatus(liveOrder.id, e.target.value as OrderStatus)}
+                      className={`h-10 pl-7 pr-8 rounded-full border appearance-none text-xs font-semibold cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/20 transition-all ${statusToneClasses[liveOrder.status]}`}
+                    >
+                      {statusOptions.map((st) => (
+                        <option
+                          key={st.value}
+                          value={st.value}
+                          className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
+                        >
+                          {st.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 pointer-events-none opacity-70" />
+                  </div>
 
+                  {/* M3 Tonal Pill / Circular Action Buttons */}
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       aria-label={`Ver detalle de ${liveOrder.orderNumber}`}
+                      title="Ver detalle"
                       onClick={() => setInspectedOrderId(liveOrder.id)}
-                      className="h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors active:scale-[0.98]"
+                      className="h-10 w-10 sm:w-auto sm:px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-brand-500/15 hover:text-brand-700 dark:hover:text-brand-300 border border-zinc-200/70 dark:border-zinc-700/70 hover:border-brand-500/30 text-xs font-semibold text-zinc-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.96]"
                     >
-                      <Eye className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
+                      <Eye className="w-4 h-4 shrink-0" strokeWidth={2} />
                       <span className="hidden sm:inline">Detalle</span>
                     </button>
 
@@ -1154,11 +1178,11 @@ export const OrdersManagementView: React.FC = () => {
                       <button
                         type="button"
                         aria-label={`Anular pedido ${liveOrder.orderNumber}`}
-                        title="Anular pedido"
+                        title="Cancelar pedido"
                         onClick={() => handleCancelOrder(liveOrder)}
-                        className="h-9 w-9 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-amber-500/10 hover:border-amber-500/30 text-zinc-500 hover:text-amber-600 dark:hover:text-amber-400 flex items-center justify-center shrink-0 transition-colors active:scale-[0.98]"
+                        className="h-10 w-10 rounded-full bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
                       >
-                        <XCircle className="w-4 h-4" strokeWidth={1.75} />
+                        <XCircle className="w-4 h-4" strokeWidth={2} />
                       </button>
                     )}
 
@@ -1167,9 +1191,9 @@ export const OrdersManagementView: React.FC = () => {
                       aria-label={`Eliminar pedido ${liveOrder.orderNumber} con Google Authenticator`}
                       title="Eliminar pedido (requiere Google Authenticator)"
                       onClick={() => setOrderPendingDelete(liveOrder)}
-                      className="h-9 w-9 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-rose-500/10 hover:border-rose-500/30 text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 flex items-center justify-center shrink-0 transition-colors active:scale-[0.98]"
+                      className="h-10 w-10 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
                     >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                      <Trash2 className="w-4 h-4" strokeWidth={2} />
                     </button>
                   </div>
                 </div>
