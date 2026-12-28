@@ -231,6 +231,57 @@ export function buildLocalFallbackResponse(
     };
   }
 
+  if (lower.startsWith('/flujo') || /flujo|cuello|botella|cocina|horno|demora|retraso|sla|whatsapp|abandono/.test(lower)) {
+    const activeOrders = validOrders.filter((o) => {
+      const st = String(o.status || '').toLowerCase();
+      return st && st !== 'entregado';
+    });
+    const nowMs = Date.now();
+    const delayedCount = activeOrders.filter((o) => {
+      const ms = o.createdAt ? Date.parse(o.createdAt) : 0;
+      return ms > 0 && (nowMs - ms) / 60000 > 25;
+    }).length;
+    const avgRevenue = avgTicket > 0 ? `${currency} ${avgTicket.toFixed(2)}` : `${currency} 0.00`;
+
+    return {
+      content: `Revisé el flujo operativo en **${snapshot.branchName}**: hay **${activeOrders.length} pedido(s) en curso** y **${delayedCount} con más de 25 min**.\n\nRecomendación inmediata: revisa los pedidos pendientes en Cocina/Delivery y valida si los nodos de respuesta rápida de **Agente & Flujos IA** tienen atajos claros para menú y estado de pedido.`,
+      blocks: [
+        {
+          type: 'kpi_grid',
+          items: [
+            { label: 'Pedidos válidos', value: String(validOrders.length), tone: 'neutral' },
+            { label: 'En curso ahora', value: String(activeOrders.length), tone: 'info' },
+            { label: 'Demorados (>25m)', value: String(delayedCount), tone: delayedCount > 0 ? 'danger' : 'success' },
+            { label: 'Ticket promedio', value: avgRevenue, tone: 'brand' },
+          ],
+        },
+        {
+          type: 'proposal_card',
+          id: generateCopilotId('prop-flow'),
+          title: 'Revisar flujos de respuesta en Agente IA',
+          description: 'Auditar pasos del bot de WhatsApp para acortar el camino entre consulta de menú y confirmación de pedido.',
+          actionType: 'review_agent_flows',
+          impactLabel: 'Impacto Alto',
+        },
+      ],
+      canvas: {
+        id: generateCopilotId('canvas-flow'),
+        title: `Auditoría de Flujos — ${snapshot.branchName}`,
+        type: 'flow_proposal',
+        content: [
+          `# Auditoría de Flujos — ${snapshot.branchName}`,
+          `- **Pedidos válidos analizados:** ${validOrders.length}`,
+          `- **Pedidos en curso:** ${activeOrders.length}`,
+          `- **Pedidos demorados (>25 min):** ${delayedCount}`,
+          '',
+          '## Siguientes pasos recomendados',
+          '- Revisar comandas activas con mayor espera en Cocina KDS y Delivery.',
+          '- Simplificar mensajes del bot de WhatsApp hacia el botón de carta/pedido.',
+        ].join('\n'),
+      },
+    };
+  }
+
   return {
     content: `Resumen operativo rápido de **${snapshot.branchName}**: **${currency} ${totalRevenue.toFixed(2)}** en **${validOrders.length} pedidos válidos** (ticket promedio **${currency} ${avgTicket.toFixed(2)}**).\n\n> *Mostrando análisis local instantáneo. Cuando el servidor /api/copilot/chat esté activo con tu API Key de Gemini, recibirás streaming conversacional completo.*`,
     blocks: [
@@ -278,13 +329,25 @@ export async function streamCopilotChat(params: {
   callbacks: StreamCopilotCallbacks;
 }): Promise<void> {
   const { prompt, history, snapshot, branchId, attachments = [], signal, callbacks } = params;
+  const timeoutCtrl = new AbortController();
+  const timeoutId = window.setTimeout(() => timeoutCtrl.abort(), 18000);
+  const onOuterAbort = () => timeoutCtrl.abort();
+  signal?.addEventListener('abort', onOuterAbort, { once: true });
+
+  let emittedAnyContent = false;
+  let emittedDone = false;
+  const finishDone = (usedGemini: boolean) => {
+    if (emittedDone) return;
+    emittedDone = true;
+    callbacks.onDone?.({ usedGemini });
+  };
 
   try {
     const resp = await fetch('/api/copilot/chat', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      signal: timeoutCtrl.signal,
       body: JSON.stringify({
         prompt,
         branchId,
@@ -296,8 +359,9 @@ export async function streamCopilotChat(params: {
       }),
     });
 
-    if (!resp.ok || !resp.body) {
-      throw new Error(`HTTP ${resp.status}`);
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok || !resp.body || !contentType.includes('text/event-stream')) {
+      throw new Error(`No SSE (${resp.status} ${contentType || 'unknown'})`);
     }
 
     const reader = resp.body.getReader();
@@ -323,23 +387,39 @@ export async function streamCopilotChat(params: {
         if (!dataLine) continue;
         try {
           const payload = JSON.parse(dataLine);
-          if (eventName === 'status' && callbacks.onStatus) callbacks.onStatus(payload.label || 'Analizando...');
-          else if (eventName === 'delta' && callbacks.onDelta) callbacks.onDelta(payload.text || '');
-          else if (eventName === 'block' && callbacks.onBlock) callbacks.onBlock(payload as CopilotRichBlock);
-          else if (eventName === 'canvas' && callbacks.onCanvas) callbacks.onCanvas(payload as CopilotCanvasDocument);
-          else if (eventName === 'done' && callbacks.onDone) callbacks.onDone({ usedGemini: Boolean(payload.usedGemini) });
-          else if (eventName === 'error' && callbacks.onError) callbacks.onError(payload.message || 'Error en Copiloto IA');
+          if (eventName === 'status' && callbacks.onStatus) {
+            callbacks.onStatus(payload.label || 'Analizando...');
+          } else if (eventName === 'delta' && callbacks.onDelta) {
+            emittedAnyContent = true;
+            callbacks.onDelta(payload.text || '');
+          } else if (eventName === 'block' && callbacks.onBlock) {
+            emittedAnyContent = true;
+            callbacks.onBlock(payload as CopilotRichBlock);
+          } else if (eventName === 'canvas' && callbacks.onCanvas) {
+            emittedAnyContent = true;
+            callbacks.onCanvas(payload as CopilotCanvasDocument);
+          } else if (eventName === 'done') {
+            finishDone(Boolean(payload.usedGemini));
+          } else if (eventName === 'error' && callbacks.onError) {
+            emittedDone = true;
+            callbacks.onError(payload.message || 'Error en Copiloto IA');
+          }
         } catch {
           // ignore malformed SSE chunk
         }
       }
     }
+
+    if (!emittedDone && !emittedAnyContent) {
+      throw new Error('Respuesta SSE vacía');
+    }
+    finishDone(false);
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      callbacks.onDone?.({ usedGemini: false });
+    if (signal?.aborted) {
+      finishDone(false);
       return;
     }
-    // Fallback local automático si el backend SSE no responde (ej. modo dev sin servidor)
+    // Fallback local automático si el backend SSE no responde o devuelve HTML en lugar de SSE
     callbacks.onStatus?.('Generando análisis local...');
     const fallback = buildLocalFallbackResponse(prompt, snapshot);
     for (const block of fallback.blocks) {
@@ -352,6 +432,9 @@ export async function streamCopilotChat(params: {
     if (fallback.canvas) {
       callbacks.onCanvas?.(fallback.canvas);
     }
-    callbacks.onDone?.({ usedGemini: false });
+    finishDone(false);
+  } finally {
+    window.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onOuterAbort);
   }
 }

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228032540",
-  "builtAt": "2026-12-28T03:25:40.127Z",
-  "commitSha": "eb1c9be5",
-  "message": "fix(updater): reducir concurrencia a 5, reintentos con backoff y respaldo jsDelivr en system-update.php",
+  "buildId": "20261228033007",
+  "builtAt": "2026-12-28T03:30:07.814Z",
+  "commitSha": "2dc71a3c",
+  "message": "fix(copilot): altura adaptable en cualquier pantalla y fix error 501 al eliminar hilos",
   "totalFiles": 190,
-  "manifestSha256": "03976f5b9058fb07b72b16654244425e27ccbf0e979e6af6e4631976ea165db8"
+  "manifestSha256": "bfa4656dcaae09dfea84ac4d3df9feefbdca456f638907e0cce1c9435cfcfe2b"
 }
