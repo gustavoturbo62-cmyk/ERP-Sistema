@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -28,6 +28,7 @@ import {
 } from '../../types/whatsapp';
 import {
   WHATSAPP_CONFIG_KEY,
+  buildWhatsAppCompanyProfile,
   createDefaultWhatsAppConfig,
   createEmptyMetaCredentials,
   createOctuviaConnectLink,
@@ -45,6 +46,7 @@ import {
   register360DialogWebhook,
   registerOctuviaWebhook,
   saveWhatsAppConfig,
+  serializeBranchesForWhatsAppAi,
   syncOctuviaConversations,
   syncWhatsAppConfigToServer,
   testMetaConnection,
@@ -60,6 +62,7 @@ export const ApiConnectionsTab: React.FC = () => {
     activeTenant,
     tenants,
     customization,
+    companyInfo,
     geminiConfig,
     dispatchToast,
     openNoticeModal,
@@ -169,8 +172,40 @@ export const ApiConnectionsTab: React.FC = () => {
     };
   }, []);
 
+  const autoSyncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+    };
+  }, []);
+
   const updateConfig = (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => {
-    setConfig((prev) => saveWhatsAppConfig(updater(prev)));
+    setConfig((prev) => {
+      const next = saveWhatsAppConfig(updater(prev));
+      void forcePersistKeyToServer(WHATSAPP_CONFIG_KEY, JSON.stringify(next)).catch(() => null);
+      if (autoSyncTimerRef.current) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+      autoSyncTimerRef.current = window.setTimeout(() => {
+        void syncWhatsAppConfigToServer({
+          config: next,
+          products,
+          brandName: customization.appName,
+          companyProfile: buildWhatsAppCompanyProfile(companyInfo, customization),
+          geminiConfig: {
+            apiKey: geminiConfig.apiKey,
+            defaultModel: geminiConfig.defaultModel,
+            temperature: geminiConfig.temperature,
+          },
+          branches: serializeBranchesForWhatsAppAi(tenants),
+          orders,
+        });
+      }, 900);
+      return next;
+    });
   };
 
   const currentCreds: WhatsAppMetaCredentials = useMemo(() => {

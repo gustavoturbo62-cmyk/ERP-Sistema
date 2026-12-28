@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228031159",
-  "builtAt": "2026-12-28T03:11:59.411Z",
-  "commitSha": "cc74d05b",
-  "message": "fix(delivery): evitar reinicio de seleccion en Armar Ruta BETA por reloj 1s (release 20261220174234)",
+  "buildId": "20261228031301",
+  "builtAt": "2026-12-28T03:13:01.734Z",
+  "commitSha": "f5360723",
+  "message": "feat(copilot): modulo Copiloto IA estilo Gemini/ChatGPT, fix TS Benefits/StoreCustomer y cambios pendientes (release 20261228031159)",
   "totalFiles": 190,
-  "manifestSha256": "37bbc6b709de538b9bd86cc464bbfaa92e9ddcf507d3d9cd762bb5f0ee67f659"
+  "manifestSha256": "7122719f5391ad096fe6dd8a61fbab0629d6bc5f64ceb4785e0fc26d6798913b"
 }
