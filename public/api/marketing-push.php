@@ -17,7 +17,7 @@ require_once __DIR__ . '/storage-lib.php';
 function mkt_require_admin(): array
 {
     $token = requestToken();
-    $admin = $token !== '' ? verifyToken($token) : null;
+    $admin = $token !== '' ? verifyStaffToken($token) : null;
     if ($admin === null) {
         mkt_json(401, ['success' => false, 'error' => 'Autenticación de administrador requerida.']);
     }
@@ -477,7 +477,7 @@ if ($method === 'GET') {
         $expected = mkt_get_or_create_cron_key();
         $provided = (string) ($_GET['cron_key'] ?? '');
         $token = requestToken();
-        $isAdmin = $token !== '' && verifyToken($token) !== null;
+        $isAdmin = $token !== '' && verifyStaffToken($token) !== null;
         if (!$isAdmin && ($expected === '' || $provided === '' || !hash_equals($expected, $provided))) {
             mkt_json(401, ['success' => false, 'error' => 'cron_key o token de administrador requerido.']);
         }

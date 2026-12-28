@@ -52,10 +52,28 @@ if (!$targetUrl || $scheme !== 'https' || !$isAllowedHost) {
     exit();
 }
 
-// Bloquear resolución a IPs privadas o de loopback
-$resolvedIp = gethostbyname($host);
-if ($resolvedIp && filter_var($resolvedIp, FILTER_VALIDATE_IP)) {
-    if (!filter_var($resolvedIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+// Bloquear resolución a IPs privadas o de loopback (IPv4 e IPv6)
+$resolvedIps = [];
+$dnsRecords = @dns_get_record($host, DNS_A | DNS_AAAA);
+if (is_array($dnsRecords)) {
+    foreach ($dnsRecords as $rec) {
+        if (!empty($rec['ip'])) $resolvedIps[] = (string)$rec['ip'];
+        if (!empty($rec['ipv6'])) $resolvedIps[] = (string)$rec['ipv6'];
+    }
+}
+if (empty($resolvedIps)) {
+    $fallbackIp = gethostbyname($host);
+    if ($fallbackIp && $fallbackIp !== $host) {
+        $resolvedIps[] = $fallbackIp;
+    }
+}
+if (empty($resolvedIps)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'No se pudo resolver el host de destino']);
+    exit();
+}
+foreach ($resolvedIps as $ip) {
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
         http_response_code(403);
         echo json_encode(['ok' => false, 'error' => 'Destino interno bloqueado']);
         exit();
@@ -71,16 +89,12 @@ if (!in_array($method, ['GET', 'POST', 'PUT'], true)) {
 
 $headersIn = is_array($payload['headers'] ?? null) ? $payload['headers'] : [];
 
-// Para operaciones de emisión/escritura (POST/PUT), exigir token ERP o llave de API Factúralo
-if ($method !== 'GET') {
-    $erpToken = requestToken();
-    $hasErpSession = verifyToken($erpToken) !== null;
-    $hasFacturaloAuth = !empty($headersIn['Authorization']) || !empty($headersIn['authorization']);
-    if (!$hasErpSession && !$hasFacturaloAuth) {
-        http_response_code(401);
-        echo json_encode(['ok' => false, 'error' => 'No autorizado para emitir documentos']);
-        exit();
-    }
+// Exigir sesión ERP válida para cualquier operación a través del proxy
+$erpToken = requestToken();
+if ($erpToken === '' || verifyStaffToken($erpToken) === null) {
+    http_response_code(401);
+    echo json_encode(['ok' => false, 'error' => 'No autorizado: requiere sesión de personal ERP']);
+    exit();
 }
 
 $body = isset($payload['body']) ? (is_string($payload['body']) ? $payload['body'] : json_encode($payload['body'])) : null;
@@ -95,11 +109,18 @@ foreach ($headersIn as $k => $v) {
     }
 }
 
+$port = (int)($parsedUrl['port'] ?? 443);
+$pinIp = $resolvedIps[0];
+if (strpos($pinIp, ':') !== false) {
+    $pinIp = '[' . $pinIp . ']';
+}
 $ch = curl_init($targetUrl);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
 curl_setopt($ch, CURLOPT_HTTPHEADER, $curlHeaders);
 curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+curl_setopt($ch, CURLOPT_RESOLVE, ["{$host}:{$port}:{$pinIp}"]);
 curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
 curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);

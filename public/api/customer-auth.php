@@ -57,6 +57,7 @@ function custVerifyPassword(string $password, string $stored): bool {
 
 function custSignToken(string $accountId): string {
     $payload = b64u(json_encode([
+        'typ'  => 'customer',
         'role' => 'customer',
         'sub'  => $accountId,
         'iat'  => time(),
@@ -89,6 +90,9 @@ function custRequestToken(): string {
 function custVerifyToken(string $token): ?array {
     $claims = verifyToken($token);
     if (!$claims || ($claims['role'] ?? '') !== 'customer' || empty($claims['sub'])) {
+        return null;
+    }
+    if (isset($claims['typ']) && $claims['typ'] !== 'customer') {
         return null;
     }
     return $claims;

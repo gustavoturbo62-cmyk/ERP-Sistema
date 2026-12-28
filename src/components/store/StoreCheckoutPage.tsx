@@ -3,7 +3,7 @@ import { Tenant, CompanyInfo, TenantCustomization } from '../../types/settings';
 import { OrderItem, PaymentMethod } from '../../types/catalog';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
-import { useBenefits } from '../../context/BenefitsContext';
+import { useBenefits, buildFreeRewardOrderItem, formatRewardBenefitLabel } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
 import { useSettings } from '../../context/SettingsContext';
 import { WhatsAppPhoneOtpField, WhatsAppOtpFieldState } from './WhatsAppPhoneOtpField';
@@ -109,7 +109,7 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
   qrTableContext = null,
 }) => {
   const isTableQrMode = Boolean(qrTableContext);
-  const { createOrder } = useOrderCatalog();
+  const { createOrder, products } = useOrderCatalog();
   const {
     currentCustomer,
     allCustomerAccounts,
@@ -613,7 +613,16 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
         couponCode: appliedCoupon?.code,
         rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
         pointsEarned: willEarnPoints > 0 ? willEarnPoints : undefined,
-        items: cartItems,
+        items:
+          appliedReward && appliedReward.benefitType === 'free_product'
+            ? [
+                ...cartItems,
+                buildFreeRewardOrderItem(
+                  appliedReward,
+                  products.find((p) => p.id === appliedReward.linkedProductId)
+                ),
+              ]
+            : cartItems,
         subtotal: cartSubtotal,
         deliveryFee: effectiveDeliveryFee,
         discount: discountSoles,
@@ -753,7 +762,16 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
         couponCode: appliedCoupon?.code,
         rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
         pointsEarned: willEarnPoints > 0 ? willEarnPoints : undefined,
-        items: cartItems,
+        items:
+          appliedReward && appliedReward.benefitType === 'free_product'
+            ? [
+                ...cartItems,
+                buildFreeRewardOrderItem(
+                  appliedReward,
+                  products.find((p) => p.id === appliedReward.linkedProductId)
+                ),
+              ]
+            : cartItems,
         subtotal: cartSubtotal,
         deliveryFee: effectiveDeliveryFee,
         discount: discountSoles,
@@ -954,7 +972,16 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
       couponCode: appliedCoupon?.code,
       rewardRedeemedTitle: appliedReward ? appliedReward.title : undefined,
       pointsEarned: willEarnPoints > 0 ? willEarnPoints : undefined,
-      items: cartItems,
+      items:
+          appliedReward && appliedReward.benefitType === 'free_product'
+            ? [
+                ...cartItems,
+                buildFreeRewardOrderItem(
+                  appliedReward,
+                  products.find((p) => p.id === appliedReward.linkedProductId)
+                ),
+              ]
+            : cartItems,
       subtotal: cartSubtotal,
       deliveryFee: effectiveDeliveryFee,
       discount: discountSoles,
@@ -2421,13 +2448,24 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                                   : 'border-amber-200 dark:border-amber-800/40 bg-white dark:bg-zinc-900 hover:border-amber-400'
                               }`}
                             >
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">
-                                  {reward.badgeIcon} {reward.title}
-                                </p>
-                                <p className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">
-                                  -S/ {reward.discountValue.toFixed(2)} · Cuesta {reward.pointsCost} pts
-                                </p>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {reward.benefitType === 'free_product' && reward.imageUrl ? (
+                                  <img
+                                    src={reward.imageUrl}
+                                    alt={reward.title}
+                                    className="w-9 h-9 rounded-lg object-cover shrink-0 border border-amber-200 dark:border-amber-800/40"
+                                  />
+                                ) : (
+                                  <span className="text-lg shrink-0">{reward.badgeIcon}</span>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                                    {reward.title}
+                                  </p>
+                                  <p className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold">
+                                    {formatRewardBenefitLabel(reward)} · Cuesta {reward.pointsCost} pts
+                                  </p>
+                                </div>
                               </div>
                               <span
                                 className={`text-[10px] font-black px-2 py-1 rounded-lg uppercase whitespace-nowrap shrink-0 ${
@@ -2486,8 +2524,18 @@ export const StoreCheckoutPage: React.FC<StoreCheckoutPageProps> = ({
                 )}
                 {appliedReward && (
                   <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-bold">
-                    <span>Premio: {appliedReward.title}</span>
-                    <span>- S/ {rewardDiscountSoles.toFixed(2)}</span>
+                    <span>
+                      {appliedReward.benefitType === 'free_product'
+                        ? `Premio gratis: ${appliedReward.title}`
+                        : appliedReward.benefitType === 'fixed_discount'
+                        ? `Crédito a favor: ${appliedReward.title}`
+                        : `Premio: ${appliedReward.title}`}
+                    </span>
+                    <span>
+                      {appliedReward.benefitType === 'free_product'
+                        ? 'GRATIS'
+                        : `- S/ ${rewardDiscountSoles.toFixed(2)}`}
+                    </span>
                   </div>
                 )}
 

@@ -39,10 +39,11 @@ import {
   Crosshair,
 } from 'lucide-react';
 import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
+import { StoreInteractiveGames } from './StoreInteractiveGames';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
-import { useBenefits } from '../../context/BenefitsContext';
+import { useBenefits, buildFreeRewardOrderItem, formatRewardBenefitLabel } from '../../context/BenefitsContext';
 import { Order, OrderItem, PaymentMethod, Product, ProductCategoryItem } from '../../types/catalog';
 import { CartaStyleId } from '../../types/settings';
 import {
@@ -452,7 +453,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     };
   }, []);
   const { allCustomerAccounts, currentCustomer, adjustAccountPointsById, awardCustomerPoints, redeemCustomerPoints } = useStoreCustomer();
-  const { validateCoupon, registerCouponUsage, pointsConfig, rewards, calculateRewardDiscount, redeemReward } = useBenefits();
+  const { validateCoupon, registerCouponUsage, pointsConfig, rewards, gameSettings, calculateRewardDiscount, redeemReward } = useBenefits();
+  const [cartaGameModalOpen, setCartaGameModalOpen] = useState(false);
+  const cartaGameAutoShownRef = useRef(false);
+  const isCartaGameActive = Boolean(
+    gameSettings?.enabled &&
+      ((gameSettings.rouletteEnabled !== false && Boolean(gameSettings.showInCarta)) ||
+        (Boolean(gameSettings.puzzleEnabled) && Boolean(gameSettings.puzzleConfig?.showInCarta)))
+  );
 
   const availableTenants = useMemo(() => tenants || [], [tenants]);
 
@@ -2085,8 +2093,23 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const willEarnLoyaltyPoints = useMemo(() => {
     if (!isLoyaltyActive || pointsConfig.awardPointPerOrder === false) return 0;
     if (subtotal < Number(pointsConfig.minPurchaseAmountForPoint || 0)) return 0;
+    const capEnabled = pointsConfig.capPointsAtGoal !== false;
+    if (capEnabled) {
+      const remaining = Math.max(0, loyaltyGoal - customerLoyaltyPoints);
+      if (remaining <= 0) return 0;
+      return Math.min(remaining, Math.max(1, Number(pointsConfig.pointsPerPurchase || 1)));
+    }
     return Math.max(1, Number(pointsConfig.pointsPerPurchase || 1));
-  }, [isLoyaltyActive, pointsConfig.awardPointPerOrder, pointsConfig.minPurchaseAmountForPoint, pointsConfig.pointsPerPurchase, subtotal]);
+  }, [
+    isLoyaltyActive,
+    pointsConfig.awardPointPerOrder,
+    pointsConfig.minPurchaseAmountForPoint,
+    pointsConfig.pointsPerPurchase,
+    pointsConfig.capPointsAtGoal,
+    loyaltyGoal,
+    customerLoyaltyPoints,
+    subtotal,
+  ]);
 
   const couponDiscount = couponEvaluation?.valid ? Number(couponEvaluation.discountAmount || 0) : 0;
   const totalDiscount = Number(Math.min(subtotal, couponDiscount + rewardDiscount).toFixed(2));
@@ -2285,7 +2308,13 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
     setIsLocating(false);
     setOnboardingCompleted(true);
     setOnboardingOpen(false);
-  }, [stopGeoWatch]);
+    if (isCartaGameActive && !cartaGameAutoShownRef.current) {
+      cartaGameAutoShownRef.current = true;
+      window.setTimeout(() => {
+        setCartaGameModalOpen(true);
+      }, 320);
+    }
+  }, [stopGeoWatch, isCartaGameActive]);
 
   const isDeliveryBlockedByCoverage =
     deliveryType === 'delivery' && Boolean(userCoords) && deliveryComputation.isOutOfRange;
@@ -2644,12 +2673,22 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
           culqiReference: finalPaymentMethod !== 'mercadopago' ? paymentRef || undefined : undefined,
           mercadoPagoReference: finalPaymentMethod === 'mercadopago' && mpDirectPaid ? paymentRef : undefined,
           couponCode: appliedCouponCode || undefined,
+          rewardRedeemedTitle: appliedLoyaltyReward ? appliedLoyaltyReward.title : undefined,
           subtotal,
           deliveryFee: effectiveDeliveryFee,
           discount: totalDiscount,
           total: grandTotal,
           estimatedMinutes: deliveryType === 'delivery' ? 35 : 20,
-          items: cart,
+          items:
+            appliedLoyaltyReward && appliedLoyaltyReward.benefitType === 'free_product'
+              ? [
+                  ...cart,
+                  buildFreeRewardOrderItem(
+                    appliedLoyaltyReward,
+                    products.find((p) => p.id === appliedLoyaltyReward.linkedProductId)
+                  ),
+                ]
+              : cart,
         },
         { skipServerPost: true, skipWhatsAppNotify: true }
       );
@@ -4217,7 +4256,7 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                                 Premio: {appliedLoyaltyReward.title}
                               </div>
                               <div className="text-[11px] font-semibold text-zinc-500">
-                                Canjeas {appliedLoyaltyReward.pointsCost} sellos · Ahorras {formatSoles(rewardDiscount)}
+                                Canjeas {appliedLoyaltyReward.pointsCost} sellos · {formatRewardBenefitLabel(appliedLoyaltyReward)}
                               </div>
                             </div>
                           </div>
@@ -5120,10 +5159,20 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                         <span className="tabular-nums">-{formatSoles(couponDiscount)}</span>
                       </div>
                     )}
-                    {rewardDiscount > 0 && appliedLoyaltyReward && (
+                    {appliedLoyaltyReward && (rewardDiscount > 0 || appliedLoyaltyReward.benefitType === 'free_product') && (
                       <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 font-semibold">
-                        <span>Premio ({appliedLoyaltyReward.title})</span>
-                        <span className="tabular-nums">-{formatSoles(rewardDiscount)}</span>
+                        <span>
+                          {appliedLoyaltyReward.benefitType === 'free_product'
+                            ? `Premio gratis (${appliedLoyaltyReward.title})`
+                            : appliedLoyaltyReward.benefitType === 'fixed_discount'
+                            ? `Crédito a favor (${appliedLoyaltyReward.title})`
+                            : `Premio (${appliedLoyaltyReward.title})`}
+                        </span>
+                        <span className="tabular-nums">
+                          {appliedLoyaltyReward.benefitType === 'free_product'
+                            ? 'GRATIS'
+                            : `-${formatSoles(rewardDiscount)}`}
+                        </span>
                       </div>
                     )}
                     {checkoutStep === 'entrega_pago' && (
@@ -5754,6 +5803,17 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2.5">
+                            {rw.benefitType === 'free_product' && rw.imageUrl ? (
+                              <img
+                                src={rw.imageUrl}
+                                alt={rw.title}
+                                className="w-11 h-11 rounded-xl object-cover shrink-0 border border-zinc-200 dark:border-zinc-700"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-lg shrink-0">
+                                {rw.badgeIcon}
+                              </div>
+                            )}
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-black text-zinc-900 dark:text-white truncate">
                                 {rw.title}
@@ -5822,6 +5882,41 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
                 Seguir viendo la carta
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Juego Interactivo en Carta Digital (se abre al completar ubicación, sin fondo modal blanco) */}
+      {cartaGameModalOpen && isCartaGameActive && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setCartaGameModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-transparent relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setCartaGameModalOpen(false)}
+              aria-label="Cerrar juego"
+              className="absolute top-3 right-3 z-30 h-9 w-9 rounded-full bg-white/95 hover:bg-white text-zinc-800 shadow-lg flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <StoreInteractiveGames
+              isLightTheme
+              hideTabs
+              gameOverride={
+                gameSettings.puzzleEnabled && gameSettings.puzzleConfig?.showInCarta && !(gameSettings.rouletteEnabled !== false && gameSettings.showInCarta)
+                  ? 'rompecabezas'
+                  : gameSettings.gameType
+              }
+              accentColor={
+                gameSettings.gameType === 'rompecabezas'
+                  ? gameSettings.puzzleConfig?.themeColor || '#f97316'
+                  : gameSettings.themeColor || '#f59e0b'
+              }
+            />
           </div>
         </div>
       )}

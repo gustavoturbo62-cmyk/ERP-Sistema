@@ -1,5 +1,18 @@
 export type UnitOfMeasure = 'g' | 'kg' | 'ml' | 'l' | 'und';
 
+export type StorageZone =
+  | 'inventario_seco'
+  | 'refrigerador'
+  | 'congelador'
+  | 'camara_fria'
+  | 'estacion_armado'
+  | 'produccion'
+  | 'despacho';
+
+export type LotReleaseStatus = 'en_espera' | 'liberado' | 'en_evaluacion';
+
+export type ProductionShift = 'manana' | 'tarde' | 'noche';
+
 export interface InventoryItem {
   id: string;
   sku: string;
@@ -16,6 +29,13 @@ export interface InventoryItem {
   supplierIds: string[];
   enabled: boolean;
   description?: string;
+  // Estándares operativos (Manual Visual)
+  storageZone?: StorageZone;
+  storageLocation?: string;      // ej. "G01 · E-P02"
+  utensil?: string;              // ej. "Cuchara 60 g", "Cucharón #4"
+  containerCapacity?: number;    // ej. 2.5 (kg o und por recipiente)
+  yieldGrossQty?: number;        // peso bruto en prueba de rendimiento
+  yieldUsableQty?: number;       // peso útil en prueba de rendimiento
 }
 
 export interface StockLevel {
@@ -38,6 +58,13 @@ export interface InventoryLot {
   expiresAt?: string;
   source: 'compra' | 'produccion' | 'transferencia' | 'ajuste' | 'inicial';
   batchNotes?: string;
+  // Control y liberación de lote (Proceso 23)
+  status?: LotReleaseStatus;
+  responsibleName?: string;
+  intendedUse?: string;
+  storageCondition?: string;
+  storageLocation?: string;
+  sizeLabel?: string;
 }
 
 export type MovementType =
@@ -74,6 +101,10 @@ export interface RecipeLine {
   itemId: string;
   quantity: number; // in item's unit of measure
   critical?: boolean;
+  // Estándar de porcionado y armado visual (Procesos 12, 13, 27)
+  utensil?: string;
+  sortOrder?: number;
+  prepNote?: string;
 }
 
 export interface Recipe {
@@ -86,6 +117,22 @@ export interface Recipe {
   optionChoiceId?: string;    // recipe line for a subOption choice
   lines: RecipeLine[];
   yieldNote?: string;
+  // Rendimiento y merma de preparación
+  grossWeight?: number;
+  usableWeight?: number;
+  assemblyNotes?: string;
+}
+
+export interface ProductionTarget {
+  id: string;
+  tenantId: string;
+  itemId: string;
+  shift: ProductionShift;
+  targetQty: number;
+  containerCapacity?: number;
+  storageLocation?: string;
+  responsibleName?: string;
+  notes?: string;
 }
 
 export interface Supplier {

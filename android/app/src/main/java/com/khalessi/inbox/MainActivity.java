@@ -15,6 +15,8 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONObject;
+
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -25,19 +27,10 @@ public class MainActivity extends BridgeActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         boolean isNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        int barBg = isNight ? Color.parseColor("#09090B") : Color.parseColor("#FFFFFF");
-        getWindow().setStatusBarColor(barBg);
-        getWindow().setNavigationBarColor(barBg);
-
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (controller != null) {
-            controller.setAppearanceLightStatusBars(!isNight);
-            controller.setAppearanceLightNavigationBars(!isNight);
-        }
+        applySystemBarsTheme(isNight);
 
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
-            contentView.setBackgroundColor(barBg);
             ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
                 // Solo systemBars + displayCutout; el teclado (IME) ya lo redimensiona adjustResize sin duplicar espacio
                 Insets bars = windowInsets.getInsets(
@@ -78,6 +71,31 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    @SuppressWarnings("deprecation")
+    public void applySystemBarsTheme(boolean isNight) {
+        int barBg = isNight ? Color.parseColor("#09090B") : Color.parseColor("#FFFFFF");
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(barBg);
+            getWindow().setNavigationBarColor(barBg);
+        }
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(!isNight);
+            controller.setAppearanceLightNavigationBars(!isNight);
+        }
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(barBg);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean isNight = (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        applySystemBarsTheme(isNight);
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -88,13 +106,27 @@ public class MainActivity extends BridgeActivity {
     private void handleIntent(Intent intent) {
         if (intent == null) return;
         String convId = intent.getStringExtra("openConversationId");
+        String target = intent.getStringExtra("openTarget");
+
         if (convId != null && !convId.isEmpty()) {
             InboxNativePlugin.pendingConversationId = convId;
             if (getBridge() != null && getBridge().getWebView() != null) {
-                String safeId = convId.replace("'", "\\'");
+                String quotedId = JSONObject.quote(convId);
                 getBridge().getWebView().post(() ->
                         getBridge().getWebView().evaluateJavascript(
-                                "window.dispatchEvent(new CustomEvent('kh-open-conversation',{detail:'" + safeId + "'}));",
+                                "window.dispatchEvent(new CustomEvent('kh-open-conversation',{detail:" + quotedId + "}));",
+                                null
+                        )
+                );
+            }
+        }
+        if (target != null && !target.isEmpty()) {
+            InboxNativePlugin.pendingTarget = target;
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                String quotedTarget = JSONObject.quote(target);
+                getBridge().getWebView().post(() ->
+                        getBridge().getWebView().evaluateJavascript(
+                                "window.dispatchEvent(new CustomEvent('kh-open-notification-target',{detail:" + quotedTarget + "}));",
                                 null
                         )
                 );

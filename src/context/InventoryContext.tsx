@@ -305,7 +305,18 @@ interface InventoryContextType {
   deleteMovement: (movementId: string) => void;
 
   // Lotes & Producción
-  updateLot: (lotId: string, patch: { quantity?: number; expiresAt?: string; unitCost?: number; batchNotes?: string }) => void;
+  updateLot: (lotId: string, patch: {
+    quantity?: number;
+    expiresAt?: string;
+    unitCost?: number;
+    batchNotes?: string;
+    status?: 'en_espera' | 'liberado' | 'en_evaluacion';
+    responsibleName?: string;
+    intendedUse?: string;
+    storageCondition?: string;
+    storageLocation?: string;
+    sizeLabel?: string;
+  }) => void;
   deleteLot: (lotId: string) => void;
   registerProductionBatch: (params: {
     preparedItemId: string;
@@ -313,6 +324,12 @@ interface InventoryContextType {
     shelfLifeDays?: number;
     ingredientLines: { itemId: string; qty: number }[];
     notes?: string;
+    status?: 'en_espera' | 'liberado' | 'en_evaluacion';
+    responsibleName?: string;
+    intendedUse?: string;
+    storageCondition?: string;
+    storageLocation?: string;
+    sizeLabel?: string;
   }) => InventoryLot;
 
   // Recetas
@@ -764,7 +781,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Update lot (syncs quantity delta to stockLevels)
   const updateLot = useCallback((
     lotId: string,
-    patch: { quantity?: number; expiresAt?: string; unitCost?: number; batchNotes?: string }
+    patch: {
+      quantity?: number;
+      expiresAt?: string;
+      unitCost?: number;
+      batchNotes?: string;
+      status?: 'en_espera' | 'liberado' | 'en_evaluacion';
+      responsibleName?: string;
+      intendedUse?: string;
+      storageCondition?: string;
+      storageLocation?: string;
+      sizeLabel?: string;
+    }
   ) => {
     const existing = lots.find(l => l.id === lotId);
     if (!existing) return;
@@ -778,6 +806,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       expiresAt: patch.expiresAt !== undefined ? (patch.expiresAt || undefined) : l.expiresAt,
       unitCost: patch.unitCost !== undefined ? patch.unitCost : l.unitCost,
       batchNotes: patch.batchNotes !== undefined ? (patch.batchNotes || undefined) : l.batchNotes,
+      status: patch.status !== undefined ? patch.status : l.status,
+      responsibleName: patch.responsibleName !== undefined ? (patch.responsibleName || undefined) : l.responsibleName,
+      intendedUse: patch.intendedUse !== undefined ? (patch.intendedUse || undefined) : l.intendedUse,
+      storageCondition: patch.storageCondition !== undefined ? (patch.storageCondition || undefined) : l.storageCondition,
+      storageLocation: patch.storageLocation !== undefined ? (patch.storageLocation || undefined) : l.storageLocation,
+      sizeLabel: patch.sizeLabel !== undefined ? (patch.sizeLabel || undefined) : l.sizeLabel,
     } : l));
 
     if (delta !== 0) {
@@ -816,6 +850,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     shelfLifeDays?: number;
     ingredientLines: { itemId: string; qty: number }[];
     notes?: string;
+    status?: 'en_espera' | 'liberado' | 'en_evaluacion';
+    responsibleName?: string;
+    intendedUse?: string;
+    storageCondition?: string;
+    storageLocation?: string;
+    sizeLabel?: string;
   }): InventoryLot => {
     const tid = activeTenantId;
     const preparedItem = items.find(i => i.id === params.preparedItemId);
@@ -873,6 +913,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       expiresAt,
       source: 'produccion',
       batchNotes: params.notes,
+      status: params.status || 'en_espera',
+      responsibleName: params.responsibleName,
+      intendedUse: params.intendedUse,
+      storageCondition: params.storageCondition,
+      storageLocation: params.storageLocation || preparedItem?.storageLocation,
+      sizeLabel: params.sizeLabel,
     };
 
     setLots(prev => [newLot, ...prev]);

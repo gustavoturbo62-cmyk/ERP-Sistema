@@ -7,6 +7,7 @@ import {
   CardBrand,
 } from '../types/storeCustomer';
 import { useOrderCatalog } from './OrderCatalogContext';
+import { applyLoyaltyPointsCap } from './BenefitsContext';
 import { useSettings } from './SettingsContext';
 import { soundSynth } from '../utils/audio';
 import { hashPassword, isHashedPassword, verifyPassword } from '../utils/passwordHash';
@@ -14,6 +15,30 @@ import { syncGoogleWalletPointsInBackground } from '../utils/googleWallet';
 import { matchesConfiguredAdminLocation } from '../utils/adminRoute';
 
 const ACCOUNTS_KEY = 'kh_store_customer_accounts_v1';
+const DELETED_ACCOUNT_IDS_KEY = 'kh_store_deleted_account_ids_v1';
+
+function isAccountTombstoned(accountId: string | null | undefined): boolean {
+  if (!accountId) return false;
+  try {
+    const raw = localStorage.getItem(DELETED_ACCOUNT_IDS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) && list.includes(accountId);
+  } catch {
+    return false;
+  }
+}
+
+function markAccountTombstoned(accountId: string | null | undefined): void {
+  if (!accountId) return;
+  try {
+    const raw = localStorage.getItem(DELETED_ACCOUNT_IDS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    const next = Array.from(new Set([...(Array.isArray(list) ? list : []), accountId])).slice(-200);
+    localStorage.setItem(DELETED_ACCOUNT_IDS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
 const ACTIVE_ACCOUNT_ID_KEY = 'kh_store_active_customer_id_v1';
 const CUSTOMER_TOKEN_KEY = 'kh_store_customer_token_v1';
 const GUEST_ORDER_IDS_KEY = 'kh_store_device_order_ids_v1';
@@ -287,6 +312,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
         const body = await res.json().catch(() => null);
         if (cancelled || !body) return;
         if (body.deleted) {
+          markAccountTombstoned(activeCustomerId);
           setCustomerToken('');
           setAccounts(prev => prev.filter(a => a.id !== activeCustomerId));
           setActiveCustomerId(null);
@@ -343,6 +369,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
           if (!(res.headers.get('content-type') || '').includes('json')) return;
           const body = await res.json().catch(() => null);
           if (body?.deleted) {
+            markAccountTombstoned(currentCustomer.id);
             setCustomerToken('');
             setAccounts(prev => prev.filter(a => a.id !== currentCustomer.id));
             setActiveCustomerId(null);
@@ -360,24 +387,56 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => window.clearTimeout(timer);
   }, [currentCustomer, activeTenant.id]);
 
-  // Si el administrador eliminó la cuenta activa, cerrar la sesión al instante y notificar al usuario
+  // Rastrear qué ID de cuenta ya vimos realmente presente en `accounts` para evitar falsos "Usuario Eliminado"
+  // durante el registro o al sincronizar entre pestañas (Tienda vs Panel ERP).
+  const seenActiveAccountIdRef = useRef<string | null>(null);
+
+  // Si el administrador eliminó la cuenta activa, cerrar la sesión al instante y notificar solo en la tienda
   useEffect(() => {
-    if (!activeCustomerId) return;
-    const stillExists = accounts.some(a => a.id === activeCustomerId);
-    if (!stillExists) {
-      setActiveCustomerId(null);
-      dispatchToast(
-        'Usuario Eliminado',
-        'Tu cuenta fue eliminada por un administrador y se cerró la sesión.',
-        'error'
-      );
-      openNoticeModal({
-        title: 'Usuario Eliminado',
-        message: 'Tu cuenta fue eliminada por un administrador. Tu sesión se ha cerrado automáticamente.',
-        tone: 'danger',
-        confirmLabel: 'Entendido',
-      });
+    if (!activeCustomerId) {
+      seenActiveAccountIdRef.current = null;
+      return;
     }
+    const stillExists = accounts.some(a => a.id === activeCustomerId);
+    if (stillExists) {
+      seenActiveAccountIdRef.current = activeCustomerId;
+      return;
+    }
+
+    // Si nunca vimos esta cuenta en `accounts` (ej. recién creada en otra pestaña o hidratación en curso), no cerrar sesión
+    if (seenActiveAccountIdRef.current !== activeCustomerId) {
+      return;
+    }
+
+    // Solo es una baja real si el administrador la eliminó explícitamente (tombstone) o el servidor lo confirmó.
+    // Una simple sobrescritura de la lista compartida (sync ERP / servidor) NO debe cerrar la sesión.
+    if (!isAccountTombstoned(activeCustomerId)) {
+      return;
+    }
+
+    // No mostrar el modal de sesión de cliente eliminada dentro del panel administrativo ERP
+    const isAdminRoute =
+      typeof window !== 'undefined' &&
+      /^\/(quipu|admin)(\/|$)/i.test(window.location.pathname || '');
+    if (isAdminRoute) {
+      seenActiveAccountIdRef.current = null;
+      setActiveCustomerId(null);
+      return;
+    }
+
+    seenActiveAccountIdRef.current = null;
+    setActiveCustomerId(null);
+    dispatchToast(
+      'Usuario Eliminado',
+      'Tu cuenta fue eliminada por un administrador y se cerró la sesión.',
+      'error'
+    );
+    openNoticeModal({
+      title: 'Usuario Eliminado',
+      message: 'Tu cuenta fue eliminada por un administrador. Tu sesión se ha cerrado automáticamente.',
+      tone: 'danger',
+      confirmLabel: 'Entendido',
+    });
   }, [accounts, activeCustomerId, dispatchToast, openNoticeModal]);
 
   const syncAccountToErpCrm = useCallback(
@@ -497,7 +556,16 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
               setCustomerToken(body.token);
             }
             lastServerAccountJsonRef.current = JSON.stringify(srvAcc);
-            setAccounts(prev => [srvAcc, ...prev.filter(a => a.id !== srvAcc.id)]);
+            seenActiveAccountIdRef.current = srvAcc.id;
+            setAccounts(prev => {
+              const next = [srvAcc, ...prev.filter(a => a.id !== srvAcc.id)];
+              try {
+                localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+              } catch {
+                // ignore quota
+              }
+              return next;
+            });
             setActiveCustomerId(srvAcc.id);
             setGuestOrderIds([]);
             dispatchToast(
@@ -580,7 +648,16 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
       const crmId = syncAccountToErpCrm(newAccount);
       newAccount.crmCustomerId = crmId;
 
-      setAccounts(prev => [newAccount, ...prev]);
+      seenActiveAccountIdRef.current = newAccount.id;
+      setAccounts(prev => {
+        const next = [newAccount, ...prev];
+        try {
+          localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore quota
+        }
+        return next;
+      });
       setActiveCustomerId(newAccount.id);
       setGuestOrderIds([]);
       dispatchToast(
@@ -623,7 +700,16 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
               setCustomerToken(body.token);
             }
             lastServerAccountJsonRef.current = JSON.stringify(srvAcc);
-            setAccounts(prev => [srvAcc, ...prev.filter(a => a.id !== srvAcc.id)]);
+            seenActiveAccountIdRef.current = srvAcc.id;
+            setAccounts(prev => {
+              const next = [srvAcc, ...prev.filter(a => a.id !== srvAcc.id)];
+              try {
+                localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+              } catch {
+                // ignore quota
+              }
+              return next;
+            });
             setActiveCustomerId(srvAcc.id);
             dispatchToast(
               'Sesión Iniciada',
@@ -899,7 +985,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
       const latest = accountsRef.current.find(a => a.id === activeCustomerId);
       if (!latest) return;
       const now = new Date().toISOString();
-      const nextPoints = Math.max(0, (latest.points || 0) + pointsDelta);
+      const nextPoints = applyLoyaltyPointsCap(latest.points || 0, pointsDelta);
       const updated: StoreCustomerAccount = {
         ...latest,
         points: nextPoints,
@@ -962,7 +1048,7 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
       const target = accountsRef.current.find(a => a.id === accountId);
       if (!target) return;
       const now = new Date().toISOString();
-      const nextPoints = Math.max(0, (target.points || 0) + delta);
+      const nextPoints = applyLoyaltyPointsCap(target.points || 0, delta);
       const updated: StoreCustomerAccount = {
         ...target,
         points: nextPoints,
@@ -1023,7 +1109,19 @@ export const StoreCustomerProvider: React.FC<{ children: React.ReactNode }> = ({
   // Cross-tab sync for customer profile & orders
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === ACCOUNTS_KEY) setAccounts(loadAccounts());
+      if (e.key === ACCOUNTS_KEY) {
+        setAccounts(prev => {
+          const loaded = loadAccounts();
+          const activeId = loadActiveCustomerId();
+          // Preservar la cuenta activa si la lista entrante (sync de otra pestaña/servidor) no la trae
+          // y no fue dada de baja explícitamente por un administrador.
+          if (activeId && !loaded.some(a => a.id === activeId) && !isAccountTombstoned(activeId)) {
+            const keep = prev.find(a => a.id === activeId);
+            if (keep) return [keep, ...loaded];
+          }
+          return loaded;
+        });
+      }
       if (e.key === ACTIVE_ACCOUNT_ID_KEY) setActiveCustomerId(loadActiveCustomerId());
       if (e.key === GUEST_ORDER_IDS_KEY) setGuestOrderIds(loadGuestOrderIds());
       if (e.key === OWN_ORDERS_SNAPSHOT_KEY) setOwnSnapshots(loadOwnSnapshots());

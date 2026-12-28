@@ -9,6 +9,8 @@ import { AuditPanel } from './AuditPanel';
 import { ReportsPanel } from './ReportsPanel';
 import { LabelDesigner } from './LabelDesigner';
 import { ScanInput } from './ScanInput';
+import { ProductionShiftBoard } from './ProductionShiftBoard';
+import { KitchenStandardsPanel } from './KitchenStandardsPanel';
 import { M3DatePicker } from '../common/M3DatePicker';
 import {
   Boxes,
@@ -31,9 +33,10 @@ import {
   ScanBarcode,
   AlertTriangle,
   X,
+  Award,
 } from 'lucide-react';
 
-type InventoryTabId = 'stock' | 'lots' | 'kardex' | 'production' | 'recipes' | 'purchases' | 'transfers' | 'audit' | 'reports';
+type InventoryTabId = 'stock' | 'lots' | 'kardex' | 'production' | 'recipes' | 'purchases' | 'transfers' | 'audit' | 'standards' | 'reports';
 type StockQuickFilter = 'all' | 'low' | 'out' | 'prepared';
 type LotQuickFilter = 'all' | 'expired' | 'urgent' | 'soon' | 'ok';
 
@@ -81,7 +84,7 @@ export const InventoryModuleView: React.FC = () => {
   const [kardexTypeFilter, setKardexTypeFilter] = useState<string>('all');
 
   // Label Designer Modal
-  const [labelModalData, setLabelModalData] = useState<{ item: InventoryItem; lot?: InventoryLot } | null>(null);
+  const [labelModalData, setLabelModalData] = useState<{ item: InventoryItem; lot?: InventoryLot; isPepsPriority?: boolean } | null>(null);
 
   // Create / Edit Item Modal
   const [isEditingItem, setIsEditingItem] = useState(false);
@@ -122,6 +125,26 @@ export const InventoryModuleView: React.FC = () => {
   const [editLotExpires, setEditLotExpires] = useState<string>('');
   const [editLotCost, setEditLotCost] = useState<number>(0);
   const [editLotNotes, setEditLotNotes] = useState<string>('');
+  const [editLotStatus, setEditLotStatus] = useState<'en_espera' | 'liberado' | 'en_evaluacion'>('liberado');
+  const [editLotLocation, setEditLotLocation] = useState<string>('');
+  const [editLotResponsible, setEditLotResponsible] = useState<string>('');
+  const [editLotIntendedUse, setEditLotIntendedUse] = useState<string>('');
+
+  // PEPS/FIFO: earliest expiring active non-expired lot per (itemId, tenantId)
+  const pepsPriorityLotIds = useMemo(() => {
+    const earliest = new Map<string, { lotId: string; ts: number }>();
+    scopedLots.forEach(l => {
+      if (l.quantity <= 0 || !l.expiresAt) return;
+      const ts = new Date(l.expiresAt).getTime();
+      if (ts < inventoryNowMs) return;
+      const key = `${l.tenantId}::${l.itemId}`;
+      const prev = earliest.get(key);
+      if (!prev || ts < prev.ts) {
+        earliest.set(key, { lotId: l.id, ts });
+      }
+    });
+    return new Set(Array.from(earliest.values()).map(v => v.lotId));
+  }, [scopedLots, inventoryNowMs]);
 
   // Production batch state
   const preparedItems = useMemo(() => items.filter(i => i.isPrepared), [items]);
@@ -381,6 +404,10 @@ export const InventoryModuleView: React.FC = () => {
     setEditLotExpires(lot.expiresAt ? lot.expiresAt.slice(0, 10) : '');
     setEditLotCost(lot.unitCost);
     setEditLotNotes(lot.batchNotes || '');
+    setEditLotStatus(lot.status || 'liberado');
+    setEditLotLocation(lot.storageLocation || '');
+    setEditLotResponsible(lot.responsibleName || '');
+    setEditLotIntendedUse(lot.intendedUse || '');
   };
 
   const handleSaveLotEdit = () => {
@@ -390,6 +417,10 @@ export const InventoryModuleView: React.FC = () => {
       expiresAt: editLotExpires ? new Date(`${editLotExpires}T23:59:59`).toISOString() : '',
       unitCost: Number(editLotCost) || 0,
       batchNotes: editLotNotes.trim(),
+      status: editLotStatus,
+      storageLocation: editLotLocation.trim(),
+      responsibleName: editLotResponsible.trim(),
+      intendedUse: editLotIntendedUse.trim(),
     });
     setEditingLot(null);
   };
@@ -549,6 +580,7 @@ export const InventoryModuleView: React.FC = () => {
           { id: 'purchases', label: 'Compras & Proveedores', icon: ShoppingCart },
           { id: 'transfers', label: 'Transferencias Sedes', icon: ArrowLeftRight },
           { id: 'audit', label: 'Auditoría Física', icon: ClipboardCheck },
+          { id: 'standards', label: 'Estándares Cocina', icon: Award },
           { id: 'reports', label: 'Reportes & Métricas', icon: BarChart3 },
         ].map(tab => {
           const Icon = tab.icon;
@@ -894,15 +926,39 @@ export const InventoryModuleView: React.FC = () => {
                   filteredLots.map(lot => {
                     const itm = items.find(i => i.id === lot.itemId);
                     const isExp = lot.expiresAt && new Date(lot.expiresAt).getTime() < inventoryNowMs;
+                    const isPeps = pepsPriorityLotIds.has(lot.id);
 
                     return (
                       <tr key={lot.id} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
                         <th scope="row" className="p-4 text-left font-mono font-bold text-xs text-amber-600 dark:text-amber-400">
-                          {lot.code}
+                          <div>{lot.code}</div>
+                          {isPeps && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-yellow-400 text-black text-[9px] font-black uppercase tracking-wider font-sans">
+                              Usar primero · PEPS
+                            </span>
+                          )}
+                          {lot.status && (
+                            <span className={`inline-block mt-1 ml-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase font-sans ${
+                              lot.status === 'liberado'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : lot.status === 'en_evaluacion'
+                                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            }`}>
+                              {lot.status === 'liberado' ? 'Liberado' : lot.status === 'en_evaluacion' ? 'En eval.' : 'En espera'}
+                            </span>
+                          )}
                         </th>
                         <td data-label="Insumo" className="p-4">
                           <div className="font-semibold text-zinc-900 dark:text-white">{itm?.name || 'Insumo eliminado'}</div>
-                          <div className="text-[11px] text-zinc-500 font-mono">{itm?.sku}</div>
+                          <div className="text-[11px] text-zinc-500 font-mono">
+                            {itm?.sku}
+                            {(lot.storageLocation || itm?.storageLocation) && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-sans font-semibold">
+                                {lot.storageLocation || itm?.storageLocation}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td data-label="Restante" className="p-4 font-mono font-bold text-xs tabular-nums">
                           {lot.quantity} / {lot.initialQuantity} {itm?.unit}
@@ -932,7 +988,7 @@ export const InventoryModuleView: React.FC = () => {
                               <button
                                 type="button"
                                 title="Imprimir Etiqueta"
-                                onClick={() => setLabelModalData({ item: itm, lot })}
+                                onClick={() => setLabelModalData({ item: itm, lot, isPepsPriority: isPeps })}
                                 className="p-2 rounded-lg text-zinc-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
                               >
                                 <Printer className="w-4 h-4" />
@@ -1108,9 +1164,21 @@ export const InventoryModuleView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 4: PRODUCCIÓN DE MASAS */}
+      {/* TAB 4: PRODUCCIÓN DE MASAS + TABLERO POR TURNO */}
       {activeTab === 'production' && (
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div className="space-y-6">
+          <ProductionShiftBoard
+            onQuickProduce={(itemId, suggestedQty, location, responsible) => {
+              setProdItem(itemId);
+              setProdQty(Math.max(1, suggestedQty));
+              const noteParts = [];
+              if (location) noteParts.push(`Ubic: ${location}`);
+              if (responsible) noteParts.push(`Resp: ${responsible}`);
+              if (noteParts.length > 0) setProdNotes(noteParts.join(' · '));
+              dispatchToast('Lote precargado', `Se cargaron ${Math.max(1, suggestedQty)} unidades en el formulario de producción.`, 'info');
+            }}
+          />
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
           <div className="lg:col-span-3 bg-erp-card border border-erp-border rounded-3xl p-6 shadow-sm space-y-5">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-purple-500/10 text-purple-600 dark:text-purple-400 rounded-2xl">
@@ -1332,6 +1400,7 @@ export const InventoryModuleView: React.FC = () => {
             )}
           </div>
         </div>
+        </div>
       )}
 
       {/* TAB 5: ESCANDALLOS BOM */}
@@ -1346,7 +1415,10 @@ export const InventoryModuleView: React.FC = () => {
       {/* TAB 8: AUDITORÍA */}
       {activeTab === 'audit' && <AuditPanel />}
 
-      {/* TAB 9: REPORTES */}
+      {/* TAB 9: ESTÁNDARES DE COCINA */}
+      {activeTab === 'standards' && <KitchenStandardsPanel />}
+
+      {/* TAB 10: REPORTES */}
       {activeTab === 'reports' && <ReportsPanel />}
 
       {/* MODAL: ETIQUETAS ADHESIVAS (DESIGNER) */}
@@ -1354,6 +1426,7 @@ export const InventoryModuleView: React.FC = () => {
         <LabelDesigner
           item={labelModalData.item}
           lot={labelModalData.lot}
+          isPepsPriority={labelModalData.isPepsPriority}
           isOpen={Boolean(labelModalData)}
           onClose={() => setLabelModalData(null)}
         />
@@ -1471,6 +1544,29 @@ export const InventoryModuleView: React.FC = () => {
                     value={editingItemData.reorderPoint ?? 0}
                     onChange={(e) => setEditingItemData(prev => ({ ...prev, reorderPoint: Number(e.target.value) }))}
                     className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Ubicación Codificada</label>
+                  <input
+                    type="text"
+                    placeholder="ej. G01 · E-P02"
+                    value={editingItemData.storageLocation || ''}
+                    onChange={(e) => setEditingItemData(prev => ({ ...prev, storageLocation: e.target.value }))}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Utensilio Estándar</label>
+                  <input
+                    type="text"
+                    placeholder="ej. Cuchara 60 g"
+                    value={editingItemData.utensil || ''}
+                    onChange={(e) => setEditingItemData(prev => ({ ...prev, utensil: e.target.value }))}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
                   />
                 </div>
               </div>
@@ -1737,6 +1833,54 @@ export const InventoryModuleView: React.FC = () => {
                   placeholder="Observaciones de conservación o tanda..."
                   className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Estado de Liberación</label>
+                  <select
+                    value={editLotStatus}
+                    onChange={(e) => setEditLotStatus(e.target.value as 'en_espera' | 'liberado' | 'en_evaluacion')}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-semibold"
+                  >
+                    <option value="en_espera">En espera</option>
+                    <option value="liberado">Liberado para uso</option>
+                    <option value="en_evaluacion">En evaluación</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Ubicación (Cámara / Nivel)</label>
+                  <input
+                    type="text"
+                    placeholder="ej. G01 · D-P01"
+                    value={editLotLocation}
+                    onChange={(e) => setEditLotLocation(e.target.value)}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Responsable</label>
+                  <input
+                    type="text"
+                    placeholder="Nombre del encargado"
+                    value={editLotResponsible}
+                    onChange={(e) => setEditLotResponsible(e.target.value)}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-500 block mb-1">Uso Previsto</label>
+                  <input
+                    type="text"
+                    placeholder="ej. Discos 32cm · turno noche"
+                    value={editLotIntendedUse}
+                    onChange={(e) => setEditLotIntendedUse(e.target.value)}
+                    className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
+                  />
+                </div>
               </div>
             </div>
 

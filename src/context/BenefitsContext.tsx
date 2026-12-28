@@ -64,6 +64,7 @@ const DEFAULT_POINTS_CONFIG: PointsProgramConfig = {
   pointsPerPurchase: 1,
   minPurchaseAmountForPoint: 20,
   stampsPerCardGoal: 8,
+  capPointsAtGoal: true,
   showInCarta: true,
   cartaDisplayMode: 'floating_banner',
   googleWallet: {
@@ -82,8 +83,26 @@ const DEFAULT_POINTS_CONFIG: PointsProgramConfig = {
 
 const DEFAULT_GAME_SETTINGS: GameSettingsConfig = {
   enabled: true,
+  rouletteEnabled: true,
+  puzzleEnabled: false,
   title: 'Ruleta de la Suerte',
   subtitle: '¡Gira y gana descuentos directos, bebidas o pizzas familiares gratis!',
+  showInStore: true,
+  showInCarta: false,
+  puzzleConfig: {
+    title: 'Rompecabezas Pizza',
+    subtitle: 'Ordena las piezas de la pizza y gana puntos al instante.',
+    frequency: 'daily',
+    difficultyLevel: 'medio',
+    themeColor: '#f97316',
+    winAnimation: 'confetti',
+    loseAnimation: 'shake',
+    showInStore: true,
+    showInCarta: false,
+    imageUrl: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80',
+    rewardPoints: 5,
+    rewardLabel: '+5 Puntos Club',
+  },
   gameType: 'ruleta',
   frequency: 'daily',
   maxAttempts: 1,
@@ -527,6 +546,8 @@ export const BenefitsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const calculateRewardDiscount = useCallback((reward: PointReward, cartSubtotal: number): number => {
+    // Producto gratis NO descuenta dinero del carrito; se incluye como ítem S/ 0.00 en el pedido.
+    if (reward.benefitType === 'free_product') return 0;
     if (cartSubtotal <= 0) return 0;
     const raw =
       reward.benefitType === 'percentage_discount'
@@ -595,6 +616,65 @@ export const BenefitsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     </BenefitsContext.Provider>
   );
 };
+
+export function formatRewardBenefitLabel(reward: PointReward): string {
+  if (reward.benefitType === 'free_product') {
+    return 'Producto gratis (S/ 0.00)';
+  }
+  if (reward.benefitType === 'percentage_discount') {
+    return `${reward.discountValue}% Dscto. en carrito`;
+  }
+  return `Crédito a favor S/ ${Number(reward.discountValue || 0).toFixed(2)}`;
+}
+
+export function buildFreeRewardOrderItem(reward: PointReward, linkedProduct?: { id: string; name: string; image?: string }): {
+  itemId: string;
+  productId: string;
+  productName: string;
+  productImage: string;
+  subOptions: [];
+  extras: [];
+  notes: string;
+  unitPrice: number;
+  quantity: number;
+  totalPrice: number;
+} {
+  return {
+    itemId: `reward-free-${reward.id}`,
+    productId: linkedProduct?.id || reward.linkedProductId || `reward-${reward.id}`,
+    productName: `${linkedProduct?.name || reward.title} (PREMIO GRATIS)`,
+    productImage: reward.imageUrl || linkedProduct?.image || '',
+    subOptions: [],
+    extras: [],
+    notes: `Premio canjeado con ${reward.pointsCost} ${reward.pointsCost === 1 ? 'punto' : 'puntos'} — S/ 0.00`,
+    unitPrice: 0,
+    quantity: 1,
+    totalPrice: 0,
+  };
+}
+
+export function applyLoyaltyPointsCap(currentPoints: number, delta: number): number {
+  const safeCurrent = Math.max(0, Number(currentPoints || 0));
+  if (delta <= 0) {
+    return Math.max(0, safeCurrent + delta);
+  }
+  try {
+    const raw = localStorage.getItem(BENEFITS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { pointsConfig?: { stampsPerCardGoal?: number; capPointsAtGoal?: boolean } };
+      const cfg = parsed?.pointsConfig;
+      const shouldCap = cfg?.capPointsAtGoal !== false;
+      const goal = Math.max(1, Number(cfg?.stampsPerCardGoal || 8));
+      if (shouldCap) {
+        if (safeCurrent >= goal) return safeCurrent;
+        return Math.min(goal, safeCurrent + delta);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return Math.max(0, safeCurrent + delta);
+}
 
 export const useBenefits = () => {
   const ctx = useContext(BenefitsContext);

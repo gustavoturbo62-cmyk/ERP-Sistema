@@ -18,6 +18,8 @@ interface InboxNativePluginInterface {
   }): Promise<{ started: boolean }>;
   stopRealtimeService(): Promise<{ stopped: boolean }>;
   getPendingConversationId(): Promise<{ conversationId: string | null }>;
+  getPendingTarget(): Promise<{ target: string | null }>;
+  setSystemBarsTheme(options: { isDark: boolean }): Promise<{ updated: boolean }>;
   startDriverLocationService(options: {
     serverUrl: string;
     authToken: string;
@@ -26,6 +28,8 @@ interface InboxNativePluginInterface {
     tenantId: string;
     status: string;
     activeOrderId?: string;
+    brandName?: string;
+    faviconBase64?: string;
     silentUpdate?: boolean;
   }): Promise<{ started: boolean; hasLocationPermission?: boolean }>;
   stopDriverLocationService(): Promise<{ stopped: boolean }>;
@@ -122,7 +126,7 @@ export async function startNativeInboxRealtime(options?: {
       roleScope: options?.roleScope || 'all',
       userId: options?.userId || '',
       branchId: options?.branchId || 'all',
-      brandName: options?.brandName || 'Khalessi ERP',
+      brandName: options?.brandName || 'QuipuERP',
       faviconUrl: resolvedFaviconUrl,
       faviconBase64,
     });
@@ -151,8 +155,25 @@ export async function consumePendingNativeConversation(): Promise<void> {
         );
       }, 250);
     }
+    const targetRes = await InboxNative.getPendingTarget();
+    if (targetRes?.target) {
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('kh-open-notification-target', { detail: targetRes.target })
+        );
+      }, 250);
+    }
   } catch {
     // ignore
+  }
+}
+
+export async function syncNativeSystemBars(isDark: boolean): Promise<void> {
+  if (!isNativeCapacitor()) return;
+  try {
+    await InboxNative.setSystemBarsTheme({ isDark });
+  } catch {
+    // ignore on web or unsupported environment
   }
 }
 
@@ -162,11 +183,27 @@ export async function startNativeDriverLocation(params: {
   tenantId: string;
   status: string;
   activeOrderId?: string;
+  brandName?: string;
+  faviconUrl?: string;
   silentUpdate?: boolean;
 }): Promise<void> {
   if (!isNativeCapacitor()) return;
   const serverUrl = getConfiguredServerUrl();
   const authToken = getServerToken() || '';
+  const cleanBase = (serverUrl || '').replace(/\/+$/, '');
+  const resolvedFaviconUrl =
+    (params.faviconUrl && params.faviconUrl.trim()) ||
+    (cleanBase ? `${cleanBase}/api/favicon.php` : '');
+
+  let faviconBase64 = '';
+  if (resolvedFaviconUrl) {
+    try {
+      faviconBase64 = await rasterizeFaviconToPngBase64(resolvedFaviconUrl);
+    } catch {
+      faviconBase64 = '';
+    }
+  }
+
   try {
     await InboxNative.startDriverLocationService({
       serverUrl: serverUrl || '',
@@ -176,6 +213,8 @@ export async function startNativeDriverLocation(params: {
       tenantId: params.tenantId,
       status: params.status,
       activeOrderId: params.activeOrderId || '',
+      brandName: params.brandName || 'QuipuERP',
+      faviconBase64,
       silentUpdate: Boolean(params.silentUpdate),
     });
   } catch {

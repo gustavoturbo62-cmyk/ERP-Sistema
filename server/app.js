@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { handleWhatsAppRoute, handleFacturaloWebhookEvent } = require('./whatsappEngine');
+const { handleCopilotRoute } = require('./copilotRoutes');
 
 // Carga configuración generada por el instalador (server/config.json) si existe
 try {
@@ -43,10 +44,16 @@ const ipRateWindows = new Map(); // ip -> { count, resetAt }
 const driverFleetMap = new Map(); // driverId -> { driverId, driverName, tenantId, lat, lng, heading, speedKmh, accuracyM, batteryPct, status, activeOrderId, timestamp }
 const driverTrailsMap = new Map(); // driverId -> Array<{ lat, lng, speedKmh, heading, status, orderId, timestamp }>
 
+const TRUST_PROXY = String(process.env.TRUST_PROXY || '').trim() === '1';
+const DRIVER_TRAIL_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_TRACKED_DRIVERS = 500;
+
 function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim().slice(0, 64);
+  if (TRUST_PROXY) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) {
+      return fwd.split(',')[0].trim().slice(0, 64);
+    }
   }
   return String(req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
@@ -207,6 +214,9 @@ function verifyErpStaffToken(req) {
     if (!decoded || typeof decoded.exp !== 'number' || decoded.exp * 1000 < Date.now()) {
       return false;
     }
+    if (decoded.typ !== 'staff' || decoded.role === 'customer' || !String(decoded.roleId || '').trim()) {
+      return false;
+    }
     return true;
   } catch {
     return false;
@@ -219,6 +229,13 @@ const heartbeatTimer = setInterval(() => {
   for (const [ip, entry] of ipRateWindows.entries()) {
     if (now >= entry.resetAt) {
       ipRateWindows.delete(ip);
+    }
+  }
+  for (const [driverId, ping] of driverFleetMap.entries()) {
+    const ts = Date.parse(ping?.timestamp || '');
+    if (!Number.isFinite(ts) || now - ts > DRIVER_TRAIL_TTL_MS) {
+      driverFleetMap.delete(driverId);
+      driverTrailsMap.delete(driverId);
     }
   }
   const pingData = `: ping ${now}\n\n`;
@@ -1116,6 +1133,22 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 2D-B. COPILOTO IA (Streaming SSE, Reportes, Pronósticos, Flujos & Hilos Persistentes)
+  if (apiPathname.startsWith('/api/copilot/')) {
+    if (!verifyErpStaffToken(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));
+      return;
+    }
+    Promise.resolve(handleCopilotRoute(req, res, parsedUrl, apiPathname, MAX_BODY_BYTES)).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Copilot route error' }));
+      }
+    });
+    return;
+  }
+
   // 2E. DELIVERY REAL-TIME GPS TRACKING & FLEET
   if (apiPathname === '/api/delivery/location' && req.method === 'POST') {
     if (!verifyErpStaffToken(req)) {
@@ -1123,12 +1156,26 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));
       return;
     }
-    let rawBody = '';
+    const chunks = [];
+    let totalBytes = 0;
+    let abortedTooLarge = false;
     req.on('data', chunk => {
-      rawBody += chunk;
-      if (rawBody.length > MAX_BODY_BYTES) req.destroy();
+      if (abortedTooLarge) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        abortedTooLarge = true;
+        if (!res.headersSent) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        }
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (abortedTooLarge) return;
+      const rawBody = Buffer.concat(chunks).toString('utf8');
       try {
         const data = JSON.parse(rawBody || '{}');
         if (!data.driverId) {
@@ -1151,6 +1198,13 @@ const server = http.createServer((req, res) => {
           activeOrderId: data.activeOrderId ? String(data.activeOrderId) : undefined,
           timestamp: nowIso,
         };
+        if (!driverFleetMap.has(ping.driverId) && driverFleetMap.size >= MAX_TRACKED_DRIVERS) {
+          const oldestKey = driverFleetMap.keys().next().value;
+          if (oldestKey) {
+            driverFleetMap.delete(oldestKey);
+            driverTrailsMap.delete(oldestKey);
+          }
+        }
         driverFleetMap.set(ping.driverId, ping);
         if (Number.isFinite(ping.lat) && Number.isFinite(ping.lng)) {
           const prevTrail = driverTrailsMap.get(ping.driverId) || [];
@@ -1247,6 +1301,12 @@ server.on('error', err => {
 
 process.on('uncaughtException', err => {
   console.error('[GastroERP Realtime Node.js] Uncaught exception:', err);
+  try {
+    server.close(() => process.exit(1));
+  } catch {
+    process.exit(1);
+  }
+  setTimeout(() => process.exit(1), 2000).unref();
 });
 
 process.on('unhandledRejection', reason => {

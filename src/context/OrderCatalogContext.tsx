@@ -1253,6 +1253,24 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
             return true;
           });
           if (filtered.length !== parsed.length) {
+            // Registrar bajas explícitas (tombstones) para que la tienda distinga una eliminación real
+            // de una simple sobrescritura/sincronización de la lista de cuentas.
+            try {
+              const removedIds = parsed
+                .filter((acc: any) => acc && typeof acc === 'object' && !filtered.includes(acc))
+                .map((acc: any) => String(acc.id || ''))
+                .filter(Boolean);
+              if (removedIds.length > 0) {
+                const TOMBSTONE_KEY = 'kh_store_deleted_account_ids_v1';
+                const prevTomb = JSON.parse(localStorage.getItem(TOMBSTONE_KEY) || '[]');
+                const nextTomb = Array.from(
+                  new Set([...(Array.isArray(prevTomb) ? prevTomb : []), ...removedIds])
+                ).slice(-200);
+                localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(nextTomb));
+              }
+            } catch {
+              // ignore
+            }
             const nextStr = JSON.stringify(filtered);
             localStorage.setItem(STORE_ACCOUNTS_KEY, nextStr);
             window.dispatchEvent(
@@ -1315,7 +1333,22 @@ export const OrderCatalogProvider: React.FC<{ children: React.ReactNode }> = ({ 
     persistAndSyncCustomers((prev) =>
       prev.map((c) => {
         if (c.id !== customerId) return c;
-        const nextPoints = Math.max(0, (c.loyaltyPoints || 0) + delta);
+        let nextPoints = Math.max(0, (c.loyaltyPoints || 0) + delta);
+        if (delta > 0) {
+          try {
+            const bRaw = localStorage.getItem('kh_erp_benefits_v1');
+            if (bRaw) {
+              const bParsed = JSON.parse(bRaw) as { pointsConfig?: { stampsPerCardGoal?: number; capPointsAtGoal?: boolean } };
+              if (bParsed?.pointsConfig?.capPointsAtGoal !== false) {
+                const goal = Math.max(1, Number(bParsed?.pointsConfig?.stampsPerCardGoal || 8));
+                const cur = Math.max(0, Number(c.loyaltyPoints || 0));
+                nextPoints = cur >= goal ? cur : Math.min(goal, cur + delta);
+              }
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
         let walletCustomerId = c.id;
         try {
           const accRaw = localStorage.getItem('kh_store_customer_accounts_v1');

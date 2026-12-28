@@ -41,20 +41,37 @@ jobs:
       - name: Build web app (inbox/mobile mode) & sync Capacitor Android
         run: npm run cap:sync:inbox
 
-      - name: Compile Android Debug APK
+      - name: Compile Android Debug APK (respaldo)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon
+
+      - name: Compile Android Signed Release APK (si existe keystore en secrets)
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
+        working-directory: android
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          ANDROID_KEYSTORE_PATH: /tmp/quipuerp-release.jks
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          ./gradlew assembleRelease -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} --no-daemon
+          rm -f "$ANDROID_KEYSTORE_PATH"
 
       - name: Prepare APK artifact
         run: |
           mkdir -p apk-output
           cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/QuipuERP-debug.apk
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk apk-output/QuipuERP-release.apk
+          fi
 
       - name: Upload QuipuERP APK
         uses: actions/upload-artifact@v4
         with:
           name: QuipuERP-APK
-          path: apk-output/QuipuERP-debug.apk
+          path: apk-output/*.apk
           retention-days: 30

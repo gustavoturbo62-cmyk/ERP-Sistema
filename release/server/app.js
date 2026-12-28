@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { handleWhatsAppRoute, handleFacturaloWebhookEvent } = require('./whatsappEngine');
+const { handleCopilotRoute } = require('./copilotRoutes');
 
 // Carga configuración generada por el instalador (server/config.json) si existe
 try {
@@ -1127,6 +1128,22 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: err?.message || 'WhatsApp route error' }));
+      }
+    });
+    return;
+  }
+
+  // 2D-B. COPILOTO IA (Streaming SSE, Reportes, Pronósticos, Flujos & Hilos Persistentes)
+  if (apiPathname.startsWith('/api/copilot/')) {
+    if (!verifyErpStaffToken(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Unauthorized: ERP staff token required' }));
+      return;
+    }
+    Promise.resolve(handleCopilotRoute(req, res, parsedUrl, apiPathname, MAX_BODY_BYTES)).catch((err) => {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || 'Copilot route error' }));
       }
     });
     return;

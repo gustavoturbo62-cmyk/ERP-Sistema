@@ -10,37 +10,81 @@ export interface CategoryIconData {
   iconBgColor?: string;
 }
 
+const ALLOWED_SVG_TAGS = new Set([
+  'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon',
+  'ellipse', 'g', 'defs', 'lineargradient', 'radialgradient', 'stop', 'clippath',
+]);
+
+const ALLOWED_SVG_ATTRS = new Set([
+  'viewbox', 'xmlns', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y',
+  'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points', 'fill', 'stroke',
+  'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray',
+  'stroke-dashoffset', 'stroke-miterlimit', 'opacity', 'fill-opacity',
+  'stroke-opacity', 'transform', 'id', 'offset', 'stop-color',
+  'stop-opacity', 'clip-path', 'fill-rule', 'clip-rule', 'preserveaspectratio',
+]);
+
 /**
- * Sanitizes uploaded SVG markup and normalizes hardcoded fills/strokes to `currentColor`
- * so the user's chosen `iconColor` tints the icon cleanly and safely.
+ * Sanitizes uploaded SVG markup using a DOMParser allowlist and normalizes
+ * hardcoded fills/strokes to `currentColor` so the user's chosen `iconColor`
+ * tints the icon cleanly and safely (prevents SVG-based XSS).
  */
 export function sanitizeCategorySvg(rawSvg: string, tintWithCurrentColor = true): string | null {
   const trimmed = (rawSvg || '').trim();
-  const svgMatch = trimmed.match(/<svg[\s\S]*?<\/svg>/i);
-  if (!svgMatch) return null;
+  if (!trimmed || typeof DOMParser === 'undefined') return null;
 
-  let clean = svgMatch[0]
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript\s*:/gi, '');
-
-  // Ensure responsive sizing inside badge container
-  clean = clean.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
-    const cleanedAttrs = attrs
-      .replace(/\s(width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
-    return `<svg${cleanedAttrs} width="100%" height="100%" aria-hidden="true">`;
-  });
-
-  if (tintWithCurrentColor) {
-    clean = clean
-      .replace(/\bfill="(?!none\b|transparent\b|currentColor\b|url\()([^"]+)"/gi, 'fill="currentColor"')
-      .replace(/\bfill='(?!none\b|transparent\b|currentColor\b|url\()([^']+)'/gi, "fill='currentColor'")
-      .replace(/\bstroke="(?!none\b|transparent\b|currentColor\b|url\()([^"]+)"/gi, 'stroke="currentColor"')
-      .replace(/\bstroke='(?!none\b|transparent\b|currentColor\b|url\()([^']+)'/gi, "stroke='currentColor'");
+  const doc = new DOMParser().parseFromString(trimmed, 'image/svg+xml');
+  const parserError = doc.querySelector('parsererror');
+  const root = doc.documentElement;
+  if (parserError || !root || root.tagName.toLowerCase() !== 'svg') {
+    return null;
   }
 
-  return clean;
+  const sanitizeNode = (node: Element): void => {
+    const children = Array.from(node.children);
+    for (const child of children) {
+      const tag = child.tagName.toLowerCase();
+      if (!ALLOWED_SVG_TAGS.has(tag)) {
+        child.remove();
+        continue;
+      }
+      sanitizeNode(child);
+    }
+
+    const attrs = Array.from(node.attributes);
+    for (const attr of attrs) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim();
+
+      if (name.startsWith('on') || !ALLOWED_SVG_ATTRS.has(name)) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+      if (/javascript\s*:|data\s*:|expression\s*\(/i.test(val)) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === 'clip-path' && !/^url\(\s*#[A-Za-z0-9_-]+\s*\)$/.test(val)) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+
+      if (
+        tintWithCurrentColor &&
+        (name === 'fill' || name === 'stroke') &&
+        !/^(none|transparent|currentcolor|url\(#)/i.test(val)
+      ) {
+        node.setAttribute(attr.name, 'currentColor');
+      }
+    }
+  };
+
+  sanitizeNode(root);
+  root.setAttribute('width', '100%');
+  root.setAttribute('height', '100%');
+  root.setAttribute('aria-hidden', 'true');
+
+  return new XMLSerializer().serializeToString(root);
 }
 
 interface CategoryIconBadgeProps {

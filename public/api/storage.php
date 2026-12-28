@@ -44,7 +44,7 @@ $pdo = getDbConnection();
 kvInit($pdo);
 
 $token = requestToken();
-$admin = $token !== '' ? verifyToken($token) : null;
+$admin = $token !== '' ? verifyStaffToken($token) : null;
 
 header('Cache-Control: no-store, no-cache, must-revalidate');
 
@@ -181,6 +181,7 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
     }
 
     foreach ($urls as $url) {
+        $isLoopback = (strpos($url, 'http://127.0.0.1') === 0 || strpos($url, 'http://localhost') === 0);
         if (function_exists('curl_init')) {
             $ch = curl_init($url);
             curl_setopt_array($ch, [
@@ -190,8 +191,8 @@ function broadcastRealtimeEvent(string $key, string $eventHint = 'generic'): voi
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_CONNECTTIMEOUT_MS => 300,
                 CURLOPT_TIMEOUT_MS        => 500,
-                CURLOPT_SSL_VERIFYPEER => false,
-                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_SSL_VERIFYPEER => !$isLoopback,
+                CURLOPT_SSL_VERIFYHOST => $isLoopback ? 0 : 2,
             ]);
             $resp = @curl_exec($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

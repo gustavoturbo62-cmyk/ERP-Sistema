@@ -3269,9 +3269,108 @@ async function runAiCoachTurn({
   };
 }
 
+/**
+ * Streaming SSE hacia Google Gemini REST API (:streamGenerateContent?alt=sse)
+ * Reutiliza la misma cadena de modelos vigentes de respaldo que callGeminiRest.
+ * Cero dependencias externas. Compatible con Node.js 18+.
+ */
+async function streamGeminiRest({
+  apiKey,
+  model,
+  systemInstruction,
+  contents,
+  temperature,
+  maxOutputTokens,
+  onDelta,
+  signal,
+}) {
+  const rawModel = String(model || 'gemini-3.5-flash-lite').trim();
+  const primaryModel =
+    !rawModel || /^gemini-(1\.5|2\.0|2\.5)-/i.test(rawModel) || retiredModels.has(rawModel)
+      ? 'gemini-3.5-flash-lite'
+      : rawModel;
+  const normalizedPrimary = primaryModel === 'gemini-3.5-flash' ? 'gemini-3.6-flash' : primaryModel;
+  const candidates = Array.from(
+    new Set([normalizedPrimary, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'])
+  ).filter((m) => !retiredModels.has(m));
+
+  let lastError = null;
+  for (const candidateModel of candidates) {
+    const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+    const genCfg = {
+      temperature: typeof temperature === 'number' ? temperature : 0.3,
+      maxOutputTokens: typeof maxOutputTokens === 'number' ? maxOutputTokens : 1200,
+    };
+    if (/^gemini-3/i.test(candidateModel)) {
+      genCfg.thinkingConfig = { thinkingLevel: 'low' };
+    }
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: String(systemInstruction || '') }] },
+          contents,
+          generationConfig: genCfg,
+        }),
+      });
+      if (!resp.ok || !resp.body) {
+        if (resp.status === 404) retiredModels.add(candidateModel);
+        lastError = new Error(`Gemini HTTP ${resp.status} (${candidateModel})`);
+        continue;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let fullText = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr || jsonStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const parts = parsed?.candidates?.[0]?.content?.parts;
+            if (Array.isArray(parts)) {
+              for (const part of parts) {
+                if (part && typeof part.text === 'string' && !part.thought) {
+                  fullText += part.text;
+                  if (typeof onDelta === 'function') onDelta(part.text);
+                }
+              }
+            }
+          } catch {
+            // ignorar fragmentos incompletos
+          }
+        }
+      }
+
+      if (fullText) {
+        return { text: fullText, model: candidateModel };
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { text: '', aborted: true, model: candidateModel };
+      }
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Ningún modelo de Gemini respondió al streaming.');
+}
+
 module.exports = {
   TOOL_DECLARATIONS,
   executeErpTool,
   runAiAgentTurn,
   runAiCoachTurn,
+  streamGeminiRest,
+  GEMINI_API_BASE,
 };

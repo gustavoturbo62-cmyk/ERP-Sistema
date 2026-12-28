@@ -21,6 +21,9 @@ interface StoreInteractiveGamesProps {
   isLightTheme: boolean;
   accentColor: string;
   autoButtonContrast?: boolean;
+  isPreview?: boolean;
+  hideTabs?: boolean;
+  gameOverride?: 'ruleta' | 'rompecabezas';
 }
 
 interface RoulettePrize {
@@ -124,13 +127,77 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
   isLightTheme,
   accentColor,
   autoButtonContrast = false,
+  isPreview = false,
+  hideTabs = false,
+  gameOverride,
 }) => {
   const { currentCustomer, awardCustomerPoints } = useStoreCustomer();
   const { dispatchToast } = useSettings();
   const { gameSettings } = useBenefits();
   const dailySpinsLimit = Math.max(1, gameSettings.maxAttempts || 3);
 
-  const [activeGame, setActiveGame] = useState<'roulette' | 'puzzle'>('roulette');
+  const rouletteActive = gameSettings.rouletteEnabled !== false;
+  const puzzleActive = Boolean(gameSettings.puzzleEnabled);
+  const resolvedDefaultGame: 'roulette' | 'puzzle' =
+    gameOverride === 'rompecabezas'
+      ? 'puzzle'
+      : gameOverride === 'ruleta'
+      ? 'roulette'
+      : puzzleActive && !rouletteActive
+      ? 'puzzle'
+      : gameSettings.gameType === 'rompecabezas'
+      ? 'puzzle'
+      : 'roulette';
+
+  const [activeGame, setActiveGame] = useState<'roulette' | 'puzzle'>(resolvedDefaultGame);
+
+  // Sincronizar en tiempo real cuando cambia la modalidad o override
+  useEffect(() => {
+    setActiveGame(resolvedDefaultGame);
+  }, [resolvedDefaultGame]);
+
+  // Usar premios reales configurados en Beneficios → Juegos (fallback a presets si está vacío)
+  const effectivePrizes: RoulettePrize[] =
+    gameSettings.prizes && gameSettings.prizes.length >= 2
+      ? gameSettings.prizes.map(p => ({
+          id: p.id,
+          label: p.label.toUpperCase().slice(0, 14),
+          sublabel:
+            p.rewardType === 'discount_percent'
+              ? `${p.discountValue || 0}% de descuento`
+              : p.rewardType === 'discount_fixed'
+              ? `Bono S/ ${Number(p.discountValue || 0).toFixed(2)}`
+              : p.rewardType === 'free_product'
+              ? p.freeProductName || p.label
+              : p.rewardType === 'points'
+              ? `+${p.pointsValue || 1} puntos`
+              : 'Sigue intentando',
+          color: p.color || '#f59e0b',
+          textColor: '#ffffff',
+          type:
+            p.rewardType === 'points'
+              ? 'points'
+              : p.rewardType === 'discount_fixed' || p.rewardType === 'discount_percent'
+              ? 'coupon'
+              : p.rewardType === 'free_product'
+              ? 'reward'
+              : 'try_again',
+          value:
+            p.rewardType === 'points'
+              ? p.pointsValue || 1
+              : p.rewardType === 'free_product'
+              ? p.freeProductName || p.label
+              : p.label,
+          icon:
+            p.rewardType === 'points'
+              ? '⭐'
+              : p.rewardType === 'discount_fixed' || p.rewardType === 'discount_percent'
+              ? '🎟️'
+              : p.rewardType === 'free_product'
+              ? '🎁'
+              : '😅',
+        }))
+      : ROULETTE_PRIZES;
 
   // ==========================================
   // 1. ROULETTE STATE & LOGIC (Temu-style)
@@ -218,10 +285,10 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
 
   const handleSpinRoulette = () => {
     if (isSpinning) return;
-    if (spinsLeft <= 0) {
+    if (!isPreview && spinsLeft <= 0) {
       dispatchToast(
         '¡Vuelve Mañana!',
-        'Has usado tus 3 giros diarios de la Ruleta de Premios.',
+        `Has usado tus ${dailySpinsLimit} giros diarios de la Ruleta de Premios.`,
         'info'
       );
       return;
@@ -230,9 +297,22 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
     setIsSpinning(true);
     setWonPrize(null);
 
-    // Pick winning index
-    const prizeIndex = Math.floor(Math.random() * ROULETTE_PRIZES.length);
-    const numPrizes = ROULETTE_PRIZES.length;
+    // Pick winning index (weighted if using real gameSettings.prizes)
+    let prizeIndex = 0;
+    if (gameSettings.prizes && gameSettings.prizes.length >= 2) {
+      const totalW = gameSettings.prizes.reduce((s, p) => s + Math.max(1, p.weight), 0);
+      let r = Math.random() * totalW;
+      for (let i = 0; i < gameSettings.prizes.length; i++) {
+        if (r < Math.max(1, gameSettings.prizes[i].weight)) {
+          prizeIndex = i;
+          break;
+        }
+        r -= Math.max(1, gameSettings.prizes[i].weight);
+      }
+    } else {
+      prizeIndex = Math.floor(Math.random() * effectivePrizes.length);
+    }
+    const numPrizes = effectivePrizes.length;
     const degreesPerSlice = 360 / numPrizes;
 
     // Additional spins for suspense (5 to 8 full spins)
@@ -245,8 +325,13 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
 
     setTimeout(() => {
       setIsSpinning(false);
-      const selected = ROULETTE_PRIZES[prizeIndex];
+      const selected = effectivePrizes[prizeIndex];
       setWonPrize(selected);
+
+      if (isPreview) {
+        return;
+      }
+
       const nextSpins = Math.max(0, spinsLeft - 1);
       setSpinsLeft(nextSpins);
       localStorage.setItem(
@@ -276,6 +361,13 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
   const [puzzleMoves, setPuzzleMoves] = useState(0);
   const [isPuzzleSolved, setIsPuzzleSolved] = useState(false);
   const [puzzleClaimed, setPuzzleClaimed] = useState(false);
+
+  const puzzleCfg = gameSettings.puzzleConfig;
+  const effectivePuzzleImage = puzzleCfg?.imageUrl?.trim() || PUZZLE_IMAGE;
+  const effectivePuzzlePoints = Math.max(1, Number(puzzleCfg?.rewardPoints ?? 5));
+  const effectivePuzzleTitle = puzzleCfg?.title?.trim() || 'Rompecabezas Pizza';
+  const effectivePuzzleSubtitle =
+    puzzleCfg?.subtitle?.trim() || 'Ordena las piezas y gana puntos al instante.';
 
   const shufflePuzzle = () => {
     // Generates a simple solvable configuration
@@ -316,8 +408,8 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
       const won = next.every((val, i) => val === GOAL_TILES[i]);
       if (won) {
         setIsPuzzleSolved(true);
-        if (currentCustomer && !puzzleClaimed) {
-          awardCustomerPoints(5, 'Rompecabezas Pizza Completado');
+        if (!isPreview && currentCustomer && !puzzleClaimed) {
+          awardCustomerPoints(effectivePuzzlePoints, `${effectivePuzzleTitle} Completado`);
           setPuzzleClaimed(true);
         }
       }
@@ -325,189 +417,224 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Sub-Header Tabs */}
-      <div
-        className={`p-1.5 rounded-2xl border flex items-center gap-2 max-w-md mx-auto overflow-x-auto no-scrollbar scroll-smooth touch-pan-x flex-nowrap ${
-          isLightTheme ? 'bg-zinc-100 border-zinc-200' : 'bg-neutral-900 border-neutral-800'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveGame('roulette')}
-          data-auto-contrast={activeGame === 'roulette' && autoButtonContrast ? 'true' : 'false'}
-          className={`flex-1 py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-            activeGame === 'roulette'
-              ? 'store-btn-solid shadow-sm'
-              : isLightTheme
-              ? 'text-zinc-600 hover:text-zinc-900'
-              : 'text-neutral-400 hover:text-white'
+    <div className="space-y-4">
+      {/* Mostrar selector de juego solo si no está oculto y ambos juegos están activos */}
+      {!hideTabs && rouletteActive && puzzleActive && (
+        <div
+          className={`p-1.5 rounded-2xl border flex items-center gap-2 max-w-md mx-auto overflow-x-auto no-scrollbar scroll-smooth touch-pan-x flex-nowrap ${
+            isLightTheme ? 'bg-zinc-100 border-zinc-200' : 'bg-neutral-900 border-neutral-800'
           }`}
         >
-          <Sparkles className="w-4 h-4" />
-          <span>Ruleta de la Fortuna</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveGame('puzzle')}
-          data-auto-contrast={activeGame === 'puzzle' && autoButtonContrast ? 'true' : 'false'}
-          className={`flex-1 py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
-            activeGame === 'puzzle'
-              ? 'store-btn-solid shadow-sm'
-              : isLightTheme
-              ? 'text-zinc-600 hover:text-zinc-900'
-              : 'text-neutral-400 hover:text-white'
-          }`}
-        >
-          <Puzzle className="w-4 h-4" />
-          <span>Rompecabezas Pizza</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setActiveGame('roulette')}
+            data-auto-contrast={activeGame === 'roulette' && autoButtonContrast ? 'true' : 'false'}
+            className={`flex-1 py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+              activeGame === 'roulette'
+                ? 'store-btn-solid shadow-sm'
+                : isLightTheme
+                ? 'text-zinc-600 hover:text-zinc-900'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Ruleta de la Fortuna</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveGame('puzzle')}
+            data-auto-contrast={activeGame === 'puzzle' && autoButtonContrast ? 'true' : 'false'}
+            className={`flex-1 py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+              activeGame === 'puzzle'
+                ? 'store-btn-solid shadow-sm'
+                : isLightTheme
+                ? 'text-zinc-600 hover:text-zinc-900'
+                : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Puzzle className="w-4 h-4" />
+            <span>Rompecabezas Pizza</span>
+          </button>
+        </div>
+      )}
 
-      {/* GAME 1: ROULETTE (Temu Style Interactive) */}
+      {/* GAME 1: ROULETTE (Estilo Temu luminoso, sin fondo negro) */}
       {activeGame === 'roulette' && (
         <div
-          className={`p-5 sm:p-8 rounded-3xl border text-center space-y-6 max-w-lg mx-auto shadow-xl ${
-            isLightTheme
-              ? 'bg-white border-zinc-200/90 text-zinc-950'
-              : 'bg-neutral-900 border-neutral-800 text-white'
-          }`}
+          className="p-5 sm:p-7 rounded-3xl border-2 border-orange-200 text-center space-y-5 max-w-lg mx-auto shadow-lg"
+          style={{
+            background: 'linear-gradient(180deg, #fff7ed 0%, #ffffff 42%, #fffbeb 100%)',
+          }}
         >
           <div>
-            <div
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider mb-2 border ${
-                isLightTheme
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-amber-500/15 border-amber-500/30 text-amber-400'
-              }`}
-            >
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-black uppercase tracking-wider mb-2 bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm">
               <Trophy className="w-3.5 h-3.5" />
-              <span>Gira y Gana Premios Inmediatos</span>
+              <span>Gira y Gana Premios</span>
             </div>
-            <h3 className={`text-xl sm:text-2xl font-black ${isLightTheme ? 'text-zinc-950' : 'text-white'}`}>
-              Ruleta Mágica
+            <h3 className="text-xl sm:text-2xl font-black text-zinc-900 tracking-tight">
+              {gameSettings.title || 'Ruleta Mágica'}
             </h3>
-            <p className={`text-xs sm:text-sm mt-1 ${isLightTheme ? 'text-zinc-600' : 'text-neutral-400'}`}>
-              Gana cupones, bebidas gratis o puntos directos para tu cuenta de cliente.
+            <p className="text-xs sm:text-sm mt-1 text-zinc-600">
+              {gameSettings.subtitle || 'Gana cupones, productos gratis o puntos directos.'}
             </p>
           </div>
 
-          {/* Interactive Wheel Container */}
-          <div className="relative w-[300px] h-[300px] sm:w-[320px] sm:h-[320px] mx-auto flex items-center justify-center">
-            {/* Top Pointer Arrow */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-2 z-20 w-0 h-0 border-l-[14px] border-l-transparent border-r-[14px] border-r-transparent border-t-[24px] border-t-amber-400 drop-shadow-[0_4px_6px_rgba(0,0,0,0.4)]" />
-
-            {/* Spinning SVG Wheel */}
-            <div
-              style={{
-                transform: `rotate(${rotationDegrees}deg)`,
-                transition: isSpinning
-                  ? 'transform 4.2s cubic-bezier(0.15, 0.9, 0.25, 1)'
-                  : 'none',
-              }}
-              className="w-full h-full rounded-full shadow-2xl overflow-hidden"
-            >
-              <svg viewBox="0 0 320 320" className="w-full h-full select-none">
-                <defs>
-                  <filter id="roulette-shadow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feDropShadow dx="0" dy="1" stdDeviation="1.5" floodColor="#000" floodOpacity="0.65" />
-                  </filter>
-                </defs>
-                {ROULETTE_PRIZES.map((prize, i) => {
-                  const num = ROULETTE_PRIZES.length;
-                  const anglePer = 360 / num;
-                  const startAngle = (i * anglePer * Math.PI) / 180;
-                  const endAngle = ((i + 1) * anglePer * Math.PI) / 180;
-                  const midAngleDeg = (i + 0.5) * anglePer;
-                  const r = 148;
-                  const cx = 160;
-                  const cy = 160;
-                  const x1 = cx + r * Math.cos(startAngle);
-                  const y1 = cy + r * Math.sin(startAngle);
-                  const x2 = cx + r * Math.cos(endAngle);
-                  const y2 = cy + r * Math.sin(endAngle);
-                  const pathData = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`;
-
-                  return (
-                    <g key={prize.id}>
-                      <path d={pathData} fill={prize.color} stroke="#fef08a" strokeWidth="2.5" />
-                      <g transform={`rotate(${midAngleDeg}, ${cx}, ${cy})`}>
-                        <text
-                          x={cx + r - 18}
-                          y={cy + 4}
-                          fill={prize.textColor}
-                          fontSize="11"
-                          fontWeight="900"
-                          textAnchor="end"
-                          filter="url(#roulette-shadow)"
-                          style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
-                        >
-                          {prize.icon} {prize.label}
-                        </text>
-                      </g>
-                    </g>
-                  );
-                })}
-                {/* Outer Golden Ring */}
-                <circle cx="160" cy="160" r="154" fill="none" stroke="#f59e0b" strokeWidth="8" />
-                {/* Decorative Lights */}
-                {Array.from({ length: 16 }).map((_, li) => {
-                  const la = (li * (360 / 16) * Math.PI) / 180;
-                  const lx = 160 + 154 * Math.cos(la);
-                  const ly = 160 + 154 * Math.sin(la);
-                  return <circle key={li} cx={lx} cy={ly} r="2.5" fill="#fef08a" />;
-                })}
-                {/* Center Hub */}
-                <circle cx="160" cy="160" r="30" fill="#ffffff" stroke="#f59e0b" strokeWidth="4" />
-              </svg>
+          {/* Interactive Wheel Container (Temu Style) */}
+          <div className="relative w-[290px] h-[290px] sm:w-[320px] sm:h-[320px] mx-auto flex items-center justify-center">
+            {/* Puntero superior rojo/naranja estilo Temu */}
+            <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center drop-shadow-md">
+              <div className="w-5 h-5 rounded-full bg-rose-500 border-2 border-white -mb-2.5" />
+              <div className="w-0 h-0 border-l-[13px] border-l-transparent border-r-[13px] border-r-transparent border-t-[24px] border-t-rose-500" />
             </div>
 
-            {/* Center SPIN Button */}
+            {/* Aro exterior brillante */}
+            <div className="absolute inset-0 rounded-full bg-gradient-to-b from-amber-300 via-orange-500 to-amber-600 p-2 shadow-[0_14px_30px_rgba(249,115,22,0.28)]">
+              <div
+                style={{
+                  transform: `rotate(${rotationDegrees}deg)`,
+                  transition: isSpinning
+                    ? 'transform 4.2s cubic-bezier(0.15, 0.9, 0.25, 1)'
+                    : 'none',
+                }}
+                className="w-full h-full rounded-full overflow-hidden bg-white shadow-inner"
+              >
+                <svg viewBox="0 0 320 320" className="w-full h-full select-none">
+                  <defs>
+                    <filter id="roulette-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                      <feDropShadow dx="0" dy="1" stdDeviation="1.2" floodColor="#000" floodOpacity="0.45" />
+                    </filter>
+                  </defs>
+                  {effectivePrizes.map((prize, i) => {
+                    const num = effectivePrizes.length;
+                    const anglePer = 360 / num;
+                    const startAngle = (i * anglePer * Math.PI) / 180;
+                    const endAngle = ((i + 1) * anglePer * Math.PI) / 180;
+                    const midAngleDeg = (i + 0.5) * anglePer;
+                    const r = 148;
+                    const cx = 160;
+                    const cy = 160;
+                    const x1 = cx + r * Math.cos(startAngle);
+                    const y1 = cy + r * Math.sin(startAngle);
+                    const x2 = cx + r * Math.cos(endAngle);
+                    const y2 = cy + r * Math.sin(endAngle);
+                    const pathData = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`;
+                    const shortLabel =
+                      prize.label.length > 13 ? `${prize.label.slice(0, 12)}…` : prize.label;
+
+                    return (
+                      <g key={prize.id}>
+                        <path d={pathData} fill={prize.color} stroke="#ffffff" strokeWidth="3" />
+                        <g transform={`rotate(${midAngleDeg}, ${cx}, ${cy})`}>
+                          <text
+                            x={cx + r - 18}
+                            y={cy - 4}
+                            fill="#ffffff"
+                            fontSize="10.5"
+                            fontWeight="900"
+                            textAnchor="end"
+                            filter="url(#roulette-shadow)"
+                            style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}
+                          >
+                            {shortLabel}
+                          </text>
+                          <text
+                            x={cx + r - 18}
+                            y={cy + 12}
+                            fontSize="13"
+                            textAnchor="end"
+                          >
+                            {prize.icon}
+                          </text>
+                        </g>
+                      </g>
+                    );
+                  })}
+                  {/* Aro interno dorado y luces */}
+                  <circle cx="160" cy="160" r="151" fill="none" stroke="#fff7ed" strokeWidth="5" />
+                  {Array.from({ length: 16 }).map((_, li) => {
+                    const la = (li * (360 / 16) * Math.PI) / 180;
+                    const lx = 160 + 151 * Math.cos(la);
+                    const ly = 160 + 151 * Math.sin(la);
+                    return <circle key={li} cx={lx} cy={ly} r="3" fill="#fef08a" stroke="#f97316" strokeWidth="0.8" />;
+                  })}
+                  {/* Centro blanco */}
+                  <circle cx="160" cy="160" r="34" fill="#ffffff" stroke="#fb923c" strokeWidth="4" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Center SPIN Button estilo moneda Temu */}
             <button
               type="button"
-              disabled={isSpinning || spinsLeft <= 0}
+              disabled={isSpinning || (!isPreview && spinsLeft <= 0)}
               onClick={handleSpinRoulette}
               data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-              className="store-btn-solid absolute z-10 w-16 h-16 rounded-full font-black text-xs shadow-2xl flex flex-col items-center justify-center active:scale-95 transition-transform disabled:opacity-60 ring-4 ring-amber-400"
+              className="absolute z-10 w-[72px] h-[72px] rounded-full bg-gradient-to-b from-amber-400 via-orange-500 to-rose-500 text-white font-black text-xs shadow-[0_8px_20px_rgba(234,88,12,0.45)] flex flex-col items-center justify-center active:scale-95 transition-transform disabled:opacity-60 ring-4 ring-white cursor-pointer"
             >
-              <span>{isSpinning ? '...' : 'GIRAR'}</span>
-              <span className="text-[9px] font-bold opacity-90">({spinsLeft})</span>
+              <span className="tracking-wide">{isSpinning ? '...' : 'GIRAR'}</span>
+              <span className="text-[10px] font-bold opacity-95">{isPreview ? '∞' : spinsLeft}</span>
             </button>
           </div>
 
-          {/* Prize Announcement Card */}
+          {/* Recompensa ganada estilo Temu (sin fondo negro) */}
           {wonPrize && (
-            <div className="p-4 rounded-2xl bg-amber-500/15 border-2 border-amber-500/40 text-center animate-fadeIn space-y-1">
-              <span className="text-2xl">{wonPrize.icon}</span>
-              <h4 className="text-base font-black text-amber-500">
-                ¡Felicidades! Ganaste {wonPrize.label}
-              </h4>
-              <p className={`text-xs ${isLightTheme ? 'text-zinc-700' : 'text-neutral-300'}`}>{wonPrize.sublabel}</p>
+            <div
+              className={`p-4 rounded-3xl border-2 text-center animate-fadeIn space-y-2 shadow-sm ${
+                wonPrize.type === 'try_again'
+                  ? 'bg-zinc-50 border-zinc-200'
+                  : 'bg-gradient-to-br from-amber-50 via-orange-50 to-white border-orange-300'
+              }`}
+            >
+              <div
+                className={`w-12 h-12 mx-auto rounded-full flex items-center justify-center text-2xl shadow-sm ${
+                  wonPrize.type === 'try_again'
+                    ? 'bg-zinc-200/80'
+                    : 'bg-gradient-to-br from-amber-400 to-orange-500 text-white'
+                }`}
+              >
+                {wonPrize.icon}
+              </div>
+              <div>
+                <span
+                  className={`inline-block text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full mb-1 ${
+                    wonPrize.type === 'try_again'
+                      ? 'bg-zinc-200 text-zinc-600'
+                      : 'bg-orange-500/15 text-orange-600'
+                  }`}
+                >
+                  {wonPrize.type === 'try_again' ? 'Suerte la próxima' : 'Premio desbloqueado'}
+                </span>
+                <h4
+                  className={`text-lg font-black leading-tight ${
+                    wonPrize.type === 'try_again' ? 'text-zinc-700' : 'text-orange-600'
+                  }`}
+                >
+                  {wonPrize.type === 'try_again' ? wonPrize.label : `¡Ganaste ${wonPrize.label}!`}
+                </h4>
+                <p className="text-xs font-medium text-zinc-600 mt-0.5">{wonPrize.sublabel}</p>
+              </div>
             </div>
           )}
 
-          {/* Spins Remaining & Rules Card */}
-          <div
-            className={`p-3.5 rounded-2xl border text-xs flex items-center justify-between gap-3 text-left ${
-              isLightTheme
-                ? 'bg-zinc-100/90 border-zinc-200 text-zinc-900'
-                : 'bg-neutral-950/60 border-neutral-800/80 text-white'
-            }`}
-          >
+          {/* Barra inferior de giros estilo Temu clara */}
+          <div className="p-3.5 rounded-2xl border border-orange-200 bg-white/90 text-xs flex items-center justify-between gap-3 text-left shadow-xs">
             <div>
-              <span className={`font-bold block ${isLightTheme ? 'text-zinc-950' : 'text-neutral-200'}`}>
+              <span className="font-bold block text-zinc-900">
                 Giros disponibles hoy:
               </span>
-              <span className={`text-[11px] ${isLightTheme ? 'text-zinc-600' : 'text-neutral-400'}`}>
-                {spinsLeft > 0 ? `${spinsLeft} giros restantes` : 'Vuelve mañana para más giros'}
+              <span className="text-[11px] text-zinc-500">
+                {isPreview
+                  ? 'Modo simulador (giros ilimitados)'
+                  : spinsLeft > 0
+                  ? `${spinsLeft} ${spinsLeft === 1 ? 'giro restante' : 'giros restantes'}`
+                  : 'Vuelve mañana para más giros'}
               </span>
             </div>
             <button
               type="button"
-              disabled={isSpinning || spinsLeft <= 0}
+              disabled={isSpinning || (!isPreview && spinsLeft <= 0)}
               onClick={handleSpinRoulette}
-              data-auto-contrast={autoButtonContrast ? 'true' : 'false'}
-              className="store-btn-solid px-4 py-2 rounded-xl text-xs font-black disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-black shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isSpinning ? 'Girando...' : 'Girar Ruleta'}
             </button>
@@ -536,10 +663,10 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
               <span>Desafío de la Cocina</span>
             </div>
             <h3 className={`text-xl sm:text-2xl font-black ${isLightTheme ? 'text-zinc-950' : 'text-white'}`}>
-              Arma la Pizza Artesanal
+              {effectivePuzzleTitle}
             </h3>
             <p className={`text-xs sm:text-sm mt-1 ${isLightTheme ? 'text-zinc-600' : 'text-neutral-400'}`}>
-              Desliza las fichas adyacentes para completar la imagen y gana +5 puntos.
+              {effectivePuzzleSubtitle}
             </p>
           </div>
 
@@ -566,7 +693,7 @@ export const StoreInteractiveGames: React.FC<StoreInteractiveGamesProps> = ({
                   type="button"
                   onClick={() => handleTileClick(pos)}
                   style={{
-                    backgroundImage: `url(${PUZZLE_IMAGE})`,
+                    backgroundImage: `url(${effectivePuzzleImage})`,
                     backgroundSize: '300% 300%',
                     backgroundPosition: `${(col / 2) * 100}% ${(row / 2) * 100}%`,
                   }}

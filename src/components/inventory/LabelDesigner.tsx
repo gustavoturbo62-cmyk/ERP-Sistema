@@ -11,6 +11,7 @@ interface LabelDesignerProps {
   lot?: InventoryLot;
   isOpen: boolean;
   onClose: () => void;
+  isPepsPriority?: boolean;
 }
 
 const PRESET_DIMENSIONS: Record<LabelPreset, { w: number; h: number; label: string }> = {
@@ -25,6 +26,7 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
   lot,
   isOpen,
   onClose,
+  isPepsPriority = false,
 }) => {
   const { tenants, activeTenant } = useSettings();
 
@@ -42,6 +44,18 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
   const [showExpiryDate, setShowExpiryDate] = useState(true);
   const [showBranchName, setShowBranchName] = useState(true);
   const [showPriceOrCost, setShowPriceOrCost] = useState(false);
+  const [showResponsible, setShowResponsible] = useState(Boolean(lot?.responsibleName));
+  const [showStorageLocation, setShowStorageLocation] = useState(Boolean(lot?.storageLocation || item.storageLocation));
+  const [showReleaseStatus, setShowReleaseStatus] = useState(Boolean(lot?.status));
+  const [showPepsPriority, setShowPepsPriority] = useState(isPepsPriority);
+
+  const effectiveLocation = lot?.storageLocation || item.storageLocation;
+  const statusLabels: Record<string, string> = {
+    en_espera: 'EN ESPERA',
+    liberado: 'LIBERADO',
+    en_evaluacion: 'EN EVALUACIÓN',
+  };
+  const effectiveStatus = lot?.status ? (statusLabels[lot.status] || lot.status.toUpperCase()) : undefined;
 
   // Live preview generators
   const [previewQrDataUrl, setPreviewQrDataUrl] = useState<string>('');
@@ -93,7 +107,10 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
         showProductionDate,
         showBranchName,
         showPriceOrCost,
-        showResponsible: false,
+        showResponsible,
+        showStorageLocation,
+        showReleaseStatus,
+        showPepsPriority,
       },
       customHeader,
       copies,
@@ -103,7 +120,8 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
       item,
       lot,
       branchName: currentBranchName,
-      responsibleName: 'Operador ERP',
+      responsibleName: lot?.responsibleName || 'Operador ERP',
+      isPepsPriority: showPepsPriority,
     }, copies);
   };
 
@@ -215,6 +233,10 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
                   { label: 'Fecha Vencimiento', checked: showExpiryDate, set: setShowExpiryDate },
                   { label: 'Nombre Sucursal', checked: showBranchName, set: setShowBranchName },
                   { label: 'Costo Unitario', checked: showPriceOrCost, set: setShowPriceOrCost },
+                  { label: 'Ubicación Almacén', checked: showStorageLocation, set: setShowStorageLocation },
+                  { label: 'Responsable', checked: showResponsible, set: setShowResponsible },
+                  { label: 'Estado Lote', checked: showReleaseStatus, set: setShowReleaseStatus },
+                  { label: 'Cinta PEPS "Usar primero"', checked: showPepsPriority, set: setShowPepsPriority },
                 ].map((f, i) => (
                   <label key={i} className="flex items-center gap-2 p-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-100 dark:border-zinc-800/60 cursor-pointer">
                     <input
@@ -289,6 +311,8 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
                   {showBranchName && <div><strong>SEDE:</strong> {currentBranchName}</div>}
                   {showSkuBarcode && <div><strong>SKU:</strong> {item.sku}</div>}
                   {showLotCode && lot && <div><strong>LOTE:</strong> {lot.code}</div>}
+                  {showStorageLocation && effectiveLocation && <div><strong>UBIC:</strong> {effectiveLocation}</div>}
+                  {showReleaseStatus && effectiveStatus && <div><strong>EST:</strong> {effectiveStatus}</div>}
                   {showProductionDate && <div><strong>ELAB:</strong> {todayLabel}</div>}
                   {showExpiryDate && (
                     <div className="font-bold text-black">
@@ -296,6 +320,7 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
                     </div>
                   )}
                   {showPriceOrCost && <div><strong>COSTO:</strong> S/ {item.costPerUnit.toFixed(2)}</div>}
+                  {showResponsible && <div><strong>RESP:</strong> {lot?.responsibleName || 'Operador ERP'}</div>}
                 </div>
 
                 {(symbology === 'qr' || symbology === 'both') && previewQrDataUrl && (
@@ -304,6 +329,12 @@ export const LabelDesigner: React.FC<LabelDesignerProps> = ({
                   </div>
                 )}
               </div>
+
+              {showPepsPriority && (
+                <div className="w-full bg-yellow-400 text-black text-[9px] font-black text-center uppercase tracking-wider py-0.5 my-1 border border-black">
+                  USAR PRIMERO · PEPS
+                </div>
+              )}
 
               {(symbology === 'code128' || symbology === 'both') && previewBarcodeDataUrl && (
                 <div className="w-full flex justify-center mt-1">

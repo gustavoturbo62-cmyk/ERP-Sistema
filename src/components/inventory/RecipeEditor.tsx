@@ -32,6 +32,9 @@ export const RecipeEditor: React.FC = () => {
     return activeRecipe ? [...activeRecipe.lines] : [];
   });
   const [yieldNote, setYieldNote] = useState<string>(activeRecipe?.yieldNote || '');
+  const [grossWeight, setGrossWeight] = useState<number>(activeRecipe?.grossWeight || 0);
+  const [usableWeight, setUsableWeight] = useState<number>(activeRecipe?.usableWeight || 0);
+  const [assemblyNotes, setAssemblyNotes] = useState<string>(activeRecipe?.assemblyNotes || '');
 
   // Selling price
   const sellingPrice = selectedProduct?.hasSizes
@@ -51,6 +54,16 @@ export const RecipeEditor: React.FC = () => {
     sellingPrice
   );
 
+  const wastePct = grossWeight > 0 && usableWeight >= 0
+    ? Math.max(0, Math.round(((grossWeight - usableWeight) / grossWeight) * 1000) / 10)
+    : 0;
+  const yieldPct = grossWeight > 0
+    ? Math.min(100, Math.max(0, Math.round((usableWeight / grossWeight) * 1000) / 10))
+    : 0;
+  const realCostPerKg = usableWeight > 0 && totalCost > 0
+    ? Math.round((totalCost / usableWeight) * 100) / 100
+    : 0;
+
   // Switch product or size
   const handleSelectProduct = (prodId: string) => {
     setSelectedProductId(prodId);
@@ -65,10 +78,16 @@ export const RecipeEditor: React.FC = () => {
       setInheritFromSize(rec.inheritFromSizeId || 'familiar');
       setScaleFactor(rec.scaleFactor || 0.6);
       setYieldNote(rec.yieldNote || '');
+      setGrossWeight(rec.grossWeight || 0);
+      setUsableWeight(rec.usableWeight || 0);
+      setAssemblyNotes(rec.assemblyNotes || '');
     } else {
       setLines([]);
       setIsInheritMode(false);
       setYieldNote('');
+      setGrossWeight(0);
+      setUsableWeight(0);
+      setAssemblyNotes('');
     }
   };
 
@@ -81,10 +100,16 @@ export const RecipeEditor: React.FC = () => {
       setInheritFromSize(rec.inheritFromSizeId || 'familiar');
       setScaleFactor(rec.scaleFactor || 0.6);
       setYieldNote(rec.yieldNote || '');
+      setGrossWeight(rec.grossWeight || 0);
+      setUsableWeight(rec.usableWeight || 0);
+      setAssemblyNotes(rec.assemblyNotes || '');
     } else {
       setLines([]);
       setIsInheritMode(false);
       setYieldNote('');
+      setGrossWeight(0);
+      setUsableWeight(0);
+      setAssemblyNotes('');
     }
   };
 
@@ -114,6 +139,9 @@ export const RecipeEditor: React.FC = () => {
       scaleFactor: isInheritMode ? scaleFactor : undefined,
       lines: isInheritMode ? [] : lines,
       yieldNote: yieldNote.trim() || undefined,
+      grossWeight: grossWeight > 0 ? grossWeight : undefined,
+      usableWeight: usableWeight > 0 ? usableWeight : undefined,
+      assemblyNotes: assemblyNotes.trim() || undefined,
     };
 
     saveRecipe(recipeToSave);
@@ -331,22 +359,24 @@ export const RecipeEditor: React.FC = () => {
             ) : null}
 
             {/* Insumos Lines Table */}
-            <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden">
-              <table className="w-full text-left text-sm">
+            <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-x-auto">
+              <table className="w-full text-left text-sm min-w-[680px]">
                 <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-200 dark:border-zinc-800">
                   <tr>
+                    <th className="p-3.5 w-14 text-center">Orden</th>
                     <th className="p-3.5">Insumo</th>
-                    <th className="p-3.5 w-32">Cantidad</th>
-                    <th className="p-3.5 w-24">Unidad</th>
-                    <th className="p-3.5 w-28 text-right">Costo Sub.</th>
-                    <th className="p-3.5 w-24 text-center">Crítico</th>
-                    {!isInheritMode && <th className="p-3.5 w-12"></th>}
+                    <th className="p-3.5 w-28">Cantidad</th>
+                    <th className="p-3.5 w-20">Unidad</th>
+                    <th className="p-3.5 w-36">Utensilio Estándar</th>
+                    <th className="p-3.5 w-24 text-right">Costo</th>
+                    <th className="p-3.5 w-16 text-center">Crít.</th>
+                    {!isInheritMode && <th className="p-3.5 w-10"></th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                   {effectiveLines.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-xs text-zinc-400">
+                      <td colSpan={8} className="p-8 text-center text-xs text-zinc-400">
                         {isInheritMode
                           ? 'No hay insumos definidos en el tamaño base.'
                           : 'Aún no has agregado insumos a esta receta. Haz clic en "Añadir Insumo".'}
@@ -360,6 +390,19 @@ export const RecipeEditor: React.FC = () => {
 
                       return (
                         <tr key={idx} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                          <td className="p-2.5 text-center">
+                            {isInheritMode ? (
+                              <span className="font-mono text-xs font-bold text-zinc-500">{line.sortOrder ?? idx + 1}</span>
+                            ) : (
+                              <input
+                                type="number"
+                                min={1}
+                                value={line.sortOrder ?? idx + 1}
+                                onChange={(e) => handleUpdateLine(idx, { sortOrder: Math.max(1, Number(e.target.value)) })}
+                                className="w-12 px-1.5 py-1 text-center bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-xs font-mono font-bold"
+                              />
+                            )}
+                          </td>
                           <td className="p-3.5">
                             {isInheritMode ? (
                               <div className="font-semibold text-zinc-900 dark:text-zinc-100">
@@ -396,6 +439,19 @@ export const RecipeEditor: React.FC = () => {
                           <td className="p-3.5 text-xs text-zinc-500 font-mono">
                             {item?.unit || 'und'}
                           </td>
+                          <td className="p-2.5">
+                            {isInheritMode ? (
+                              <span className="text-xs text-zinc-500">{line.utensil || item?.utensil || '—'}</span>
+                            ) : (
+                              <input
+                                type="text"
+                                placeholder={item?.utensil || 'ej. Cuchara 60g'}
+                                value={line.utensil || ''}
+                                onChange={(e) => handleUpdateLine(idx, { utensil: e.target.value })}
+                                className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-xs"
+                              />
+                            )}
+                          </td>
                           <td className="p-3.5 text-right font-mono font-semibold text-xs text-zinc-900 dark:text-zinc-100">
                             S/ {subtotal.toFixed(2)}
                           </td>
@@ -426,6 +482,20 @@ export const RecipeEditor: React.FC = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Visual Assembly SOP Note */}
+            <div className="mt-4">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1.5">
+                Guía Visual de Armado (SOP para Cocina)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Ej. 1) Base salsa con cucharón #4 dejando borde de 2 cm. 2) Distribuir queso con cuchara 120g. 3) Pepperoni en espiral (18 láminas)..."
+                value={assemblyNotes}
+                onChange={(e) => setAssemblyNotes(e.target.value)}
+                className="w-full px-3.5 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs"
+              />
             </div>
 
             {/* Yield Note & Save */}
@@ -502,6 +572,52 @@ export const RecipeEditor: React.FC = () => {
                     ? '¡Alerta! Margen por debajo del umbral mínimo recomendado (60%).'
                     : 'Excelente rentabilidad operativa sobre costo de materia prima.'}
                 </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Yield & Waste Card (Rendimiento y Merma real) */}
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-sm space-y-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-2">
+              <Scale className="w-4 h-4 text-amber-500" />
+              Rendimiento y Costo Útil
+            </h4>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] text-zinc-500 block mb-1">Peso Bruto (kg)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.05"
+                  value={grossWeight}
+                  onChange={(e) => setGrossWeight(Math.max(0, Number(e.target.value)))}
+                  className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-zinc-500 block mb-1">Peso Útil (kg)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.05"
+                  value={usableWeight}
+                  onChange={(e) => setUsableWeight(Math.max(0, Number(e.target.value)))}
+                  className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-center pt-2 border-t border-zinc-100 dark:border-zinc-800">
+              <div className="p-2 rounded-xl bg-emerald-500/10">
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">Rend.</div>
+                <div className="text-sm font-black font-mono text-emerald-700 dark:text-emerald-300">{yieldPct}%</div>
+              </div>
+              <div className="p-2 rounded-xl bg-rose-500/10">
+                <div className="text-[10px] font-bold text-rose-700 dark:text-rose-300">Merma</div>
+                <div className="text-sm font-black font-mono text-rose-700 dark:text-rose-300">{wastePct}%</div>
+              </div>
+              <div className="p-2 rounded-xl bg-amber-500/10">
+                <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300">S/ kg útil</div>
+                <div className="text-sm font-black font-mono text-amber-700 dark:text-amber-300">{realCostPerKg.toFixed(2)}</div>
               </div>
             </div>
           </div>

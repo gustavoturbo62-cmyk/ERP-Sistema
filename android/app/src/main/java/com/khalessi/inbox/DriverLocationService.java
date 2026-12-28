@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -18,6 +20,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Base64;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -45,12 +48,16 @@ public class DriverLocationService extends Service implements LocationListener {
     public static final String KEY_TENANT_ID = "tenantId";
     public static final String KEY_STATUS = "status";
     public static final String KEY_ORDER_ID = "activeOrderId";
+    public static final String KEY_BRAND_NAME = "brandName";
+    public static final String KEY_FAVICON_B64 = "faviconBase64";
 
     private static final String CHANNEL_ID = "khalessi_driver_gps_channel";
     private static final int NOTIF_ID = 4202;
 
     private LocationManager locationManager;
     private ExecutorService networkExecutor;
+    private volatile long nextRetryAfterMs = 0L;
+    private volatile int consecutiveFailures = 0;
 
     @Override
     public void onCreate() {
@@ -71,10 +78,15 @@ public class DriverLocationService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
         Notification notification = buildNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-        } else {
-            startForeground(NOTIF_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            } else {
+                startForeground(NOTIF_ID, notification);
+            }
+        } catch (RuntimeException e) {
+            stopSelf();
+            return START_NOT_STICKY;
         }
         requestUpdates();
         return START_STICKY;
@@ -139,6 +151,10 @@ public class DriverLocationService extends Service implements LocationListener {
             return;
         }
 
+        if (System.currentTimeMillis() < nextRetryAfterMs) {
+            return;
+        }
+
         networkExecutor.execute(() -> {
             HttpURLConnection conn = null;
             try {
@@ -177,8 +193,25 @@ public class DriverLocationService extends Service implements LocationListener {
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(payload);
                 }
-                conn.getResponseCode();
+                int code = conn.getResponseCode();
+                if (code == 401 || code == 403) {
+                    // Token expirado o revocado: detener servicio para no drenar batería
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_AUTH_TOKEN).apply();
+                    stopSelf();
+                    return;
+                }
+                if (code >= 200 && code < 300) {
+                    consecutiveFailures = 0;
+                    nextRetryAfterMs = 0L;
+                } else {
+                    consecutiveFailures = Math.min(6, consecutiveFailures + 1);
+                    long backoffMs = Math.min(120_000L, (1L << consecutiveFailures) * 3_000L);
+                    nextRetryAfterMs = System.currentTimeMillis() + backoffMs;
+                }
             } catch (Exception ignored) {
+                consecutiveFailures = Math.min(6, consecutiveFailures + 1);
+                long backoffMs = Math.min(120_000L, (1L << consecutiveFailures) * 3_000L);
+                nextRetryAfterMs = System.currentTimeMillis() + backoffMs;
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -214,11 +247,39 @@ public class DriverLocationService extends Service implements LocationListener {
         return null;
     }
 
+    private String resolveBrandName() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String brand = prefs.getString(KEY_BRAND_NAME, "");
+        if (brand == null || brand.trim().isEmpty()) {
+            SharedPreferences inboxPrefs = getSharedPreferences(InboxRealtimeService.PREFS_NAME, Context.MODE_PRIVATE);
+            brand = inboxPrefs.getString(InboxRealtimeService.KEY_BRAND_NAME, "");
+        }
+        return (brand != null && !brand.trim().isEmpty()) ? brand.trim() : "QuipuERP";
+    }
+
+    private Bitmap resolveBrandFavicon() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String b64 = prefs.getString(KEY_FAVICON_B64, "");
+        if (b64 == null || b64.trim().isEmpty()) {
+            SharedPreferences inboxPrefs = getSharedPreferences(InboxRealtimeService.PREFS_NAME, Context.MODE_PRIVATE);
+            b64 = inboxPrefs.getString(InboxRealtimeService.KEY_FAVICON_B64, "");
+        }
+        if (b64 == null || b64.trim().isEmpty()) return null;
+        try {
+            int comma = b64.indexOf(',');
+            String clean = comma >= 0 ? b64.substring(comma + 1) : b64;
+            byte[] decoded = Base64.decode(clean, Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Khalessi Delivery GPS",
+                    resolveBrandName() + " — Delivery GPS",
                     NotificationManager.IMPORTANCE_LOW
             );
             channel.setDescription("Seguimiento en tiempo real para motorizados");
@@ -228,19 +289,27 @@ public class DriverLocationService extends Service implements LocationListener {
     }
 
     private Notification buildNotification() {
+        String brand = resolveBrandName();
+        Bitmap largeIcon = resolveBrandFavicon();
+
         Intent launchIntent = new Intent(this, MainActivity.class);
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        launchIntent.putExtra("openTarget", "delivery");
         PendingIntent pi = PendingIntent.getActivity(
                 this,
-                0,
+                NOTIF_ID,
                 launchIntent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
         );
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Khalessi Delivery activo")
-                .setContentText("Compartiendo ubicación en tiempo real")
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle(brand + " — Delivery activo")
+                .setContentText("Compartiendo ubicación en tiempo real. Toca para volver al mapa.")
+                .setSmallIcon(R.drawable.ic_stat_notification)
                 .setOngoing(true)
-                .setContentIntent(pi)
-                .build();
+                .setContentIntent(pi);
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon);
+        }
+        return builder.build();
     }
 }

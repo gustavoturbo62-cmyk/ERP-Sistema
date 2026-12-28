@@ -456,6 +456,7 @@ export type PermissionActionType = 'view' | 'create' | 'edit' | 'delete' | 'spec
 
 export type ErpModuleKey =
   | 'dashboard'
+  | 'copilot'
   | 'orders'
   | 'pos'
   | 'kiosk'

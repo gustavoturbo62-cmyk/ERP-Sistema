@@ -46,7 +46,11 @@ export const StoreBenefitsDrawer: React.FC<StoreBenefitsDrawerProps> = ({
   const activeRewards = useMemo(() => rewards.filter(r => r.isActive !== false), [rewards]);
 
   const isCardActive = pointsConfig.enabled && pointsConfig.status !== 'paused';
-  const isGamesActive = gameSettings.enabled;
+  const isGamesActive = Boolean(
+    gameSettings.enabled &&
+      ((gameSettings.rouletteEnabled !== false && gameSettings.showInStore !== false) ||
+        (Boolean(gameSettings.puzzleEnabled) && gameSettings.puzzleConfig?.showInStore !== false))
+  );
 
   const availableTabs = useMemo<Array<[BenefitsTab, string, React.ComponentType<{ className?: string }>]>>(() => {
     const list: Array<[BenefitsTab, string, React.ComponentType<{ className?: string }>]> = [];

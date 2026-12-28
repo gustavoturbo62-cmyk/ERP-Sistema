@@ -73,6 +73,7 @@ export interface PointsProgramConfig {
   pointsPerPurchase: number;
   minPurchaseAmountForPoint: number;
   stampsPerCardGoal: number;
+  capPointsAtGoal?: boolean; // Si es true, los puntos no superan la meta de la tarjeta hasta canjear
   showInCarta?: boolean; // Mostrar tarjeta de fidelización en la Carta Digital (/carta)
   cartaDisplayMode?: 'floating_banner' | 'top_section'; // Banner flotante arriba o sección fija superior
   googleWallet?: GoogleWalletConfig;
@@ -89,6 +90,7 @@ export interface PointReward {
   discountValue: number; // S/ value if fixed_discount / free_product, or % if percentage_discount
   linkedProductId?: string;
   badgeIcon: string;
+  imageUrl?: string;
   isActive: boolean;
   redeemedCount: number;
 }
@@ -122,8 +124,25 @@ export interface GamePrizeItem {
   isWinning: boolean;
 }
 
+export interface PuzzleGameConfig {
+  title: string;
+  subtitle: string;
+  frequency: GameFrequency;
+  difficultyLevel: 'facil' | 'medio' | 'dificil' | 'experto';
+  themeColor: string;
+  winAnimation: GameWinAnimation;
+  loseAnimation: GameLoseAnimation;
+  showInStore?: boolean;
+  showInCarta?: boolean;
+  imageUrl?: string;
+  rewardPoints: number;
+  rewardLabel?: string;
+}
+
 export interface GameSettingsConfig {
   enabled: boolean;
+  rouletteEnabled?: boolean;
+  puzzleEnabled?: boolean;
   title: string;
   subtitle: string;
   gameType: GameType;
@@ -135,4 +154,7 @@ export interface GameSettingsConfig {
   winAnimation: GameWinAnimation;
   loseAnimation: GameLoseAnimation;
   prizes: GamePrizeItem[];
+  showInStore?: boolean;
+  showInCarta?: boolean;
+  puzzleConfig?: PuzzleGameConfig;
 }

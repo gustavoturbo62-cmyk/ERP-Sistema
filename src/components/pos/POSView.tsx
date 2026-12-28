@@ -121,7 +121,7 @@ import {
   UserPlus,
   UserCheck,
 } from 'lucide-react';
-import { useBenefits } from '../../context/BenefitsContext';
+import { useBenefits, buildFreeRewardOrderItem, formatRewardBenefitLabel } from '../../context/BenefitsContext';
 import { PointReward } from '../../types/benefits';
 
 interface CashRegisterSession {
@@ -1588,7 +1588,16 @@ export const POSView: React.FC<POSViewProps> = ({
       invoiceDocument: resolvedDoc,
       invoiceBusinessName: invoiceDocType === 'factura_ruc' ? invoiceBusinessName.trim() : displayCustomerName,
       invoiceFiscalAddress: invoiceDocType === 'factura_ruc' ? invoiceFiscalAddress.trim() : undefined,
-      items: ticketItems,
+      items:
+        appliedReward && appliedReward.benefitType === 'free_product'
+          ? [
+              ...ticketItems,
+              buildFreeRewardOrderItem(
+                appliedReward,
+                products.find((p) => p.id === appliedReward.linkedProductId)
+              ),
+            ]
+          : ticketItems,
       subtotal,
       deliveryFee: deliveryExtra,
       discount: rewardDiscount,
@@ -1682,7 +1691,16 @@ export const POSView: React.FC<POSViewProps> = ({
         invoiceDocType === 'factura_ruc' ? invoiceBusinessName.trim() : displayCustomerName,
       invoiceFiscalAddress:
         invoiceDocType === 'factura_ruc' ? invoiceFiscalAddress.trim() : undefined,
-      items: ticketItems,
+      items:
+        appliedReward && appliedReward.benefitType === 'free_product'
+          ? [
+              ...ticketItems,
+              buildFreeRewardOrderItem(
+                appliedReward,
+                products.find((p) => p.id === appliedReward.linkedProductId)
+              ),
+            ]
+          : ticketItems,
       subtotal,
       deliveryFee: payload.deliveryFee,
       discount: rewardDiscount,
@@ -1942,9 +1960,13 @@ export const POSView: React.FC<POSViewProps> = ({
                   </div>
 
                   {appliedReward ? (
-                    <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-between">
+                    <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold flex items-center justify-between gap-2">
                       <span className="truncate">🎁 {appliedReward.title}</span>
-                      <span className="shrink-0 font-mono">-S/ {rewardDiscount.toFixed(2)}</span>
+                      <span className="shrink-0 font-mono">
+                        {appliedReward.benefitType === 'free_product'
+                          ? 'GRATIS'
+                          : `-S/ ${rewardDiscount.toFixed(2)}`}
+                      </span>
                     </div>
                   ) : (
                     (() => {
@@ -1973,8 +1995,19 @@ export const POSView: React.FC<POSViewProps> = ({
                               }}
                               className="w-full p-1.5 rounded-lg border border-brand-500/30 bg-brand-500/5 hover:border-brand-500 text-left text-xs flex items-center justify-between transition-all"
                             >
-                              <span className="truncate text-erp-text font-medium">
-                                {r.badgeIcon} {r.title} ({r.pointsCost} pts)
+                              <span className="flex items-center gap-1.5 min-w-0 text-erp-text font-medium">
+                                {r.benefitType === 'free_product' && r.imageUrl ? (
+                                  <img
+                                    src={r.imageUrl}
+                                    alt={r.title}
+                                    className="w-6 h-6 rounded-md object-cover shrink-0 border border-brand-500/30"
+                                  />
+                                ) : (
+                                  <span className="shrink-0">{r.badgeIcon}</span>
+                                )}
+                                <span className="truncate">
+                                  {r.title} · {formatRewardBenefitLabel(r)} ({r.pointsCost} pts)
+                                </span>
                               </span>
                               <span className="text-[10px] font-black text-brand-600 dark:text-brand-400 shrink-0 ml-1">
                                 Canjear

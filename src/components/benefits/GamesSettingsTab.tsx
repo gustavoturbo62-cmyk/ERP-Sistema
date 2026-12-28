@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Gamepad2,
-  Sparkles,
   Plus,
   Trash2,
   Edit3,
   X,
-  RotateCw,
   Trophy,
   Sliders,
-  AlertCircle,
+  ChevronDown,
+  Palette,
+  Check,
+  Upload,
+  Puzzle,
 } from 'lucide-react';
+import { StoreInteractiveGames } from '../store/StoreInteractiveGames';
 import { useBenefits } from '../../context/BenefitsContext';
 import { useSettings } from '../../context/SettingsContext';
 import {
@@ -19,16 +22,36 @@ import {
   GameFrequency,
   GameWinAnimation,
   GameLoseAnimation,
+  PuzzleGameConfig,
 } from '../../types/benefits';
+
+const DEFAULT_PUZZLE_CONFIG: PuzzleGameConfig = {
+  title: 'Rompecabezas Pizza',
+  subtitle: 'Ordena las piezas de la pizza y gana puntos al instante.',
+  frequency: 'daily',
+  difficultyLevel: 'medio',
+  themeColor: '#f97316',
+  winAnimation: 'confetti',
+  loseAnimation: 'shake',
+  showInStore: true,
+  showInCarta: false,
+  imageUrl: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80',
+  rewardPoints: 5,
+  rewardLabel: '+5 Puntos Club',
+};
 
 export const GamesSettingsTab: React.FC = () => {
   const { gameSettings, updateGameSettings } = useBenefits();
   const { dispatchToast } = useSettings();
 
-  // Test spin preview state
-  const [isSpinning, setIsSpinning] = useState(false);
-  const [wheelRotation, setWheelRotation] = useState(0);
-  const [spinResult, setSpinResult] = useState<GamePrizeItem | null>(null);
+  // Acordeones MD3
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    dynamics: true,
+    style: false,
+    prizes: true,
+  });
+  const toggleSection = (id: string) =>
+    setOpenSections(prev => ({ ...prev, [id]: !prev[id] }));
 
   // Modal para agregar o editar premio
   const [isPrizeModalOpen, setIsPrizeModalOpen] = useState(false);
@@ -42,6 +65,11 @@ export const GamesSettingsTab: React.FC = () => {
   const [przWeight, setPrzWeight] = useState(5);
   const [przIsWinning, setPrzIsWinning] = useState(true);
 
+  const totalWeight = useMemo(
+    () => Math.max(1, gameSettings.prizes.reduce((sum, p) => sum + Math.max(1, p.weight), 0)),
+    [gameSettings.prizes]
+  );
+
   const openAddPrizeModal = () => {
     setEditingPrizeId(null);
     setPrzLabel('');
@@ -49,7 +77,8 @@ export const GamesSettingsTab: React.FC = () => {
     setPrzDiscountValue(10);
     setPrzFreeProduct('');
     setPrzPoints(2);
-    setPrzColor('#' + Math.floor(Math.random() * 16777215).toString(16).padStart(6, '0'));
+    const palette = ['#f59e0b', '#ef4444', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6'];
+    setPrzColor(palette[gameSettings.prizes.length % palette.length]);
     setPrzWeight(5);
     setPrzIsWinning(true);
     setIsPrizeModalOpen(true);
@@ -90,7 +119,7 @@ export const GamesSettingsTab: React.FC = () => {
 
     if (editingPrizeId) {
       updateGameSettings({
-        prizes: gameSettings.prizes.map((p) => (p.id === editingPrizeId ? payload : p)),
+        prizes: gameSettings.prizes.map(p => (p.id === editingPrizeId ? payload : p)),
       });
       dispatchToast('Premio Actualizado', `Se guardó el premio "${payload.label}".`, 'success');
     } else {
@@ -108,538 +137,837 @@ export const GamesSettingsTab: React.FC = () => {
       return;
     }
     updateGameSettings({
-      prizes: gameSettings.prizes.filter((p) => p.id !== prizeId),
+      prizes: gameSettings.prizes.filter(p => p.id !== prizeId),
     });
     dispatchToast('Premio Eliminado', 'Se quitó el premio de la ruleta.', 'info');
   };
 
-  // Simulación de Giro con Cálculo Ponderado por Peso (Weight)
-  const handleTestSpin = () => {
-    if (isSpinning || gameSettings.prizes.length === 0) return;
-    setIsSpinning(true);
-    setSpinResult(null);
-
-    // Selección ponderada basada en peso
-    const totalWeight = gameSettings.prizes.reduce((sum, p) => sum + p.weight, 0);
-    let rand = Math.random() * totalWeight;
-    let selectedIndex = 0;
-
-    for (let i = 0; i < gameSettings.prizes.length; i++) {
-      if (rand < gameSettings.prizes[i].weight) {
-        selectedIndex = i;
-        break;
-      }
-      rand -= gameSettings.prizes[i].weight;
-    }
-
-    const segmentAngle = 360 / gameSettings.prizes.length;
-    // Ángulo necesario para que el segmento seleccionado quede arriba (apuntador a 270 deg)
-    const targetSegmentOffset = 360 - selectedIndex * segmentAngle - segmentAngle / 2;
-    const extraSpins = 360 * 6; // 6 vueltas completas
-    const finalAngle = extraSpins + targetSegmentOffset;
-
-    setWheelRotation(finalAngle);
-
-    setTimeout(() => {
-      setIsSpinning(false);
-      setSpinResult(gameSettings.prizes[selectedIndex]);
-    }, 3800);
+  const isPuzzle = gameSettings.gameType === 'rompecabezas';
+  const puzzleCfg: PuzzleGameConfig = {
+    ...DEFAULT_PUZZLE_CONFIG,
+    ...(gameSettings.puzzleConfig || {}),
   };
+  const activeCfg = isPuzzle ? puzzleCfg : gameSettings;
+  const patchActiveCfg = (
+    patch: Partial<{
+      title: string;
+      subtitle: string;
+      frequency: GameFrequency;
+      difficultyLevel: 'facil' | 'medio' | 'dificil' | 'experto';
+      themeColor: string;
+      winAnimation: GameWinAnimation;
+      loseAnimation: GameLoseAnimation;
+      showInStore: boolean;
+      showInCarta: boolean;
+    }>
+  ) => {
+    if (isPuzzle) {
+      updateGameSettings({ puzzleConfig: { ...puzzleCfg, ...patch } });
+    } else {
+      updateGameSettings(patch);
+    }
+  };
+  const patchPuzzleCfg = (patch: Partial<PuzzleGameConfig>) =>
+    updateGameSettings({ puzzleConfig: { ...puzzleCfg, ...patch } });
+
+  const accentHex = activeCfg.themeColor || '#f59e0b';
 
   return (
-    <div className="space-y-6">
-      {/* Banner de Cabecera */}
-      <div className="p-5 rounded-3xl bg-linear-to-r from-amber-500/10 via-orange-500/10 to-amber-500/5 border border-amber-500/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-amber-500 text-zinc-950 font-black text-sm">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Columna izquierda: cards colapsables modernos MD3 */}
+      <div className="lg:col-span-7 space-y-3">
+        {/* Barra compacta de estado */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl px-5 py-4 flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className="h-10 w-10 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-sm"
+              style={{ backgroundColor: accentHex }}
+            >
               <Gamepad2 className="w-5 h-5" />
             </span>
-            <h2 className="text-lg font-black text-zinc-950 dark:text-white">
-              Gamificación & Juegos de Fidelización (Ruleta & Rompecabezas)
-            </h2>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-zinc-950 dark:text-white truncate">
+                Juegos en tienda virtual
+              </h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                {gameSettings.enabled ? 'Activo para tus clientes' : 'Pausado'} ·{' '}
+                {gameSettings.gameType === 'rompecabezas' ? 'Rompecabezas' : 'Ruleta'}
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl">
-            Configura juegos interactivos para tus clientes en la tienda virtual: ajusta la dificultad, probabilidad de ganar según pesos, colores, premios asignados automáticamente y frecuencia de juego.
-          </p>
-        </div>
 
-        {/* Switch Principal de Activación */}
-        <div className="flex items-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 rounded-2xl shrink-0">
-          <div>
-            <span className="text-xs font-bold text-zinc-900 dark:text-white block">
-              Juego en Tienda Virtual
-            </span>
-            <span className="text-[11px] text-zinc-500 block">
-              {gameSettings.enabled ? '🟢 Activo para clientes' : '🔴 Pausado'}
-            </span>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
             <input
               type="checkbox"
               checked={gameSettings.enabled}
-              onChange={(e) => updateGameSettings({ enabled: e.target.checked })}
+              onChange={e => updateGameSettings({ enabled: e.target.checked })}
               className="sr-only peer"
             />
-            <div className="w-11 h-6 bg-zinc-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+            <div className="w-11 h-6 bg-zinc-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
           </label>
         </div>
-      </div>
 
-      {/* Grid Principal: Configuración de Parámetros + Simulador Visual en Vivo */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Parámetros del Juego (7 cols) */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-sm">
-            <h3 className="text-xs font-black uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2.5">
-              <Sliders className="w-4 h-4 text-amber-500" />
-              1. Dinámica y Lógica del Juego
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Tipo de Juego */}
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Modalidad de Juego
-                </label>
-                <select
-                  value={gameSettings.gameType}
-                  onChange={(e) => updateGameSettings({ gameType: e.target.value as GameType })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-bold"
-                >
-                  <option value="ruleta">🎡 Ruleta de la Fortuna</option>
-                  <option value="rompecabezas">🧩 Rompecabezas Contrarreloj</option>
-                </select>
-              </div>
-
-              {/* Frecuencia de Giros */}
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Frecuencia de Giros por Cliente
-                </label>
-                <select
-                  value={gameSettings.frequency}
-                  onChange={(e) => updateGameSettings({ frequency: e.target.value as GameFrequency })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-semibold"
-                >
-                  <option value="daily">1 Giro por Día</option>
-                  <option value="weekly">1 Giro por Semana</option>
-                  <option value="monthly">1 Giro al Mes</option>
-                  <option value="on_register_only">Único Giro al Registrarse</option>
-                  <option value="unlimited">Ilimitado (Modo Promo)</option>
-                </select>
-              </div>
-
-              {/* Dificultad / Algoritmo */}
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Dificultad (Probabilidad Global)
-                </label>
-                <select
-                  value={gameSettings.difficultyLevel}
-                  onChange={(e) => updateGameSettings({ difficultyLevel: e.target.value as any })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-semibold"
-                >
-                  <option value="facil">🟢 Fácil (Muchos ganadores)</option>
-                  <option value="medio">🟡 Media (Equilibrado rentable)</option>
-                  <option value="dificil">🟠 Difícil (Premios grandes raros)</option>
-                  <option value="experto">🔴 Experto (Baja frecuencia ganadora)</option>
-                </select>
-              </div>
-
-              {/* Color Temático */}
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Color Temático de la Ruleta
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={gameSettings.themeColor}
-                    onChange={(e) => updateGameSettings({ themeColor: e.target.value })}
-                    className="w-9 h-9 rounded-xl border border-zinc-200 dark:border-zinc-700 p-0.5 cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={gameSettings.themeColor}
-                    onChange={(e) => updateGameSettings({ themeColor: e.target.value })}
-                    className="flex-1 px-3 py-2 text-xs rounded-xl saas-input font-mono uppercase"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Títulos y Textos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Título de la Ruleta en Tienda
-                </label>
-                <input
-                  type="text"
-                  value={gameSettings.title}
-                  onChange={(e) => updateGameSettings({ title: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Subtítulo / Instrucción
-                </label>
-                <input
-                  type="text"
-                  value={gameSettings.subtitle}
-                  onChange={(e) => updateGameSettings({ subtitle: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input"
-                />
-              </div>
-            </div>
-
-            {/* Animaciones */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Animación al Ganar
-                </label>
-                <select
-                  value={gameSettings.winAnimation}
-                  onChange={(e) => updateGameSettings({ winAnimation: e.target.value as GameWinAnimation })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input"
-                >
-                  <option value="confetti">🎉 Lluvia de Confeti 3D</option>
-                  <option value="fireworks">🎆 Fuegos Artificiales</option>
-                  <option value="pulse">✨ Pulso Dorado</option>
-                  <option value="glow">🌟 Resplandor Neón</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 uppercase mb-1">
-                  Animación al No Ganar
-                </label>
-                <select
-                  value={gameSettings.loseAnimation}
-                  onChange={(e) => updateGameSettings({ loseAnimation: e.target.value as GameLoseAnimation })}
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input"
-                >
-                  <option value="shake">💥 Sacudida de Ruleta (Shake)</option>
-                  <option value="fade">💨 Desvanecimiento Suave</option>
-                  <option value="sad_emoji">🥺 Carita Triste Animada</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Simulador Visual en Vivo de la Ruleta (5 cols) */}
-        <div className="lg:col-span-5">
-          <div className="p-5 rounded-3xl bg-zinc-950 text-white border border-zinc-800 space-y-4 shadow-xl flex flex-col items-center text-center">
-            <div>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-wider border border-amber-500/30">
-                <Sparkles className="w-3 h-3" /> Simulador de Ruleta en Vivo
-              </span>
-              <h3 className="text-base font-black text-white mt-1.5">{gameSettings.title}</h3>
-              <p className="text-xs text-zinc-400">{gameSettings.subtitle}</p>
-            </div>
-
-            {/* Visual Wheel Representation */}
-            <div className="relative w-56 h-56 sm:w-64 sm:h-64 my-2 flex items-center justify-center">
-              {/* Apuntador / Flecha Superior */}
-              <div className="absolute -top-3 z-20 w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-t-[20px] border-t-amber-400 drop-shadow-md" />
-
-              {/* Rueda giratoria con CSS Conic Gradient de los premios configurados */}
-              <div
-                className="w-full h-full rounded-full border-4 border-amber-400 shadow-2xl relative overflow-hidden transition-transform duration-[3800ms] ease-out flex items-center justify-center"
-                style={{
-                  transform: `rotate(${wheelRotation}deg)`,
-                  background:
-                    gameSettings.prizes.length > 0
-                      ? `conic-gradient(${gameSettings.prizes
-                          .map((p, idx, arr) => {
-                            const step = 100 / arr.length;
-                            return `${p.color} ${idx * step}% ${(idx + 1) * step}%`;
-                          })
-                          .join(', ')})`
-                      : '#3f3f46',
-                }}
-              >
-                {/* Centro con Logo o Ícono */}
-                <div className="w-16 h-16 rounded-full bg-zinc-950 border-2 border-amber-400 shadow-inner flex items-center justify-center z-10">
-                  <Gamepad2 className="w-7 h-7 text-amber-400" />
-                </div>
-              </div>
-            </div>
-
-            {/* Resultado del Giro */}
-            {spinResult && (
-              <div
-                className={`p-3 rounded-2xl text-xs font-bold border w-full animate-bounce ${
-                  spinResult.isWinning
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-zinc-800 text-zinc-300 border-zinc-700'
-                }`}
-              >
-                {spinResult.isWinning ? (
-                  <div>
-                    🎉 ¡GANASTE:{' '}
-                    <strong className="text-white underline">{spinResult.label}</strong>!
-                  </div>
-                ) : (
-                  <div>🥺 Sigue intentando: {spinResult.label}</div>
-                )}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleTestSpin}
-              disabled={isSpinning}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs shadow-md transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0 flex items-center justify-center gap-2"
-            >
-              <RotateCw className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
-              <span>{isSpinning ? 'Girando la Ruleta...' : 'Probar Giro de Prueba'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Catálogo de Premios de la Ruleta (Premios, Pesos de Probabilidad y Colores) */}
-      <div className="p-5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
-          <div>
-            <h3 className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-500" />
-              Gajos y Premios Asignados a la Ruleta ({gameSettings.prizes.length})
-            </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Configura cada segmento con su color, valor canjeable y peso de probabilidad (a mayor peso, más fácil sale el premio).
-            </p>
-          </div>
-
+        {/* Card colapsable 1: Dinámica y reglas (sin dropdowns) */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
           <button
             type="button"
-            onClick={openAddPrizeModal}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 transition-colors"
+            onClick={() => toggleSection('dynamics')}
+            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
           >
-            <Plus className="w-4 h-4" />
-            <span>Agregar Premio al Juego</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {gameSettings.prizes.map((p, index) => (
-            <div
-              key={p.id}
-              className="p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="w-6 h-6 rounded-lg border border-black/10 shrink-0"
-                    style={{ backgroundColor: p.color }}
-                  />
-                  <div>
-                    <h4 className="text-xs font-black text-zinc-900 dark:text-white">
-                      #{index + 1} {p.label}
-                    </h4>
-                    <span className="text-[10px] text-zinc-500">
-                      {p.rewardType === 'discount_percent'
-                        ? `${p.discountValue}% Descuento`
-                        : p.rewardType === 'discount_fixed'
-                        ? `S/ ${p.discountValue?.toFixed(2)} Descuento`
-                        : p.rewardType === 'free_product'
-                        ? `Gratis: ${p.freeProductName}`
-                        : p.rewardType === 'points'
-                        ? `+${p.pointsValue} Puntos`
-                        : 'Sin Premio'}
-                    </span>
-                  </div>
-                </div>
-
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    p.isWinning
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-500'
-                  }`}
-                >
-                  {p.isWinning ? 'Ganador' : 'Vacio'}
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="h-9 w-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Sliders className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-sm font-bold text-zinc-950 dark:text-white truncate">
+                  Modalidad, frecuencia y dificultad
+                </span>
+                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {isPuzzle ? 'Rompecabezas' : 'Ruleta'} · {activeCfg.difficultyLevel}
                 </span>
               </div>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                openSections.dynamics ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
 
-              <div className="flex items-center justify-between text-xs pt-2 border-t border-zinc-200 dark:border-zinc-800/80">
-                <span className="text-[11px] text-zinc-500">
-                  Peso de Probabilidad:{' '}
-                  <strong className="text-zinc-900 dark:text-zinc-100">{p.weight}</strong>
-                </span>
+          {openSections.dynamics && (
+            <div className="px-5 pb-5 pt-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
+              {/* Activar / desactivar juegos individualmente */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Juegos activos
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-amber-400 transition-colors">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                        Ruleta de la Fortuna
+                      </span>
+                      <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">
+                        {gameSettings.rouletteEnabled !== false ? 'Activado' : 'Desactivado'}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={gameSettings.rouletteEnabled !== false}
+                      onChange={e => updateGameSettings({ rouletteEnabled: e.target.checked })}
+                      className="m3-checkbox shrink-0"
+                    />
+                  </label>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditPrizeModal(p)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-amber-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeletePrize(p.id)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-amber-400 transition-colors">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                        Rompecabezas
+                      </span>
+                      <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">
+                        {gameSettings.puzzleEnabled ? 'Activado' : 'Desactivado'}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(gameSettings.puzzleEnabled)}
+                      onChange={e => updateGameSettings({ puzzleEnabled: e.target.checked })}
+                      className="m3-checkbox shrink-0"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Modalidad que estás configurando ahora */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Configurando ahora
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-zinc-100 dark:bg-zinc-950">
+                  {(
+                    [
+                      { id: 'ruleta', label: 'Ruleta de la Fortuna' },
+                      { id: 'rompecabezas', label: 'Rompecabezas' },
+                    ] as { id: GameType; label: string }[]
+                  ).map(opt => {
+                    const active = gameSettings.gameType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => updateGameSettings({ gameType: opt.id })}
+                        className={`py-2 px-3 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                          active
+                            ? 'bg-amber-500 text-zinc-950 shadow-sm'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Frecuencia */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Frecuencia por cliente
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'daily', label: '1 vez / día' },
+                      { id: 'weekly', label: '1 vez / semana' },
+                      { id: 'monthly', label: '1 vez / mes' },
+                      { id: 'on_register_only', label: 'Solo al registrarse' },
+                      { id: 'unlimited', label: 'Ilimitado' },
+                    ] as { id: GameFrequency; label: string }[]
+                  ).map(opt => {
+                    const active = activeCfg.frequency === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => patchActiveCfg({ frequency: opt.id })}
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-all whitespace-nowrap ${
+                          active
+                            ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Dificultad */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Dificultad global
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'facil', label: 'Fácil', dot: 'bg-emerald-500' },
+                      { id: 'medio', label: 'Media', dot: 'bg-amber-500' },
+                      { id: 'dificil', label: 'Difícil', dot: 'bg-orange-500' },
+                      { id: 'experto', label: 'Experto', dot: 'bg-rose-500' },
+                    ] as const
+                  ).map(opt => {
+                    const active = activeCfg.difficultyLevel === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => patchActiveCfg({ difficultyLevel: opt.id })}
+                        className={`py-2 px-3 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          active
+                            ? 'border-amber-500 bg-amber-500/12 text-zinc-950 dark:text-white'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${opt.dot}`} />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Dónde mostrar el juego (Tienda / Carta) */}
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Dónde mostrar el juego
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-amber-400 transition-colors">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                        Tienda Virtual
+                      </span>
+                      <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">
+                        Cajón de beneficios de la web
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={activeCfg.showInStore !== false}
+                      onChange={e => patchActiveCfg({ showInStore: e.target.checked })}
+                      className="m3-checkbox shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 cursor-pointer hover:border-amber-400 transition-colors">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                        Carta Digital
+                      </span>
+                      <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">
+                        Visible en menú (/carta)
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(activeCfg.showInCarta)}
+                      onChange={e => patchActiveCfg({ showInCarta: e.target.checked })}
+                      className="m3-checkbox shrink-0"
+                    />
+                  </label>
                 </div>
               </div>
             </div>
-          ))}
+          )}
+        </div>
+
+        {/* Card colapsable 2: Textos, color y animaciones */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+          <button
+            type="button"
+            onClick={() => toggleSection('style')}
+            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="h-9 w-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Palette className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-sm font-bold text-zinc-950 dark:text-white truncate">
+                  Textos, color y animaciones
+                </span>
+                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {activeCfg.title} · {accentHex.toUpperCase()}
+                </span>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                openSections.style ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {openSections.style && (
+            <div className="px-5 pb-5 pt-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Título visible
+                  </label>
+                  <input
+                    type="text"
+                    value={activeCfg.title}
+                    onChange={e => patchActiveCfg({ title: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 focus:bg-white dark:focus:bg-zinc-900 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Color temático
+                  </label>
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950">
+                    <input
+                      type="color"
+                      value={accentHex}
+                      onChange={e => patchActiveCfg({ themeColor: e.target.value })}
+                      className="m3-color-swatch shrink-0"
+                    />
+                    <input
+                      type="text"
+                      value={accentHex}
+                      onChange={e => patchActiveCfg({ themeColor: e.target.value })}
+                      className="flex-1 bg-transparent text-sm font-mono uppercase text-zinc-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Subtítulo / instrucción
+                </label>
+                <input
+                  type="text"
+                  value={activeCfg.subtitle}
+                  onChange={e => patchActiveCfg({ subtitle: e.target.value })}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 focus:bg-white dark:focus:bg-zinc-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Animación al ganar
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'confetti', label: 'Confeti' },
+                      { id: 'fireworks', label: 'Fuegos' },
+                      { id: 'pulse', label: 'Pulso dorado' },
+                      { id: 'glow', label: 'Resplandor' },
+                    ] as { id: GameWinAnimation; label: string }[]
+                  ).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => patchActiveCfg({ winAnimation: opt.id })}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
+                        activeCfg.winAnimation === opt.id
+                          ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Animación al no ganar
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'shake', label: 'Sacudida' },
+                      { id: 'fade', label: 'Desvanecer' },
+                      { id: 'sad_emoji', label: 'Emoji triste' },
+                    ] as { id: GameLoseAnimation; label: string }[]
+                  ).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => patchActiveCfg({ loseAnimation: opt.id })}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
+                        activeCfg.loseAnimation === opt.id
+                          ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Card colapsable 3: Gajos de Ruleta O Imagen & Premio del Rompecabezas */}
+        {isPuzzle ? (
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+            <button
+              type="button"
+              onClick={() => toggleSection('prizes')}
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="h-9 w-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Puzzle className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-sm font-bold text-zinc-950 dark:text-white truncate">
+                    Imagen y premio del Rompecabezas
+                  </span>
+                  <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                    +{puzzleCfg.rewardPoints} pts al completar
+                  </span>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                  openSections.prizes ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {openSections.prizes && (
+              <div className="px-5 pb-5 pt-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400">
+                    Imagen del tablero 3×3
+                  </label>
+                  <div className="flex items-center gap-3">
+                    {puzzleCfg.imageUrl ? (
+                      <img
+                        src={puzzleCfg.imageUrl}
+                        alt="Rompecabezas"
+                        className="w-16 h-16 rounded-2xl object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+                      />
+                    ) : null}
+                    <div className="flex-1 flex items-center gap-2 min-w-0">
+                      <input
+                        type="url"
+                        value={puzzleCfg.imageUrl || ''}
+                        onChange={e => patchPuzzleCfg({ imageUrl: e.target.value })}
+                        placeholder="https://... o sube una foto"
+                        className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      />
+                      <label className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
+                        Subir
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={e => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = ev => {
+                              if (ev.target?.result) {
+                                patchPuzzleCfg({ imageUrl: String(ev.target.result) });
+                                dispatchToast('Imagen Actualizada', 'Se cambió la foto del rompecabezas.', 'success');
+                              }
+                            };
+                            reader.readAsDataURL(file);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                      Puntos al completar
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={puzzleCfg.rewardPoints}
+                      onChange={e => patchPuzzleCfg({ rewardPoints: Math.max(1, Number(e.target.value) || 1) })}
+                      className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                      Etiqueta del premio
+                    </label>
+                    <input
+                      type="text"
+                      value={puzzleCfg.rewardLabel || ''}
+                      onChange={e => patchPuzzleCfg({ rewardLabel: e.target.value })}
+                      placeholder="Ej. +5 Puntos Club"
+                      className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-sm">
+          <button
+            type="button"
+            onClick={() => toggleSection('prizes')}
+            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="h-9 w-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-sm font-bold text-zinc-950 dark:text-white truncate">
+                  Gajos y premios ({gameSettings.prizes.length})
+                </span>
+                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {gameSettings.prizes.filter(p => p.isWinning).length} ganadores · peso total {totalWeight}
+                </span>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                openSections.prizes ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {openSections.prizes && (
+            <div className="px-5 pb-5 pt-3 border-t border-zinc-100 dark:border-zinc-800/80 space-y-3.5">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  A mayor peso, mayor probabilidad real de salir.
+                </p>
+                <button
+                  type="button"
+                  onClick={openAddPrizeModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-sm whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Agregar premio
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {gameSettings.prizes.map((p, index) => {
+                  const pct = Math.round((Math.max(1, p.weight) / totalWeight) * 100);
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-4 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 flex flex-col justify-between gap-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-7 h-7 rounded-full border-2 border-white dark:border-zinc-900 shadow-sm shrink-0"
+                            style={{ backgroundColor: p.color }}
+                          />
+                          <div className="min-w-0">
+                            <h4 className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                              #{index + 1} {p.label}
+                            </h4>
+                            <span className="text-[11px] text-zinc-500 block truncate">
+                              {p.rewardType === 'discount_percent'
+                                ? `${p.discountValue}% descuento`
+                                : p.rewardType === 'discount_fixed'
+                                ? `S/ ${p.discountValue?.toFixed(2)} bono`
+                                : p.rewardType === 'free_product'
+                                ? `Gratis: ${p.freeProductName || p.label}`
+                                : p.rewardType === 'points'
+                                ? `+${p.pointsValue} puntos`
+                                : 'Sin premio'}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            p.isWinning
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-500'
+                          }`}
+                        >
+                          {p.isWinning ? 'Premio' : 'Vacío'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                          <span>Probabilidad estimada</span>
+                          <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                            {pct}% (peso {p.weight})
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${pct}%`, backgroundColor: p.color }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => openEditPrizeModal(p)}
+                          className="p-2 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-amber-500"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePrize(p.id)}
+                          className="p-2 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-rose-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        )}
+      </div>
+
+      {/* Columna derecha FIJA: Mismo componente real de la tienda (cambia entre Ruleta y Rompecabezas) */}
+      <div className="lg:col-span-5 lg:sticky lg:top-4 self-start space-y-3">
+        <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+          <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            Vista previa real de la tienda
+          </span>
+          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+            {gameSettings.gameType === 'rompecabezas' ? 'Rompecabezas' : 'Ruleta'} · Tiempo real
+          </span>
+        </div>
+
+        <div
+          className="rounded-3xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 shadow-sm overflow-hidden"
+          style={{ ['--store-accent' as string]: accentHex } as React.CSSProperties}
+        >
+          <StoreInteractiveGames
+            isLightTheme
+            accentColor={accentHex}
+            isPreview
+            hideTabs
+            gameOverride={gameSettings.gameType}
+          />
         </div>
       </div>
 
-      {/* Modal para Agregar / Editar Premio en la Ruleta */}
+      {/* Modal MD3 Agregar / Editar Premio (sin dropdowns) */}
       {isPrizeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSavePrize}
-            className="w-full max-w-md rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden p-6 space-y-4"
+            className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-              <h3 className="text-base font-black text-zinc-950 dark:text-white">
+            <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white">
                 {editingPrizeId ? 'Editar Premio de la Ruleta' : 'Nuevo Premio de la Ruleta'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsPrizeModalOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-950 dark:hover:text-white"
+                className="p-2 rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
               <div>
-                <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                  Nombre / Texto Visible en el Gajo *
+                <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-2">
+                  Tipo de beneficio
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={przLabel}
-                  onChange={(e) => setPrzLabel(e.target.value)}
-                  placeholder="Ej. 15% Descuento, Gaseosa Gratis, o Sigue Intentando"
-                  className="w-full px-3 py-2 text-xs rounded-xl saas-input font-bold"
-                />
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'discount_percent', label: 'Descuento %' },
+                      { id: 'discount_fixed', label: 'Bono S/' },
+                      { id: 'free_product', label: 'Producto Gratis' },
+                      { id: 'points', label: 'Puntos Extra' },
+                      { id: 'no_prize', label: 'Sin Premio' },
+                    ] as { id: GamePrizeItem['rewardType']; label: string }[]
+                  ).map(opt => {
+                    const active = przType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPrzType(opt.id)}
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
+                          active
+                            ? 'border-amber-500 bg-amber-500/15 text-zinc-950 dark:text-white'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Tipo de Beneficio
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Texto visible en el gajo *
                   </label>
-                  <select
-                    value={przType}
-                    onChange={(e) => setPrzType(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs rounded-xl saas-input font-semibold"
-                  >
-                    <option value="discount_percent">% Descuento</option>
-                    <option value="discount_fixed">Monto S/ Descuento</option>
-                    <option value="free_product">Producto Gratis</option>
-                    <option value="points">Puntos Extra</option>
-                    <option value="no_prize">No Gana (Intenta otra vez)</option>
-                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={przLabel}
+                    onChange={e => setPrzLabel(e.target.value)}
+                    placeholder="Ej. 15% Dscto. o Gaseosa Gratis"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 focus:bg-white dark:focus:bg-zinc-900 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  />
                 </div>
-
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Color del Gajo
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Color del gajo
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950">
                     <input
                       type="color"
                       value={przColor}
-                      onChange={(e) => setPrzColor(e.target.value)}
-                      className="w-8 h-8 rounded-lg border border-zinc-200 dark:border-zinc-700 p-0.5 cursor-pointer"
+                      onChange={e => setPrzColor(e.target.value)}
+                      className="m3-color-swatch shrink-0"
                     />
-                    <input
-                      type="text"
-                      value={przColor}
-                      onChange={(e) => setPrzColor(e.target.value)}
-                      className="flex-1 px-2.5 py-1.5 text-xs rounded-xl saas-input font-mono uppercase"
-                    />
+                    <span className="text-[11px] font-mono uppercase text-zinc-600 dark:text-zinc-300 truncate">
+                      {przColor}
+                    </span>
                   </div>
                 </div>
               </div>
 
               {przType === 'discount_percent' && (
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Porcentaje de Descuento (%)
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Porcentaje de descuento (%)
                   </label>
                   <input
                     type="number"
                     min={1}
                     max={100}
                     value={przDiscountValue}
-                    onChange={(e) => setPrzDiscountValue(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs rounded-xl saas-input font-black"
+                    onChange={e => setPrzDiscountValue(Number(e.target.value))}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />
                 </div>
               )}
 
               {przType === 'discount_fixed' && (
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Monto Directo de Descuento (S/)
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Bono de descuento (S/)
                   </label>
                   <input
                     type="number"
                     min={1}
                     step="0.5"
                     value={przDiscountValue}
-                    onChange={(e) => setPrzDiscountValue(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs rounded-xl saas-input font-black"
+                    onChange={e => setPrzDiscountValue(Number(e.target.value))}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />
                 </div>
               )}
 
               {przType === 'free_product' && (
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Nombre del Producto Gratis
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Nombre del producto gratis
                   </label>
                   <input
                     type="text"
                     value={przFreeProduct}
-                    onChange={(e) => setPrzFreeProduct(e.target.value)}
-                    placeholder="Ej. Pizza Personal Artesanal o Gaseosa 1.5L"
-                    className="w-full px-3 py-2 text-xs rounded-xl saas-input"
+                    onChange={e => setPrzFreeProduct(e.target.value)}
+                    placeholder="Ej. Pizza Personal o Gaseosa 1.5L"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />
                 </div>
               )}
 
               {przType === 'points' && (
                 <div>
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                    Cantidad de Puntos Asignados
+                  <label className="block text-xs font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Cantidad de puntos extra
                   </label>
                   <input
                     type="number"
                     min={1}
                     value={przPoints}
-                    onChange={(e) => setPrzPoints(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs rounded-xl saas-input font-black"
+                    onChange={e => setPrzPoints(Number(e.target.value))}
+                    className="w-full px-4 py-2.5 rounded-2xl bg-zinc-100/80 dark:bg-zinc-950 border border-transparent focus:border-amber-500/60 text-sm font-black tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />
                 </div>
               )}
 
-              {/* Peso de Probabilidad */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300">
-                    Peso / Frecuencia de Salida: {przWeight}
-                  </label>
-                  <span className="text-[10px] text-zinc-500">
-                    (1 = Raro / Difícil, 10 = Muy Frecuente)
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-zinc-700 dark:text-zinc-300">
+                    Peso de probabilidad
+                  </span>
+                  <span className="font-mono font-black text-amber-600 dark:text-amber-400 tabular-nums">
+                    {przWeight} / 20
                   </span>
                 </div>
                 <input
@@ -647,25 +975,30 @@ export const GamesSettingsTab: React.FC = () => {
                   min={1}
                   max={20}
                   value={przWeight}
-                  onChange={(e) => setPrzWeight(Number(e.target.value))}
-                  className="w-full accent-amber-500"
+                  onChange={e => setPrzWeight(Number(e.target.value))}
+                  className="m3-slider"
                 />
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Raro / difícil</span>
+                  <span>Muy frecuente</span>
+                </div>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-end gap-2.5">
+            <div className="px-6 py-4 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setIsPrizeModalOpen(false)}
-                className="whitespace-nowrap shrink-0 px-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold"
+                className="whitespace-nowrap shrink-0 px-5 py-2.5 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-bold"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="whitespace-nowrap shrink-0 px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black shadow-md shadow-amber-500/20"
+                className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shadow-sm"
               >
-                {editingPrizeId ? 'Guardar Cambios' : 'Añadir a la Ruleta'}
+                <Check className="w-4 h-4" />
+                {editingPrizeId ? 'Guardar cambios' : 'Añadir a la ruleta'}
               </button>
             </div>
           </form>

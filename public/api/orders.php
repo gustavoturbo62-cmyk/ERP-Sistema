@@ -15,7 +15,7 @@ kvInit($pdo);
 $method = $_SERVER['REQUEST_METHOD'];
 
 $token = requestToken();
-$admin = $token !== '' ? verifyToken($token) : null;
+$admin = $token !== '' ? verifyStaffToken($token) : null;
 
 const VALID_ORDER_STATUSES = ['recibido', 'en_cocina', 'en_horno', 'listo', 'en_ruta', 'entregado', 'cancelado'];
 const VALID_ORDER_CHANNELS = ['online', 'pos-salon', 'pos-mostrador', 'pos-takeaway', 'pos-delivery', 'kiosco-salon', 'kiosco-takeaway'];
@@ -182,6 +182,7 @@ function khOrdersBroadcastChange(): void {
     if ($secret !== '') $headers[] = 'X-ERP-Token: ' . $secret;
     if (!function_exists('curl_init')) return;
     foreach ($targets as $url) {
+        $isLoopback = (strpos($url, 'http://127.0.0.1') === 0 || strpos($url, 'http://localhost') === 0);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST              => true,
@@ -190,8 +191,8 @@ function khOrdersBroadcastChange(): void {
             CURLOPT_RETURNTRANSFER    => true,
             CURLOPT_CONNECTTIMEOUT_MS => 600,
             CURLOPT_TIMEOUT_MS        => 900,
-            CURLOPT_SSL_VERIFYPEER    => false,
-            CURLOPT_SSL_VERIFYHOST    => 0,
+            CURLOPT_SSL_VERIFYPEER    => !$isLoopback,
+            CURLOPT_SSL_VERIFYHOST    => $isLoopback ? 0 : 2,
         ]);
         $resp = @curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

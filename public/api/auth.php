@@ -79,7 +79,7 @@ if ($method === 'GET') {
 
     // Verificación de sesión actual (cookie HttpOnly o header X-ERP-Token)
     $token = requestToken();
-    $payload = $token !== '' ? verifyToken($token) : null;
+    $payload = $token !== '' ? verifyStaffToken($token) : null;
     $viaCookie = !empty($_COOKIE[KH_SESSION_COOKIE]);
     $cfEmail = !empty($_SERVER['HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL'])
         ? trim((string)$_SERVER['HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL'])
@@ -130,7 +130,7 @@ if (($input['action'] ?? '') === 'logout') {
 // --- Verificación TOTP (Google Authenticator) en servidor con reloj NTP exacto ---
 if (($input['action'] ?? '') === 'verify_totp') {
     $token = requestToken();
-    $sessionPayload = $token !== '' ? verifyToken($token) : null;
+    $sessionPayload = $token !== '' ? verifyStaffToken($token) : null;
     if ($sessionPayload === null) {
         sendResponse(['success' => false, 'valid' => false, 'error' => 'Sesión no autenticada'], 401);
     }
@@ -161,7 +161,7 @@ if (($input['action'] ?? '') === 'verify_totp') {
                 : true;
             $masterSecret = trim((string)($hrPolicy['masterTotpSecret'] ?? ''));
 
-            if ($allowMaster && $masterSecret !== '' && khVerifyTotpCode($masterSecret, $candidateTotp, 2)) {
+            if ($allowMaster && $masterSecret !== '' && khVerifyTotpCode($masterSecret, $candidateTotp, 1)) {
                 $matchedSource = 'master';
             }
 
@@ -175,7 +175,7 @@ if (($input['action'] ?? '') === 'verify_totp') {
                         if (!is_array($prof)) continue;
                         if ($uid !== '' && (string)($prof['userId'] ?? '') !== $uid) continue;
                         if (!empty($prof['totpEnabled']) && !empty($prof['personalTotpSecret'])) {
-                            if (khVerifyTotpCode((string)$prof['personalTotpSecret'], $candidateTotp, 2)) {
+                            if (khVerifyTotpCode((string)$prof['personalTotpSecret'], $candidateTotp, 1)) {
                                 $matchedSource = 'personal';
                                 break;
                             }
@@ -184,6 +184,26 @@ if (($input['action'] ?? '') === 'verify_totp') {
                 }
             }
         }
+    }
+
+    // Anti-replay: evitar reutilizar el mismo código TOTP en la misma ventana de 30s
+    if ($matchedSource !== null) {
+        $replayKey = hash('sha256', 'totp_used:' . $uid . ':' . $matchedSource . ':' . $candidateTotp);
+        $replayFile = getRateLimitFileForKey($replayKey);
+        $now = time();
+        if (is_file($replayFile)) {
+            $usedAt = (int)@file_get_contents($replayFile);
+            if ($usedAt > 0 && ($now - $usedAt) < 90) {
+                sendResponse([
+                    'success'      => true,
+                    'valid'        => false,
+                    'source'       => null,
+                    'error'        => 'Código 2FA ya utilizado. Espera el siguiente código.',
+                    'serverTimeMs' => $now * 1000,
+                ]);
+            }
+        }
+        @file_put_contents($replayFile, (string)$now, LOCK_EX);
     }
 
     sendResponse([
@@ -199,8 +219,13 @@ $authMaxAttempts = max(3, min(20, (int)($securityConfig['loginMaxAttempts'] ?? 5
 $authWindowSeconds = max(60, min(7200, ((int)($securityConfig['loginLockoutMinutes'] ?? 15)) * 60));
 
 function getClientIpRaw(): string {
-    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-        return trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
+    $trustCf = (defined('TRUST_CLOUDFLARE_IP') && TRUST_CLOUDFLARE_IP)
+        || getenv('TRUST_CLOUDFLARE_IP') === '1';
+    if ($trustCf && !empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+        $cfIp = trim((string)$_SERVER['HTTP_CF_CONNECTING_IP']);
+        if (filter_var($cfIp, FILTER_VALIDATE_IP)) {
+            return $cfIp;
+        }
     }
     return (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
 }

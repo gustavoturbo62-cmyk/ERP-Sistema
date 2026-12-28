@@ -25,6 +25,8 @@ import { syncStorageScopeIfNeeded } from '../utils/diskPersistence';
 
 const loadDashboardView = () =>
   import('./dashboard/DashboardView').then(m => ({ default: m.DashboardView }));
+const loadCopilotView = () =>
+  import('./copilot/CopilotView').then(m => ({ default: m.CopilotView }));
 const loadSettingsView = () =>
   import('./settings/SettingsView').then(m => ({ default: m.SettingsView }));
 const loadHRModuleView = () =>
@@ -71,6 +73,7 @@ const loadBillingModuleView = () =>
   import('./billing/BillingModuleView').then(m => ({ default: m.BillingModuleView }));
 
 const DashboardView = lazyWithRetry(loadDashboardView);
+const CopilotView = lazyWithRetry(loadCopilotView);
 const SettingsView = lazyWithRetry(loadSettingsView);
 const HRModuleView = lazyWithRetry(loadHRModuleView);
 const POSView = lazyWithRetry(loadPOSView);
@@ -143,10 +146,12 @@ import {
   Map as MapIcon,
   UtensilsCrossed,
   Search,
+  Sparkles,
 } from 'lucide-react';
 
 export type MainModuleId =
   | 'dashboard'
+  | 'copilot'
   | 'pos'
   | 'kiosk'
   | 'kitchen'
@@ -176,6 +181,7 @@ export interface MainLayoutProps {
 
 const MODULE_MOBILE_LABELS: Record<MainModuleId, string> = {
   dashboard: 'Inicio',
+  copilot: 'Copiloto IA',
   pos: 'Caja POS',
   kiosk: 'Kiosco',
   kitchen: 'Cocina KDS',
@@ -201,6 +207,7 @@ const MODULE_MOBILE_LABELS: Record<MainModuleId, string> = {
 
 const MODULE_PERMISSION_MAP: Record<MainModuleId, string[]> = {
   dashboard: ['dashboard:view'],
+  copilot: ['copilot:view'],
   orders: ['orders:view', 'pos:view', 'kds:view', 'delivery:view'],
   inventory: ['inventory:view', 'purchases:view'],
   clients: ['clients:view'],
@@ -226,6 +233,7 @@ const MODULE_PERMISSION_MAP: Record<MainModuleId, string[]> = {
 
 const ALL_MAIN_MODULES_ORDER: MainModuleId[] = [
   'dashboard',
+  'copilot',
   'orders',
   'pos',
   'messages',
@@ -641,6 +649,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
       if (e.altKey && e.key === '1' && canAccessModule('dashboard')) {
         e.preventDefault();
         setActiveMainModule('dashboard');
+      } else if (e.altKey && e.key.toLowerCase() === 'c' && canAccessModule('copilot')) {
+        e.preventDefault();
+        setActiveMainModule('copilot');
       } else if (e.altKey && e.key === '2' && canAccessModule('settings')) {
         e.preventDefault();
         setActiveMainModule('settings');
@@ -1739,7 +1750,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
 
         {/* Navigation Modules */}
         <div className="flex-1 px-2.5 py-2 space-y-5 sidebar-scroll">
-          {(['dashboard', 'orders', 'inventory', 'clients', 'products', 'hr', 'finance', 'billing', 'media', 'pages', 'marketing', 'messages', 'agent', 'whatsapp', 'settings'] as MainModuleId[]).some(canAccessModule) && (
+          {(['dashboard', 'copilot', 'orders', 'inventory', 'clients', 'products', 'hr', 'finance', 'billing', 'media', 'pages', 'marketing', 'messages', 'agent', 'whatsapp', 'settings'] as MainModuleId[]).some(canAccessModule) && (
           <div className="space-y-0.5">
             {!isSidebarCompact && (
               <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1.5">
@@ -1774,6 +1785,42 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                     <kbd className="hidden xl:inline-block text-[10px] font-mono text-zinc-400">
                       ⌥1
+                    </kbd>
+                  </span>
+                </div>
+              )}
+            </button>
+            )}
+
+            {canAccessModule('copilot') && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainModule('copilot');
+                setMobileMenuOpen(false);
+              }}
+              className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-all ${
+                isSidebarCompact ? 'justify-center' : ''
+              } ${
+                activeMainModule === 'copilot'
+                  ? 'erp-nav-item-active rounded-lg'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-white/5 font-medium'
+              }`}
+              title="Copiloto IA (Alt+C)"
+            >
+              <Sparkles
+                className="h-4 w-4 shrink-0 transition-colors"
+                style={activeMainModule === 'copilot' ? { color: customization.primaryColor } : undefined}
+              />
+              {!isSidebarCompact && (
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="truncate">Copiloto IA</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-500">
+                      IA
+                    </span>
+                    <kbd className="hidden xl:inline-block text-[10px] font-mono text-zinc-400">
+                      ⌥C
                     </kbd>
                   </span>
                 </div>
@@ -2741,6 +2788,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onNavigateToStore, onNav
                 <DashboardView
                   onNavigateToSettings={() => setActiveMainModule('settings')}
                   onNavigateToModule={(mod) => setActiveMainModule(mod)}
+                />
+              ) : activeMainModule === 'copilot' ? (
+                <CopilotView
+                  onNavigateToModule={(mod) => setActiveMainModule(mod as MainModuleId)}
                 />
               ) : activeMainModule === 'hr' ? (
                 <HRModuleView />

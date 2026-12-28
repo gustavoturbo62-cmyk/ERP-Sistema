@@ -8,6 +8,7 @@ export interface LabelPrintData {
   branchName?: string;
   responsibleName?: string;
   customNote?: string;
+  isPepsPriority?: boolean;
 }
 
 /**
@@ -58,6 +59,14 @@ export async function printInventoryLabels(
 
   const expDateStr = data.lot?.expiresAt ? fmtDate(data.lot.expiresAt) : undefined;
   const prodDateStr = data.lot?.producedAt ? fmtDate(data.lot.producedAt) : fmtDate(new Date().toISOString());
+  const storageLoc = data.lot?.storageLocation || data.item.storageLocation;
+  const statusMap: Record<string, string> = {
+    en_espera: 'EN ESPERA',
+    liberado: 'LIBERADO',
+    en_evaluacion: 'EN EVALUACIÓN',
+  };
+  const statusLabel = data.lot?.status ? (statusMap[data.lot.status] || data.lot.status.toUpperCase()) : undefined;
+  const respName = data.lot?.responsibleName || data.responsibleName;
 
   // Generate pages HTML
   let pagesHtml = '';
@@ -73,10 +82,12 @@ export async function printInventoryLabels(
             ${config.fields.showBranchName && data.branchName ? `<div class="meta-row"><strong>SEDE:</strong> ${data.branchName}</div>` : ''}
             ${config.fields.showSkuBarcode ? `<div class="meta-row"><strong>SKU:</strong> ${data.item.sku}</div>` : ''}
             ${config.fields.showLotCode && data.lot ? `<div class="meta-row"><strong>LOTE:</strong> ${data.lot.code}</div>` : ''}
+            ${config.fields.showStorageLocation && storageLoc ? `<div class="meta-row"><strong>UBIC:</strong> ${storageLoc}</div>` : ''}
+            ${config.fields.showReleaseStatus && statusLabel ? `<div class="meta-row"><strong>EST:</strong> ${statusLabel}</div>` : ''}
             ${config.fields.showProductionDate ? `<div class="meta-row"><strong>ELAB:</strong> ${prodDateStr}</div>` : ''}
             ${config.fields.showExpiryDate && expDateStr ? `<div class="meta-row meta-alert"><strong>VENCE:</strong> ${expDateStr}</div>` : ''}
             ${config.fields.showPriceOrCost ? `<div class="meta-row"><strong>COSTO U:</strong> S/ ${(data.lot?.unitCost || data.item.costPerUnit || 0).toFixed(2)}</div>` : ''}
-            ${config.fields.showResponsible && data.responsibleName ? `<div class="meta-row"><strong>RESP:</strong> ${data.responsibleName}</div>` : ''}
+            ${config.fields.showResponsible && respName ? `<div class="meta-row"><strong>RESP:</strong> ${respName}</div>` : ''}
           </div>
 
           ${qrImgUrl ? `
@@ -85,6 +96,8 @@ export async function printInventoryLabels(
             </div>
           ` : ''}
         </div>
+
+        ${config.fields.showPepsPriority && data.isPepsPriority ? `<div class="peps-ribbon">USAR PRIMERO · PEPS</div>` : ''}
 
         ${barcodeSvg ? `
           <div class="label-barcode">
@@ -170,6 +183,18 @@ export async function printInventoryLabels(
           .meta-alert {
             font-weight: bold;
             font-size: 1.05em;
+          }
+          .peps-ribbon {
+            background: #facc15;
+            color: #000;
+            font-size: 6pt;
+            font-weight: 900;
+            text-align: center;
+            letter-spacing: 0.4px;
+            padding: 0.5mm 1mm;
+            margin: 0.5mm 0;
+            border: 0.5px solid #000;
+            text-transform: uppercase;
           }
           .label-qr {
             width: ${config.heightMm <= 25 ? '14mm' : '18mm'};

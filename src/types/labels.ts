@@ -10,6 +10,9 @@ export interface LabelFieldConfig {
   showBranchName: boolean;
   showPriceOrCost: boolean;
   showResponsible: boolean;
+  showStorageLocation?: boolean;
+  showReleaseStatus?: boolean;
+  showPepsPriority?: boolean;
 }
 
 export interface LabelConfig {
@@ -36,6 +39,9 @@ export const DEFAULT_LABEL_CONFIG: LabelConfig = {
     showBranchName: true,
     showPriceOrCost: false,
     showResponsible: false,
+    showStorageLocation: true,
+    showReleaseStatus: false,
+    showPepsPriority: true,
   },
   customHeader: 'GASTRO RESTAURANTE',
   copies: 1,

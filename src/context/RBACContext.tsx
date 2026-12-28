@@ -11,6 +11,7 @@ export interface ErpModuleMeta {
 export const ERP_MODULES_CATALOG: ErpModuleMeta[] = [
   // 1. Plataforma & Gestión
   { key: 'dashboard', label: 'Dashboard & BI Ejecutivo', shortDesc: 'KPIs en vivo, ventas por hora y comparativa multisucursal', category: 'plataforma' },
+  { key: 'copilot', label: 'Copiloto IA', shortDesc: 'Reportes inteligentes, pronósticos de demanda y mejora de flujos con Gemini', category: 'plataforma' },
   { key: 'orders', label: 'Pedidos en Vivo & Comandas', shortDesc: 'Seguimiento centralizado de pedidos online, salón, POS y delivery', category: 'plataforma' },
   { key: 'inventory', label: 'Almacén, Stock & Mermas', shortDesc: 'Control de harinas, quesos, lotes de caducidad y kardex', category: 'plataforma' },
   { key: 'purchases', label: 'Compras & Proveedores', shortDesc: 'Órdenes de compra consolidadas, guías y recepción', category: 'plataforma' },
@@ -46,6 +47,11 @@ export const SYSTEM_PERMISSIONS: Permission[] = [
   // 1. Dashboard
   { id: 'd1', code: 'dashboard:view', name: 'Ver KPIs de Sede', description: 'Visualizar métricas operativas del local asignado', module: 'dashboard', action: 'view' },
   { id: 'd2', code: 'dashboard:export', name: 'Exportar Reportes BI', description: 'Descargar cierres en Excel / PDF', module: 'dashboard', action: 'special' },
+
+  // 1A. Copiloto IA
+  { id: 'cp1', code: 'copilot:view', name: 'Usar Copiloto IA', description: 'Conversar con la IA y consultar reportes y pronósticos en vivo', module: 'copilot', action: 'view' },
+  { id: 'cp2', code: 'copilot:actions', name: 'Aplicar Propuestas IA', description: 'Aprobar sugerencias asistidas de reposición y flujos', module: 'copilot', action: 'create' },
+  { id: 'cp3', code: 'copilot:export', name: 'Exportar Reportes IA', description: 'Descargar reportes y tablas generados en el Canvas IA', module: 'copilot', action: 'special' },
 
   // 1B. Pedidos en Vivo
   { id: 'ord1', code: 'orders:view', name: 'Ver Pedidos en Vivo', description: 'Consultar comandas y pedidos de todos los canales', module: 'orders', action: 'view' },
@@ -182,6 +188,7 @@ export const INITIAL_ROLES: Role[] = [
     defaultModule: 'dashboard',
     permissions: [
       'dashboard:view', 'dashboard:export',
+      'copilot:view', 'copilot:actions', 'copilot:export',
       'pos:view', 'pos:create', 'pos:edit', 'pos:delete', 'pos:cash_close',
       'kds:view', 'kds:edit', 'kds:priority',
       'delivery:view', 'delivery:create', 'delivery:edit',
