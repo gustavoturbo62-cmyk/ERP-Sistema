@@ -28,61 +28,68 @@ $rootTarget = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
  * Descarga contenido remoto desde GitHub con soporte de reintento TLS para servidores cPanel
  * cuyos bundles de CA locales estén desactualizados.
  */
-function fetchRemoteData(string $url, int $timeout = 60): ?string {
-    $cacheBustUrl = $url . (strpos($url, '?') === false ? '?' : '&') . '_cb=' . time() . mt_rand(100, 999);
+function fetchRemoteData(string $url, int $timeout = 60, int $retries = 3): ?string {
     $caBundle = __DIR__ . '/cacert.pem';
+    $backoffUs = [300000, 800000, 1600000];
 
-    if (function_exists('curl_init')) {
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $cacheBustUrl);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
-        curl_setopt($ch, CURLOPT_USERAGENT, 'GastroERP-Updater/2.0');
-        curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
-        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    for ($attempt = 0; $attempt <= $retries; $attempt++) {
+        if ($attempt > 0) {
+            usleep($backoffUs[min($attempt - 1, count($backoffUs) - 1)]);
+        }
+        $cacheBustUrl = $url . (strpos($url, '?') === false ? '?' : '&') . '_cb=' . time() . mt_rand(100, 999);
+
+        if (function_exists('curl_init')) {
+            $ch = curl_init();
+            curl_setopt($ch, CURLOPT_URL, $cacheBustUrl);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'GastroERP-Updater/2.1');
+            curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            if (is_file($caBundle)) {
+                curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
+            }
+            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                'Cache-Control: no-cache, no-store',
+                'Pragma: no-cache',
+                'Accept: application/vnd.github.v3+json, application/json, */*'
+            ]);
+            $result = curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($httpCode >= 200 && $httpCode < 300 && is_string($result) && strlen($result) > 0) {
+                return $result;
+            }
+            continue;
+        }
+
+        $sslOpts = [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+        ];
         if (is_file($caBundle)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
+            $sslOpts['cafile'] = $caBundle;
         }
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Cache-Control: no-cache, no-store',
-            'Pragma: no-cache',
-            'Accept: application/vnd.github.v3+json, application/json, */*'
-        ]);
-        $result = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if ($httpCode >= 200 && $httpCode < 300 && is_string($result) && strlen($result) > 0) {
-            return $result;
+        $opts = [
+            'http' => [
+                'method' => 'GET',
+                'header' => "User-Agent: GastroERP-Updater/2.1\r\nCache-Control: no-cache\r\nAccept: */*\r\n",
+                'follow_location' => 1,
+                'max_redirects' => 5,
+                'timeout' => $timeout,
+            ],
+            'ssl' => $sslOpts,
+        ];
+        $context = stream_context_create($opts);
+        $data = @file_get_contents($cacheBustUrl, false, $context);
+        if (is_string($data) && strlen($data) > 0) {
+            return $data;
         }
-        return null;
-    }
-
-    $sslOpts = [
-        'verify_peer' => true,
-        'verify_peer_name' => true,
-    ];
-    if (is_file($caBundle)) {
-        $sslOpts['cafile'] = $caBundle;
-    }
-    $opts = [
-        'http' => [
-            'method' => 'GET',
-            'header' => "User-Agent: GastroERP-Updater/2.0\r\nCache-Control: no-cache\r\nAccept: */*\r\n",
-            'follow_location' => 1,
-            'max_redirects' => 5,
-            'timeout' => $timeout,
-        ],
-        'ssl' => $sslOpts,
-    ];
-    $context = stream_context_create($opts);
-    $data = @file_get_contents($cacheBustUrl, false, $context);
-    if (is_string($data) && strlen($data) > 0) {
-        return $data;
     }
 
     return null;
@@ -128,7 +135,7 @@ function fetchRemoteBatch(array $requests, int $concurrency = 12, int $timeout =
                 'Accept: */*',
             ]);
             curl_multi_add_handle($mh, $ch);
-            $handles[$req['key']] = ['ch' => $ch, 'url' => $req['url']];
+            $handles[$req['key']] = ['ch' => $ch, 'url' => $req['url'], 'fallbackUrl' => $req['fallbackUrl'] ?? null];
         }
 
         $running = null;
@@ -149,8 +156,12 @@ function fetchRemoteBatch(array $requests, int $concurrency = 12, int $timeout =
             if ($httpCode >= 200 && $httpCode < 300 && is_string($data) && strlen($data) > 0) {
                 $results[$key] = $data;
             } else {
-                // Reintento individual (incluye fallback SSL sin verificación si el CA local de cPanel está vencido)
-                $results[$key] = fetchRemoteData($info['url'], $timeout);
+                // Reintento individual con backoff progresivo + respaldo CDN jsDelivr si GitHub raw limita conexiones
+                $retried = fetchRemoteData($info['url'], $timeout, 3);
+                if ($retried === null && !empty($info['fallbackUrl'])) {
+                    $retried = fetchRemoteData($info['fallbackUrl'], $timeout, 2);
+                }
+                $results[$key] = $retried;
             }
         }
         curl_multi_close($mh);
@@ -745,6 +756,7 @@ switch ($action) {
 
             // 3. Descargar archivos nuevos/modificados en paralelo y verificar integridad SHA-256
             $rawBase = "https://raw.githubusercontent.com/$repo/$branch/release/";
+            $cdnBase = "https://cdn.jsdelivr.net/gh/$repo@$branch/release/";
             $deferredEntries = []; // index.html se aplica al final para transición atómica
             $updatedCount = 0;
 
@@ -755,10 +767,11 @@ switch ($action) {
                 $batchRequests[] = [
                     'key' => $relPath,
                     'url' => $rawBase . $encodedPath,
+                    'fallbackUrl' => $cdnBase . $encodedPath,
                 ];
             }
 
-            $downloadedMap = fetchRemoteBatch($batchRequests, 12, 30);
+            $downloadedMap = fetchRemoteBatch($batchRequests, 5, 45);
 
             foreach ($toDownload as $item) {
                 $relPath = $item['path'];
