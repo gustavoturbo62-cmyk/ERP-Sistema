@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228044156",
-  "builtAt": "2026-12-28T04:41:56.057Z",
-  "commitSha": "870974f4",
-  "message": "feat(finance): M3Select en los 6 desplegables y estilo Material Design 3 en egresos y modal",
+  "buildId": "20261228044336",
+  "builtAt": "2026-12-28T04:43:36.361Z",
+  "commitSha": "7d88dc7f",
+  "message": "feat(finance): conectar Compras de Inventario y Planilla/Adelantos de RRHH al flujo de egresos",
   "totalFiles": 191,
-  "manifestSha256": "6f05dab7c350d22568ab6292fce8c0dedf7bd5ee37616df6cc01e392e58ea55e"
+  "manifestSha256": "5c58f52a5b23391f2024c685f036bbfc76ab70fa6f071da806bf5a77584e51c7"
 }

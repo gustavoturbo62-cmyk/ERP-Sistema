@@ -713,72 +713,80 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : '';
                 return (
                   <div className="space-y-1">
-                    <svg
-                      viewBox={`0 0 ${width} ${height}`}
-                      className="w-full h-36 overflow-visible"
-                      preserveAspectRatio="none"
-                    >
-                      <defs>
-                        <linearGradient id="m3SalesAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={customization.primaryColor} stopOpacity="0.28" />
-                          <stop offset="100%" stopColor={customization.primaryColor} stopOpacity="0.01" />
-                        </linearGradient>
-                      </defs>
-                      {[0.25, 0.5, 0.75].map((ratio) => (
-                        <line
-                          key={ratio}
-                          x1={padX}
-                          x2={width - padX}
-                          y1={padY + (height - padY * 2) * ratio}
-                          y2={padY + (height - padY * 2) * ratio}
-                          stroke="currentColor"
-                          className="text-zinc-200 dark:text-zinc-800"
-                          strokeDasharray="4 4"
-                          strokeWidth="1"
-                        />
-                      ))}
-                      {areaPath && <path d={areaPath} fill="url(#m3SalesAreaGrad)" />}
-                      {linePath && (
-                        <path
-                          d={linePath}
-                          fill="none"
-                          stroke={customization.primaryColor}
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      )}
+                    <div className="relative w-full h-36">
+                      <svg
+                        viewBox={`0 0 ${width} ${height}`}
+                        className="w-full h-full overflow-visible block"
+                        preserveAspectRatio="none"
+                      >
+                        <defs>
+                          <linearGradient id="m3SalesAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={customization.primaryColor} stopOpacity="0.28" />
+                            <stop offset="100%" stopColor={customization.primaryColor} stopOpacity="0.01" />
+                          </linearGradient>
+                        </defs>
+                        {[0.25, 0.5, 0.75].map((ratio) => (
+                          <line
+                            key={ratio}
+                            x1={padX}
+                            x2={width - padX}
+                            y1={padY + (height - padY * 2) * ratio}
+                            y2={padY + (height - padY * 2) * ratio}
+                            stroke="currentColor"
+                            className="text-zinc-200 dark:text-zinc-800"
+                            strokeDasharray="4 4"
+                            strokeWidth="1"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        ))}
+                        {areaPath && <path d={areaPath} fill="url(#m3SalesAreaGrad)" />}
+                        {linePath && (
+                          <path
+                            d={linePath}
+                            fill="none"
+                            stroke={customization.primaryColor}
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        )}
+                      </svg>
+
+                      {/* Puntos HTML perfectamente circulares (no afectados por preserveAspectRatio) */}
                       {coords.map((pt) => {
                         const isHover = hoveredBarIdx === pt.idx;
                         const showDot = isHover || pt.bar.isPeak || pt.bar.amountSoles > 0;
+                        const leftPct = (pt.x / width) * 100;
+                        const topPct = (pt.y / height) * 100;
                         return (
-                          <g
+                          <button
                             key={pt.idx}
-                            className="cursor-pointer"
+                            type="button"
+                            aria-label={`${pt.bar.label}: S/ ${pt.bar.amountSoles.toLocaleString('es-PE', { minimumFractionDigits: 2 })}`}
                             onMouseEnter={() => setHoveredBarIdx(pt.idx)}
                             onMouseLeave={() => setHoveredBarIdx(null)}
+                            onFocus={() => setHoveredBarIdx(pt.idx)}
+                            onBlur={() => setHoveredBarIdx(null)}
+                            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center focus:outline-none cursor-pointer"
                           >
-                            <rect
-                              x={pt.x - 16}
-                              y={0}
-                              width={32}
-                              height={height}
-                              fill="transparent"
-                            />
                             {showDot && (
-                              <circle
-                                cx={pt.x}
-                                cy={pt.y}
-                                r={isHover ? 5.5 : pt.bar.isPeak ? 4 : 2.8}
-                                fill={isHover || pt.bar.isPeak ? customization.primaryColor : '#fff'}
-                                stroke={customization.primaryColor}
-                                strokeWidth="2"
+                              <span
+                                className="rounded-full block transition-all duration-150"
+                                style={{
+                                  width: isHover ? 11 : pt.bar.isPeak ? 9 : 7,
+                                  height: isHover ? 11 : pt.bar.isPeak ? 9 : 7,
+                                  backgroundColor: isHover || pt.bar.isPeak ? customization.primaryColor : '#ffffff',
+                                  border: `2px solid ${customization.primaryColor}`,
+                                  boxShadow: isHover ? `0 0 0 4px ${customization.primaryColor}28` : undefined,
+                                }}
                               />
                             )}
-                          </g>
+                          </button>
                         );
                       })}
-                    </svg>
+                    </div>
                     <div
                       className="grid"
                       style={{ gridTemplateColumns: `repeat(${salesBars.length}, minmax(0, 1fr))` }}
