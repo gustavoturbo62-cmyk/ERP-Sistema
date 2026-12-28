@@ -212,60 +212,11 @@ export const ClientsCRMView: React.FC = () => {
   const verifiedDniCount = filteredCustomers.filter((c) => c.dni.length === 8).length;
 
   return (
-    <div className="w-full space-y-4 touch-surface">
-      {/* Header — Material Design 3 */}
-      <div className="px-4 py-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs flex items-center justify-between gap-2.5">
-        <h2 className="text-base sm:text-lg font-semibold text-zinc-950 dark:text-white flex items-center gap-2.5 min-w-0">
-          <span className="w-9 h-9 rounded-full bg-brand-500/12 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
-            <Users className="w-4 h-4" />
-          </span>
-          <span className="truncate sm:hidden">Clientes CRM</span>
-          <span className="hidden sm:inline truncate">Directorio de Clientes CRM</span>
-        </h2>
-
-        <button
-          type="button"
-          onClick={openNewCustomerModal}
-          className="h-10 px-4 rounded-full text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
-          style={{ backgroundColor: customization.primaryColor }}
-        >
-          <UserPlus className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Registrar Cliente (DNI / Manual)</span>
-          <span className="sm:hidden">Registrar</span>
-        </button>
-      </div>
-
-      {/* KPI Strip + M3 Search & Branch Select */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
-        <div className={`lg:col-span-5 ${showKpis ? 'grid' : 'hidden md:grid'} grid-cols-3 gap-2.5`}>
-          <div className="p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
-              Total clientes
-            </span>
-            <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
-              {filteredCustomers.length}
-            </span>
-          </div>
-          <div className="p-3.5 rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20">
-            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 block">
-              Con DNI (8d)
-            </span>
-            <span className="text-xl font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 block tabular-nums">
-              {verifiedDniCount}
-            </span>
-          </div>
-          <div className="p-3.5 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
-              Con dirección
-            </span>
-            <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
-              {filteredCustomers.filter((c) => Boolean(c.address)).length}
-            </span>
-          </div>
-        </div>
-
-        <div className="lg:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <div className="relative flex-1 min-w-[160px]">
+    <div className="w-full space-y-3 touch-surface">
+      {/* Unified Sticky M3 Control Bar (sin cabecera redundante) */}
+      <div className="sticky top-0 z-20 p-3 sm:p-3.5 rounded-3xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 shadow-sm space-y-2.5">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none" />
             <input
               type="search"
@@ -289,67 +240,108 @@ export const ClientsCRMView: React.FC = () => {
                 label: t.name.replace('Gastro - ', ''),
               })),
             ]}
-            triggerClassName="h-11 px-4 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40 shrink-0"
+            triggerClassName="h-11 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-brand-500/40 shrink-0"
           />
 
           <button
             type="button"
+            onClick={openNewCustomerModal}
+            className="h-11 px-4 rounded-full text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0"
+            style={{ backgroundColor: customization.primaryColor }}
+          >
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Registrar Cliente</span>
+            <span className="sm:hidden">Registrar</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowKpis((v) => !v)}
-            className="md:hidden h-11 px-3.5 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-700/80 text-xs font-semibold text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="md:hidden h-11 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
             <span className="tabular-nums">{filteredCustomers.length}</span>
             {showKpis ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
           </button>
         </div>
+
+        {/* Segment Filter Chips inside same sticky M3 bar */}
+        <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+          <FilterChipBar
+            value={segmentFilter}
+            onChange={setSegmentFilter}
+            chips={[
+              { value: 'all', label: 'Todos', count: branchScopedCustomers.length },
+              {
+                value: 'active',
+                label: 'Con pedidos',
+                tone: 'success',
+                count: branchScopedCustomers.filter(
+                  (c) => getCustomerOrders(c).filter((o) => o.status !== 'cancelado').length > 0
+                ).length,
+              },
+              {
+                value: 'vip',
+                label: 'Con puntos',
+                tone: 'warning',
+                count: branchScopedCustomers.filter((c) => (c.loyaltyPoints || 0) > 0).length,
+              },
+              {
+                value: 'dni',
+                label: 'Con DNI',
+                tone: 'info',
+                count: branchScopedCustomers.filter((c) => c.dni.length === 8).length,
+              },
+            ]}
+            activeTokens={
+              searchQuery.trim()
+                ? [
+                    {
+                      id: 'search',
+                      label: `Búsqueda: "${searchQuery.trim()}"`,
+                      onRemove: () => setSearchQuery(''),
+                    },
+                  ]
+                : []
+            }
+            onClearAll={
+              searchQuery.trim() || segmentFilter !== 'all'
+                ? () => {
+                    setSearchQuery('');
+                    setSegmentFilter('all');
+                  }
+                : undefined
+            }
+          />
+        </div>
       </div>
 
-      {/* Segment Filter Chips (Wallbox style) */}
-      <FilterChipBar
-        value={segmentFilter}
-        onChange={setSegmentFilter}
-        chips={[
-          { value: 'all', label: 'Todos', count: branchScopedCustomers.length },
-          {
-            value: 'active',
-            label: 'Con pedidos',
-            tone: 'success',
-            count: branchScopedCustomers.filter(
-              (c) => getCustomerOrders(c).filter((o) => o.status !== 'cancelado').length > 0
-            ).length,
-          },
-          {
-            value: 'vip',
-            label: 'Con puntos',
-            tone: 'warning',
-            count: branchScopedCustomers.filter((c) => (c.loyaltyPoints || 0) > 0).length,
-          },
-          {
-            value: 'dni',
-            label: 'Con DNI',
-            tone: 'info',
-            count: branchScopedCustomers.filter((c) => c.dni.length === 8).length,
-          },
-        ]}
-        activeTokens={
-          searchQuery.trim()
-            ? [
-                {
-                  id: 'search',
-                  label: `Búsqueda: "${searchQuery.trim()}"`,
-                  onRemove: () => setSearchQuery(''),
-                },
-              ]
-            : []
-        }
-        onClearAll={
-          searchQuery.trim() || segmentFilter !== 'all'
-            ? () => {
-                setSearchQuery('');
-                setSegmentFilter('all');
-              }
-            : undefined
-        }
-      />
+      {/* Compact KPI Strip */}
+      <div className={`${showKpis ? 'grid' : 'hidden md:grid'} grid-cols-3 gap-2.5`}>
+        <div className="px-4 py-3 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
+            Total clientes
+          </span>
+          <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
+            {filteredCustomers.length}
+          </span>
+        </div>
+        <div className="px-4 py-3 rounded-3xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20">
+          <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300 block">
+            Con DNI (8d)
+          </span>
+          <span className="text-xl font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 block tabular-nums">
+            {verifiedDniCount}
+          </span>
+        </div>
+        <div className="px-4 py-3 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block">
+            Con dirección
+          </span>
+          <span className="text-xl font-bold text-zinc-950 dark:text-white mt-0.5 block tabular-nums">
+            {filteredCustomers.filter((c) => Boolean(c.address)).length}
+          </span>
+        </div>
+      </div>
 
       {/* Customer Cards Grid (Responsive Touch-Friendly) */}
       {filteredCustomers.length === 0 ? (
@@ -363,172 +355,149 @@ export const ClientsCRMView: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="erp-table-wrapper rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="erp-stack-table w-full text-left border-collapse">
-              <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-xs font-medium text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
-                <tr>
-                  <th className="px-4 py-3">Cliente</th>
-                  <th className="px-4 py-3">Contacto</th>
-                  <th className="px-4 py-3">Dirección</th>
-                  <th className="px-4 py-3 text-right">Consumo</th>
-                  <th className="px-4 py-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
-                {filteredCustomers.map((customer) => {
-                  const custOrders = getCustomerOrders(customer);
-                  const totalSpent = custOrders
-                    .filter((o) => o.status !== 'cancelado')
-                    .reduce((acc, o) => acc + o.total, 0);
-                  const waClean = customer.whatsapp.replace(/\D/g, '');
-                  const waHref = waClean
-                    ? `https://wa.me/${waClean.startsWith('51') ? waClean : `51${waClean}`}`
-                    : null;
-                  const botPrefs = findBotPreferencesForCustomer([customer.id, customer.whatsapp]);
-                  const resolvedFlavors =
-                    botPrefs && botPrefs.favoriteFlavors.length > 0
-                      ? botPrefs.favoriteFlavors
-                      : extractTastesFromOrders(custOrders);
-                  void prefsTick;
+        <div className="space-y-2.5">
+          {filteredCustomers.map((customer) => {
+            const custOrders = getCustomerOrders(customer);
+            const totalSpent = custOrders
+              .filter((o) => o.status !== 'cancelado')
+              .reduce((acc, o) => acc + o.total, 0);
+            const waClean = customer.whatsapp.replace(/\D/g, '');
+            const waHref = waClean
+              ? `https://wa.me/${waClean.startsWith('51') ? waClean : `51${waClean}`}`
+              : null;
+            const botPrefs = findBotPreferencesForCustomer([customer.id, customer.whatsapp]);
+            const resolvedFlavors =
+              botPrefs && botPrefs.favoriteFlavors.length > 0
+                ? botPrefs.favoriteFlavors
+                : extractTastesFromOrders(custOrders);
+            void prefsTick;
 
-                  return (
-                    <tr
-                      key={customer.id}
-                      onClick={() => setInspectedCustomer(customer)}
-                      className="erp-row-hover cursor-pointer"
+            return (
+              <div
+                key={customer.id}
+                onClick={() => setInspectedCustomer(customer)}
+                className="p-3.5 sm:p-4 rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/75 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 cursor-pointer transition-all"
+              >
+                {/* Left: Customer Identity, Contact & Address */}
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                    <span className="font-bold text-sm text-zinc-950 dark:text-white mr-0.5">
+                      {customer.fullName}
+                    </span>
+                    {customer.dni ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-zinc-100/90 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-200">
+                        <IdCard className="w-3 h-3 text-zinc-400" /> DNI {customer.dni}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100/90 dark:bg-zinc-800/70 text-zinc-500 dark:text-zinc-400">
+                        Registro Manual
+                      </span>
+                    )}
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100/90 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300">
+                      {getBranchName(customer.tenantId)}
+                    </span>
+                    {(customer.loyaltyPoints || 0) > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/12 text-amber-700 dark:text-amber-300 tabular-nums">
+                        {customer.loyaltyPoints} pts
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+                    {customer.whatsapp && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                          <Phone className="w-3 h-3 text-zinc-400 shrink-0" />
+                          {customer.whatsapp}
+                        </span>
+                        {waHref && (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] hover:bg-emerald-500/20 transition-colors"
+                          >
+                            <MessageCircle className="w-3 h-3" /> Chat
+                          </a>
+                        )}
+                      </span>
+                    )}
+                    {customer.email && (
+                      <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400 truncate max-w-[240px]">
+                        <Mail className="w-3 h-3 text-zinc-400 shrink-0" />
+                        <span className="truncate">{customer.email}</span>
+                      </span>
+                    )}
+                    {customer.address && (
+                      <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400 min-w-0 max-w-md">
+                        <MapPin className="w-3 h-3 text-zinc-400 shrink-0" />
+                        <span className="truncate">{customer.address}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {resolvedFlavors.length > 0 && (
+                    <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
+                      <span className="text-[10px] font-medium text-zinc-400">Gustos:</span>
+                      {resolvedFlavors.slice(0, 3).map((fl) => (
+                        <span
+                          key={fl}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 capitalize"
+                        >
+                          {fl}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right: Consumption + M3 Action Buttons */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-2.5 pt-3 lg:pt-0 border-t lg:border-t-0 border-zinc-100 dark:border-zinc-800 shrink-0"
+                >
+                  <div className="text-left sm:text-right mr-0.5 min-w-[96px]">
+                    <span className="font-bold text-sm sm:text-base text-zinc-950 dark:text-white tabular-nums block whitespace-nowrap">
+                      S/ {totalSpent.toFixed(2)}
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                      {custOrders.length} {custOrders.length === 1 ? 'pedido' : 'pedidos'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryCustomer(customer)}
+                      className="h-10 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-brand-500/15 hover:text-brand-700 dark:hover:text-brand-300 border border-zinc-200/70 dark:border-zinc-700/70 text-zinc-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.96]"
                     >
-                      <td data-label="Cliente" className="px-4 py-3 align-top">
-                        <div className="font-semibold text-sm text-zinc-950 dark:text-white">
-                          {customer.fullName}
-                        </div>
-                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                          {customer.dni ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
-                              <IdCard className="w-3 h-3 text-zinc-400" /> DNI {customer.dni}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
-                              Registro Manual
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                            {getBranchName(customer.tenantId)}
-                          </span>
-                        </div>
-                        {resolvedFlavors.length > 0 && (
-                          <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                            <span className="text-[10px] font-medium text-zinc-400">Gustos:</span>
-                            {resolvedFlavors.slice(0, 3).map(fl => (
-                              <span
-                                key={fl}
-                                className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 capitalize"
-                              >
-                                {fl}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-
-                      <td data-label="Contacto" className="px-4 py-3 align-top text-zinc-600 dark:text-zinc-300">
-                        <div className="space-y-1">
-                          {customer.whatsapp && (
-                            <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                                <Phone className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                                {customer.whatsapp}
-                              </span>
-                              {waHref && (
-                                <a
-                                  href={waHref}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium text-[11px] hover:bg-emerald-500/20 transition-colors"
-                                >
-                                  <MessageCircle className="w-3 h-3" /> Chat
-                                </a>
-                              )}
-                            </div>
-                          )}
-                          {customer.email && (
-                            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
-                              <Mail className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                              <span className="truncate max-w-[240px]">{customer.email}</span>
-                            </div>
-                          )}
-                          {!customer.whatsapp && !customer.email && (
-                            <span className="text-zinc-400">—</span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td data-label="Dirección" className="px-4 py-3 align-top text-zinc-600 dark:text-zinc-300 max-w-xs">
-                        {customer.address ? (
-                          <div className="space-y-0.5">
-                            <div className="flex items-start gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
-                              <span className="line-clamp-2">{customer.address}</span>
-                            </div>
-                            {customer.reference && (
-                              <div className="flex items-start gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                                <Compass className="w-3 h-3 text-zinc-400 shrink-0 mt-0.5" />
-                                <span className="line-clamp-1">Ref: {customer.reference}</span>
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-zinc-400">—</span>
-                        )}
-                      </td>
-
-                      <td data-label="Consumo" className="px-4 py-3 align-top text-right whitespace-nowrap">
-                        <span className="font-semibold text-zinc-950 dark:text-white tabular-nums block">
-                          S/ {totalSpent.toFixed(2)}
-                        </span>
-                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
-                          {custOrders.length} {custOrders.length === 1 ? 'pedido' : 'pedidos'}
-                        </span>
-                      </td>
-
-                      <td
-                        data-label="Acciones"
-                        onClick={(e) => e.stopPropagation()}
-                        className="px-4 py-3 align-top text-right whitespace-nowrap"
-                      >
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setHistoryCustomer(customer)}
-                            className="px-2.5 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                          >
-                            <Receipt className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
-                            <span>Historial ({custOrders.length})</span>
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Editar cliente ${customer.fullName}`}
-                            onClick={() => openEditCustomerModal(customer)}
-                            className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center transition-colors"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Eliminar cliente ${customer.fullName}`}
-                            onClick={() => handleDeleteCustomer(customer)}
-                            className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 hover:bg-rose-500/10 text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      <Receipt className="w-3.5 h-3.5" />
+                      <span>Historial ({custOrders.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Editar cliente ${customer.fullName}`}
+                      title="Editar cliente"
+                      onClick={() => openEditCustomerModal(customer)}
+                      className="h-10 w-10 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Eliminar cliente ${customer.fullName}`}
+                      title="Eliminar cliente"
+                      onClick={() => handleDeleteCustomer(customer)}
+                      className="h-10 w-10 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0 transition-all active:scale-[0.96]"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228041000",
-  "builtAt": "2026-12-28T04:10:00.867Z",
-  "commitSha": "99811e1f",
-  "message": "fix(ui): calcular posicion de M3Select antes de abrir para evitar salto desde esquina superior izquierda",
+  "buildId": "20261228041223",
+  "builtAt": "2026-12-28T04:12:23.990Z",
+  "commitSha": "0aaeb688",
+  "message": "feat(crm,catalog): estilo Material Design 3 y M3Select en Clientes y Productos",
   "totalFiles": 191,
-  "manifestSha256": "69f4da8c2b70712cdc697da9c05498cec5f40e47e8438ff16234168bf5f19dff"
+  "manifestSha256": "2b1faf8b4c4034661b030fd312761f25a6b24d91ed1822165339d55b93326bbb"
 }
