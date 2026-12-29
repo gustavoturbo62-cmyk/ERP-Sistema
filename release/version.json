@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229180206",
-  "builtAt": "2026-12-29T18:02:06.993Z",
-  "commitSha": "e086b473",
-  "message": "feat(catalog): copiar y pegar grupos en otro grupo o producto y release 20261229173839",
+  "buildId": "20261229181024",
+  "builtAt": "2026-12-29T18:10:24.666Z",
+  "commitSha": "416b3a9d",
+  "message": "feat(catalog): editor masivo de grupos y opciones (precios, agregar, ocultar, editar y clonar) y release 20261229180206",
   "totalFiles": 192,
-  "manifestSha256": "50b11c9d367054dc08419d088605c2516f02e0c244409e0976975e540e4ee402"
+  "manifestSha256": "846f7358723c072ef1a9edaaf0a8aff96ad43bce03961117d4c25d424164b99c"
 }

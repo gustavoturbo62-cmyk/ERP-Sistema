@@ -145,7 +145,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
         const hasMultiple = visibleChoices.some(c => c.isMultiple);
         const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
         if (!hasMultiple && !isGroupMulti) {
-          const def = visibleChoices.find(c => c.isDefault || c.isIncluded) || visibleChoices[0];
+          const def = visibleChoices.find(c => c.isDefault || c.isIncluded);
           if (def) initial[group.id] = def.id;
         }
       }

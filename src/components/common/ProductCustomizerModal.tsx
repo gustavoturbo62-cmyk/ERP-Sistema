@@ -201,7 +201,6 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       const visibleChoices = (group.choices || []).filter((c) => !c.hidden);
       if (group.enabled === false || visibleChoices.length === 0) return;
 
-      const hasMultipleChoice = visibleChoices.some((c) => c.isMultiple);
       const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
 
       visibleChoices.forEach((choice) => {
@@ -218,33 +217,11 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           .map((c) => c.id);
         if (defaults.length > 0) {
           initialMulti[group.id] = defaults;
-        } else if (group.required) {
-          const fallbackChoice =
-            visibleChoices.find((c) => !c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
-            visibleChoices.find((c) => !c.isMultiple);
-          if (fallbackChoice) initialMulti[group.id] = [fallbackChoice.id];
         }
       } else {
         const nonMultiDefault = visibleChoices.find((c) => !c.isMultiple && (c.isDefault || c.isIncluded));
         if (nonMultiDefault) {
           initialSingle[group.id] = nonMultiDefault.id;
-        } else if (!hasMultipleChoice && group.required) {
-          const fallback = visibleChoices.find((c) => (c.priceDelta ?? 0) <= 0) || visibleChoices[0];
-          if (fallback) initialSingle[group.id] = fallback.id;
-        } else if (hasMultipleChoice && group.required) {
-          // Si el grupo obligatorio usa contadores múltiples y ninguno vino preseleccionado, marcar 1 en la primera opción sin recargo
-          const totalMultipleSelected = visibleChoices.reduce(
-            (acc, c) => acc + (c.isMultiple ? initialQtys[c.id] || 0 : 0),
-            0
-          );
-          if (totalMultipleSelected === 0) {
-            const fallbackMulti =
-              visibleChoices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
-              visibleChoices.find((c) => c.isMultiple);
-            if (fallbackMulti) {
-              initialQtys[fallbackMulti.id] = 1;
-            }
-          }
         }
       }
     });

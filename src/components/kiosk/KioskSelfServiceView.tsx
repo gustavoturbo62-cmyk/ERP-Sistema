@@ -523,8 +523,8 @@ export const KioskSelfServiceView: React.FC<KioskSelfServiceViewProps> = ({
     product.subOptions
       .filter((g) => g.enabled)
       .forEach((group) => {
-        const defChoice =
-          group.choices.find((c) => c.isDefault) || group.choices[0];
+        const visibleChoices = (group.choices || []).filter((c) => !c.hidden);
+        const defChoice = visibleChoices.find((c) => c.isDefault || c.isIncluded);
         if (defChoice) initialChoices[group.id] = defChoice.id;
       });
 
