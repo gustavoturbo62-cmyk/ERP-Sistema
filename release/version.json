@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229181024",
-  "builtAt": "2026-12-29T18:10:24.666Z",
-  "commitSha": "416b3a9d",
-  "message": "feat(catalog): editor masivo de grupos y opciones (precios, agregar, ocultar, editar y clonar) y release 20261229180206",
+  "buildId": "20261229191608",
+  "builtAt": "2026-12-29T19:16:08.991Z",
+  "commitSha": "f062b280",
+  "message": "fix(catalog): no preseleccionar opciones automaticamente cuando no estan marcadas como Preseleccionado o Incluido y release 20261229181024",
   "totalFiles": 192,
-  "manifestSha256": "846f7358723c072ef1a9edaaf0a8aff96ad43bce03961117d4c25d424164b99c"
+  "manifestSha256": "1bb82deda23a98c3232b73a463ba28026adfdef2aa2a110b33431dff0f109386"
 }

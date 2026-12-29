@@ -36,6 +36,8 @@ import {
   BarChart3,
   Wallet,
   Trophy,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import type { MainModuleId } from '../MainLayout';
 
@@ -93,6 +95,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [ordersFeedScope, setOrdersFeedScope] = useState<'latest' | 'period'>('latest');
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
   const [chartType, setChartType] = useState<'area' | 'bars'>('area');
+  const [hideAmounts, setHideAmounts] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kh_dashboard_hide_amounts_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleHideAmounts = () => {
+    setHideAmounts((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kh_dashboard_hide_amounts_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const formatMoney = (amount: number, options?: Intl.NumberFormatOptions): string => {
+    if (hideAmounts) return 'S/ ••••';
+    return `S/ ${amount.toLocaleString('es-PE', options)}`;
+  };
   const [webviewReport, setWebviewReport] = useState<WebviewMetricsReport | null>(null);
   const [period, setPeriod] = useState<PeriodPreset>('today');
   const [nowMs] = useState(() => Date.now());
@@ -512,15 +538,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => jumpToTab('appearance')}
-          className="h-10 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700/70 text-erp-text inline-flex items-center gap-2 text-xs font-semibold shrink-0 transition-all active:scale-95"
-          aria-label="Personalizar vista"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Personalizar vista</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleHideAmounts}
+            className={`h-10 px-3.5 rounded-full border inline-flex items-center gap-2 text-xs font-semibold shrink-0 transition-all active:scale-95 whitespace-nowrap ${
+              hideAmounts
+                ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 border-transparent shadow-xs'
+                : 'bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border-zinc-200/70 dark:border-zinc-700/70 text-erp-text'
+            }`}
+            title={hideAmounts ? 'Mostrar precios y montos' : 'Ocultar precios y montos'}
+            aria-label={hideAmounts ? 'Mostrar precios y montos' : 'Ocultar precios y montos'}
+            aria-pressed={hideAmounts}
+          >
+            {hideAmounts ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            <span className="hidden sm:inline">
+              {hideAmounts ? 'Mostrar montos' : 'Ocultar montos'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpToTab('appearance')}
+            className="h-10 px-4 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700/70 text-erp-text inline-flex items-center gap-2 text-xs font-semibold shrink-0 transition-all active:scale-95 whitespace-nowrap"
+            aria-label="Personalizar vista"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Personalizar vista</span>
+          </button>
+        </div>
       </header>
 
       {/* 2. UNIFIED SINGLE-ROW HORIZONTAL BRANCH + PERIOD STRIP (M3 Filter Chips) */}
@@ -631,10 +677,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <div className="text-3xl sm:text-4xl font-bold tracking-tight text-erp-text tabular-nums">
-                S/ {totalSalesPeriod.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(totalSalesPeriod, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
               <p className="text-xs text-erp-muted tabular-nums">
-                {periodRange.goalSuffix} S/ {periodGoalSoles.toLocaleString('es-PE')} · {goalProgressPct}% alcanzado
+                {periodRange.goalSuffix} {formatMoney(periodGoalSoles)} · {goalProgressPct}% alcanzado
               </p>
             </div>
 
@@ -681,8 +727,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-erp-text font-semibold text-[11px] tabular-nums">
                 {hoveredBarIdx !== null && salesBars[hoveredBarIdx]
-                  ? `${salesBars[hoveredBarIdx].label}: S/ ${salesBars[hoveredBarIdx].amountSoles.toLocaleString('es-PE', { minimumFractionDigits: 2 })}`
-                  : `Máx: S/ ${Math.max(...salesBars.map((b) => b.amountSoles), 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}`}
+                  ? `${salesBars[hoveredBarIdx].label}: ${formatMoney(salesBars[hoveredBarIdx].amountSoles, { minimumFractionDigits: 2 })}`
+                  : `Máx: ${formatMoney(Math.max(...salesBars.map((b) => b.amountSoles), 0), { minimumFractionDigits: 2 })}`}
               </span>
             </div>
 
@@ -763,7 +809,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <button
                             key={pt.idx}
                             type="button"
-                            aria-label={`${pt.bar.label}: S/ ${pt.bar.amountSoles.toLocaleString('es-PE', { minimumFractionDigits: 2 })}`}
+                            aria-label={`${pt.bar.label}: ${formatMoney(pt.bar.amountSoles, { minimumFractionDigits: 2 })}`}
                             onMouseEnter={() => setHoveredBarIdx(pt.idx)}
                             onMouseLeave={() => setHoveredBarIdx(null)}
                             onFocus={() => setHoveredBarIdx(pt.idx)}
@@ -822,7 +868,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onMouseLeave={() => setHoveredBarIdx(null)}
                       onFocus={() => setHoveredBarIdx(bar.id)}
                       onBlur={() => setHoveredBarIdx(null)}
-                      title={`${bar.label} — S/ ${bar.amountSoles.toLocaleString('es-PE')}`}
+                      title={`${bar.label} — ${formatMoney(bar.amountSoles)}`}
                       className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
                     >
                       <div
@@ -868,19 +914,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-3 rounded-2xl bg-emerald-500/8 dark:bg-emerald-500/10 min-w-0">
               <StatusDot tone="success" label="Cobrado" className="text-[11px] text-emerald-700 dark:text-emerald-300" />
               <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
-                S/ {paidTotalPeriod.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+                {formatMoney(paidTotalPeriod, { maximumFractionDigits: 0 })}
               </div>
             </div>
             <div className="p-3 rounded-2xl bg-amber-500/8 dark:bg-amber-500/10 min-w-0">
               <StatusDot tone="warning" label="Pendiente" className="text-[11px] text-amber-700 dark:text-amber-300" />
               <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
-                S/ {pendingOrdersSales.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+                {formatMoney(pendingOrdersSales, { maximumFractionDigits: 0 })}
               </div>
             </div>
             <div className="p-3 rounded-2xl bg-zinc-100/80 dark:bg-zinc-800/60 min-w-0">
               <StatusDot tone="neutral" label="Ticket prom." className="text-[11px] text-erp-muted" />
               <div className="mt-1 text-sm sm:text-base font-bold text-erp-text tabular-nums truncate">
-                S/ {avgTicket.toFixed(0)}
+                {hideAmounts ? 'S/ ••••' : `S/ ${avgTicket.toFixed(0)}`}
               </div>
             </div>
           </div>
@@ -1076,7 +1122,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                       <span className="text-[10px] text-erp-muted leading-none">Total</span>
                       <span className="text-xs font-bold tabular-nums text-erp-text mt-0.5">
-                        S/ {totalSalesPeriod.toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+                        {formatMoney(totalSalesPeriod, { maximumFractionDigits: 0 })}
                       </span>
                     </div>
                   </div>
@@ -1097,7 +1143,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                             <span className="flex items-center gap-2 shrink-0 tabular-nums">
                               <span className="font-semibold text-erp-text">
-                                S/ {pm.total.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                {formatMoney(pm.total, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </span>
                               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-erp-muted">
                                 {pct}%
@@ -1183,7 +1229,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         )}
                         <span className="text-xs font-bold text-erp-text">
-                          S/ {prod.revenue.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatMoney(prod.revenue, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
                     </div>
@@ -1297,7 +1343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="flex items-center gap-2.5 shrink-0">
                     <div className="flex flex-col items-end gap-0.5">
                       <span className="text-sm font-semibold text-erp-text tabular-nums">
-                        S/ {order.totalSoles.toFixed(2)}
+                        {hideAmounts ? 'S/ ••••' : `S/ ${order.totalSoles.toFixed(2)}`}
                       </span>
                       <div className="flex items-center gap-2">
                         <span className="text-[10px] font-mono text-erp-muted tabular-nums">
@@ -1369,7 +1415,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                       <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
                         <span className="font-semibold text-erp-text">
-                          S/ {sales.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                          {formatMoney(sales, { minimumFractionDigits: 2 })}
                         </span>
                         <span
                           className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
