@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { StoreInteractiveGames } from './StoreInteractiveGames';
+import { CartaNoticePopup } from './CartaNoticePopup';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useStoreCustomer } from '../../context/StoreCustomerContext';
@@ -455,6 +456,55 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
   const { allCustomerAccounts, currentCustomer, adjustAccountPointsById, awardCustomerPoints, redeemCustomerPoints } = useStoreCustomer();
   const { validateCoupon, registerCouponUsage, pointsConfig, rewards, gameSettings, calculateRewardDiscount, redeemReward } = useBenefits();
   const [cartaGameModalOpen, setCartaGameModalOpen] = useState(false);
+  const [noticePopupOpen, setNoticePopupOpen] = useState(false);
+
+  const noticePopupConfig = cartaConfig.noticePopup;
+  const hasNoticePopupContent = Boolean(
+    noticePopupConfig?.enabled &&
+      (noticePopupConfig.contentType === 'image'
+        ? noticePopupConfig.imageUrl?.trim()
+        : noticePopupConfig.contentType === 'text'
+        ? noticePopupConfig.title?.trim() || noticePopupConfig.message?.trim()
+        : noticePopupConfig.imageUrl?.trim() ||
+          noticePopupConfig.title?.trim() ||
+          noticePopupConfig.message?.trim())
+  );
+  const noticePopupSessionKey = useMemo(() => {
+    if (!noticePopupConfig) return '';
+    const raw = `${noticePopupConfig.style}|${noticePopupConfig.contentType}|${noticePopupConfig.title}|${noticePopupConfig.message}|${(noticePopupConfig.imageUrl || '').slice(0, 64)}`;
+    return `kh_carta_notice_seen_${raw.length}_${raw.slice(0, 40)}`;
+  }, [noticePopupConfig]);
+
+  useEffect(() => {
+    if (!hasNoticePopupContent || !noticePopupConfig) {
+      setNoticePopupOpen(false);
+      return;
+    }
+    if (noticePopupConfig.showOncePerSession && typeof window !== 'undefined') {
+      try {
+        if (window.sessionStorage.getItem(noticePopupSessionKey) === '1') {
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    const timer = window.setTimeout(() => {
+      setNoticePopupOpen(true);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [hasNoticePopupContent, noticePopupConfig, noticePopupSessionKey]);
+
+  const handleCloseNoticePopup = () => {
+    setNoticePopupOpen(false);
+    if (noticePopupConfig?.showOncePerSession && typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(noticePopupSessionKey, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
   const cartaGameAutoShownRef = useRef(false);
   const isCartaGameActive = Boolean(
     gameSettings?.enabled &&
@@ -5919,6 +5969,14 @@ export const WhatsAppWebviewMenu: React.FC<WhatsAppWebviewMenuProps> = ({
             />
           </div>
         </div>
+      )}
+      {/* Popup de Avisos configurable desde Constructor de Carta */}
+      {noticePopupOpen && hasNoticePopupContent && noticePopupConfig && (
+        <CartaNoticePopup
+          config={noticePopupConfig}
+          primaryColor={customization.primaryColor || '#f97316'}
+          onClose={handleCloseNoticePopup}
+        />
       )}
     </div>
   );

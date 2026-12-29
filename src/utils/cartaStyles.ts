@@ -1,6 +1,9 @@
 import {
   CartaBuilderConfig,
   CartaCategoryStyle,
+  CartaNoticePopupConfig,
+  CartaNoticePopupContentType,
+  CartaNoticePopupStyle,
   CartaStyleId,
 } from '../types/settings';
 import { ProductCategoryItem } from '../types/catalog';
@@ -106,6 +109,64 @@ export const CARTA_CATEGORY_STYLES: CartaCategoryStyleOption[] = [
   },
 ];
 
+export interface CartaNoticePopupStyleOption {
+  id: CartaNoticePopupStyle;
+  name: string;
+  description: string;
+  badge: string;
+}
+
+export const CARTA_NOTICE_POPUP_STYLES: CartaNoticePopupStyleOption[] = [
+  {
+    id: 'modern',
+    name: 'Moderno M3',
+    description: 'Tarjeta redondeada con ícono tonal suave y botón pill de marca.',
+    badge: 'Por defecto',
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial Boutique',
+    description: 'Marco nítido de alto contraste con línea de acento superior.',
+    badge: 'Sobrio',
+  },
+  {
+    id: 'vibrant',
+    name: 'Impacto Marca',
+    description: 'Cabecera sólida del color de tu marca y botón llamativo.',
+    badge: 'Promo',
+  },
+  {
+    id: 'glass',
+    name: 'Cristal Translúcido',
+    description: 'Efecto frost glass con desenfoque sutil y bordes luminosos.',
+    badge: 'Elegante',
+  },
+  {
+    id: 'banner-bottom',
+    name: 'Hoja Inferior',
+    description: 'Aviso flotante tipo app móvil que aparece en la parte inferior.',
+    badge: 'Móvil',
+  },
+  {
+    id: 'minimal',
+    name: 'Minimalista Limpio',
+    description: 'Diseño plano, amplio aire y lectura directa sin distracciones.',
+    badge: 'Simple',
+  },
+];
+
+export const DEFAULT_CARTA_NOTICE_POPUP: CartaNoticePopupConfig = {
+  enabled: false,
+  style: 'modern',
+  contentType: 'both',
+  title: 'Aviso importante',
+  message: 'Hoy atendemos con delivery normal hasta las 11:00 pm. ¡Aprovecha nuestras promos!',
+  imageUrl: '',
+  ctaLabel: 'Entendido',
+  ctaUrl: '',
+  showOncePerSession: true,
+};
+
 export const DEFAULT_CARTA_CONFIG: CartaBuilderConfig = {
   preset: 'expressive',
   welcomeStyle: 'expressive',
@@ -115,7 +176,48 @@ export const DEFAULT_CARTA_CONFIG: CartaBuilderConfig = {
   categoryStyle: 'chips-photo',
   categoryOrder: [],
   showAllCategoryTab: true,
+  noticePopup: DEFAULT_CARTA_NOTICE_POPUP,
 };
+
+function resolveNoticePopupStyle(value?: string): CartaNoticePopupStyle {
+  if (
+    value === 'modern' ||
+    value === 'editorial' ||
+    value === 'vibrant' ||
+    value === 'glass' ||
+    value === 'banner-bottom' ||
+    value === 'minimal'
+  ) {
+    return value;
+  }
+  return 'modern';
+}
+
+function resolveNoticePopupContentType(value?: string): CartaNoticePopupContentType {
+  if (value === 'text' || value === 'image' || value === 'both') {
+    return value;
+  }
+  return 'both';
+}
+
+export function resolveCartaNoticePopup(
+  raw?: Partial<CartaNoticePopupConfig> | null
+): CartaNoticePopupConfig {
+  return {
+    enabled: Boolean(raw?.enabled),
+    style: resolveNoticePopupStyle(raw?.style),
+    contentType: resolveNoticePopupContentType(raw?.contentType),
+    title: typeof raw?.title === 'string' ? raw.title : DEFAULT_CARTA_NOTICE_POPUP.title,
+    message: typeof raw?.message === 'string' ? raw.message : DEFAULT_CARTA_NOTICE_POPUP.message,
+    imageUrl: typeof raw?.imageUrl === 'string' ? raw.imageUrl : '',
+    ctaLabel:
+      typeof raw?.ctaLabel === 'string' && raw.ctaLabel.trim().length > 0
+        ? raw.ctaLabel
+        : DEFAULT_CARTA_NOTICE_POPUP.ctaLabel,
+    ctaUrl: typeof raw?.ctaUrl === 'string' ? raw.ctaUrl : '',
+    showOncePerSession: raw?.showOncePerSession !== false,
+  };
+}
 
 function resolveSingleStyle(value?: string): CartaStyleId {
   if (value === 'expressive' || value === 'editorial' || value === 'vivid') {
@@ -151,6 +253,7 @@ export function resolveCartaConfig(
       ? raw!.categoryOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
       : [],
     showAllCategoryTab: raw?.showAllCategoryTab !== false,
+    noticePopup: resolveCartaNoticePopup(raw?.noticePopup),
   };
 }
 

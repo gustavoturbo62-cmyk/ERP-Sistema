@@ -3,29 +3,42 @@ import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
 import { PermissionGate } from '../common/PermissionGate';
 import { CategoryIconBadge } from '../common/CategoryIconBadge';
+import { MediaGalleryModal } from '../media/MediaGalleryModal';
+import { CartaNoticePopup } from '../store/CartaNoticePopup';
 import { ProductCategoryItem } from '../../types/catalog';
+import { compressImageFile } from '../../utils/imageCompressor';
 import {
   CartaBuilderConfig,
   CartaCategoryStyle,
+  CartaNoticePopupConfig,
+  CartaNoticePopupContentType,
+  CartaNoticePopupStyle,
   CartaStyleId,
 } from '../../types/settings';
 import {
   CARTA_CATEGORY_STYLES,
+  CARTA_NOTICE_POPUP_STYLES,
   CARTA_STYLE_PRESETS,
+  DEFAULT_CARTA_NOTICE_POPUP,
   hasCustomCategoryIconDesign,
   loadStoredProductCategories,
   resolveCartaConfig,
+  resolveCartaNoticePopup,
   sortCategoriesByCartaOrder,
 } from '../../utils/cartaStyles';
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
   BookOpen,
   Check,
   ChevronLeft,
   ExternalLink,
+  Eye,
+  FileImage,
   GripVertical,
   Heart,
+  Image as ImageIcon,
   LayoutGrid,
   Minus,
   Plus,
@@ -34,7 +47,9 @@ import {
   ShoppingBag,
   Smartphone,
   Sparkles,
+  Trash2,
   Truck,
+  Upload,
 } from 'lucide-react';
 
 type PreviewScreen = 'welcome' | 'card' | 'detail' | 'checkout';
@@ -204,6 +219,8 @@ export const CartaBuilderTab: React.FC = () => {
 
   const [previewScreen, setPreviewScreen] = useState<PreviewScreen>('welcome');
   const [draggedCatId, setDraggedCatId] = useState<string | null>(null);
+  const [popupGalleryOpen, setPopupGalleryOpen] = useState(false);
+  const [popupPreviewVisible, setPopupPreviewVisible] = useState(true);
   const [storedCategories, setStoredCategories] = useState<ProductCategoryItem[]>(
     loadStoredProductCategories
   );
@@ -229,6 +246,40 @@ export const CartaBuilderTab: React.FC = () => {
       ...partial,
     };
     updateCustomization({ cartaConfig: next });
+  };
+
+  const noticePopup = useMemo(
+    () => resolveCartaNoticePopup(cartaConfig.noticePopup),
+    [cartaConfig.noticePopup]
+  );
+
+  const patchNoticePopup = (partial: Partial<CartaNoticePopupConfig>) => {
+    patchCartaConfig({
+      noticePopup: {
+        ...noticePopup,
+        ...partial,
+      },
+    });
+    setPopupPreviewVisible(true);
+  };
+
+  const handlePopupImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      patchNoticePopup({ imageUrl: compressed.dataUrl });
+      dispatchToast('Imagen cargada', 'La imagen del popup está lista para mostrarse.', 'success');
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          patchNoticePopup({ imageUrl: reader.result });
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleSelectMasterPreset = (presetId: CartaStyleId) => {
@@ -1295,7 +1346,341 @@ export const CartaBuilderTab: React.FC = () => {
             </div>
           </section>
         </div>
+
+        {/* 4. Popup de Avisos en la Carta (6 Estilos) */}
+        <section className="saas-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
+                style={{ backgroundColor: primaryColor }}
+              >
+                <Bell className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  4. Popup de Avisos (6 Estilos)
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Muestra un aviso emergente al abrir /carta con texto, imagen o ambos.
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 cursor-pointer shrink-0">
+              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100">
+                {noticePopup.enabled ? 'Popup activo' : 'Desactivado'}
+              </span>
+              <input
+                type="checkbox"
+                checked={noticePopup.enabled}
+                onChange={(e) => patchNoticePopup({ enabled: e.target.checked })}
+                className="sr-only peer"
+              />
+              <span
+                className="w-9 h-5 rounded-full bg-zinc-300 dark:bg-zinc-600 relative transition-colors peer-checked:bg-emerald-500"
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                    noticePopup.enabled ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+            </label>
+          </div>
+
+          <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left column: 6 styles + content form */}
+            <div className="lg:col-span-7 space-y-5">
+              {/* 6 Styles grid */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                  Elige el estilo del popup
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {CARTA_NOTICE_POPUP_STYLES.map((item) => {
+                    const selected = noticePopup.style === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => patchNoticePopup({ style: item.id as CartaNoticePopupStyle })}
+                        className={`text-left p-3 rounded-xl border transition-all space-y-1.5 ${
+                          selected
+                            ? 'bg-zinc-50 dark:bg-zinc-900 border-zinc-900 dark:border-white shadow-xs ring-1 ring-zinc-900/10 dark:ring-white/20'
+                            : 'bg-white dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                            {item.name}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[9px] font-semibold shrink-0 ${
+                              selected
+                                ? 'text-white'
+                                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                            style={selected ? { backgroundColor: primaryColor } : undefined}
+                          >
+                            {item.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                          {item.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Content type switcher */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                  Contenido a mostrar
+                </p>
+                <div className="inline-flex flex-wrap p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/90 gap-1">
+                  {(
+                    [
+                      { id: 'text', label: 'Solo texto' },
+                      { id: 'image', label: 'Solo imagen' },
+                      { id: 'both', label: 'Texto + Imagen' },
+                    ] as { id: CartaNoticePopupContentType; label: string }[]
+                  ).map((mode) => {
+                    const active = noticePopup.contentType === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => patchNoticePopup({ contentType: mode.id })}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                          active
+                            ? 'bg-white dark:bg-zinc-950 text-zinc-950 dark:text-white shadow-xs'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Text fields */}
+              {(noticePopup.contentType === 'text' || noticePopup.contentType === 'both') && (
+                <div className="grid grid-cols-1 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                      Título del aviso
+                    </label>
+                    <input
+                      type="text"
+                      value={noticePopup.title}
+                      onChange={(e) => patchNoticePopup({ title: e.target.value })}
+                      placeholder={DEFAULT_CARTA_NOTICE_POPUP.title}
+                      className="w-full h-10 px-3.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                      Texto del aviso
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={noticePopup.message}
+                      onChange={(e) => patchNoticePopup({ message: e.target.value })}
+                      placeholder="Escribe el mensaje que verán tus clientes al abrir la carta..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 resize-y"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Image fields */}
+              {(noticePopup.contentType === 'image' || noticePopup.contentType === 'both') && (
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5" style={{ color: primaryColor }} />
+                      Imagen del aviso
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPopupGalleryOpen(true)}
+                        className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <FileImage className="w-3 h-3" />
+                        Galería
+                      </button>
+                      <label className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                        <Upload className="w-3 h-3" />
+                        Subir
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handlePopupImageUpload}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={noticePopup.imageUrl}
+                      onChange={(e) => patchNoticePopup({ imageUrl: e.target.value })}
+                      placeholder="https://... o selecciona/sube una imagen"
+                      className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                    />
+                    {noticePopup.imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => patchNoticePopup({ imageUrl: '' })}
+                        className="h-9 px-2.5 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+                        title="Quitar imagen"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {noticePopup.imageUrl && (
+                    <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+                      <img
+                        src={noticePopup.imageUrl}
+                        alt="Vista previa de aviso"
+                        className="w-full max-h-36 object-cover block"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Button & behavior */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                    Texto del botón
+                  </label>
+                  <input
+                    type="text"
+                    value={noticePopup.ctaLabel}
+                    onChange={(e) => patchNoticePopup({ ctaLabel: e.target.value })}
+                    placeholder="Entendido"
+                    className="w-full h-10 px-3.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                    Enlace opcional al pulsar
+                  </label>
+                  <input
+                    type="text"
+                    value={noticePopup.ctaUrl || ''}
+                    onChange={(e) => patchNoticePopup({ ctaUrl: e.target.value })}
+                    placeholder="Opcional (ej. https://...)"
+                    className="w-full h-10 px-3.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800 cursor-pointer">
+                <div>
+                  <span className="text-xs font-bold text-zinc-900 dark:text-white block">
+                    Mostrar una sola vez por sesión
+                  </span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Evita que el cliente vea el aviso repetidamente cada vez que recargue dentro de la misma visita.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={noticePopup.showOncePerSession}
+                  onChange={(e) => patchNoticePopup({ showOncePerSession: e.target.checked })}
+                  className="w-4 h-4 rounded accent-orange-500 cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+
+            {/* Right column: live popup preview inside phone frame */}
+            <div className="lg:col-span-5 flex flex-col items-center gap-3">
+              <div className="w-full max-w-[330px] rounded-[30px] border-[5px] border-zinc-900 dark:border-zinc-700 bg-[#F3F5F9] dark:bg-[#0D0E12] shadow-xl overflow-hidden">
+                <div className="h-5 bg-zinc-900 dark:bg-zinc-800 flex items-center justify-center">
+                  <div className="w-16 h-2 rounded-full bg-zinc-700 dark:bg-zinc-600" />
+                </div>
+
+                <div className="relative h-[420px] flex flex-col">
+                  {/* Mock carta background */}
+                  <div
+                    className="p-3.5 text-white flex items-center justify-between"
+                    style={{ backgroundColor: primaryColor }}
+                  >
+                    <span className="text-xs font-black">{brandName}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-white/20 text-[9px] font-bold">
+                      Carta
+                    </span>
+                  </div>
+                  <div className="p-3.5 space-y-2.5 flex-1">
+                    <div className="h-8 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800" />
+                    <div className="grid grid-cols-2 gap-2">
+                      {[1, 2, 3, 4].map((i) => (
+                        <div
+                          key={i}
+                          className="h-28 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-2 space-y-1.5"
+                        >
+                          <div className="h-14 rounded-xl bg-zinc-200/70 dark:bg-zinc-800" />
+                          <div className="h-2 w-3/4 rounded bg-zinc-300 dark:bg-zinc-700" />
+                          <div className="h-2 w-1/2 rounded bg-zinc-200 dark:bg-zinc-800" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {popupPreviewVisible ? (
+                    <CartaNoticePopup
+                      config={noticePopup}
+                      primaryColor={primaryColor}
+                      onClose={() => setPopupPreviewVisible(false)}
+                      isPreview
+                    />
+                  ) : (
+                    <div className="absolute inset-0 bg-black/20 flex items-center justify-center p-4">
+                      <button
+                        type="button"
+                        onClick={() => setPopupPreviewVisible(true)}
+                        className="px-4 py-2 rounded-full bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white text-xs font-bold shadow-lg flex items-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Volver a mostrar aviso
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 text-center">
+                Vista previa en vivo del estilo{' '}
+                <strong className="text-zinc-800 dark:text-zinc-200">
+                  {CARTA_NOTICE_POPUP_STYLES.find((s) => s.id === noticePopup.style)?.name}
+                </strong>
+              </p>
+            </div>
+          </div>
+        </section>
       </PermissionGate>
+
+      <MediaGalleryModal
+        isOpen={popupGalleryOpen}
+        title="Seleccionar imagen para el popup de aviso"
+        onClose={() => setPopupGalleryOpen(false)}
+        onSelect={(url) => {
+          patchNoticePopup({ imageUrl: url });
+          setPopupGalleryOpen(false);
+        }}
+      />
     </div>
   );
 };

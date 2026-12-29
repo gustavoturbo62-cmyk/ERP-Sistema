@@ -28,6 +28,8 @@ import {
   FolderPlus,
   Upload,
   Clipboard,
+  ClipboardCopy,
+  ClipboardPaste,
   Image as ImageIcon,
   Layers,
   BookmarkPlus,
@@ -42,6 +44,7 @@ import {
   ArrowLeft,
   ChevronUp,
   ChevronDown,
+  ChevronRight,
   Store,
   Shirt,
   UtensilsCrossed,
@@ -275,6 +278,12 @@ export const ProductCatalogView: React.FC = () => {
 
   // Sub-options group & choices state (Image 2 Full Architecture)
   const [expandedChoiceSubOptions, setExpandedChoiceSubOptions] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [copiedChoice, setCopiedChoice] = useState<{
+    sourceGroupId: string;
+    sourceGroupName: string;
+    choice: SubOptionChoice;
+  } | null>(null);
   const [draggedGroupIdx, setDraggedGroupIdx] = useState<number | null>(null);
   const [dragOverGroupIdx, setDragOverGroupIdx] = useState<number | null>(null);
   const [draggedChoice, setDraggedChoice] = useState<{ groupId: string; index: number } | null>(null);
@@ -696,6 +705,65 @@ export const ProductCatalogView: React.FC = () => {
       }),
     });
     dispatchToast('Opción Duplicada', 'Se creó una copia de la opción.', 'success');
+  };
+
+  const handleCopyChoice = (groupId: string, groupName: string, choice: SubOptionChoice) => {
+    const snapshot: SubOptionChoice = JSON.parse(JSON.stringify(choice));
+    setCopiedChoice({
+      sourceGroupId: groupId,
+      sourceGroupName: groupName || 'Grupo',
+      choice: snapshot,
+    });
+    dispatchToast(
+      'Opción copiada',
+      `"${choice.name || 'Opción sin nombre'}" lista para pegar en cualquier grupo.`,
+      'info'
+    );
+  };
+
+  const handlePasteChoiceToGroup = (targetGroupId: string) => {
+    if (!tempProduct || !copiedChoice) return;
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const cloned: SubOptionChoice = {
+      ...JSON.parse(JSON.stringify(copiedChoice.choice)),
+      id: `ch-${stamp}`,
+      nestedChoices: (copiedChoice.choice.nestedChoices || []).map((n, nIdx) => ({
+        ...JSON.parse(JSON.stringify(n)),
+        id: `nest-${stamp}-${nIdx}`,
+      })),
+    };
+    const targetGroup = tempProduct.subOptions.find((g) => g.id === targetGroupId);
+    setTempProduct({
+      ...tempProduct,
+      subOptions: tempProduct.subOptions.map((g) =>
+        g.id === targetGroupId ? { ...g, choices: [...g.choices, cloned] } : g
+      ),
+    });
+    setCollapsedGroups((prev) => ({ ...prev, [targetGroupId]: false }));
+    dispatchToast(
+      'Opción pegada',
+      `Se agregó "${cloned.name || 'Opción'}" en "${targetGroup?.name || 'Grupo'}".`,
+      'success'
+    );
+  };
+
+  const toggleGroupCollapsed = (groupId: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const allGroupsCollapsed =
+    !!tempProduct &&
+    tempProduct.subOptions.length > 0 &&
+    tempProduct.subOptions.every((g) => collapsedGroups[g.id]);
+
+  const handleToggleAllGroups = () => {
+    if (!tempProduct || tempProduct.subOptions.length === 0) return;
+    const shouldCollapse = !allGroupsCollapsed;
+    const next: Record<string, boolean> = {};
+    for (const g of tempProduct.subOptions) {
+      next[g.id] = shouldCollapse;
+    }
+    setCollapsedGroups(next);
   };
 
   const handleUpdateChoice = (groupId: string, choiceId: string, updates: Partial<SubOptionChoice>) => {
@@ -3386,15 +3454,48 @@ export const ProductCatalogView: React.FC = () => {
                     <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
                     <span>Sub-opciones (masas, salsas, toppings)</span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleAddNewGroup}
-                    className="px-3.5 py-1.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0 shadow-xs"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Agregar grupo</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {copiedChoice && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/60 text-[11px] font-bold text-amber-800 dark:text-amber-300 max-w-[220px]">
+                        <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate" title={copiedChoice.choice.name || 'Opción copiada'}>
+                          Copiada: {copiedChoice.choice.name || 'Sin nombre'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCopiedChoice(null)}
+                          className="p-0.5 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900/60 shrink-0"
+                          title="Limpiar opción copiada"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                    {tempProduct.subOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleToggleAllGroups}
+                        className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                        title={allGroupsCollapsed ? 'Expandir todos los grupos' : 'Contraer todos los grupos'}
+                      >
+                        {allGroupsCollapsed ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        )}
+                        <span>{allGroupsCollapsed ? 'Expandir todos' : 'Contraer todos'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddNewGroup}
+                      className="px-3.5 py-1.5 rounded-xl text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-95 active:scale-[0.97] whitespace-nowrap shrink-0 shadow-xs"
+                      style={{ backgroundColor: customization.primaryColor }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Agregar grupo</span>
+                    </button>
+                  </div>
                 </div>
 
                 {tempProduct.subOptions.length === 0 ? (
@@ -3411,6 +3512,7 @@ export const ProductCatalogView: React.FC = () => {
                   <div className="space-y-5">
                     {tempProduct.subOptions.map((group, groupIdx) => {
                       const isGroupDropTarget = dragOverGroupIdx === groupIdx && draggedGroupIdx !== groupIdx;
+                      const isGroupCollapsed = !!collapsedGroups[group.id];
                       return (
                       <div
                         key={group.id}
@@ -3469,6 +3571,19 @@ export const ProductCatalogView: React.FC = () => {
                               </button>
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleGroupCollapsed(group.id)}
+                            className="p-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+                            title={isGroupCollapsed ? 'Expandir grupo' : 'Contraer grupo'}
+                            aria-expanded={!isGroupCollapsed}
+                          >
+                            {isGroupCollapsed ? (
+                              <ChevronRight className="w-4 h-4" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4" />
+                            )}
+                          </button>
                           <div className="w-9 h-9 rounded-xl bg-rose-600 flex items-center justify-center text-white shrink-0 shadow-xs">
                             <LayoutGrid className="w-5 h-5" />
                           </div>
@@ -3479,6 +3594,27 @@ export const ProductCatalogView: React.FC = () => {
                             onChange={(e) => handleUpdateGroup(group.id, { name: e.target.value })}
                             className="flex-1 min-w-0 px-3.5 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-black text-zinc-900 dark:text-white focus:outline-none focus:border-rose-500"
                           />
+                          {isGroupCollapsed && (
+                            <button
+                              type="button"
+                              onClick={() => toggleGroupCollapsed(group.id)}
+                              className="px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 whitespace-nowrap shrink-0 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                              title="Mostrar opciones del grupo"
+                            >
+                              {group.choices.length} {group.choices.length === 1 ? 'opc.' : 'opcs.'}
+                            </button>
+                          )}
+                          {copiedChoice && (
+                            <button
+                              type="button"
+                              onClick={() => handlePasteChoiceToGroup(group.id)}
+                              className="px-2.5 py-2 rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                              title={`Pegar "${copiedChoice.choice.name || 'Opción'}" en este grupo`}
+                            >
+                              <ClipboardPaste className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Pegar</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDuplicateGroup(group.id)}
@@ -3497,6 +3633,8 @@ export const ProductCatalogView: React.FC = () => {
                           </button>
                         </div>
 
+                        {!isGroupCollapsed && (
+                        <>
                         {/* Group Settings Bar (matching Image 2) */}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 p-3 rounded-xl bg-erp-subcard border border-erp-border text-xs">
                           {/* Max Selection */}
@@ -3574,9 +3712,22 @@ export const ProductCatalogView: React.FC = () => {
                         </div>
 
                         {/* Section Label: OPCIONES */}
-                        <div className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 pt-1">
-                          <ListOrdered className="w-3.5 h-3.5" />
-                          <span>OPCIONES ({group.choices.length})</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                            <ListOrdered className="w-3.5 h-3.5" />
+                            <span>OPCIONES ({group.choices.length})</span>
+                          </div>
+                          {copiedChoice && (
+                            <button
+                              type="button"
+                              onClick={() => handlePasteChoiceToGroup(group.id)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                              title={`Pegar "${copiedChoice.choice.name || 'Opción'}"`}
+                            >
+                              <ClipboardPaste className="w-3 h-3" />
+                              <span>Pegar &quot;{copiedChoice.choice.name || 'Opción'}&quot;</span>
+                            </button>
+                          )}
                         </div>
 
                         {/* List of Choices in Group */}
@@ -3735,12 +3886,26 @@ export const ProductCatalogView: React.FC = () => {
                                     />
                                   </div>
 
+                                  {/* Copy Choice to Clipboard (for pasting into another group) */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyChoice(group.id, group.name, choice)}
+                                    className={`p-2 rounded-xl transition-colors shrink-0 ${
+                                      copiedChoice?.choice.id === choice.id && copiedChoice?.sourceGroupId === group.id
+                                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 ring-1 ring-amber-400/60'
+                                        : 'text-zinc-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                                    }`}
+                                    title="Copiar opción para pegar en otro grupo"
+                                  >
+                                    <ClipboardCopy className="w-4 h-4" />
+                                  </button>
+
                                   {/* Duplicate Choice Button */}
                                   <button
                                     type="button"
                                     onClick={() => handleDuplicateChoice(group.id, choice.id)}
                                     className="p-2 rounded-xl text-zinc-400 hover:text-brand-600 hover:bg-amber-50 dark:hover:bg-brand-950/30 transition-colors shrink-0"
-                                    title="Duplicar opción"
+                                    title="Duplicar opción en este grupo"
                                   >
                                     <Copy className="w-4 h-4" />
                                   </button>
@@ -4166,14 +4331,29 @@ export const ProductCatalogView: React.FC = () => {
                         </div>
 
                         {/* Dashed button at bottom of group: + Añadir Opción */}
-                        <button
-                          type="button"
-                          onClick={() => handleAddNewChoiceToGroup(group.id)}
-                          className="w-full py-2.5 rounded-2xl border-2 border-dashed border-rose-500/60 hover:border-rose-600 text-rose-600 dark:text-rose-400 hover:bg-rose-500/5 text-xs font-black flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>+ Añadir Opción</span>
-                        </button>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAddNewChoiceToGroup(group.id)}
+                            className="flex-1 py-2.5 rounded-2xl border-2 border-dashed border-rose-500/60 hover:border-rose-600 text-rose-600 dark:text-rose-400 hover:bg-rose-500/5 text-xs font-black flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>+ Añadir Opción</span>
+                          </button>
+                          {copiedChoice && (
+                            <button
+                              type="button"
+                              onClick={() => handlePasteChoiceToGroup(group.id)}
+                              className="px-4 py-2.5 rounded-2xl border-2 border-dashed border-amber-500/70 hover:border-amber-600 text-amber-700 dark:text-amber-300 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-black flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                              title={`Pegar "${copiedChoice.choice.name || 'Opción'}"`}
+                            >
+                              <ClipboardPaste className="w-4 h-4" />
+                              <span>Pegar opción</span>
+                            </button>
+                          )}
+                        </div>
+                        </>
+                        )}
                       </div>
                       );
                     })}

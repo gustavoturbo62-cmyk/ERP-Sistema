@@ -26,6 +26,35 @@ export type ModalStyle = 'halo' | 'frost' | 'executive' | 'minimalist';
 export type ChatStyle = 'whatsapp' | 'ios' | 'modern' | 'telegram' | 'messenger' | 'slack';
 export type CartaStyleId = 'expressive' | 'editorial' | 'vivid';
 export type CartaCategoryStyle = 'chips-photo' | 'underline' | 'cards-mini' | 'pills-solid';
+export type CartaNoticePopupStyle =
+  | 'modern'
+  | 'editorial'
+  | 'vibrant'
+  | 'glass'
+  | 'banner-bottom'
+  | 'minimal';
+export type CartaNoticePopupContentType = 'text' | 'image' | 'both';
+
+export interface CartaNoticePopupConfig {
+  /** Activar o desactivar el popup de avisos en /carta */
+  enabled: boolean;
+  /** Uno de los 6 estilos visuales del popup */
+  style: CartaNoticePopupStyle;
+  /** Mostrar solo texto, solo imagen o ambos */
+  contentType: CartaNoticePopupContentType;
+  /** Título principal del aviso */
+  title: string;
+  /** Texto descriptivo del aviso */
+  message: string;
+  /** URL o DataURL de la imagen del aviso */
+  imageUrl: string;
+  /** Texto del botón de acción/cierre */
+  ctaLabel: string;
+  /** Enlace opcional al pulsar el botón principal */
+  ctaUrl?: string;
+  /** Si está activo, el cliente lo ve una sola vez por sesión */
+  showOncePerSession: boolean;
+}
 
 export interface CartaBuilderConfig {
   /** Estilo maestro (preset) seleccionado en el Constructor de Carta */
@@ -44,6 +73,8 @@ export interface CartaBuilderConfig {
   categoryOrder: string[];
   /** Mostrar la pestaña "Todos" al inicio de la barra de categorías */
   showAllCategoryTab: boolean;
+  /** Popup de avisos configurable en el Constructor de Carta */
+  noticePopup?: CartaNoticePopupConfig;
 }
 export type BranchViewScope = 'branch' | 'consolidated';
 
