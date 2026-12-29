@@ -806,7 +806,7 @@ export function serializeProductsForWhatsAppAi(products: Product[]) {
               required: Boolean(g.required),
               maxSelection: Number(g.maxSelection || 1),
               conditionOptionId: g.conditionOptionId || '',
-              choices: g.choices.map((c) => ({
+              choices: g.choices.filter((c) => !c.hidden).map((c) => ({
                 id: c.id,
                 name: c.name,
                 description: c.description || '',

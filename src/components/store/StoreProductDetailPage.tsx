@@ -140,11 +140,12 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
   const [selectedSubOptions, setSelectedSubOptions] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     (product.subOptions || []).forEach(group => {
-      if (group.enabled !== false && group.choices && group.choices.length > 0) {
-        const hasMultiple = group.choices.some(c => c.isMultiple);
+      const visibleChoices = (group.choices || []).filter(c => !c.hidden);
+      if (group.enabled !== false && visibleChoices.length > 0) {
+        const hasMultiple = visibleChoices.some(c => c.isMultiple);
         const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
         if (!hasMultiple && !isGroupMulti) {
-          const def = group.choices.find(c => c.isDefault || c.isIncluded) || group.choices[0];
+          const def = visibleChoices.find(c => c.isDefault || c.isIncluded) || visibleChoices[0];
           if (def) initial[group.id] = def.id;
         }
       }
@@ -155,8 +156,9 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
   const [selectedSubOptionsMulti, setSelectedSubOptionsMulti] = useState<Record<string, string[]>>(() => {
     const initial: Record<string, string[]> = {};
     (product.subOptions || []).forEach(group => {
-      if (group.enabled !== false && group.choices && group.choices.length > 0 && group.maxSelection && group.maxSelection > 1) {
-        const defaults = group.choices
+      const visibleChoices = (group.choices || []).filter(c => !c.hidden);
+      if (group.enabled !== false && visibleChoices.length > 0 && group.maxSelection && group.maxSelection > 1) {
+        const defaults = visibleChoices
           .filter(c => !c.isMultiple && (c.isDefault || c.isIncluded))
           .slice(0, group.maxSelection)
           .map(c => c.id);
@@ -172,7 +174,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
     const initial: Record<string, number> = {};
     (product.subOptions || []).forEach(group => {
       if (group.enabled !== false && group.choices) {
-        group.choices.forEach(choice => {
+        group.choices.filter(c => !c.hidden).forEach(choice => {
           if (choice.isMultiple) {
             initial[choice.id] = (choice.isIncluded || choice.isDefault)
               ? Math.max(1, choice.freeQuantity || 1)
@@ -1915,7 +1917,7 @@ export const StoreProductDetailPage: React.FC<StoreProductDetailPageProps> = ({
                             : 'space-y-3'
                         }`}
                       >
-                        {group.choices.map(choice => {
+                        {group.choices.filter(c => !c.hidden).map(choice => {
                           const isMultiple = !!choice.isMultiple;
                           const qty = isMultiple ? (subOptionQuantities[choice.id] || 0) : 0;
                           const minQty = choice.isIncluded ? Math.max(1, choice.freeQuantity || 1) : 0;

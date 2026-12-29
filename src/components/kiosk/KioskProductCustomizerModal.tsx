@@ -377,7 +377,7 @@ export const KioskProductCustomizerModal: React.FC<KioskProductCustomizerModalPr
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {group.choices.map((ch) => {
+                    {group.choices.filter((ch) => !ch.hidden).map((ch) => {
                       const isSelected = selectedSubChoices[group.id] === ch.id;
                       const delta = ch.isIncluded ? 0 : resolveSubOptionPriceDelta(ch, tenantId);
                       return (

@@ -1181,7 +1181,7 @@ export const StoreOrderBotDrawer: React.FC<StoreOrderBotDrawerProps> = ({
                       return (
                         <div className="space-y-2.5">
                           <div className="grid grid-cols-2 gap-2">
-                            {currentGroup.choices.map(ch => {
+                            {currentGroup.choices.filter(ch => !ch.hidden).map(ch => {
                               if (ch.isMultiple) {
                                 const qty = cfgSubQuantities[ch.id] || 0;
                                 const minQty = ch.isIncluded ? Math.max(1, ch.freeQuantity || 1) : 0;

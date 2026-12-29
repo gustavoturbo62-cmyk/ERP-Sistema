@@ -55,6 +55,8 @@ export interface SubOptionChoice {
   maxQuantity?: number;
   subExtrasLimit?: number;
   isIncluded?: boolean;
+  /** Si está en true, la opción se oculta en tienda, carta, POS y kiosko sin eliminarla */
+  hidden?: boolean;
   nestedChoices?: SubOptionNestedChoice[];
 }
 

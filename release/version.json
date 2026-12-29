@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229172153",
-  "builtAt": "2026-12-29T17:21:53.388Z",
-  "commitSha": "c1b6729c",
-  "message": "feat(agent): add condition, wait_input, assign_agent nodes, flow metrics table and release 20261229044852",
+  "buildId": "20261229172344",
+  "builtAt": "2026-12-29T17:23:44.810Z",
+  "commitSha": "8cff3cf2",
+  "message": "feat(catalog,carta): grupos colapsables, copiar/pegar opciones, popup de avisos (6 estilos) y release 20261229172153",
   "totalFiles": 192,
-  "manifestSha256": "55729bba52f2f72bec7e6c750c5f16bcdbffbe77d87c8c81935af5a2ea65afdd"
+  "manifestSha256": "42078258efbde585930c8e5b03761dc2a8a7482f87524370cd5207911180e1af"
 }

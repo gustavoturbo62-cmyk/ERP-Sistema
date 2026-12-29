@@ -198,12 +198,13 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
     const initialQtys: Record<string, number> = {};
 
     (product.subOptions || []).forEach((group) => {
-      if (group.enabled === false || !group.choices || group.choices.length === 0) return;
+      const visibleChoices = (group.choices || []).filter((c) => !c.hidden);
+      if (group.enabled === false || visibleChoices.length === 0) return;
 
-      const hasMultipleChoice = group.choices.some((c) => c.isMultiple);
+      const hasMultipleChoice = visibleChoices.some((c) => c.isMultiple);
       const isGroupMulti = Boolean(group.maxSelection && group.maxSelection > 1);
 
-      group.choices.forEach((choice) => {
+      visibleChoices.forEach((choice) => {
         if (choice.isMultiple) {
           initialQtys[choice.id] =
             choice.isIncluded || choice.isDefault ? Math.max(1, choice.freeQuantity || 1) : 0;
@@ -211,7 +212,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
       });
 
       if (isGroupMulti) {
-        const defaults = group.choices
+        const defaults = visibleChoices
           .filter((c) => !c.isMultiple && (c.isDefault || c.isIncluded))
           .slice(0, group.maxSelection)
           .map((c) => c.id);
@@ -219,27 +220,27 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
           initialMulti[group.id] = defaults;
         } else if (group.required) {
           const fallbackChoice =
-            group.choices.find((c) => !c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
-            group.choices.find((c) => !c.isMultiple);
+            visibleChoices.find((c) => !c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
+            visibleChoices.find((c) => !c.isMultiple);
           if (fallbackChoice) initialMulti[group.id] = [fallbackChoice.id];
         }
       } else {
-        const nonMultiDefault = group.choices.find((c) => !c.isMultiple && (c.isDefault || c.isIncluded));
+        const nonMultiDefault = visibleChoices.find((c) => !c.isMultiple && (c.isDefault || c.isIncluded));
         if (nonMultiDefault) {
           initialSingle[group.id] = nonMultiDefault.id;
         } else if (!hasMultipleChoice && group.required) {
-          const fallback = group.choices.find((c) => (c.priceDelta ?? 0) <= 0) || group.choices[0];
+          const fallback = visibleChoices.find((c) => (c.priceDelta ?? 0) <= 0) || visibleChoices[0];
           if (fallback) initialSingle[group.id] = fallback.id;
         } else if (hasMultipleChoice && group.required) {
           // Si el grupo obligatorio usa contadores múltiples y ninguno vino preseleccionado, marcar 1 en la primera opción sin recargo
-          const totalMultipleSelected = group.choices.reduce(
+          const totalMultipleSelected = visibleChoices.reduce(
             (acc, c) => acc + (c.isMultiple ? initialQtys[c.id] || 0 : 0),
             0
           );
           if (totalMultipleSelected === 0) {
             const fallbackMulti =
-              group.choices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
-              group.choices.find((c) => c.isMultiple);
+              visibleChoices.find((c) => c.isMultiple && (c.priceDelta ?? 0) <= 0) ||
+              visibleChoices.find((c) => c.isMultiple);
             if (fallbackMulti) {
               initialQtys[fallbackMulti.id] = 1;
             }
@@ -1677,7 +1678,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                   badgeRequired: group.required || isGroupMulti,
                   children: (
                     <div className="space-y-2">
-                      {(group.choices || []).map((choice) => {
+                      {(group.choices || []).filter((c) => !c.hidden).map((choice) => {
                         const isMultiple = !!choice.isMultiple;
                         const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
                         const isSelected = isMultiple ? qty > 0 : isSingleChoiceSelected(group, choice.id);
@@ -2820,7 +2821,7 @@ export const ProductCustomizerModal: React.FC<ProductCustomizerModalProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
-                        {(group.choices || []).map((choice) => {
+                        {(group.choices || []).filter((c) => !c.hidden).map((choice) => {
                           const isMultiple = !!choice.isMultiple;
                           const qty = isMultiple ? subOptionQuantities[choice.id] || 0 : 0;
                           const isSelected = isMultiple ? qty > 0 : isSingleChoiceSelected(group, choice.id);

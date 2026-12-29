@@ -3602,6 +3602,10 @@ export const ProductCatalogView: React.FC = () => {
                               title="Mostrar opciones del grupo"
                             >
                               {group.choices.length} {group.choices.length === 1 ? 'opc.' : 'opcs.'}
+                              {(() => {
+                                const hiddenCount = group.choices.filter((c) => c.hidden).length;
+                                return hiddenCount > 0 ? ` · ${hiddenCount} oculta${hiddenCount === 1 ? '' : 's'}` : '';
+                              })()}
                             </button>
                           )}
                           {copiedChoice && (
@@ -3771,10 +3775,12 @@ export const ProductCatalogView: React.FC = () => {
                                   setDraggedChoice(null);
                                   setDragOverChoice(null);
                                 }}
-                                className={`rounded-2xl border bg-zinc-50/60 dark:bg-zinc-950/40 p-3.5 space-y-3 transition-all ${
+                                className={`rounded-2xl border p-3.5 space-y-3 transition-all ${
                                   isChoiceDropTarget
-                                    ? 'border-brand-500 ring-2 ring-brand-400/30'
-                                    : 'border-zinc-200 dark:border-zinc-800'
+                                    ? 'border-brand-500 ring-2 ring-brand-400/30 bg-zinc-50/60 dark:bg-zinc-950/40'
+                                    : choice.hidden
+                                    ? 'border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-100/70 dark:bg-zinc-900/50 opacity-70'
+                                    : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/40'
                                 }`}
                               >
                                 {/* Row 1: Drag handle + Move + Photo Box + Option Name + Price Delta + Duplicate + Delete */}
@@ -3866,13 +3872,22 @@ export const ProductCatalogView: React.FC = () => {
                                   </div>
 
                                   {/* Option Name Input */}
-                                  <input
-                                    type="text"
-                                    placeholder="Nombre de la opción (ej. Queso Extra)"
-                                    value={choice.name}
-                                    onChange={(e) => handleUpdateChoice(group.id, choice.id, { name: e.target.value })}
-                                    className="flex-1 px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white"
-                                  />
+                                  <div className="flex-1 min-w-0 flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      placeholder="Nombre de la opción (ej. Queso Extra)"
+                                      value={choice.name}
+                                      onChange={(e) => handleUpdateChoice(group.id, choice.id, { name: e.target.value })}
+                                      className={`flex-1 min-w-0 px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs sm:text-sm font-bold text-zinc-900 dark:text-white ${
+                                        choice.hidden ? 'line-through decoration-zinc-400 text-zinc-500 dark:text-zinc-400' : ''
+                                      }`}
+                                    />
+                                    {choice.hidden && (
+                                      <span className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[10px] font-black uppercase tracking-wide whitespace-nowrap shrink-0">
+                                        Oculta
+                                      </span>
+                                    )}
+                                  </div>
 
                                   {/* Price Input with S/ */}
                                   <div className="flex items-center gap-1 px-2.5 py-1.5 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl shrink-0">
@@ -3885,6 +3900,29 @@ export const ProductCatalogView: React.FC = () => {
                                       className="w-16 bg-transparent text-xs font-black text-brand-500 focus:outline-none"
                                     />
                                   </div>
+
+                                  {/* Hide/Show Choice Button */}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateChoice(group.id, choice.id, {
+                                        hidden: !choice.hidden,
+                                      })
+                                    }
+                                    className={`p-2 rounded-xl transition-colors shrink-0 ${
+                                      choice.hidden
+                                        ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-300 dark:hover:bg-zinc-700'
+                                        : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                    }`}
+                                    title={choice.hidden ? 'Mostrar opción en carta y tienda' : 'Ocultar opción en carta y tienda'}
+                                    aria-label={choice.hidden ? 'Mostrar opción' : 'Ocultar opción'}
+                                  >
+                                    {choice.hidden ? (
+                                      <EyeOff className="w-4 h-4" />
+                                    ) : (
+                                      <Eye className="w-4 h-4" />
+                                    )}
+                                  </button>
 
                                   {/* Copy Choice to Clipboard (for pasting into another group) */}
                                   <button
