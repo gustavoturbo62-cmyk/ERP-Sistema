@@ -283,7 +283,22 @@ export const ProductCatalogView: React.FC = () => {
     sourceGroupId: string;
     sourceGroupName: string;
     choice: SubOptionChoice;
-  } | null>(null);
+  } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('kh_copied_suboption_choice_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [copiedGroup, setCopiedGroup] = useState<SubOptionGroup | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('kh_copied_suboption_group_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
   const [draggedGroupIdx, setDraggedGroupIdx] = useState<number | null>(null);
   const [dragOverGroupIdx, setDragOverGroupIdx] = useState<number | null>(null);
   const [draggedChoice, setDraggedChoice] = useState<{ groupId: string; index: number } | null>(null);
@@ -709,15 +724,111 @@ export const ProductCatalogView: React.FC = () => {
 
   const handleCopyChoice = (groupId: string, groupName: string, choice: SubOptionChoice) => {
     const snapshot: SubOptionChoice = JSON.parse(JSON.stringify(choice));
-    setCopiedChoice({
+    const payload = {
       sourceGroupId: groupId,
       sourceGroupName: groupName || 'Grupo',
       choice: snapshot,
-    });
+    };
+    setCopiedChoice(payload);
+    try {
+      sessionStorage.setItem('kh_copied_suboption_choice_v1', JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
     dispatchToast(
       'Opción copiada',
       `"${choice.name || 'Opción sin nombre'}" lista para pegar en cualquier grupo.`,
       'info'
+    );
+  };
+
+  const handleClearCopiedChoice = () => {
+    setCopiedChoice(null);
+    try {
+      sessionStorage.removeItem('kh_copied_suboption_choice_v1');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyGroup = (group: SubOptionGroup) => {
+    const snapshot: SubOptionGroup = JSON.parse(JSON.stringify(group));
+    setCopiedGroup(snapshot);
+    try {
+      sessionStorage.setItem('kh_copied_suboption_group_v1', JSON.stringify(snapshot));
+    } catch {
+      // ignore storage errors
+    }
+    dispatchToast(
+      'Grupo copiado',
+      `"${group.name || 'Grupo sin nombre'}" (${group.choices.length} opcs.) listo para pegar como grupo o dentro de otro grupo.`,
+      'info'
+    );
+  };
+
+  const handleClearCopiedGroup = () => {
+    setCopiedGroup(null);
+    try {
+      sessionStorage.removeItem('kh_copied_suboption_group_v1');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePasteCopiedGroupAsNew = () => {
+    if (!tempProduct || !copiedGroup) return;
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const clonedGroup: SubOptionGroup = {
+      ...JSON.parse(JSON.stringify(copiedGroup)),
+      id: `grp-${stamp}`,
+      choices: (copiedGroup.choices || []).map((c, cIdx) => ({
+        ...JSON.parse(JSON.stringify(c)),
+        id: `ch-${stamp}-${cIdx}`,
+        nestedChoices: (c.nestedChoices || []).map((n, nIdx) => ({
+          ...JSON.parse(JSON.stringify(n)),
+          id: `nest-${stamp}-${cIdx}-${nIdx}`,
+        })),
+      })),
+    };
+    setTempProduct({
+      ...tempProduct,
+      subOptions: [...tempProduct.subOptions, clonedGroup],
+    });
+    dispatchToast(
+      'Grupo pegado',
+      `Se agregó el grupo "${clonedGroup.name || 'Grupo'}" (${clonedGroup.choices.length} opcs.).`,
+      'success'
+    );
+  };
+
+  const handlePasteCopiedGroupIntoGroup = (targetGroupId: string) => {
+    if (!tempProduct || !copiedGroup) return;
+    const srcChoices = copiedGroup.choices || [];
+    if (srcChoices.length === 0) {
+      dispatchToast('Grupo vacío', 'El grupo copiado no tiene opciones para pegar.', 'warning');
+      return;
+    }
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const clonedChoices: SubOptionChoice[] = srcChoices.map((c, cIdx) => ({
+      ...JSON.parse(JSON.stringify(c)),
+      id: `ch-${stamp}-${cIdx}`,
+      nestedChoices: (c.nestedChoices || []).map((n, nIdx) => ({
+        ...JSON.parse(JSON.stringify(n)),
+        id: `nest-${stamp}-${cIdx}-${nIdx}`,
+      })),
+    }));
+    const targetGroup = tempProduct.subOptions.find((g) => g.id === targetGroupId);
+    setTempProduct({
+      ...tempProduct,
+      subOptions: tempProduct.subOptions.map((g) =>
+        g.id === targetGroupId ? { ...g, choices: [...g.choices, ...clonedChoices] } : g
+      ),
+    });
+    setCollapsedGroups((prev) => ({ ...prev, [targetGroupId]: false }));
+    dispatchToast(
+      'Opciones del grupo pegadas',
+      `Se pegaron ${clonedChoices.length} opción(es) de "${copiedGroup.name || 'Grupo'}" dentro de "${targetGroup?.name || 'Grupo'}".`,
+      'success'
     );
   };
 
@@ -3463,9 +3574,33 @@ export const ProductCatalogView: React.FC = () => {
                         </span>
                         <button
                           type="button"
-                          onClick={() => setCopiedChoice(null)}
+                          onClick={handleClearCopiedChoice}
                           className="p-0.5 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900/60 shrink-0"
                           title="Limpiar opción copiada"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                    {copiedGroup && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/35 border border-indigo-300/70 dark:border-indigo-700/60 text-[11px] font-bold text-indigo-800 dark:text-indigo-300 max-w-[260px]">
+                        <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate" title={copiedGroup.name || 'Grupo copiado'}>
+                          Grupo: {copiedGroup.name || 'Sin nombre'} ({copiedGroup.choices.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handlePasteCopiedGroupAsNew}
+                          className="px-1.5 py-0.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors"
+                          title="Pegar como un nuevo grupo en este producto"
+                        >
+                          Pegar aquí
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearCopiedGroup}
+                          className="p-0.5 rounded hover:bg-indigo-200/60 dark:hover:bg-indigo-900/60 shrink-0"
+                          title="Limpiar grupo copiado"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -3499,14 +3634,26 @@ export const ProductCatalogView: React.FC = () => {
                 </div>
 
                 {tempProduct.subOptions.length === 0 ? (
-                  <div className="p-8 text-center rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/40">
-                    <Sliders className="w-7 h-7 text-zinc-400 mx-auto mb-2" />
-                    <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                      Sin grupos de opciones todavía
-                    </p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
-                      Crea un grupo para ofrecer elección de masa, salsas, sabores o acompañamientos.
-                    </p>
+                  <div className="p-8 text-center rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/40 space-y-3">
+                    <div>
+                      <Sliders className="w-7 h-7 text-zinc-400 mx-auto mb-2" />
+                      <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Sin grupos de opciones todavía
+                      </p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Crea un grupo para ofrecer elección de masa, salsas, sabores o acompañamientos.
+                      </p>
+                    </div>
+                    {copiedGroup && (
+                      <button
+                        type="button"
+                        onClick={handlePasteCopiedGroupAsNew}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+                      >
+                        <ClipboardPaste className="w-3.5 h-3.5" />
+                        <span>Pegar grupo &quot;{copiedGroup.name || 'Copiado'}&quot; ({copiedGroup.choices.length} opcs.)</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-5">
@@ -3613,12 +3760,35 @@ export const ProductCatalogView: React.FC = () => {
                               type="button"
                               onClick={() => handlePasteChoiceToGroup(group.id)}
                               className="px-2.5 py-2 rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
-                              title={`Pegar "${copiedChoice.choice.name || 'Opción'}" en este grupo`}
+                              title={`Pegar opción "${copiedChoice.choice.name || 'Opción'}" en este grupo`}
                             >
                               <ClipboardPaste className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Pegar</span>
+                              <span className="hidden sm:inline">Pegar opc.</span>
                             </button>
                           )}
+                          {copiedGroup && copiedGroup.choices.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handlePasteCopiedGroupIntoGroup(group.id)}
+                              className="px-2.5 py-2 rounded-xl border border-indigo-300 dark:border-indigo-700/70 bg-indigo-50 dark:bg-indigo-950/35 text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                              title={`Pegar las ${copiedGroup.choices.length} opciones de "${copiedGroup.name || 'Grupo'}" dentro de este grupo`}
+                            >
+                              <ClipboardPaste className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Pegar grupo ({copiedGroup.choices.length})</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleCopyGroup(group)}
+                            className={`p-2 rounded-xl border transition-colors shrink-0 ${
+                              copiedGroup?.id === group.id
+                                ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                                : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/30'
+                            }`}
+                            title="Copiar grupo para pegar en otro grupo o producto"
+                          >
+                            <ClipboardCopy className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDuplicateGroup(group.id)}
