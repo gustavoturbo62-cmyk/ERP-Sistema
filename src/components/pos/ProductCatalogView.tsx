@@ -58,6 +58,7 @@ import { ApparelConfigEditor, DEFAULT_APPAREL_CONFIG } from './ApparelConfigEdit
 import { ProductTypePickerModal } from './ProductTypePickerModal';
 import { BranchPricingDrawer } from './BranchPricingDrawer';
 import { BranchPricingMatrixView } from './BranchPricingMatrixView';
+import { BulkOptionGroupsView } from './BulkOptionGroupsView';
 import { ProductLivePreviewModal } from './ProductLivePreviewModal';
 import {
   resolveProductBasePrice,
@@ -234,7 +235,7 @@ export const ProductCatalogView: React.FC = () => {
   const [tempProduct, setTempProduct] = useState<Product | null>(null);
   const [initialProductSnapshot, setInitialProductSnapshot] = useState<string>('');
   const [isTypePickerOpen, setIsTypePickerOpen] = useState(false);
-  const [catalogViewMode, setCatalogViewMode] = useState<'catalog' | 'branch_pricing'>('catalog');
+  const [catalogViewMode, setCatalogViewMode] = useState<'catalog' | 'branch_pricing' | 'bulk_groups'>('catalog');
   const [branchDrawerProductId, setBranchDrawerProductId] = useState<string | null>(null);
   const [editorRightTab, setEditorRightTab] = useState<'sizes' | 'suboptions' | 'extras'>('suboptions');
   const [isTemplatesPanelOpen, setIsTemplatesPanelOpen] = useState(false);
@@ -1666,19 +1667,19 @@ export const ProductCatalogView: React.FC = () => {
       {/* Sticky M3 Top Controls Bar (balanced full-width on mobile) */}
       <div className="sticky top-0 z-20 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 p-3 sm:px-4 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 rounded-3xl shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto">
-          {tenants.length > 0 && (
-            <div className="grid grid-cols-2 sm:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setCatalogViewMode('catalog')}
-                className={`whitespace-nowrap shrink-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-medium text-center transition-all ${
-                  catalogViewMode === 'catalog'
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                Catálogo
-              </button>
+          <div className="grid grid-cols-3 sm:inline-flex items-center p-0.5 rounded-full bg-zinc-100 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setCatalogViewMode('catalog')}
+              className={`whitespace-nowrap shrink-0 px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-medium text-center transition-all ${
+                catalogViewMode === 'catalog'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+            >
+              Catálogo
+            </button>
+            {tenants.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCatalogViewMode('branch_pricing')}
@@ -1691,8 +1692,20 @@ export const ProductCatalogView: React.FC = () => {
                 <Store className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">Precios por sede</span>
               </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={() => setCatalogViewMode('bulk_groups')}
+              className={`whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-full text-xs font-medium transition-all ${
+                catalogViewMode === 'bulk_groups'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Grupos masivos</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0 sm:ml-auto">
@@ -1870,6 +1883,13 @@ export const ProductCatalogView: React.FC = () => {
           primaryColor={customization.primaryColor}
           onUpdateProduct={updateProduct}
           onOpenBranchDrawer={(prod) => setBranchDrawerProductId(prod.id)}
+        />
+      ) : catalogViewMode === 'bulk_groups' ? (
+        <BulkOptionGroupsView
+          products={products}
+          categories={categories}
+          primaryColor={customization.primaryColor}
+          onUpdateProduct={updateProduct}
         />
       ) : (
         <>
