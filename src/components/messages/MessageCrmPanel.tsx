@@ -6,7 +6,7 @@ import { LoyaltyCardView } from '../benefits/LoyaltyCardView';
 import { InboxOrderBuilderModal } from '../inbox/InboxOrderBuilderModal';
 import { useRBAC } from '../../context/RBACContext';
 import { Order, OrderStatus } from '../../types/catalog';
-import { InboxNoteItem, InboxTagItem } from '../../types/whatsapp';
+import { InboxNoteItem, InboxTagItem, WhatsAppAiMeta, WhatsAppFlowSession } from '../../types/whatsapp';
 import { getAuthHeaders } from '../../utils/diskPersistence';
 import {
   buildWhatsAppEndpoint,
@@ -54,6 +54,9 @@ export interface CrmConversationSummary {
   contactSubtitle: string;
   tags?: string[];
   botEnabled?: boolean;
+  aiMeta?: WhatsAppAiMeta | null;
+  flowSession?: WhatsAppFlowSession | null;
+  lastHandoffSummary?: string;
   messages: Array<{
     id: string;
     sender: 'customer' | 'agent';
@@ -1243,16 +1246,52 @@ export const MessageCrmPanel: React.FC<MessageCrmPanelProps> = ({
                   Memoria en tiempo real
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 text-[10px] font-bold">
-                  {botAnalysis.confidence}% confianza
+                  {conversation.aiMeta?.confidence ?? botAnalysis.confidence}% confianza
                 </span>
               </div>
+
+              {conversation.aiMeta?.specialistLabel && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-brand-500/10 border border-brand-500/20">
+                  <span className="text-[11px] font-semibold text-brand-700 dark:text-brand-300 truncate">
+                    {conversation.aiMeta.specialistLabel}
+                  </span>
+                  {typeof conversation.aiMeta.toolsCount === 'number' && (
+                    <span className="text-[10px] font-bold text-brand-600 dark:text-brand-400 whitespace-nowrap">
+                      {conversation.aiMeta.toolsCount} tools
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {conversation.flowSession && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    Flujo activo
+                  </p>
+                  <p className="text-[11px] font-medium text-zinc-800 dark:text-zinc-100 truncate">
+                    {conversation.flowSession.flowName || conversation.flowSession.flowId}
+                    {conversation.flowSession.stepTitle ? ` · ${conversation.flowSession.stepTitle}` : ''}
+                  </p>
+                </div>
+              )}
+
+              {conversation.lastHandoffSummary && (
+                <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-0.5">
+                    Resumen de derivación
+                  </p>
+                  <p className="text-[11px] leading-snug text-zinc-700 dark:text-zinc-200 whitespace-pre-line">
+                    {conversation.lastHandoffSummary}
+                  </p>
+                </div>
+              )}
 
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Intención detectada
                 </p>
                 <p className="text-xs font-bold text-zinc-900 dark:text-white mt-0.5">
-                  {botAnalysis.intent}
+                  {conversation.aiMeta?.detectedIntent || botAnalysis.intent}
                 </p>
               </div>
 

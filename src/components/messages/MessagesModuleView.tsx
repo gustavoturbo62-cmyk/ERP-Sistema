@@ -26,7 +26,9 @@ import {
 import { resolveMediaUrl } from '../../utils/serverUrl';
 import {
   WhatsAppCarouselCard,
+  WhatsAppAiMeta,
   WhatsAppConversation,
+  WhatsAppFlowSession,
   WhatsAppInteractionType,
   WhatsAppInteractiveButton,
 } from '../../types/whatsapp';
@@ -138,6 +140,9 @@ interface TestConversation {
   assignedAgentName?: string;
   tags?: string[];
   botEnabled?: boolean;
+  aiMeta?: WhatsAppAiMeta | null;
+  flowSession?: WhatsAppFlowSession | null;
+  lastHandoffSummary?: string;
   messages: TestChatMessage[];
 }
 
@@ -565,6 +570,9 @@ export const MessagesModuleView: React.FC<MessagesModuleViewProps> = ({
       isAssigned: Boolean(srv.assignedUserId),
       tags: srv.tags || [],
       botEnabled: srv.controlMode !== 'human',
+      aiMeta: srv.aiMeta || null,
+      flowSession: srv.flowSession || null,
+      lastHandoffSummary: srv.lastHandoffSummary,
       messages: (srv.messages || []).map((m) => ({
         id: m.id,
         sender: m.sender === 'customer' ? 'customer' : 'agent',

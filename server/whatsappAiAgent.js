@@ -10,7 +10,140 @@ const {
   sanitizeWhatsAppReply,
   collectEffectiveWallets,
   enforcePaymentNumbersFirewall,
+  buildHandoffSummary,
 } = require('./whatsappBotStability');
+
+const SPECIALIST_PROFILES = {
+  sales: {
+    id: 'sales',
+    label: 'Especialista de Ventas / Carta',
+    intent: 'Pedido / Carta',
+    tools: [
+      'buscar_productos',
+      'obtener_detalle_producto',
+      'gestionar_carrito',
+      'actualizar_comanda_virtual',
+      'verificar_cobertura_delivery',
+      'crear_pedido_erp',
+      'consultar_info_empresa',
+      'enviar_interaccion_whatsapp',
+      'derivar_a_asesor',
+    ],
+    promptHint: 'Foco actual: Ventas y pedidos. Prioriza buscar productos reales, validar opciones/tamaños y armar la comanda virtual.',
+  },
+  tracking: {
+    id: 'tracking',
+    label: 'Especialista de Seguimiento',
+    intent: 'Seguimiento / Estado',
+    tools: [
+      'consultar_estado_pedido',
+      'consultar_info_empresa',
+      'enviar_interaccion_whatsapp',
+      'derivar_a_asesor',
+    ],
+    promptHint: 'Foco actual: Seguimiento de pedido e información de sede/horarios. Responde directo con el estado real del ERP.',
+  },
+  billing: {
+    id: 'billing',
+    label: 'Especialista de Facturación SUNAT',
+    intent: 'Facturación / Comprobante',
+    tools: [
+      'consultar_ruc_dni',
+      'consultar_tipo_cambio_sunat',
+      'emitir_comprobante_sunat',
+      'consultar_estado_pedido',
+      'consultar_info_empresa',
+      'derivar_a_asesor',
+    ],
+    promptHint: 'Foco actual: Facturación electrónica SUNAT. Valida RUC/DNI antes de emitir boleta o factura.',
+  },
+  account: {
+    id: 'account',
+    label: 'Especialista de Cuenta y Puntos',
+    intent: 'Cuenta / Fidelización',
+    tools: [
+      'consultar_cuenta_cliente',
+      'registrar_cuenta_cliente',
+      'consultar_info_empresa',
+      'enviar_interaccion_whatsapp',
+      'derivar_a_asesor',
+    ],
+    promptHint: 'Foco actual: Registro de cuenta de cliente, consulta de datos guardados y puntos de fidelización.',
+  },
+  support: {
+    id: 'support',
+    label: 'Especialista de Soporte y Reclamos',
+    intent: 'Soporte / Reclamo',
+    tools: [
+      'consultar_info_empresa',
+      'consultar_estado_pedido',
+      'derivar_a_asesor',
+    ],
+    promptHint: 'Foco actual: Atención de reclamos, incidencias o solicitudes complejas. Sé empático y deriva a asesor humano si requiere intervención.',
+  },
+  general: {
+    id: 'general',
+    label: 'Asistente Integral',
+    intent: 'Consulta general',
+    tools: null,
+    promptHint: '',
+  },
+};
+
+function selectSpecialistProfile({ userText = '', conv = null, nodeInstruction = '', isCartaOnly = false } = {}) {
+  const text = normalizeText(`${userText} ${nodeInstruction}`);
+  const scores = { sales: 0, tracking: 0, billing: 0, account: 0, support: 0 };
+
+  if (/\b(factura|boleta|ruc|comprobante|sunat|tipo de cambio|dolar|reniec|razon social)\b/.test(text)) {
+    scores.billing += 6;
+  }
+  if (/\b(reclamo|queja|molest|demora|tarde|fria|frio|equivoc|mal estado|devolucion|reembolso|asesor|humano|encargado|gerente|problema|error|ayuda urgente)\b/.test(text)) {
+    scores.support += 6;
+  }
+  if (/\b(donde esta|estado|mi pedido|ya salio|repartidor|motorizado|cuanto falta|horarios?|ubicacion|direccion|abierto|cerrado|sede|local)\b/.test(text)) {
+    scores.tracking += 5;
+  }
+  if (/\b(registrar|crear cuenta|mi cuenta|mis puntos|fidelizacion|acumul|correo|dni)\b/.test(text)) {
+    scores.account += 6;
+  }
+  if (/\b(pizza|pedir|quiero|comprar|ordenar|carta|menu|precio|cuanto cuesta|promo|combo|delivery|recojo|bebida|gaseosa|pan al ajo|agregar|carrito|yape|plin|efectivo|tarjeta)\b/.test(text) || /\b(hacer|nuevo|un)\s+pedido\b/.test(text)) {
+    scores.sales += 3;
+  }
+
+  if (Array.isArray(conv?.cart) && conv.cart.length > 0 && scores.billing === 0 && scores.support === 0) {
+    scores.sales += 2;
+  }
+
+  const ranked = Object.entries(scores)
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1]);
+
+  if (ranked.length === 0) {
+    return { profile: SPECIALIST_PROFILES.general, confidence: 65 };
+  }
+
+  const [topKey, topScore] = ranked[0];
+  const secondScore = ranked[1] ? ranked[1][1] : 0;
+
+  if (secondScore >= 3 && Math.abs(topScore - secondScore) <= 1) {
+    return { profile: SPECIALIST_PROFILES.general, confidence: 72 };
+  }
+
+  const confidence = Math.min(98, 70 + topScore * 6);
+  const chosen = SPECIALIST_PROFILES[topKey] || SPECIALIST_PROFILES.general;
+
+  if (isCartaOnly && chosen.id === 'sales') {
+    return {
+      profile: {
+        ...chosen,
+        tools: ['buscar_productos', 'consultar_info_empresa', 'enviar_interaccion_whatsapp', 'derivar_a_asesor'],
+      },
+      confidence,
+    };
+  }
+
+  return { profile: chosen, confidence };
+}
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -1825,7 +1958,20 @@ async function executeErpTool(toolName, args, ctx) {
     conv.controlMode = 'human';
     const mins = Number((state.config && state.config.humanHandoffMinutes) || 30);
     conv.pausedUntil = new Date(Date.now() + mins * 60_000).toISOString();
-    conv.handoffSummary = `${safeArgs.motivo || 'Solicitado'}: ${safeArgs.resumen_corto || ''}`;
+    const structuredSummary = buildHandoffSummary({
+      conv,
+      reason: String(safeArgs.motivo || 'Solicitado').trim(),
+      shortSummary: String(safeArgs.resumen_corto || '').trim(),
+    });
+    conv.handoffSummary = `${safeArgs.motivo || 'Solicitado'}: ${safeArgs.resumen_corto || ''}`.trim();
+    conv.lastHandoffSummary = structuredSummary;
+    if (!Array.isArray(conv.auditTrail)) conv.auditTrail = [];
+    conv.auditTrail.push({
+      id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      actor: 'Agente IA',
+      action: `Derivado a asesor: ${safeArgs.motivo || 'Atención humana'}`,
+    });
     return {
       result: { ok: true, pausado_minutos: mins },
       summary: `Derivado a asesor (${safeArgs.motivo || 'Atención humana'})`,
@@ -2661,11 +2807,19 @@ async function runAiAgentTurn({
   const cartaOnlyBtnLabel = String(state?.config?.cartaOnlyButtonLabel || '🍕 Ver Carta y Pedir')
     .trim()
     .slice(0, 20);
+  const multiAgentEnabled = aiConfig.multiAgentRoutingEnabled !== false;
+  const routingDecision = multiAgentEnabled
+    ? selectSpecialistProfile({ userText, conv, nodeInstruction, isCartaOnly })
+    : { profile: SPECIALIST_PROFILES.general, confidence: 70 };
+  const activeSpecialist = routingDecision.profile;
+
   const baseSystemInstruction = buildSystemInstruction({ state, aiConfig, conv, nodeInstruction });
+  const specialistSuffix = activeSpecialist.promptHint ? `\n\n[ESPECIALISTA ACTIVO: ${activeSpecialist.label}]\n- ${activeSpecialist.promptHint}` : '';
   const systemInstruction = isCartaOnly
-    ? `${baseSystemInstruction}\n\n[MODO CERO CHARLA / SOLO BOTÓN /carta ACTIVO — PRIORIDAD MÁXIMA]:\n- PROHIBIDO tomar pedidos, armar carritos o cotizar listas de productos en lenguaje natural.\n- Si el cliente muestra cualquier intención de pedir, comprar, ver precios, ver carta o preguntar por delivery/recojo, responde en 1 sola frase muy breve e invoca obligatoriamente la función enviar_interaccion_whatsapp en modo cta_url (etiqueta del botón: "${cartaOnlyBtnLabel}", destino: ${cartaOnlyUrl}).\n- NUNCA vuelvas a saludar ni reenvíes el botón /carta si el cliente solo envió un cierre corto ("ok", "gracias", "listo", "👍") o una captura de pantalla de confirmación/resumen de un pedido ya registrado ("¡Gracias por tu pedido!") que no es voucher de pago: en esos casos responde ÚNICAMENTE [NO_REPLY].\n- NUNCA escribas la URL, enlaces https:// ni nombres o parámetros de herramientas dentro del texto de tu respuesta.\n- Solo puedes responder dudas puntuales que NO sean de pedido (ej. estado de un pedido ya hecho, horarios, dirección, comprobantes SUNAT o derivar un reclamo).`
-    : baseSystemInstruction;
-  const effectiveTools = isCartaOnly
+    ? `${baseSystemInstruction}${specialistSuffix}\n\n[MODO CERO CHARLA / SOLO BOTÓN /carta ACTIVO — PRIORIDAD MÁXIMA]:\n- PROHIBIDO tomar pedidos, armar carritos o cotizar listas de productos en lenguaje natural.\n- Si el cliente muestra cualquier intención de pedir, comprar, ver precios, ver carta o preguntar por delivery/recojo, responde en 1 sola frase muy breve e invoca obligatoriamente la función enviar_interaccion_whatsapp en modo cta_url (etiqueta del botón: "${cartaOnlyBtnLabel}", destino: ${cartaOnlyUrl}).\n- NUNCA vuelvas a saludar ni reenvíes el botón /carta si el cliente solo envió un cierre corto ("ok", "gracias", "listo", "👍") o una captura de pantalla de confirmación/resumen de un pedido ya registrado ("¡Gracias por tu pedido!") que no es voucher de pago: en esos casos responde ÚNICAMENTE [NO_REPLY].\n- NUNCA escribas la URL, enlaces https:// ni nombres o parámetros de herramientas dentro del texto de tu respuesta.\n- Solo puedes responder dudas puntuales que NO sean de pedido (ej. estado de un pedido ya hecho, horarios, dirección, comprobantes SUNAT o derivar un reclamo).`
+    : `${baseSystemInstruction}${specialistSuffix}`;
+
+  const baseToolPool = isCartaOnly
     ? TOOL_DECLARATIONS.filter(
         (t) =>
           t.name !== 'gestionar_carrito' &&
@@ -2673,6 +2827,9 @@ async function runAiAgentTurn({
           t.name !== 'crear_pedido_erp'
       )
     : TOOL_DECLARATIONS;
+  const effectiveTools = Array.isArray(activeSpecialist.tools)
+    ? baseToolPool.filter((t) => activeSpecialist.tools.includes(t.name))
+    : baseToolPool;
   const maxTurns = Math.max(4, Math.min(20, Number(aiConfig.maxHistoryTurns || 12)));
   const history = Array.isArray(conv.messages) ? conv.messages.slice(-maxTurns) : [];
 
@@ -2847,6 +3004,20 @@ async function runAiAgentTurn({
       });
     }
 
+    const aiMeta = {
+      specialist: activeSpecialist.id,
+      specialistLabel: activeSpecialist.label,
+      detectedIntent: activeSpecialist.intent,
+      confidence: routingDecision.confidence,
+      toolsCount: effectiveTools.length,
+      lastToolTraces: toolTrace.slice(-5),
+      updatedAt: new Date().toISOString(),
+    };
+    if (conv && typeof conv === 'object') {
+      conv.aiMeta = aiMeta;
+      conv.detectedIntent = activeSpecialist.intent;
+    }
+
     return {
       ok: true,
       noReply: false,
@@ -2855,6 +3026,7 @@ async function runAiAgentTurn({
       toolTrace,
       createdOrder,
       createdAccount,
+      aiMeta,
       handoffTriggered: handoffTriggered || Boolean(fw.handoffRecommended),
       interactiveReply,
       ...(extraReplies.length > 0 ? { extraReplies } : {}),
@@ -3368,6 +3540,8 @@ async function streamGeminiRest({
 
 module.exports = {
   TOOL_DECLARATIONS,
+  SPECIALIST_PROFILES,
+  selectSpecialistProfile,
   executeErpTool,
   runAiAgentTurn,
   runAiCoachTurn,

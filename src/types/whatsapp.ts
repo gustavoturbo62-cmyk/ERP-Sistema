@@ -238,7 +238,49 @@ export interface WhatsAppAiAgentConfig {
   ctaCooldownSeconds?: number;
   /** Horas tras las cuales un carrito inactivo se considera antiguo (por defecto 6h) */
   staleCartHours?: number;
+  /** Activa el enrutamiento multi-agente especialista por intención (por defecto true) */
+  multiAgentRoutingEnabled?: boolean;
   knowledgeBase: WhatsAppKnowledgeEntry[];
+}
+
+export type WhatsAppAiSpecialistId =
+  | 'sales'
+  | 'tracking'
+  | 'billing'
+  | 'account'
+  | 'support'
+  | 'general';
+
+export interface WhatsAppAiMeta {
+  specialist: WhatsAppAiSpecialistId;
+  specialistLabel: string;
+  detectedIntent: string;
+  confidence: number;
+  toolsCount?: number;
+  lastToolTraces?: WhatsAppAiToolTrace[];
+  updatedAt: string;
+}
+
+export interface WhatsAppFlowSession {
+  flowId: string;
+  flowName?: string;
+  stepId: string;
+  stepTitle?: string;
+  waitingFor?: 'button' | 'input' | 'location' | 'delay';
+  expectedType?: 'text' | 'phone' | 'email' | 'dni' | 'ruc' | 'location';
+  variables?: Record<string, string>;
+  startedAt: string;
+  expiresAt: string;
+}
+
+export interface AgentFlowMetrics {
+  flowId: string;
+  launches: number;
+  activeSessions: number;
+  completions: number;
+  conversions: number;
+  handoffs: number;
+  lastTriggeredAt?: string;
 }
 
 export interface WhatsAppAiToolTrace {
@@ -678,6 +720,9 @@ export interface WhatsAppConversation {
   snoozedUntil?: string;
   sentiment?: 'positive' | 'neutral' | 'angry';
   detectedIntent?: string;
+  aiMeta?: WhatsAppAiMeta | null;
+  flowSession?: WhatsAppFlowSession | null;
+  lastHandoffSummary?: string;
   activeViewerName?: string;
   firstResponseMs?: number;
   resolvedAt?: string;

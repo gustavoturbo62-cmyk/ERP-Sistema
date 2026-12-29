@@ -9,6 +9,7 @@ const {
   extractAndStripLeakedCtaCall,
   sanitizeWhatsAppReply,
   matchesKeywordWholeWord,
+  buildHandoffSummary,
   isComplexNaturalInquiry,
   resolveSmartFlowNode,
   detectOrderIntentZeroCost,
@@ -465,4 +466,74 @@ test('isNonActionableAck silencia cierres cortos tras preguntas de cortesía per
   assert.equal(isNonActionableAck({ userText: 'ok', conv: convOperational, nowMs: now }), false);
   assert.equal(isNonActionableAck({ userText: 'muchas gracias', conv: convOperational, nowMs: now }), true);
 });
+
+test('buildHandoffSummary genera resumen operativo con cliente, carrito, comanda y etiquetas', () => {
+  const summary = buildHandoffSummary({
+    conv: {
+      channel: 'whatsapp',
+      customerName: 'Ana Pérez',
+      customerPhone: '51987654321',
+      linkedOrderNumber: 'WA-204',
+      tags: ['VIP', 'Delivery'],
+      cart: [
+        { quantity: 2, productName: 'Pizza Pepperoni', unitPrice: 35 },
+        { quantity: 1, productName: 'Inca Kola 1.5L', unitPrice: 12 },
+      ],
+      comandaVirtual: {
+        deliveryType: 'delivery',
+        paymentMethod: 'yape_plin',
+        address: 'Av. Larco 123',
+      },
+    },
+    reason: 'Pedido corporativo',
+    shortSummary: 'Solicita 20 cajas para viernes',
+  });
+  assert.match(summary, /Derivación a asesor \(WhatsApp\)/);
+  assert.match(summary, /Pedido corporativo/);
+  assert.match(summary, /Ana Pérez/);
+  assert.match(summary, /#WA-204/);
+  assert.match(summary, /2x Pizza Pepperoni/);
+  assert.match(summary, /S\/ 82\.00/);
+  assert.match(summary, /Av\. Larco 123/);
+  assert.match(summary, /VIP, Delivery/);
+});
+
+test('selectSpecialistProfile enruta correctamente por intención y acota tools en modo carta_only', () => {
+  const { selectSpecialistProfile } = require('./whatsappAiAgent');
+
+  const sales = selectSpecialistProfile({ userText: 'Hola quiero pedir una pizza familiar con delivery' });
+  assert.equal(sales.profile.id, 'sales');
+  assert.ok(sales.profile.tools.includes('gestionar_carrito'));
+  assert.ok(!sales.profile.tools.includes('emitir_comprobante_sunat'));
+
+  const billing = selectSpecialistProfile({ userText: 'Necesito factura con RUC 20123456789' });
+  assert.equal(billing.profile.id, 'billing');
+  assert.ok(billing.profile.tools.includes('emitir_comprobante_sunat'));
+  assert.ok(!billing.profile.tools.includes('gestionar_carrito'));
+
+  const tracking = selectSpecialistProfile({ userText: '¿Dónde está mi pedido? ¿Ya salió el motorizado?' });
+  assert.equal(tracking.profile.id, 'tracking');
+  assert.ok(tracking.profile.tools.includes('consultar_estado_pedido'));
+
+  const support = selectSpecialistProfile({ userText: 'Tengo un reclamo, mi pizza llegó fría y quiero hablar con un asesor' });
+  assert.equal(support.profile.id, 'support');
+  assert.ok(support.profile.tools.includes('derivar_a_asesor'));
+
+  const account = selectSpecialistProfile({ userText: 'Quiero crear cuenta para acumular mis puntos' });
+  assert.equal(account.profile.id, 'account');
+  assert.ok(account.profile.tools.includes('registrar_cuenta_cliente'));
+
+  const cartaSales = selectSpecialistProfile({ userText: 'Quiero pedir pizza pepperoni', isCartaOnly: true });
+  assert.equal(cartaSales.profile.id, 'sales');
+  assert.ok(!cartaSales.profile.tools.includes('gestionar_carrito'));
+  assert.ok(cartaSales.profile.tools.includes('enviar_interaccion_whatsapp'));
+});
+
+test('matchesKeywordWholeWord evita falsos positivos con subcadenas cortas', () => {
+  assert.equal(matchesKeywordWholeWord('quiero ir a la panadería', 'pan'), false);
+  assert.equal(matchesKeywordWholeWord('una silla por favor', 'si'), false);
+  assert.equal(matchesKeywordWholeWord('tienen menú de pizzas?', 'menu'), true);
+  assert.equal(matchesKeywordWholeWord('sí, quiero pedir', 'si'), true);
+});
+
 

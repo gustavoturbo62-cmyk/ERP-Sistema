@@ -1185,11 +1185,76 @@ function enforcePaymentNumbersFirewall(text, options = {}) {
   };
 }
 
+/**
+ * Genera un resumen operativo compacto para entregar contexto real al asesor humano
+ * cuando un flujo o el Agente IA deriva la conversación (patrón Handoff estilo Kommo).
+ */
+function buildHandoffSummary({ conv, reason = '', shortSummary = '' } = {}) {
+  const safeConv = conv && typeof conv === 'object' ? conv : {};
+  const lines = [];
+  const channelLabel =
+    safeConv.channel === 'instagram'
+      ? 'Instagram'
+      : safeConv.channel === 'facebook'
+        ? 'Messenger'
+        : 'WhatsApp';
+
+  lines.push(`🔄 Derivación a asesor (${channelLabel})`);
+  if (reason) lines.push(`• Motivo: ${String(reason).trim()}`);
+  if (shortSummary) lines.push(`• Resumen: ${String(shortSummary).trim()}`);
+
+  const contactParts = [safeConv.customerName, safeConv.customerPhone].filter(Boolean).map(String);
+  if (contactParts.length > 0) {
+    lines.push(`• Cliente: ${contactParts.join(' · ')}`);
+  }
+
+  if (safeConv.linkedOrderNumber) {
+    lines.push(`• Pedido vinculado: #${String(safeConv.linkedOrderNumber).replace(/^#/, '')}`);
+  }
+
+  const cart = Array.isArray(safeConv.cart) ? safeConv.cart : [];
+  if (cart.length > 0) {
+    const cartSummary = cart
+      .slice(0, 5)
+      .map((item) => `${item.quantity || 1}x ${item.productName || 'Producto'}`)
+      .join(', ');
+    const cartTotal = cart.reduce(
+      (sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1),
+      0
+    );
+    lines.push(`• Carrito: ${cartSummary}${cart.length > 5 ? ` (+${cart.length - 5} más)` : ''} · S/ ${cartTotal.toFixed(2)}`);
+  }
+
+  const cmd = safeConv.comandaVirtual;
+  if (cmd && (cmd.deliveryType || cmd.address || cmd.paymentMethod)) {
+    const parts = [];
+    if (cmd.deliveryType) parts.push(cmd.deliveryType);
+    if (cmd.paymentMethod) parts.push(cmd.paymentMethod);
+    if (cmd.address) parts.push(cmd.address);
+    lines.push(`• Comanda: ${parts.join(' · ')}`);
+  }
+
+  if (Array.isArray(safeConv.tags) && safeConv.tags.length > 0) {
+    lines.push(`• Etiquetas: ${safeConv.tags.join(', ')}`);
+  }
+
+  const lastCustomerMsg = Array.isArray(safeConv.messages)
+    ? [...safeConv.messages].reverse().find((m) => m && m.sender === 'customer' && m.text)
+    : null;
+  if (lastCustomerMsg && !shortSummary) {
+    const snippet = String(lastCustomerMsg.text).trim().replace(/\s+/g, ' ').slice(0, 140);
+    lines.push(`• Último mensaje: "${snippet}${lastCustomerMsg.text.length > 140 ? '…' : ''}"`);
+  }
+
+  return lines.join('\n');
+}
+
 module.exports = {
   NO_REPLY_TOKEN_REGEX,
   normalizeForComparison,
   normalizeKeywordText,
   matchesKeywordWholeWord,
+  buildHandoffSummary,
   isBareGreetingOrMenuCommand,
   isComplexNaturalInquiry,
   resolveSmartFlowNode,

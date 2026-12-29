@@ -13,6 +13,8 @@ const {
   isPhoneExcluded,
   isNonActionableAck,
   sanitizeWhatsAppReply,
+  matchesKeywordWholeWord,
+  buildHandoffSummary,
   resolveSmartFlowNode,
   detectOrderIntentZeroCost,
   buildSmartPauseUntil,
@@ -2754,6 +2756,58 @@ function tryZeroCostCartaOnlyRoute({ conv, userText, mediaType, isSticker, confi
  * Motor unificado de evaluación de flujos publicados (Agente -> Flujos).
  * Usado de forma idéntica por WhatsApp real, Messenger/IG y el Simulador Unificado.
  */
+function recordFlowMetric(flowId, event) {
+  if (!flowId || !state || typeof state !== 'object') return;
+  if (!state.flowMetrics || typeof state.flowMetrics !== 'object') {
+    state.flowMetrics = {};
+  }
+  const key = String(flowId);
+  const existing = state.flowMetrics[key] || {
+    flowId: key,
+    launches: 0,
+    completions: 0,
+    conversions: 0,
+    handoffs: 0,
+    lastTriggeredAt: undefined,
+  };
+  if (event === 'launch') existing.launches += 1;
+  if (event === 'completion') existing.completions += 1;
+  if (event === 'conversion') existing.conversions += 1;
+  if (event === 'handoff') existing.handoffs += 1;
+  existing.lastTriggeredAt = new Date().toISOString();
+  state.flowMetrics[key] = existing;
+}
+
+function getFlowMetricsSnapshot() {
+  const rawMetrics = state?.flowMetrics && typeof state.flowMetrics === 'object' ? state.flowMetrics : {};
+  const activeCounts = {};
+  const nowMs = Date.now();
+  for (const conv of Object.values(state?.conversations || {})) {
+    const sess = conv?.flowSession;
+    if (!sess || !sess.flowId) continue;
+    const exp = Date.parse(sess.expiresAt || '');
+    if (Number.isFinite(exp) && exp > nowMs) {
+      activeCounts[sess.flowId] = (activeCounts[sess.flowId] || 0) + 1;
+    }
+  }
+  const allIds = new Set([...Object.keys(rawMetrics), ...Object.keys(activeCounts)]);
+  const out = {};
+  for (const id of allIds) {
+    const base = rawMetrics[id] || {
+      flowId: id,
+      launches: 0,
+      completions: 0,
+      conversions: 0,
+      handoffs: 0,
+    };
+    out[id] = {
+      ...base,
+      activeSessions: activeCounts[id] || 0,
+    };
+  }
+  return out;
+}
+
 function evaluatePublishedAgentFlows({
   agentFlows,
   conv,
@@ -2820,20 +2874,34 @@ function evaluatePublishedAgentFlows({
     }
   }
 
-  // 2. Coincidencia específica por palabras clave o primer mensaje de sesión
+  // 2. Coincidencia específica por palabras clave (sin tildes, límite de palabra y especificidad) o primer mensaje de sesión
   if (!matchedFlow) {
-    matchedFlow =
-      publishedFlows.find((f) => {
-        const kws = parseKeywords(f);
-        if (f.trigger === 'keywords') {
-          return kws.length > 0 && kws.some((k) => textLower.includes(k));
+    const keywordMatches = [];
+    for (const f of publishedFlows) {
+      const kws = parseKeywords(f);
+      if (f.trigger === 'keywords' && kws.length > 0) {
+        const matchedKw = kws
+          .filter((k) => matchesKeywordWholeWord(userText, k))
+          .sort((a, b) => b.length - a.length)[0];
+        if (matchedKw) {
+          keywordMatches.push({ flow: f, specificity: matchedKw.length });
         }
-        if (f.trigger === 'first_message') {
-          if (isNewSession()) return true;
-          return kws.length > 0 && kws.some((k) => textLower.includes(k));
-        }
-        return false;
-      }) || null;
+      }
+    }
+    if (keywordMatches.length > 0) {
+      keywordMatches.sort((a, b) => b.specificity - a.specificity);
+      matchedFlow = keywordMatches[0].flow;
+    } else {
+      matchedFlow =
+        publishedFlows.find((f) => {
+          if (f.trigger === 'first_message') {
+            if (isNewSession()) return true;
+            const kws = parseKeywords(f);
+            return kws.length > 0 && kws.some((k) => matchesKeywordWholeWord(userText, k));
+          }
+          return false;
+        }) || null;
+    }
   }
 
   // 3. Coincidencia general (any / fallback / keywords vacío)
@@ -2865,7 +2933,22 @@ function evaluatePublishedAgentFlows({
       };
     }
     if (st.type === 'crm_tag') {
-      return { _isSilentAction: true, crmTag: String(st.crmTag || '').trim() };
+      const tagValue = String(st.crmTag || '').trim();
+      if (tagValue && mutateConv && conv && typeof conv === 'object') {
+        if (!Array.isArray(conv.tags)) conv.tags = [];
+        const exists = conv.tags.some((t) => String(t).trim().toLowerCase() === tagValue.toLowerCase());
+        if (!exists) {
+          conv.tags.push(tagValue);
+          if (!Array.isArray(conv.auditTrail)) conv.auditTrail = [];
+          conv.auditTrail.push({
+            id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actor: `Flujo: ${matchedFlow.name || matchedFlow.id}`,
+            action: `Etiqueta aplicada: ${tagValue}`,
+          });
+        }
+      }
+      return { _isSilentAction: true, crmTag: tagValue };
     }
     if (st.type === 'ai_agent') {
       return {
@@ -2874,12 +2957,41 @@ function evaluatePublishedAgentFlows({
       };
     }
     if (st.type === 'handoff') {
-      if (mutateConv) applySmartHumanPause(conv);
+      const handoffSummary = buildHandoffSummary({
+        conv,
+        reason: `Paso de flujo "${st.title || 'Derivación'}" (${matchedFlow.name || matchedFlow.id})`,
+      });
+      if (mutateConv) {
+        applySmartHumanPause(conv);
+        if (conv && typeof conv === 'object') {
+          conv.lastHandoffSummary = handoffSummary;
+          if (!Array.isArray(conv.auditTrail)) conv.auditTrail = [];
+          conv.auditTrail.push({
+            id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: new Date().toISOString(),
+            actor: `Flujo: ${matchedFlow.name || matchedFlow.id}`,
+            action: 'Conversación derivada a asesor humano',
+          });
+        }
+      }
       return {
         text: String(st.body || '').trim() || 'Te estamos transfiriendo con un asesor humano en este momento.',
         interactiveType: 'text',
         options: [],
         _handoffTriggered: true,
+        _handoffSummary: handoffSummary,
+      };
+    }
+    if (st.type === 'media' && st.mediaUrl) {
+      const cleanMediaUrl = String(st.mediaUrl).trim();
+      const validMediaTypes = new Set(['image', 'video', 'audio', 'document']);
+      const mType = validMediaTypes.has(st.mediaType) ? st.mediaType : 'image';
+      return {
+        text: baseText,
+        interactiveType: 'media',
+        mediaType: mType,
+        mediaUrl: cleanMediaUrl,
+        options: [],
       };
     }
     const baseText = String(st.body || st.title || '').trim();
@@ -2985,6 +3097,35 @@ function evaluatePublishedAgentFlows({
   }
   first._matchedFlowId = matchedFlow.id;
   first._matchedFlowName = matchedFlow.name;
+
+  if (mutateConv && conv && typeof conv === 'object') {
+    const nowIso = new Date().toISOString();
+    const lastCursor = cursor || entryStep;
+    const isHandoff = Boolean(queue.some((q) => q && q._handoffTriggered));
+    const waitsForButton = lastCursor && (lastCursor.type === 'buttons' || lastCursor.type === 'list');
+    const isNewLaunch = !conv.flowSession || conv.flowSession.flowId !== matchedFlow.id;
+
+    if (isNewLaunch) {
+      recordFlowMetric(matchedFlow.id, 'launch');
+    }
+    if (isHandoff) {
+      recordFlowMetric(matchedFlow.id, 'handoff');
+      conv.flowSession = null;
+    } else if (waitsForButton) {
+      conv.flowSession = {
+        flowId: matchedFlow.id,
+        flowName: matchedFlow.name,
+        stepId: lastCursor.id,
+        stepTitle: lastCursor.title || matchedFlow.name,
+        waitingFor: 'button',
+        startedAt: isNewLaunch ? nowIso : (conv.flowSession?.startedAt || nowIso),
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      };
+    } else {
+      recordFlowMetric(matchedFlow.id, 'completion');
+      conv.flowSession = null;
+    }
+  }
   return first;
 }
 
@@ -7584,6 +7725,13 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: err.message }));
     }
+    return true;
+  }
+
+  // 3C-bis. Obtener métricas reales por flujo (Estilo Kommo)
+  if (pathname === '/api/whatsapp/agent-flows/metrics' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, metrics: getFlowMetricsSnapshot() }));
     return true;
   }
 

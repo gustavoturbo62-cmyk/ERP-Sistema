@@ -1,8 +1,8 @@
 {
-  "buildId": "20261228045644",
-  "builtAt": "2026-12-28T04:56:44.933Z",
-  "commitSha": "90ef23cb",
-  "message": "fix(dashboard): puntos circulares reales (HTML overlay) y non-scaling-stroke en grafico de area",
+  "buildId": "20261229035834",
+  "builtAt": "2026-12-29T03:58:34.532Z",
+  "commitSha": "c09da5fc",
+  "message": "refactor(builder): quitar edicion y controles de header y footer del constructor",
   "totalFiles": 191,
-  "manifestSha256": "4f2e6a62520e90f0ddb034283da71011bc26c629b4924c1f170c71244e37184f"
+  "manifestSha256": "3089fb0a3b41390773c314c631ed6de77cb4d871394d072309c06093f13103ca"
 }
