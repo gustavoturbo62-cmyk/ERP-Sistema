@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229043547",
-  "builtAt": "2026-12-29T04:35:47.353Z",
-  "commitSha": "e3628aed",
-  "message": "feat(agent): multi-agent specialist routing, flowSession, crm_tag/media fixes and release 20261229035834",
+  "buildId": "20261229044852",
+  "builtAt": "2026-12-29T04:48:52.132Z",
+  "commitSha": "f8ceb26e",
+  "message": "feat(agent): M3 redesign, floating simulator, buttons/list/media/wait_reply builders and release 20261229043547",
   "totalFiles": 191,
-  "manifestSha256": "4aaf410a7efd0c352f0fb3db9d9c8d124d42f45b958e599a69c1ceaf7a29a49e"
+  "manifestSha256": "b917fc3ea6fd3ccfde3a5bf8fefbb776a8ccfe6080fc13f24b20f839150c9bee"
 }

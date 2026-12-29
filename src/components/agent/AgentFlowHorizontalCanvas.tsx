@@ -197,17 +197,83 @@ const AgentStepCardNode: React.FC<{ data: StepNodeData }> = ({ data }) => {
             />
           </div>
         )}
+
+        {/* Conectores de 2 salidas para Condición Si / No */}
+        {step.type === 'condition' && (
+          <div className="space-y-1.5 pt-0.5">
+            <div className="relative flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 pr-4">
+              <span>Sí cumple</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id="cond-true"
+                style={{ top: '50%', right: -6 }}
+                className="!w-2.5 !h-2.5 !bg-emerald-500 !border-2 !border-white dark:!border-zinc-900"
+              />
+            </div>
+            <div className="relative flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[10px] font-bold text-rose-700 dark:text-rose-300 pr-4">
+              <span>No cumple</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id="cond-false"
+                style={{ top: '50%', right: -6 }}
+                className="!w-2.5 !h-2.5 !bg-rose-500 !border-2 !border-white dark:!border-zinc-900"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Conectores de 2 salidas para Esperar Respuesta / Capturar Dato */}
+        {(step.type === 'wait_reply' || step.type === 'wait_input') && (
+          <div className="space-y-1.5 pt-0.5">
+            <div className="relative flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/25 text-[10px] font-bold text-teal-700 dark:text-teal-300 pr-4">
+              <span>Responde {step.waitVariableName ? `→ {{${step.waitVariableName}}}` : ''}</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id="wait-reply"
+                style={{ top: '50%', right: -6 }}
+                className="!w-2.5 !h-2.5 !bg-teal-500 !border-2 !border-white dark:!border-zinc-900"
+              />
+            </div>
+            <div className="relative flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10px] font-bold text-amber-700 dark:text-amber-300 pr-4">
+              <span>Si vence ({step.waitTimeoutMinutes ?? 15} min)</span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id="wait-timeout"
+                style={{ top: '50%', right: -6 }}
+                className="!w-2.5 !h-2.5 !bg-amber-500 !border-2 !border-white dark:!border-zinc-900"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Resumen visual para Asignar Asesor / Round Robin */}
+        {step.type === 'assign_agent' && (
+          <div className="px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+            {step.assignMode === 'specific'
+              ? `Asignar: ${step.assignAgentName || 'Asesor específico'}`
+              : 'Distribución automática (Round Robin)'}
+          </div>
+        )}
       </div>
 
       {/* Conector de salida general (Derecha) */}
-      {step.type !== 'buttons' && step.type !== 'list' && step.type !== 'cta_url' && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="default"
-          className="!w-3 !h-3 !bg-emerald-500 !border-2 !border-white dark:!border-zinc-900"
-        />
-      )}
+      {step.type !== 'buttons' &&
+        step.type !== 'list' &&
+        step.type !== 'cta_url' &&
+        step.type !== 'condition' &&
+        step.type !== 'wait_reply' &&
+        step.type !== 'wait_input' && (
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="default"
+            className="!w-3 !h-3 !bg-emerald-500 !border-2 !border-white dark:!border-zinc-900"
+          />
+        )}
     </div>
   );
 };
@@ -323,6 +389,52 @@ const CanvasInner: React.FC<AgentFlowHorizontalCanvasProps> = ({
             markerEnd: { type: MarkerType.ArrowClosed, color: '#2563EB' },
           });
         }
+      } else if (step.type === 'condition') {
+        if (step.conditionTrueStepId && stepIds.has(step.conditionTrueStepId)) {
+          list.push({
+            id: `e-${step.id}-cond-true-${step.conditionTrueStepId}`,
+            source: step.id,
+            sourceHandle: 'cond-true',
+            target: step.conditionTrueStepId,
+            animated: true,
+            style: { stroke: '#10B981', strokeWidth: 2 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: '#10B981' },
+          });
+        }
+        if (step.conditionFalseStepId && stepIds.has(step.conditionFalseStepId)) {
+          list.push({
+            id: `e-${step.id}-cond-false-${step.conditionFalseStepId}`,
+            source: step.id,
+            sourceHandle: 'cond-false',
+            target: step.conditionFalseStepId,
+            animated: true,
+            style: { stroke: '#F43F5E', strokeWidth: 2 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: '#F43F5E' },
+          });
+        }
+      } else if (step.type === 'wait_reply' || step.type === 'wait_input') {
+        if (step.onReplyNextStepId && stepIds.has(step.onReplyNextStepId)) {
+          list.push({
+            id: `e-${step.id}-wait-reply-${step.onReplyNextStepId}`,
+            source: step.id,
+            sourceHandle: 'wait-reply',
+            target: step.onReplyNextStepId,
+            animated: true,
+            style: { stroke: '#14B8A6', strokeWidth: 2 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: '#14B8A6' },
+          });
+        }
+        if (step.onTimeoutNextStepId && stepIds.has(step.onTimeoutNextStepId)) {
+          list.push({
+            id: `e-${step.id}-wait-timeout-${step.onTimeoutNextStepId}`,
+            source: step.id,
+            sourceHandle: 'wait-timeout',
+            target: step.onTimeoutNextStepId,
+            animated: true,
+            style: { stroke: '#F59E0B', strokeWidth: 2 },
+            markerEnd: { type: MarkerType.ArrowClosed, color: '#F59E0B' },
+          });
+        }
       } else {
         const nextId =
           step.nextStepId && stepIds.has(step.nextStepId)
@@ -390,6 +502,18 @@ const CanvasInner: React.FC<AgentFlowHorizontalCanvasProps> = ({
             }
             if (handle === 'cta') {
               return { ...s, ctaNextStepId: conn.target! };
+            }
+            if (handle === 'cond-true') {
+              return { ...s, conditionTrueStepId: conn.target! };
+            }
+            if (handle === 'cond-false') {
+              return { ...s, conditionFalseStepId: conn.target! };
+            }
+            if (handle === 'wait-reply') {
+              return { ...s, onReplyNextStepId: conn.target! };
+            }
+            if (handle === 'wait-timeout') {
+              return { ...s, onTimeoutNextStepId: conn.target! };
             }
             return { ...s, nextStepId: conn.target! };
           }),

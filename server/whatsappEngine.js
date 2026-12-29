@@ -2916,7 +2916,7 @@ function evaluatePublishedAgentFlows({
       if (f && Array.isArray(f.steps)) {
         const stepMap = new Map(f.steps.map((s) => [s.id, s]));
         const waitStep = stepMap.get(sess.stepId);
-        if (waitStep && waitStep.type === 'wait_reply') {
+        if (waitStep && (waitStep.type === 'wait_reply' || waitStep.type === 'wait_input')) {
           if (mutateConv && waitStep.waitVariableName && userText) {
             sess.variables = {
               ...(sess.variables || {}),
@@ -2995,12 +2995,48 @@ function evaluatePublishedAgentFlows({
         typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
       };
     }
-    if (st.type === 'wait_reply') {
+    if (st.type === 'wait_reply' || st.type === 'wait_input') {
       const waitPrompt = String(st.body || '').trim();
       return {
         _isWaitReply: true,
         ...(waitPrompt ? { text: waitPrompt, interactiveType: 'text', options: [] } : { _isSilentAction: true }),
       };
+    }
+    if (st.type === 'condition') {
+      const field = st.conditionField || 'has_tag';
+      const val = String(st.conditionValue || '').trim().toLowerCase();
+      let passed = false;
+      if (conv && typeof conv === 'object') {
+        if (field === 'has_tag') {
+          passed = Array.isArray(conv.tags) && conv.tags.some((t) => String(t).trim().toLowerCase() === val);
+        } else if (field === 'channel') {
+          passed = String(conv.channel || 'whatsapp').toLowerCase() === val;
+        } else if (field === 'has_active_order') {
+          passed = Boolean(conv.linkedOrderNumber);
+        } else if (field === 'is_registered') {
+          passed = Boolean(conv.customerAccountId || conv.customerAccount);
+        } else if (field === 'cart_not_empty') {
+          passed = Array.isArray(conv.cart) && conv.cart.length > 0;
+        }
+      }
+      return { _isSilentAction: true, _conditionPassed: passed };
+    }
+    if (st.type === 'assign_agent') {
+      if (mutateConv && conv && typeof conv === 'object') {
+        const mode = st.assignMode || 'round_robin';
+        const agentName = String(st.assignAgentName || '').trim();
+        if (!Array.isArray(conv.auditTrail)) conv.auditTrail = [];
+        conv.auditTrail.push({
+          id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString(),
+          actor: `Flujo: ${matchedFlow.name || matchedFlow.id}`,
+          action: mode === 'specific' && agentName ? `Asignado a asesor: ${agentName}` : 'Asignado por Round Robin',
+        });
+        if (mode === 'specific' && agentName) {
+          conv.assignedUserId = agentName;
+        }
+      }
+      return { _isSilentAction: true, _assignedAgent: true };
     }
     if (st.type === 'crm_tag') {
       const tagValue = String(st.crmTag || '').trim();
@@ -3149,12 +3185,16 @@ function evaluatePublishedAgentFlows({
       cursor.type === 'buttons' ||
       cursor.type === 'list' ||
       cursor.type === 'wait_reply' ||
+      cursor.type === 'wait_input' ||
       cursor.type === 'ai_agent' ||
       cursor.type === 'handoff'
     ) {
       break;
     }
-    if (cursor.type === 'cta_url') {
+    if (cursor.type === 'condition') {
+      const branchTarget = built._conditionPassed ? cursor.conditionTrueStepId : cursor.conditionFalseStepId;
+      cursor = branchTarget && stepById.has(branchTarget) ? stepById.get(branchTarget) : null;
+    } else if (cursor.type === 'cta_url') {
       cursor = cursor.ctaNextStepId ? stepById.get(cursor.ctaNextStepId) : null;
     } else if (cursor.nextStepId && stepById.has(cursor.nextStepId)) {
       cursor = stepById.get(cursor.nextStepId);
@@ -3180,7 +3220,7 @@ function evaluatePublishedAgentFlows({
     const lastCursor = cursor || entryStep;
     const isHandoff = Boolean(queue.some((q) => q && q._handoffTriggered));
     const waitsForButton = lastCursor && (lastCursor.type === 'buttons' || lastCursor.type === 'list');
-    const waitsForInput = lastCursor && lastCursor.type === 'wait_reply';
+    const waitsForInput = lastCursor && (lastCursor.type === 'wait_reply' || lastCursor.type === 'wait_input');
     const isNewLaunch = !conv.flowSession || conv.flowSession.flowId !== matchedFlow.id;
 
     if (isNewLaunch) {

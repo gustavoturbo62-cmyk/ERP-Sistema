@@ -2,17 +2,18 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useSettings } from '../../context/SettingsContext';
 import { useOrderCatalog } from '../../context/OrderCatalogContext';
-import type { WhatsAppModuleConfig } from '../../types/whatsapp';
+import type { AgentFlowMetrics, WhatsAppModuleConfig } from '../../types/whatsapp';
 import {
   WHATSAPP_CONFIG_KEY,
   buildWhatsAppCompanyProfile,
+  buildWhatsAppEndpoint,
   loadWhatsAppConfig,
   saveWhatsAppConfig,
   serializeBranchesForWhatsAppAi,
   syncAgentFlowsToServer,
   syncWhatsAppConfigToServer,
 } from '../../utils/whatsappService';
-import { forcePersistKeyToServer } from '../../utils/diskPersistence';
+import { forcePersistKeyToServer, getAuthHeaders } from '../../utils/diskPersistence';
 import { WhatsAppSimulatorDrawer } from '../whatsapp/WhatsAppSimulatorDrawer';
 import { AgentFlowHorizontalCanvas } from './AgentFlowHorizontalCanvas';
 import {
@@ -38,6 +39,7 @@ import {
   MapPin,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Save,
@@ -45,6 +47,7 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 
@@ -71,7 +74,10 @@ export type AgentStepType =
   | 'cta_url'
   | 'buttons'
   | 'list'
+  | 'condition'
+  | 'wait_input'
   | 'wait_reply'
+  | 'assign_agent'
   | 'typing'
   | 'media'
   | 'location'
@@ -100,6 +106,12 @@ export interface AgentFlowStep {
   waitVariableName?: string;
   onReplyNextStepId?: string;
   onTimeoutNextStepId?: string;
+  conditionField?: 'has_tag' | 'channel' | 'has_active_order' | 'is_registered' | 'cart_not_empty';
+  conditionValue?: string;
+  conditionTrueStepId?: string;
+  conditionFalseStepId?: string;
+  assignMode?: 'round_robin' | 'specific';
+  assignAgentName?: string;
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
   mediaFilename?: string;
@@ -185,6 +197,36 @@ const STEP_TYPE_META: Record<AgentStepType, StepTypeMeta> = {
     iconColor: '#0F766E',
     description: 'Espera que el cliente responda (con 2 salidas: responde o vence tiempo).',
     icon: Clock,
+  },
+  wait_input: {
+    type: 'wait_input',
+    badge: 'Capturar Dato',
+    defaultTitle: 'Capturar y Validar Dato',
+    ribbonColor: '#0891B2',
+    iconBg: 'rgba(8, 145, 178, 0.12)',
+    iconColor: '#0E7490',
+    description: 'Solicita y valida teléfono, DNI, RUC, correo o ubicación GPS en variable.',
+    icon: Clock,
+  },
+  condition: {
+    type: 'condition',
+    badge: 'Condición Si / No',
+    defaultTitle: 'Evaluar Condición',
+    ribbonColor: '#10B981',
+    iconBg: 'rgba(16, 185, 129, 0.12)',
+    iconColor: '#059669',
+    description: 'Bifurca el flujo según etiqueta, canal, pedido activo, cuenta o carrito.',
+    icon: GitBranch,
+  },
+  assign_agent: {
+    type: 'assign_agent',
+    badge: 'Asignar Asesor',
+    defaultTitle: 'Asignar Asesor',
+    ribbonColor: '#0284C7',
+    iconBg: 'rgba(2, 132, 199, 0.12)',
+    iconColor: '#0369A1',
+    description: 'Asigna el chat por Round Robin o a un asesor específico del equipo.',
+    icon: UserCheck,
   },
   typing: {
     type: 'typing',
@@ -362,7 +404,32 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
 
   const [flows, setFlows] = useState<AgentFlow[]>(loadInitialFlows);
   const [activeFlowId, setActiveFlowId] = useState<string>(() => loadInitialFlows()[0]?.id || DEFAULT_FLOWS[0].id);
-  const [viewMode, setViewMode] = useState<'builder' | 'script'>('builder');
+  const [viewMode, setViewMode] = useState<'builder' | 'script' | 'metrics'>('builder');
+  const [flowMetrics, setFlowMetrics] = useState<Record<string, AgentFlowMetrics>>({});
+  const [isLoadingMetrics, setIsLoadingMetrics] = useState(false);
+
+  const loadFlowMetrics = async () => {
+    setIsLoadingMetrics(true);
+    try {
+      const cfg = loadWhatsAppConfig();
+      const url = buildWhatsAppEndpoint(cfg.realtimeServerUrl, '/api/whatsapp/agent-flows/metrics');
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      const data = await res.json();
+      if (data?.ok && data?.metrics && typeof data.metrics === 'object') {
+        setFlowMetrics(data.metrics as Record<string, AgentFlowMetrics>);
+      }
+    } catch {
+      // silent fallback
+    } finally {
+      setIsLoadingMetrics(false);
+    }
+  };
+
+  useEffect(() => {
+    if (viewMode === 'metrics') {
+      void loadFlowMetrics();
+    }
+  }, [viewMode]);
   const [flowsDropdownOpen, setFlowsDropdownOpen] = useState(false);
   const [triggerCardOpen, setTriggerCardOpen] = useState(false);
 
@@ -576,8 +643,14 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       ...(type === 'list'
         ? { listButtonText: 'Ver opciones', listItems: ['Opción A', 'Opción B'] }
         : {}),
-      ...(type === 'wait_reply'
-        ? { waitTimeoutMinutes: 15, waitExpectedType: 'text', waitVariableName: '' }
+      ...(type === 'wait_reply' || type === 'wait_input'
+        ? { waitTimeoutMinutes: 15, waitExpectedType: type === 'wait_input' ? 'phone' : 'text', waitVariableName: type === 'wait_input' ? 'dato' : '' }
+        : {}),
+      ...(type === 'condition'
+        ? { conditionField: 'has_tag', conditionValue: 'VIP' }
+        : {}),
+      ...(type === 'assign_agent'
+        ? { assignMode: 'round_robin', assignAgentName: '' }
         : {}),
       ...(type === 'typing' ? { typingSeconds: 3 } : {}),
       position: {
@@ -781,7 +854,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
             className="h-9 px-4 rounded-full bg-zinc-100/80 dark:bg-zinc-800/80 border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 focus:bg-white dark:focus:bg-zinc-900 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none min-w-[190px] sm:min-w-[230px] transition-all"
           />
 
-          {/* Switch Builder / Script */}
+          {/* Switch Builder / Script / Métricas */}
           <div className="inline-flex items-center p-1 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700">
             <button
               type="button"
@@ -806,6 +879,18 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
             >
               <Code2 className="w-3.5 h-3.5" />
               <span>Script</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('metrics')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
+                viewMode === 'metrics'
+                  ? 'bg-indigo-100 dark:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Métricas</span>
             </button>
           </div>
         </div>
@@ -965,6 +1050,129 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
             onDeleteStep={handleDeleteStep}
             onOpenAddStep={() => setInsertAtIndex(activeFlow.steps.length)}
           />
+        ) : viewMode === 'metrics' ? (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="max-w-6xl mx-auto rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-zinc-950 dark:text-white flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    Métricas de Flujos (Estilo Kommo)
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Lanzamientos, sesiones activas y conversiones reales reportadas por el servidor.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadFlowMetrics()}
+                  disabled={isLoadingMetrics}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMetrics ? 'animate-spin' : ''}`} />
+                  Actualizar
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-zinc-100 dark:border-zinc-800 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-50/70 dark:bg-zinc-950/40">
+                      <th className="px-5 py-3">Nombre</th>
+                      <th className="px-4 py-3">Canal</th>
+                      <th className="px-4 py-3">Disparador</th>
+                      <th className="px-4 py-3 text-right">Lanzamientos</th>
+                      <th className="px-4 py-3 text-right">Sesiones activas</th>
+                      <th className="px-4 py-3 text-right">Derivaciones</th>
+                      <th className="px-4 py-3 text-right">Conversión</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-5 py-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+                    {flows.map((f) => {
+                      const m = flowMetrics[f.id] || {
+                        flowId: f.id,
+                        launches: 0,
+                        activeSessions: 0,
+                        completions: 0,
+                        conversions: 0,
+                        handoffs: 0,
+                      };
+                      const convPct = m.launches > 0 ? ((m.conversions / m.launches) * 100).toFixed(1) : '0.0';
+                      const chLabel =
+                        f.channel === 'all'
+                          ? 'WA / FB / IG'
+                          : f.channel === 'whatsapp'
+                            ? 'WhatsApp'
+                            : f.channel === 'facebook'
+                              ? 'Messenger'
+                              : 'Instagram';
+                      return (
+                        <tr
+                          key={f.id}
+                          className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+                        >
+                          <td className="px-5 py-3.5 font-bold text-zinc-900 dark:text-white whitespace-nowrap">
+                            {f.name}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="inline-flex px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                              {chLabel}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
+                            {f.trigger}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold text-zinc-900 dark:text-white">
+                            {m.launches}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold text-teal-600 dark:text-teal-400">
+                            {m.activeSessions}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold text-amber-600 dark:text-amber-400">
+                            {m.handoffs}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {convPct}%
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                                f.isDraft
+                                  ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                                  : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  f.isDraft ? 'bg-zinc-400' : 'bg-emerald-500'
+                                }`}
+                              />
+                              {f.isDraft ? 'Borrador' : 'Publicado'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveFlowId(f.id);
+                                setSelectedStepId(null);
+                                setViewMode('builder');
+                              }}
+                              className="inline-flex items-center gap-1 h-8 px-3 rounded-full text-[11px] font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 whitespace-nowrap transition-colors"
+                            >
+                              Abrir
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         ) : (
           /* ================================================================
            * MODO SCRIPT (</> Script)
@@ -1538,7 +1746,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 );
               })()}
 
-              {selectedStep.type === 'wait_reply' && (() => {
+              {(selectedStep.type === 'wait_reply' || selectedStep.type === 'wait_input') && (() => {
                 const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
                 const timeoutMins = Math.max(1, Number(selectedStep.waitTimeoutMinutes ?? 15));
                 return (
@@ -1694,6 +1902,158 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                   </div>
                 );
               })()}
+
+              {selectedStep.type === 'condition' && (() => {
+                const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
+                const condField = selectedStep.conditionField || 'has_tag';
+                return (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Evaluar condición
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={condField}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              conditionField: e.target.value as AgentFlowStep['conditionField'],
+                            })
+                          }
+                          className="w-full h-10 pl-3.5 pr-9 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer"
+                        >
+                          <option value="has_tag" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">El chat tiene la etiqueta</option>
+                          <option value="channel" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Canal de origen es</option>
+                          <option value="has_active_order" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Tiene pedido activo</option>
+                          <option value="is_registered" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Es cliente registrado</option>
+                          <option value="cart_not_empty" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Tiene productos en carrito</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    {(condField === 'has_tag' || condField === 'channel') && (
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                          Valor a comparar
+                        </label>
+                        <input
+                          type="text"
+                          value={selectedStep.conditionValue || ''}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, { conditionValue: e.target.value })
+                          }
+                          placeholder={condField === 'has_tag' ? 'Ej: VIP, Mayorista' : 'whatsapp / facebook / instagram'}
+                          className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition-all"
+                        />
+                      </div>
+                    )}
+
+                    <div className="p-3 rounded-2xl bg-emerald-500/8 border border-emerald-500/25 space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        Si SÍ cumple → ir a:
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedStep.conditionTrueStepId || ''}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              conditionTrueStepId: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Finalizar / Sin destino</option>
+                          {otherSteps.map((s) => (
+                            <option key={s.id} value={s.id} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                              {s.title || STEP_TYPE_META[s.type].badge}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-rose-500/8 border border-rose-500/25 space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                        <span className="w-2 h-2 rounded-full bg-rose-500" />
+                        Si NO cumple → ir a:
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedStep.conditionFalseStepId || ''}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              conditionFalseStepId: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-rose-500/25 cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Finalizar / Sin destino</option>
+                          {otherSteps.map((s) => (
+                            <option key={s.id} value={s.id} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                              {s.title || STEP_TYPE_META[s.type].badge}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {selectedStep.type === 'assign_agent' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                      Modo de asignación
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStep(selectedStep.id, { assignMode: 'round_robin' })}
+                        className={`h-8 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                          (selectedStep.assignMode || 'round_robin') === 'round_robin'
+                            ? 'bg-white dark:bg-zinc-900 text-sky-700 dark:text-sky-300 shadow-2xs'
+                            : 'text-zinc-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        Round Robin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStep(selectedStep.id, { assignMode: 'specific' })}
+                        className={`h-8 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                          selectedStep.assignMode === 'specific'
+                            ? 'bg-white dark:bg-zinc-900 text-sky-700 dark:text-sky-300 shadow-2xs'
+                            : 'text-zinc-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        Asesor fijo
+                      </button>
+                    </div>
+                  </div>
+
+                  {selectedStep.assignMode === 'specific' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Nombre o ID del asesor
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedStep.assignAgentName || ''}
+                        onChange={(e) =>
+                          handleUpdateStep(selectedStep.id, { assignAgentName: e.target.value })
+                        }
+                        placeholder="Ej: María (Ventas)"
+                        className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-sky-500/25 focus:border-sky-500 transition-all"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {selectedStep.type === 'typing' && (
                 <div className="space-y-2">
