@@ -1367,18 +1367,20 @@ export const CartaBuilderTab: React.FC = () => {
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 cursor-pointer shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={noticePopup.enabled}
+              onClick={() => patchNoticePopup({ enabled: !noticePopup.enabled })}
+              className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80 transition-colors cursor-pointer shrink-0"
+            >
               <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100">
                 {noticePopup.enabled ? 'Popup activo' : 'Desactivado'}
               </span>
-              <input
-                type="checkbox"
-                checked={noticePopup.enabled}
-                onChange={(e) => patchNoticePopup({ enabled: e.target.checked })}
-                className="sr-only peer"
-              />
               <span
-                className="w-9 h-5 rounded-full bg-zinc-300 dark:bg-zinc-600 relative transition-colors peer-checked:bg-emerald-500"
+                className={`w-9 h-5 rounded-full relative transition-colors ${
+                  noticePopup.enabled ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'
+                }`}
               >
                 <span
                   className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
@@ -1386,7 +1388,7 @@ export const CartaBuilderTab: React.FC = () => {
                   }`}
                 />
               </span>
-            </label>
+            </button>
           </div>
 
           <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

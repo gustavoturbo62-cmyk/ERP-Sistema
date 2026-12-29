@@ -1178,8 +1178,12 @@ function enqueueServerSync(
             const baseRev = revOverride !== undefined ? revOverride : serverRevisions.get(key);
             const payloadObj: Record<string, unknown> = { data: op.value };
             // kh_driver_fleet_v1 se fusiona en el servidor (también escrito por delivery-location.php);
-            // omitir baseRev evita 409 Conflict espurios en consola.
-            if (typeof baseRev === 'number' && key !== 'kh_driver_fleet_v1') {
+            // gastro_erp_settings_v3 editado por un admin autenticado siempre prevalece en el reintento,
+            // por lo que omitir baseRev evita 409 Conflict espurios en consola (p. ej. con 2 pestañas abiertas).
+            const skipBaseRev =
+              key === 'kh_driver_fleet_v1' ||
+              (key === 'gastro_erp_settings_v3' && isErpAdminSurface() && Boolean(getServerToken()));
+            if (typeof baseRev === 'number' && !skipBaseRev) {
               payloadObj.baseRev = baseRev;
             }
             return fetch(`/api/storage/${encodeURIComponent(key)}`, {

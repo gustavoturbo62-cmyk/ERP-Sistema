@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229172344",
-  "builtAt": "2026-12-29T17:23:44.810Z",
-  "commitSha": "8cff3cf2",
-  "message": "feat(catalog,carta): grupos colapsables, copiar/pegar opciones, popup de avisos (6 estilos) y release 20261229172153",
+  "buildId": "20261229173300",
+  "builtAt": "2026-12-29T17:33:00.512Z",
+  "commitSha": "8eeacdf2",
+  "message": "feat(catalog): opcion para ocultar/mostrar opciones en grupos y release 20261229172344",
   "totalFiles": 192,
-  "manifestSha256": "42078258efbde585930c8e5b03761dc2a8a7482f87524370cd5207911180e1af"
+  "manifestSha256": "41c7b8ce66627d4ff34c242b48ae948def16879fc0fe550e82cd785797fa20f5"
 }
