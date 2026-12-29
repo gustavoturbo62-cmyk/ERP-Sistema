@@ -474,14 +474,14 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
       </div>
       )}
 
-      {/* Acciones rápidas compactas para Agente IA / Seguimiento cuando se controla desde arriba */}
-      {externalSection && section !== 'canvas' && (
+      {/* Acciones rápidas compactas para Seguimiento / Métricas cuando se controla desde arriba */}
+      {externalSection && section !== 'canvas' && section !== 'ai' && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={handleSaveAndSyncServer}
             disabled={isSyncingServer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 shadow-xs"
+            className="inline-flex items-center gap-1.5 px-4 h-10 rounded-full text-xs font-semibold text-white transition-all hover:opacity-95 whitespace-nowrap shrink-0 shadow-sm"
             style={{ backgroundColor: customization.primaryColor }}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncingServer ? 'animate-spin' : ''}`} />
@@ -809,6 +809,8 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
         <WhatsAppAiKnowledgePanel
           config={config}
           onUpdateConfig={updateConfig}
+          onSaveAndSync={handleSaveAndSyncServer}
+          isSyncing={isSyncingServer}
         />
       )}
 
@@ -986,18 +988,26 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
                     </div>
 
                     <div>
-                      <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
-                        <label className="text-[11px] font-semibold text-zinc-500">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                        <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
                           Mensaje OTP (texto libre o respaldo si la plantilla Meta no está aprobada)
                         </label>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {['{{codigo}}', '{{marca}}', '{{minutos}}'].map((v) => (
-                            <span
+                            <button
                               key={v}
-                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
+                              type="button"
+                              onClick={() =>
+                                updateOtp({
+                                  messageTemplate: `${otpCfg.messageTemplate ? `${otpCfg.messageTemplate} ` : ''}${v}`,
+                                })
+                              }
+                              title={`Clic para insertar ${v}`}
+                              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-mono font-semibold bg-violet-500/10 dark:bg-violet-500/15 border border-violet-500/25 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 active:scale-[0.96] transition-all whitespace-nowrap shrink-0"
                             >
+                              <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
                               {v}
-                            </span>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -1005,7 +1015,7 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
                         rows={2}
                         value={otpCfg.messageTemplate}
                         onChange={(e) => updateOtp({ messageTemplate: e.target.value })}
-                        className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs leading-relaxed"
+                        className="w-full px-3.5 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white leading-relaxed focus:outline-none focus:ring-2 focus:ring-violet-500/25 focus:border-violet-400 transition-all"
                       />
                     </div>
                   </div>
@@ -1014,18 +1024,25 @@ export const WhatsAppModuleView: React.FC<WhatsAppModuleViewProps> = ({
             );
           })()}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Mensajes automáticos que se envían por WhatsApp cuando Cocina KDS, POS o Delivery cambia el estado del pedido.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {TEMPLATE_VARIABLES.map((v) => (
-                <span
+                <button
                   key={v}
-                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(v).catch(() => {});
+                    dispatchToast('Variable copiada', `Se copió ${v} al portapapeles.`, 'info');
+                  }}
+                  title={`Clic para copiar ${v}`}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 active:scale-[0.96] transition-all whitespace-nowrap shrink-0"
                 >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   {v}
-                </span>
+                </button>
               ))}
             </div>
           </div>

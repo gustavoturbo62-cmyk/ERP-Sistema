@@ -52,7 +52,7 @@ const WhatsAppModuleView = lazyWithRetry(() =>
   import('../whatsapp/WhatsAppModuleView').then((m) => ({ default: m.WhatsAppModuleView }))
 );
 
-type AgentSubmoduleId = 'flows' | 'wa_ai' | 'simulator' | 'wa_tracking' | 'wa_metrics';
+type AgentSubmoduleId = 'flows' | 'wa_ai' | 'wa_tracking' | 'wa_metrics';
 
 export interface AgentFlowsModuleViewProps {
   onOpenMessages?: () => void;
@@ -71,6 +71,7 @@ export type AgentStepType =
   | 'cta_url'
   | 'buttons'
   | 'list'
+  | 'wait_reply'
   | 'typing'
   | 'media'
   | 'location'
@@ -88,12 +89,20 @@ export interface AgentFlowStep {
   ctaNextStepId?: string;
   buttons?: string[];
   buttonTargets?: Record<string, string>;
+  buttonUrls?: Record<string, string>;
   listButtonText?: string;
   listItems?: string[];
   listTargets?: Record<string, string>;
+  listUrls?: Record<string, string>;
   typingSeconds?: number;
+  waitTimeoutMinutes?: number;
+  waitExpectedType?: 'text' | 'phone' | 'dni' | 'ruc' | 'email' | 'location';
+  waitVariableName?: string;
+  onReplyNextStepId?: string;
+  onTimeoutNextStepId?: string;
   mediaType?: 'image' | 'video' | 'audio' | 'document';
   mediaUrl?: string;
+  mediaFilename?: string;
   locationName?: string;
   locationAddress?: string;
   aiPrompt?: string;
@@ -166,6 +175,16 @@ const STEP_TYPE_META: Record<AgentStepType, StepTypeMeta> = {
     iconColor: '#4F46E5',
     description: 'Muestra un menú desplegable con opciones conectables.',
     icon: ListIcon,
+  },
+  wait_reply: {
+    type: 'wait_reply',
+    badge: 'Esperar Respuesta',
+    defaultTitle: 'Esperar Respuesta',
+    ribbonColor: '#0D9488',
+    iconBg: 'rgba(13, 148, 136, 0.12)',
+    iconColor: '#0F766E',
+    description: 'Espera que el cliente responda (con 2 salidas: responde o vence tiempo).',
+    icon: Clock,
   },
   typing: {
     type: 'typing',
@@ -339,6 +358,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   const { products, orders } = useOrderCatalog();
 
   const [activeSubmodule, setActiveSubmodule] = useState<AgentSubmoduleId>('flows');
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
 
   const [flows, setFlows] = useState<AgentFlow[]>(loadInitialFlows);
   const [activeFlowId, setActiveFlowId] = useState<string>(() => loadInitialFlows()[0]?.id || DEFAULT_FLOWS[0].id);
@@ -367,10 +387,10 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (activeSubmodule === 'simulator' || activeSubmodule === 'wa_ai') {
+    if (simulatorOpen || activeSubmodule === 'wa_ai') {
       setWaConfigForSim(loadWhatsAppConfig());
     }
-  }, [activeSubmodule]);
+  }, [activeSubmodule, simulatorOpen]);
 
   // Hidratar flujos y configuración WhatsApp en vivo cuando MySQL / otro navegador sincronice
   useEffect(() => {
@@ -556,6 +576,9 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       ...(type === 'list'
         ? { listButtonText: 'Ver opciones', listItems: ['Opción A', 'Opción B'] }
         : {}),
+      ...(type === 'wait_reply'
+        ? { waitTimeoutMinutes: 15, waitExpectedType: 'text', waitVariableName: '' }
+        : {}),
       ...(type === 'typing' ? { typingSeconds: 3 } : {}),
       position: {
         x: 240 + (activeFlow.steps.length % 4) * 320,
@@ -631,13 +654,12 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
 
   return (
     <div className="w-full h-full flex flex-col bg-zinc-50 dark:bg-zinc-950 rounded-none lg:rounded-2xl border-0 lg:border border-zinc-200/80 dark:border-zinc-800 overflow-hidden">
-      {/* SUBMÓDULOS DE AGENTE: Flujos | Agente IA | Simulador | Seguimiento | Métricas Carta */}
+      {/* SUBMÓDULOS DE AGENTE: Flujos | Agente IA | Seguimiento | Métricas Carta */}
       <div className="shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 px-3 sm:px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'flows', label: 'Flujos', icon: Layers },
             { id: 'wa_ai', label: 'Agente IA', icon: BrainCircuit },
-            { id: 'simulator', label: 'Simulador', icon: Play },
             { id: 'wa_tracking', label: 'Seguimiento', icon: BellRing },
             { id: 'wa_metrics', label: 'Métricas Carta', icon: BarChart3 },
           ] as const
@@ -649,7 +671,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
               key={sub.id}
               type="button"
               onClick={() => setActiveSubmodule(sub.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                 active
                   ? 'text-white shadow-xs'
                   : 'bg-zinc-100/90 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white'
@@ -663,18 +685,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
         })}
       </div>
 
-      {activeSubmodule === 'simulator' ? (
-        <div className="flex-1 min-h-0 p-3 sm:p-5 overflow-hidden">
-          <WhatsAppSimulatorDrawer
-            embedded
-            open
-            config={waConfigForSim}
-            agentFlows={flows}
-            onUpdateConfig={handleUpdateWaConfigFromSim}
-            onSyncConfig={handleSyncWaConfigFromSim}
-          />
-        </div>
-      ) : activeSubmodule !== 'flows' ? (
+      {activeSubmodule !== 'flows' ? (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
           <Suspense
             fallback={
@@ -703,16 +714,16 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       <div className="shrink-0 bg-white dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         {/* Izquierda: Selector de Flujos + Nombre + Builder/Script */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {/* Dropdown Flujos */}
+          {/* Dropdown Flujos M3 */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setFlowsDropdownOpen((o) => !o)}
-              className="inline-flex items-center gap-2 h-9 px-3 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 text-xs font-semibold text-zinc-900 dark:text-white hover:bg-zinc-200/70 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap"
             >
               <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Flujos</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-white dark:bg-zinc-900 text-[10px] font-bold tabular-nums shadow-2xs">
+              <span className="px-1.5 py-0.5 rounded-full bg-white dark:bg-zinc-900 text-[10px] font-bold tabular-nums shadow-2xs">
                 {flows.length}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
@@ -761,13 +772,13 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
             )}
           </div>
 
-          {/* Nombre Editable del Flujo */}
+          {/* Nombre Editable del Flujo M3 */}
           <input
             type="text"
             value={activeFlow.name}
             onChange={(e) => updateActiveFlow((f) => ({ ...f, name: e.target.value }))}
             aria-label="Nombre del flujo"
-            className="h-9 px-3 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/80 border border-transparent focus:border-indigo-400 focus:bg-white dark:focus:bg-zinc-900 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none min-w-[190px] sm:min-w-[230px]"
+            className="h-9 px-4 rounded-full bg-zinc-100/80 dark:bg-zinc-800/80 border border-transparent focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 focus:bg-white dark:focus:bg-zinc-900 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none min-w-[190px] sm:min-w-[230px] transition-all"
           />
 
           {/* Switch Builder / Script */}
@@ -799,25 +810,44 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
           </div>
         </div>
 
-        {/* Derecha: Borrador + Guardar + Eliminar */}
+        {/* Derecha: Switch M3 Publicado/Borrador + Guardar + Eliminar */}
         <div className="flex items-center gap-2 shrink-0">
-          <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-100/90 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer select-none whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={!activeFlow.isDraft}
-              onChange={(e) => {
-                const isPublished = e.target.checked;
-                updateActiveFlow((f) => ({ ...f, isDraft: !isPublished }));
-              }}
-              className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span>{activeFlow.isDraft ? 'Borrador' : 'Publicado'}</span>
-          </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!activeFlow.isDraft}
+            onClick={() => updateActiveFlow((f) => ({ ...f, isDraft: !f.isDraft }))}
+            className={`inline-flex items-center gap-2 h-9 pl-3 pr-1.5 rounded-full border text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+              !activeFlow.isDraft
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+                : 'bg-zinc-100/90 dark:bg-zinc-800 border-zinc-200/80 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  !activeFlow.isDraft ? 'bg-emerald-500' : 'bg-zinc-400'
+                }`}
+              />
+              {activeFlow.isDraft ? 'Borrador' : 'Publicado'}
+            </span>
+            <span
+              className={`relative inline-flex items-center w-10 h-5 rounded-full transition-colors ${
+                !activeFlow.isDraft ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-700'
+              }`}
+            >
+              <span
+                className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                  !activeFlow.isDraft ? 'translate-x-[22px]' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+          </button>
 
           <button
             type="button"
             onClick={handleSaveFlows}
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5" />
             <span>Guardar</span>
@@ -986,11 +1016,11 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
         )}
 
         {/* ==================================================================
-         * INSPECTOR LATERAL DE PASO SELECCIONADO
+         * INSPECTOR FLOTANTE M3 DE PASO SELECCIONADO (4 ESQUINAS REDONDEADAS)
          * ================================================================== */}
         {selectedStep && (
-          <aside className="w-80 sm:w-96 shrink-0 border-l border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col min-h-0 shadow-xl lg:shadow-none fixed lg:static inset-y-0 right-0 z-30">
-            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+          <aside className="absolute top-3 right-3 bottom-20 z-30 w-[calc(100%-1.5rem)] max-w-[360px] rounded-3xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 flex flex-col min-h-0 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden">
+            <div className="px-4 py-3.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Editor de paso
@@ -1003,7 +1033,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleMoveStep(selectedStep.id, 'up')}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors"
                   title="Subir paso"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
@@ -1011,7 +1041,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleMoveStep(selectedStep.id, 'down')}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors"
                   title="Bajar paso"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
@@ -1019,7 +1049,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedStepId(null)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors"
                   aria-label="Cerrar editor de paso"
                 >
                   <X className="w-4 h-4" />
@@ -1027,16 +1057,16 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
               <div>
-                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Título del paso
                 </label>
                 <input
                   type="text"
                   value={selectedStep.title}
                   onChange={(e) => handleUpdateStep(selectedStep.id, { title: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
+                  className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
                 />
               </div>
 
@@ -1046,14 +1076,14 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 selectedStep.type === 'list' ||
                 selectedStep.type === 'handoff') && (
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Mensaje del bot
                   </label>
                   <textarea
                     rows={4}
                     value={selectedStep.body}
                     onChange={(e) => handleUpdateStep(selectedStep.id, { body: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none resize-none"
+                    className="w-full px-3.5 py-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all resize-none"
                   />
                 </div>
               )}
@@ -1061,7 +1091,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
               {selectedStep.type === 'cta_url' && (
                 <>
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                       Texto del botón CTA (máx. 20)
                     </label>
                     <input
@@ -1072,11 +1102,11 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                         handleUpdateStep(selectedStep.id, { ctaLabel: e.target.value })
                       }
                       placeholder="Abrir Catálogo"
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
+                      className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
                     />
                   </div>
                   <div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                         URL de destino
                       </label>
@@ -1088,7 +1118,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                             ctaUrl: '{{carta_url}}',
                           })
                         }
-                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors"
                       >
                         Usar Carta Webview
                       </button>
@@ -1100,7 +1130,7 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                         handleUpdateStep(selectedStep.id, { ctaUrl: e.target.value })
                       }
                       placeholder="https://tuempresa.com/carta"
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
+                      className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
                     />
                     <p className="mt-1 text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
                       Se envía como botón nativo dentro de WhatsApp. Cualquier link suelto en la cabecera o texto se limpia automáticamente.
@@ -1109,63 +1139,561 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 </>
               )}
 
-              {selectedStep.type === 'buttons' && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                    Botones (uno por línea, máx. 3)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={(selectedStep.buttons || []).join('\n')}
-                    onChange={(e) =>
-                      handleUpdateStep(selectedStep.id, {
-                        buttons: e.target.value.split('\n').slice(0, 3),
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
-                  />
-                  <p className="text-[10px] text-zinc-400">
-                    Arrastra el punto derecho de cada botón en el lienzo para conectarlo a otro paso.
-                  </p>
-                </div>
-              )}
+              {selectedStep.type === 'buttons' && (() => {
+                const btns = selectedStep.buttons || [];
+                const targets = selectedStep.buttonTargets || {};
+                const urls = selectedStep.buttonUrls || {};
+                const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
 
-              {selectedStep.type === 'list' && (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Texto del botón de lista
-                    </label>
-                    <input
-                      type="text"
-                      value={selectedStep.listButtonText || ''}
-                      onChange={(e) =>
-                        handleUpdateStep(selectedStep.id, { listButtonText: e.target.value })
-                      }
-                      placeholder="Ver opciones"
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Opciones de lista (una por línea, máx. 10)
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={(selectedStep.listItems || []).join('\n')}
-                      onChange={(e) =>
-                        handleUpdateStep(selectedStep.id, {
-                          listItems: e.target.value.split('\n').slice(0, 10),
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
-                    />
-                    <p className="text-[10px] text-zinc-400 mt-1">
-                      Cada opción tiene su propio conector derecho en el lienzo.
+                const handleAddButton = () => {
+                  if (btns.length >= 3) return;
+                  handleUpdateStep(selectedStep.id, {
+                    buttons: [...btns, `Opción ${btns.length + 1}`],
+                  });
+                };
+
+                const handleRemoveButton = (idx: number) => {
+                  const nextBtns = btns.filter((_, i) => i !== idx);
+                  const nextTargets: Record<string, string> = {};
+                  const nextUrls: Record<string, string> = {};
+                  nextBtns.forEach((_, newIdx) => {
+                    const oldIdx = newIdx >= idx ? newIdx + 1 : newIdx;
+                    if (targets[String(oldIdx)]) nextTargets[String(newIdx)] = targets[String(oldIdx)];
+                    if (urls[String(oldIdx)]) nextUrls[String(newIdx)] = urls[String(oldIdx)];
+                  });
+                  handleUpdateStep(selectedStep.id, {
+                    buttons: nextBtns,
+                    buttonTargets: nextTargets,
+                    buttonUrls: nextUrls,
+                  });
+                };
+
+                const setButtonMode = (idx: number, mode: 'step' | 'url') => {
+                  const nextTargets = { ...targets };
+                  const nextUrls = { ...urls };
+                  if (mode === 'url') {
+                    delete nextTargets[String(idx)];
+                    if (nextUrls[String(idx)] === undefined) nextUrls[String(idx)] = '';
+                  } else {
+                    delete nextUrls[String(idx)];
+                  }
+                  handleUpdateStep(selectedStep.id, {
+                    buttonTargets: nextTargets,
+                    buttonUrls: nextUrls,
+                  });
+                };
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Botones rápidos ({btns.length}/3)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddButton}
+                        disabled={btns.length >= 3}
+                        className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 whitespace-nowrap shrink-0 transition-all"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Agregar
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {btns.map((label, idx) => {
+                        const isUrlMode = Object.prototype.hasOwnProperty.call(urls, String(idx));
+                        return (
+                          <div
+                            key={idx}
+                            className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 space-y-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                                {idx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                maxLength={20}
+                                value={label}
+                                onChange={(e) => {
+                                  const nextBtns = [...btns];
+                                  nextBtns[idx] = e.target.value;
+                                  handleUpdateStep(selectedStep.id, { buttons: nextBtns });
+                                }}
+                                placeholder="Nombre del botón (máx. 20)"
+                                className="flex-1 h-9 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveButton(idx)}
+                                title="Eliminar botón"
+                                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {/* Selector M3 de acción: Conectar paso vs Enlace URL */}
+                            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700">
+                              <button
+                                type="button"
+                                onClick={() => setButtonMode(idx, 'step')}
+                                className={`h-7 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                                  !isUrlMode
+                                    ? 'bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                                }`}
+                              >
+                                Conectar paso
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setButtonMode(idx, 'url')}
+                                className={`h-7 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                                  isUrlMode
+                                    ? 'bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                                }`}
+                              >
+                                Enlace URL
+                              </button>
+                            </div>
+
+                            {!isUrlMode ? (
+                              <div className="relative">
+                                <select
+                                  value={targets[String(idx)] || ''}
+                                  onChange={(e) => {
+                                    const nextTargets = { ...targets };
+                                    if (e.target.value) nextTargets[String(idx)] = e.target.value;
+                                    else delete nextTargets[String(idx)];
+                                    handleUpdateStep(selectedStep.id, { buttonTargets: nextTargets });
+                                  }}
+                                  className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-indigo-500/25 cursor-pointer"
+                                >
+                                  <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                                    Sin paso conectado
+                                  </option>
+                                  {otherSteps.map((s) => (
+                                    <option
+                                      key={s.id}
+                                      value={s.id}
+                                      className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
+                                    >
+                                      {s.title || STEP_TYPE_META[s.type].badge}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                <input
+                                  type="url"
+                                  value={urls[String(idx)] || ''}
+                                  onChange={(e) =>
+                                    handleUpdateStep(selectedStep.id, {
+                                      buttonUrls: { ...urls, [String(idx)]: e.target.value },
+                                    })
+                                  }
+                                  placeholder="https://tuempresa.com/carta"
+                                  className="w-full h-9 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                                />
+                                <div className="flex flex-wrap gap-1">
+                                  {['{{carta_url}}', '{{link_tienda}}'].map((v) => (
+                                    <button
+                                      key={v}
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateStep(selectedStep.id, {
+                                          buttonUrls: { ...urls, [String(idx)]: v },
+                                        })
+                                      }
+                                      className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors"
+                                    >
+                                      {v}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                      También puedes arrastrar el punto derecho de cada botón en el lienzo para conectarlo visualmente.
                     </p>
                   </div>
-                </div>
-              )}
+                );
+              })()}
+
+              {selectedStep.type === 'list' && (() => {
+                const items = selectedStep.listItems || [];
+                const targets = selectedStep.listTargets || {};
+                const urls = selectedStep.listUrls || {};
+                const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
+
+                const handleAddItem = () => {
+                  if (items.length >= 10) return;
+                  handleUpdateStep(selectedStep.id, {
+                    listItems: [...items, `Opción ${items.length + 1}`],
+                  });
+                };
+
+                const handleRemoveItem = (idx: number) => {
+                  const nextItems = items.filter((_, i) => i !== idx);
+                  const nextTargets: Record<string, string> = {};
+                  const nextUrls: Record<string, string> = {};
+                  nextItems.forEach((_, newIdx) => {
+                    const oldIdx = newIdx >= idx ? newIdx + 1 : newIdx;
+                    if (targets[String(oldIdx)]) nextTargets[String(newIdx)] = targets[String(oldIdx)];
+                    if (urls[String(oldIdx)]) nextUrls[String(newIdx)] = urls[String(oldIdx)];
+                  });
+                  handleUpdateStep(selectedStep.id, {
+                    listItems: nextItems,
+                    listTargets: nextTargets,
+                    listUrls: nextUrls,
+                  });
+                };
+
+                const setItemMode = (idx: number, mode: 'step' | 'url') => {
+                  const nextTargets = { ...targets };
+                  const nextUrls = { ...urls };
+                  if (mode === 'url') {
+                    delete nextTargets[String(idx)];
+                    if (nextUrls[String(idx)] === undefined) nextUrls[String(idx)] = '';
+                  } else {
+                    delete nextUrls[String(idx)];
+                  }
+                  handleUpdateStep(selectedStep.id, {
+                    listTargets: nextTargets,
+                    listUrls: nextUrls,
+                  });
+                };
+
+                return (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Texto del botón de lista (máx. 20)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={selectedStep.listButtonText || ''}
+                        onChange={(e) =>
+                          handleUpdateStep(selectedStep.id, { listButtonText: e.target.value })
+                        }
+                        placeholder="Ver opciones"
+                        className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                          Opciones de lista ({items.length}/10)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleAddItem}
+                          disabled={items.length >= 10}
+                          className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 whitespace-nowrap shrink-0 transition-all"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Agregar
+                        </button>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {items.map((label, idx) => {
+                          const isUrlMode = Object.prototype.hasOwnProperty.call(urls, String(idx));
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 space-y-2"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="w-5 h-5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <input
+                                  type="text"
+                                  maxLength={24}
+                                  value={label}
+                                  onChange={(e) => {
+                                    const nextItems = [...items];
+                                    nextItems[idx] = e.target.value;
+                                    handleUpdateStep(selectedStep.id, { listItems: nextItems });
+                                  }}
+                                  placeholder="Nombre de la opción (máx. 24)"
+                                  className="flex-1 h-9 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItem(idx)}
+                                  title="Eliminar opción"
+                                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700">
+                                <button
+                                  type="button"
+                                  onClick={() => setItemMode(idx, 'step')}
+                                  className={`h-7 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                                    !isUrlMode
+                                      ? 'bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                                  }`}
+                                >
+                                  Conectar paso
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setItemMode(idx, 'url')}
+                                  className={`h-7 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
+                                    isUrlMode
+                                      ? 'bg-white dark:bg-zinc-800 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                                  }`}
+                                >
+                                  Enlace URL
+                                </button>
+                              </div>
+
+                              {!isUrlMode ? (
+                                <div className="relative">
+                                  <select
+                                    value={targets[String(idx)] || ''}
+                                    onChange={(e) => {
+                                      const nextTargets = { ...targets };
+                                      if (e.target.value) nextTargets[String(idx)] = e.target.value;
+                                      else delete nextTargets[String(idx)];
+                                      handleUpdateStep(selectedStep.id, { listTargets: nextTargets });
+                                    }}
+                                    className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-indigo-500/25 cursor-pointer"
+                                  >
+                                    <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                                      Sin paso conectado
+                                    </option>
+                                    {otherSteps.map((s) => (
+                                      <option
+                                        key={s.id}
+                                        value={s.id}
+                                        className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white"
+                                      >
+                                        {s.title || STEP_TYPE_META[s.type].badge}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                                </div>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  <input
+                                    type="url"
+                                    value={urls[String(idx)] || ''}
+                                    onChange={(e) =>
+                                      handleUpdateStep(selectedStep.id, {
+                                        listUrls: { ...urls, [String(idx)]: e.target.value },
+                                      })
+                                    }
+                                    placeholder="https://tuempresa.com/carta"
+                                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                                  />
+                                  <div className="flex flex-wrap gap-1">
+                                    {['{{carta_url}}', '{{link_tienda}}'].map((v) => (
+                                      <button
+                                        key={v}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateStep(selectedStep.id, {
+                                            listUrls: { ...urls, [String(idx)]: v },
+                                          })
+                                        }
+                                        className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors"
+                                      >
+                                        {v}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                        Cada opción tiene su propio conector derecho en el lienzo para unirla visualmente.
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {selectedStep.type === 'wait_reply' && (() => {
+                const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
+                const timeoutMins = Math.max(1, Number(selectedStep.waitTimeoutMinutes ?? 15));
+                return (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Mensaje opcional antes de esperar
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={selectedStep.body}
+                        onChange={(e) => handleUpdateStep(selectedStep.id, { body: e.target.value })}
+                        placeholder="Ej: ¿Cuál es tu dirección o distrito?"
+                        className="w-full px-3.5 py-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-500 transition-all resize-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Tipo de respuesta esperada
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedStep.waitExpectedType || 'text'}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              waitExpectedType: e.target.value as AgentFlowStep['waitExpectedType'],
+                            })
+                          }
+                          className="w-full h-10 pl-3.5 pr-9 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 cursor-pointer"
+                        >
+                          <option value="text" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Cualquier texto libre</option>
+                          <option value="phone" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Teléfono / Celular</option>
+                          <option value="dni" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">DNI (8 dígitos)</option>
+                          <option value="ruc" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">RUC (11 dígitos)</option>
+                          <option value="email" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Correo electrónico</option>
+                          <option value="location" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Ubicación GPS</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Guardar respuesta en variable (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedStep.waitVariableName || ''}
+                        onChange={(e) =>
+                          handleUpdateStep(selectedStep.id, {
+                            waitVariableName: e.target.value.replace(/[^a-zA-Z0-9_]/g, ''),
+                          })
+                        }
+                        placeholder="Ej: direccion, dni, correo"
+                        className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-mono font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-500 transition-all"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Tiempo límite de espera (minutos)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={1}
+                          max={1440}
+                          value={timeoutMins}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              waitTimeoutMinutes: Math.max(1, Math.min(1440, Number(e.target.value) || 15)),
+                            })
+                          }
+                          className="w-24 h-9 px-3 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/25"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {[5, 15, 30, 60].map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => handleUpdateStep(selectedStep.id, { waitTimeoutMinutes: m })}
+                              className={`text-[10px] font-semibold px-2 py-1 rounded-full border transition-colors ${
+                                timeoutMins === m
+                                  ? 'bg-teal-600 border-teal-600 text-white'
+                                  : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:border-teal-400'
+                              }`}
+                            >
+                              {m}m
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Salida 1: Si el cliente SÍ responde */}
+                    <div className="p-3 rounded-2xl bg-emerald-500/8 border border-emerald-500/25 space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        Si el cliente SÍ responde → ir a:
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedStep.onReplyNextStepId || ''}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              onReplyNextStepId: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Continuar con Agente IA / fin
+                          </option>
+                          {otherSteps.map((s) => (
+                            <option key={s.id} value={s.id} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                              {s.title || STEP_TYPE_META[s.type].badge}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    {/* Salida 2: Si el cliente NO responde */}
+                    <div className="p-3 rounded-2xl bg-amber-500/8 border border-amber-500/25 space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        <span className="w-2 h-2 rounded-full bg-amber-500" />
+                        Si NO responde en {timeoutMins} min → ir a:
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedStep.onTimeoutNextStepId || ''}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              onTimeoutNextStepId: e.target.value || undefined,
+                            })
+                          }
+                          className="w-full h-9 pl-3 pr-8 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500/25 cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            No enviar recordatorio (cerrar)
+                          </option>
+                          {otherSteps.map((s) => (
+                            <option key={s.id} value={s.id} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                              {s.title || STEP_TYPE_META[s.type].badge}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {selectedStep.type === 'typing' && (
                 <div className="space-y-2">
@@ -1258,41 +1786,179 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 </>
               )}
 
-              {selectedStep.type === 'media' && (
-                <>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Tipo de archivo
-                    </label>
-                    <select
-                      value={selectedStep.mediaType || 'image'}
-                      onChange={(e) =>
-                        handleUpdateStep(selectedStep.id, {
-                          mediaType: e.target.value as AgentFlowStep['mediaType'],
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
-                    >
-                      <option value="image">Imagen</option>
-                      <option value="video">Video</option>
-                      <option value="audio">Audio</option>
-                      <option value="document">Documento PDF</option>
-                    </select>
+              {selectedStep.type === 'media' && (() => {
+                const mType = selectedStep.mediaType || 'image';
+                const acceptAttr =
+                  mType === 'image'
+                    ? 'image/*'
+                    : mType === 'video'
+                      ? 'video/*'
+                      : mType === 'audio'
+                        ? 'audio/*'
+                        : '.pdf,.doc,.docx,.xls,.xlsx,application/pdf';
+                const typeLabel =
+                  mType === 'image'
+                    ? 'imagen'
+                    : mType === 'video'
+                      ? 'video'
+                      : mType === 'audio'
+                        ? 'audio'
+                        : 'documento';
+
+                const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  if (file.size > 10 * 1024 * 1024) {
+                    dispatchToast(
+                      'Archivo demasiado grande',
+                      'El archivo debe pesar máximo 10 MB para enviarlo por WhatsApp.',
+                      'warning'
+                    );
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const result = typeof reader.result === 'string' ? reader.result : '';
+                    if (result) {
+                      handleUpdateStep(selectedStep.id, {
+                        mediaUrl: result,
+                        mediaFilename: file.name,
+                      });
+                      dispatchToast(
+                        'Archivo adjuntado',
+                        `${file.name} listo para enviarse con este paso.`,
+                        'success'
+                      );
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                };
+
+                return (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Tipo de archivo
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={mType}
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              mediaType: e.target.value as AgentFlowStep['mediaType'],
+                              mediaUrl: undefined,
+                              mediaFilename: undefined,
+                            })
+                          }
+                          className="w-full h-10 pl-3.5 pr-9 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all cursor-pointer"
+                        >
+                          <option value="image" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Imagen</option>
+                          <option value="video" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Video</option>
+                          <option value="audio" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Audio</option>
+                          <option value="document" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Documento PDF</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    {/* Zona de adjunto / subida M3 */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                        Adjuntar {typeLabel}
+                      </label>
+
+                      {selectedStep.mediaUrl ? (
+                        <div className="p-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 space-y-2">
+                          {mType === 'image' && (
+                            <img
+                              src={selectedStep.mediaUrl}
+                              alt={selectedStep.mediaFilename || 'Vista previa'}
+                              className="w-full max-h-44 object-cover rounded-xl bg-white dark:bg-zinc-900"
+                            />
+                          )}
+                          {mType === 'video' && (
+                            <video
+                              src={selectedStep.mediaUrl}
+                              controls
+                              className="w-full max-h-44 rounded-xl bg-black"
+                            />
+                          )}
+                          {mType === 'audio' && (
+                            <audio src={selectedStep.mediaUrl} controls className="w-full h-9" />
+                          )}
+                          <div className="flex items-center justify-between gap-2 px-1">
+                            <span className="text-[11px] font-medium text-zinc-800 dark:text-zinc-100 truncate">
+                              {selectedStep.mediaFilename || 'Archivo adjunto'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateStep(selectedStep.id, {
+                                  mediaUrl: undefined,
+                                  mediaFilename: undefined,
+                                })
+                              }
+                              title="Quitar archivo"
+                              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-rose-500 hover:bg-rose-500/10 shrink-0 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className="flex flex-col items-center justify-center gap-1.5 py-5 px-4 rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 hover:border-indigo-400 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 cursor-pointer transition-all text-center">
+                          <input
+                            type="file"
+                            accept={acceptAttr}
+                            onChange={handleFilePick}
+                            className="sr-only"
+                          />
+                          <span className="w-9 h-9 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center">
+                            <ImageIcon className="w-4 h-4" />
+                          </span>
+                          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                            Subir {typeLabel} desde tu equipo
+                          </span>
+                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                            Máximo 10 MB
+                          </span>
+                        </label>
+                      )}
+
+                      <input
+                        type="url"
+                        value={
+                          selectedStep.mediaUrl && !selectedStep.mediaUrl.startsWith('data:')
+                            ? selectedStep.mediaUrl
+                            : ''
+                        }
+                        onChange={(e) =>
+                          handleUpdateStep(selectedStep.id, {
+                            mediaUrl: e.target.value.trim() || undefined,
+                            mediaFilename: undefined,
+                          })
+                        }
+                        placeholder="O pega una URL pública https://..."
+                        className="w-full h-9 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Descripción / Pie de archivo
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedStep.body}
+                        onChange={(e) => handleUpdateStep(selectedStep.id, { body: e.target.value })}
+                        placeholder="Carta actualizada 2026"
+                        className="w-full h-10 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      Descripción / Pie de archivo
-                    </label>
-                    <input
-                      type="text"
-                      value={selectedStep.body}
-                      onChange={(e) => handleUpdateStep(selectedStep.id, { body: e.target.value })}
-                      placeholder="Carta actualizada 2026"
-                      className="w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-white focus:outline-none"
-                    />
-                  </div>
-                </>
-              )}
+                );
+              })()}
             </div>
           </aside>
         )}
@@ -1363,6 +2029,34 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
       )}
         </>
       )}
+
+      {/* Burbuja flotante M3 del Simulador (disponible en todo el módulo Agente) */}
+      {!simulatorOpen && (
+        <button
+          type="button"
+          onClick={() => setSimulatorOpen(true)}
+          aria-label="Abrir Simulador del Agente"
+          title="Probar Flujos y Agente IA en vivo"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 h-14 px-5 rounded-full text-white font-semibold text-xs shadow-[0_8px_24px_rgba(0,0,0,0.22)] hover:shadow-[0_12px_32px_rgba(0,0,0,0.28)] hover:scale-[1.03] active:scale-[0.97] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-violet-500/30"
+          style={{ backgroundColor: customization.primaryColor }}
+        >
+          <span className="relative inline-flex items-center justify-center w-6 h-6">
+            <Play className="w-4 h-4 fill-current" />
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-white" />
+          </span>
+          <span className="hidden sm:inline whitespace-nowrap">Simulador</span>
+        </button>
+      )}
+
+      {/* Drawer flotante del Simulador Unificado */}
+      <WhatsAppSimulatorDrawer
+        open={simulatorOpen}
+        onClose={() => setSimulatorOpen(false)}
+        config={waConfigForSim}
+        agentFlows={flows}
+        onUpdateConfig={handleUpdateWaConfigFromSim}
+        onSyncConfig={handleSyncWaConfigFromSim}
+      />
     </div>
   );
 };

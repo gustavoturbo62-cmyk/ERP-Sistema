@@ -2865,12 +2865,75 @@ function evaluatePublishedAgentFlows({
       const srcStep = stepMap.get(srcId);
       if (srcStep) {
         matchedFlow = f;
+        const btnUrlRaw = isList
+          ? String(srcStep?.listUrls?.[idxStr] || '').trim()
+          : String(srcStep?.buttonUrls?.[idxStr] || '').trim();
+        if (btnUrlRaw) {
+          const storeBase = String(cfg.storefrontBaseUrl || state.config?.storefrontBaseUrl || 'https://pizzakhalessi.com')
+            .trim()
+            .replace(/\/+$/, '');
+          let resolvedUrl = btnUrlRaw;
+          if (/^\{\{\s*(?:carta_url|link_carta)\s*\}\}$/i.test(btnUrlRaw)) {
+            resolvedUrl = buildPersonalizedCartaUrl(conv, storeBase);
+          } else if (/^\{\{\s*(?:link_tienda|tienda_url)\s*\}\}$/i.test(btnUrlRaw)) {
+            resolvedUrl = buildPersonalizedStoreUrl(conv, storeBase);
+          } else if (btnUrlRaw.startsWith('/')) {
+            resolvedUrl = buildPersonalizedStoreUrl(conv, `${storeBase}${btnUrlRaw}`);
+          } else if (!/^https?:\/\//i.test(btnUrlRaw) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(btnUrlRaw)) {
+            resolvedUrl = `https://${btnUrlRaw}`;
+          }
+          resolvedUrl = resolveSafeCtaUrl(resolvedUrl, conv);
+          const rawBtnLabel = isList
+            ? srcStep?.listItems?.[Number(idxStr)]
+            : srcStep?.buttons?.[Number(idxStr)];
+          const btnLabel = String(rawBtnLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace';
+          if (mutateConv) recordFlowMetric(f.id, 'completion');
+          return {
+            text: `Toca el botón de abajo para abrir *${btnLabel}* 👇`,
+            interactiveType: 'cta_url',
+            ctaLabel: btnLabel,
+            ctaUrl: resolvedUrl,
+            options: [],
+            _matchedFlowId: f.id,
+            _matchedFlowName: f.name,
+          };
+        }
         const targetId = isList ? srcStep?.listTargets?.[idxStr] : srcStep?.buttonTargets?.[idxStr];
         if (targetId && stepMap.has(targetId)) {
           entryStep = stepMap.get(targetId);
         }
         break;
       }
+    }
+  }
+
+  // 1B. Si existe una sesión activa de flujo esperando respuesta de texto libre (wait_reply)
+  if (!matchedFlow && conv && conv.flowSession && conv.flowSession.waitingFor === 'input') {
+    const sess = conv.flowSession;
+    const expMs = Date.parse(sess.expiresAt || '');
+    if (Number.isFinite(expMs) && expMs > Date.now()) {
+      const f = publishedFlows.find((pf) => pf.id === sess.flowId);
+      if (f && Array.isArray(f.steps)) {
+        const stepMap = new Map(f.steps.map((s) => [s.id, s]));
+        const waitStep = stepMap.get(sess.stepId);
+        if (waitStep && waitStep.type === 'wait_reply') {
+          if (mutateConv && waitStep.waitVariableName && userText) {
+            sess.variables = {
+              ...(sess.variables || {}),
+              [waitStep.waitVariableName]: String(userText).trim(),
+            };
+          }
+          const nextId = waitStep.onReplyNextStepId;
+          if (nextId && stepMap.has(nextId)) {
+            matchedFlow = f;
+            entryStep = stepMap.get(nextId);
+          } else if (mutateConv) {
+            conv.flowSession = null;
+          }
+        }
+      }
+    } else if (mutateConv) {
+      conv.flowSession = null;
     }
   }
 
@@ -2932,6 +2995,13 @@ function evaluatePublishedAgentFlows({
         typingSeconds: Math.min(15, Math.max(1, Number(st.typingSeconds) || 3)),
       };
     }
+    if (st.type === 'wait_reply') {
+      const waitPrompt = String(st.body || '').trim();
+      return {
+        _isWaitReply: true,
+        ...(waitPrompt ? { text: waitPrompt, interactiveType: 'text', options: [] } : { _isSilentAction: true }),
+      };
+    }
     if (st.type === 'crm_tag') {
       const tagValue = String(st.crmTag || '').trim();
       if (tagValue && mutateConv && conv && typeof conv === 'object') {
@@ -2991,6 +3061,7 @@ function evaluatePublishedAgentFlows({
         interactiveType: 'media',
         mediaType: mType,
         mediaUrl: cleanMediaUrl,
+        mediaFilename: st.mediaFilename ? String(st.mediaFilename).trim() : undefined,
         options: [],
       };
     }
@@ -3074,7 +3145,13 @@ function evaluatePublishedAgentFlows({
       built._matchedFlowName = matchedFlow.name;
       queue.push(built);
     }
-    if (cursor.type === 'buttons' || cursor.type === 'list' || cursor.type === 'ai_agent' || cursor.type === 'handoff') {
+    if (
+      cursor.type === 'buttons' ||
+      cursor.type === 'list' ||
+      cursor.type === 'wait_reply' ||
+      cursor.type === 'ai_agent' ||
+      cursor.type === 'handoff'
+    ) {
       break;
     }
     if (cursor.type === 'cta_url') {
@@ -3103,6 +3180,7 @@ function evaluatePublishedAgentFlows({
     const lastCursor = cursor || entryStep;
     const isHandoff = Boolean(queue.some((q) => q && q._handoffTriggered));
     const waitsForButton = lastCursor && (lastCursor.type === 'buttons' || lastCursor.type === 'list');
+    const waitsForInput = lastCursor && lastCursor.type === 'wait_reply';
     const isNewLaunch = !conv.flowSession || conv.flowSession.flowId !== matchedFlow.id;
 
     if (isNewLaunch) {
@@ -3111,6 +3189,19 @@ function evaluatePublishedAgentFlows({
     if (isHandoff) {
       recordFlowMetric(matchedFlow.id, 'handoff');
       conv.flowSession = null;
+    } else if (waitsForInput) {
+      const timeoutMins = Math.max(1, Math.min(1440, Number(lastCursor.waitTimeoutMinutes ?? 15)));
+      conv.flowSession = {
+        flowId: matchedFlow.id,
+        flowName: matchedFlow.name,
+        stepId: lastCursor.id,
+        stepTitle: lastCursor.title || 'Esperar Respuesta',
+        waitingFor: 'input',
+        expectedType: lastCursor.waitExpectedType || 'text',
+        variables: conv.flowSession?.variables || {},
+        startedAt: isNewLaunch ? nowIso : (conv.flowSession?.startedAt || nowIso),
+        expiresAt: new Date(Date.now() + timeoutMins * 60_000).toISOString(),
+      };
     } else if (waitsForButton) {
       conv.flowSession = {
         flowId: matchedFlow.id,

@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229035834",
-  "builtAt": "2026-12-29T03:58:34.532Z",
-  "commitSha": "c09da5fc",
-  "message": "refactor(builder): quitar edicion y controles de header y footer del constructor",
+  "buildId": "20261229043547",
+  "builtAt": "2026-12-29T04:35:47.353Z",
+  "commitSha": "e3628aed",
+  "message": "feat(agent): multi-agent specialist routing, flowSession, crm_tag/media fixes and release 20261229035834",
   "totalFiles": 191,
-  "manifestSha256": "3089fb0a3b41390773c314c631ed6de77cb4d871394d072309c06093f13103ca"
+  "manifestSha256": "4aaf410a7efd0c352f0fb3db9d9c8d124d42f45b958e599a69c1ceaf7a29a49e"
 }

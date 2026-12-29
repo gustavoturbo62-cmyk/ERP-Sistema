@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   GraduationCap,
@@ -60,6 +61,8 @@ interface WhatsAppAiKnowledgePanelProps {
   config: WhatsAppModuleConfig;
   onUpdateConfig: (updater: (prev: WhatsAppModuleConfig) => WhatsAppModuleConfig) => void;
   onOpenSimulator?: () => void;
+  onSaveAndSync?: () => void;
+  isSyncing?: boolean;
 }
 
 const CATEGORY_LABELS: Record<WhatsAppKnowledgeCategory, string> = {
@@ -222,6 +225,8 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
   config,
   onUpdateConfig,
   onOpenSimulator,
+  onSaveAndSync,
+  isSyncing = false,
 }) => {
   const { geminiConfig, customization, companyInfo, tenants, activeTenant, branchScope, dispatchToast, openNoticeModal } =
     useSettings();
@@ -454,215 +459,136 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
 
   return (
     <div className="space-y-4">
-      {/* Cabecera de estado IA + Simulador */}
-      <div className="saas-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-violet-600 text-white shrink-0 shadow-sm">
-            <BrainCircuit className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-zinc-900 dark:text-white">
-                Entrenamiento IA Anti-Alucinaciones
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                  hasGeminiKey
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+      {/* Barra superior Material Design 3: Pestañas + Switch Agente IA + Guardar y Sincronizar */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        {/* Sub-pestañas M3 tipo pill tonal */}
+        <div
+          role="tablist"
+          aria-label="Secciones de Agente IA"
+          className="inline-flex items-center gap-1 p-1.5 rounded-full border border-zinc-200/80 dark:border-zinc-800 bg-zinc-100/80 dark:bg-zinc-900/90 backdrop-blur-sm overflow-x-auto max-w-full shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)]"
+        >
+          {[
+            { id: 'coach', label: 'Chat Entrenador (Modo Coach)', icon: GraduationCap },
+            { id: 'behavior', label: 'Comportamiento y Guardrails', icon: ShieldCheck },
+            { id: 'goals', label: 'Metas y Ejemplos Naturales', icon: Target },
+            { id: 'knowledge', label: `Base de Conocimiento (${ai.knowledgeBase.length})`, icon: BookOpen },
+          ].map((tab) => {
+            const TabIcon = tab.icon;
+            const active = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setActiveSubTab(tab.id as typeof activeSubTab)}
+                className={`inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold transition-all duration-200 whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-violet-500/30 ${
+                  active
+                    ? 'bg-violet-600 text-white shadow-sm shadow-violet-600/25'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:bg-white/80 dark:hover:bg-zinc-800/80 hover:text-zinc-900 dark:hover:text-white'
                 }`}
               >
-                {hasGeminiKey ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3" />
-                    {geminiConfig.defaultModel || 'gemini-3.5-flash-lite'}
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-3 h-3" />
-                    Falta API Key en Configuración → Google Gemini AI
-                  </>
-                )}
-              </span>
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                {availableCount} productos reales conectados
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Combina <strong>Guardrails estrictos</strong>, <strong>Metas priorizadas</strong>, <strong>Ejemplos naturales</strong> y <strong>Base de Conocimiento</strong> + herramientas en vivo del ERP para cero alucinaciones.
-            </p>
-          </div>
+                <TabIcon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={ai.enabled}
-              onChange={(e) => updateAi({ enabled: e.target.checked })}
-              className="w-4 h-4 accent-violet-600"
-            />
-            Agente IA Activo
-          </label>
+        {/* Controles M3 a la derecha: Alerta API (si falta) + Switch Agente IA + Guardar y Sincronizar */}
+        <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+          {!hasGeminiKey && (
+            <span className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[11px] font-semibold whitespace-nowrap shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Falta API Key Gemini
+            </span>
+          )}
+
+          {/* Switch Material Design 3 */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={ai.enabled}
+            onClick={() => updateAi({ enabled: !ai.enabled })}
+            className={`group inline-flex items-center gap-2.5 h-10 pl-3 pr-2 rounded-full border transition-all duration-200 whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-violet-500/25 ${
+              ai.enabled
+                ? 'bg-violet-500/10 dark:bg-violet-500/15 border-violet-500/30 text-violet-900 dark:text-violet-100'
+                : 'bg-zinc-100/90 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+              <span
+                className={`w-2 h-2 rounded-full transition-colors ${
+                  ai.enabled ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.65)]' : 'bg-zinc-400'
+                }`}
+              />
+              {ai.enabled ? 'Agente IA Activo' : 'Agente IA Pausado'}
+            </span>
+            <span
+              className={`relative inline-flex items-center w-11 h-6 rounded-full transition-colors duration-200 ${
+                ai.enabled
+                  ? 'bg-violet-600'
+                  : 'bg-zinc-300 dark:bg-zinc-700 border border-zinc-400/50 dark:border-zinc-600'
+              }`}
+            >
+              <span
+                className={`inline-flex items-center justify-center rounded-full bg-white shadow-sm transition-all duration-200 ${
+                  ai.enabled
+                    ? 'w-5 h-5 translate-x-[22px] text-violet-600'
+                    : 'w-4 h-4 translate-x-1 text-zinc-500'
+                }`}
+              >
+                {ai.enabled ? (
+                  <CheckCircle2 className="w-3 h-3 stroke-[2.5]" />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
+                )}
+              </span>
+            </span>
+          </button>
+
           {onOpenSimulator && (
             <button
               type="button"
               onClick={onOpenSimulator}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white shadow-xs whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-all whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+              Probar
+            </button>
+          )}
+
+          {onSaveAndSync && (
+            <button
+              type="button"
+              onClick={onSaveAndSync}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-full text-xs font-semibold text-white transition-all duration-200 hover:opacity-95 active:scale-[0.98] disabled:opacity-60 whitespace-nowrap shrink-0 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-rose-500/30"
               style={{ backgroundColor: customization.primaryColor }}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              Probar Agente IA
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Guardando...' : 'Guardar y Sincronizar'}
             </button>
           )}
         </div>
       </div>
 
-      {/* Sub-pestañas estilo ManyChat AI + Modo Coach Conversacional */}
-      <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-        {[
-          { id: 'coach', label: 'Chat Entrenador (Modo Coach)', icon: GraduationCap },
-          { id: 'behavior', label: 'Comportamiento y Guardrails', icon: ShieldCheck },
-          { id: 'goals', label: 'Metas y Ejemplos Naturales', icon: Target },
-          { id: 'knowledge', label: `Base de Conocimiento (${ai.knowledgeBase.length})`, icon: BookOpen },
-        ].map((tab) => {
-          const TabIcon = tab.icon;
-          const active = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id as typeof activeSubTab)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-violet-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-              }`}
-            >
-              <TabIcon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 0: CHAT ENTRENADOR CONVERSACIONAL (MODO COACH) EN 2 COLUMNAS */}
+      {/* TAB 0: CHAT ENTRENADOR CONVERSACIONAL (MODO COACH) EN 2 COLUMNAS M3 */}
       {activeSubTab === 'coach' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* COLUMNA IZQUIERDA: Campo de entrenamiento + Palabras reales de Bandeja + Textos sugeridos */}
-          <div className="lg:col-span-5 space-y-4">
-            {/* 1. Campo para escribir y entrenar a la IA */}
-            <div className="saas-card p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-                    <Wand2 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
-                    Entrenar al Agente IA
-                  </h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Escribe instrucciones, respuestas o elige palabras reales de tu Bandeja abajo.
-                  </p>
-                </div>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleSendCoachMessage();
-                }}
-                className="space-y-2.5"
-              >
-                <textarea
-                  ref={coachInputRef}
-                  rows={4}
-                  value={coachInput}
-                  onChange={(e) => setCoachInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSendCoachMessage();
-                    }
-                  }}
-                  placeholder="Ej: Cuando pidan combo familiar pregúntales qué bebida y qué sabores de pizza desean... (Enter para enviar, Shift+Enter para salto de línea)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 text-xs text-zinc-900 dark:text-zinc-100 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-                />
-
-                {/* Acciones interactivas de WhatsApp con 1 clic */}
-                <div className="space-y-1.5">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                    Definir acción de WhatsApp (clic para agregar)
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {COACH_INTERACTIVE_ACTIONS.map((act) => {
-                      const ActionIcon =
-                        act.icon === 'cta_carta'
-                          ? ExternalLink
-                          : act.icon === 'order_btn'
-                            ? ShoppingBag
-                            : act.icon === 'menu_btns'
-                              ? ListChecks
-                              : act.icon === 'gps'
-                                ? MapPin
-                                : UserCheck;
-                      return (
-                        <button
-                          key={act.id}
-                          type="button"
-                          disabled={isCoachLoading}
-                          onClick={() => {
-                            const current = coachInput.trim();
-                            const nextText = current
-                              ? `${current.replace(/[:.\s]+$/, '')}: ${act.appendSnippet}`
-                              : act.standalonePrompt;
-                            prefillCoachInput(nextText);
-                          }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${act.badgeClass}`}
-                        >
-                          <ActionIcon className="w-3 h-3 shrink-0" />
-                          <span>{act.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={isCoachLoading}
-                    onClick={() =>
-                      void handleSendCoachMessage(
-                        'Analiza las palabras y mensajes más comunes que escriben nuestros clientes en la Bandeja. Dime cuáles son las palabras más frecuentes, cuáles aún no tienen respuesta clara en nuestro entrenamiento actual para no dejar de responderles, y propón reglas listas para aplicar.'
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-semibold border border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Detectar palabras comunes con IA
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={isCoachLoading || !coachInput.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-50 whitespace-nowrap shrink-0 shadow-xs"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Entrenar
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* 2. Palabras y frases reales que la gente escribe en la Bandeja */}
-            <div className="saas-card p-4 space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* COLUMNA IZQUIERDA: Bandeja real (arriba) + Textos sugeridos */}
+          <div className="lg:col-span-5 flex flex-col gap-4">
+            {/* 1. Palabras y frases reales que la gente escribe en la Bandeja */}
+            <div className="rounded-3xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 space-y-3 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-                    <Inbox className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                      <Inbox className="w-3.5 h-3.5" />
+                    </span>
                     Lo que escribe la gente en la Bandeja
                   </h3>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 pl-9">
                     {inboxInsights
                       ? `${inboxInsights.totalCustomerMessages} mensajes en ${inboxInsights.totalConversations} chat(s)`
                       : 'Cargando palabras reales de tus clientes...'}
@@ -673,22 +599,22 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                   onClick={() => void loadInboxInsights()}
                   disabled={isLoadingInsights}
                   title="Actualizar palabras de la Bandeja"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingInsights ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3 h-3 ${isLoadingInsights ? 'animate-spin' : ''}`} />
                   Actualizar
                 </button>
               </div>
 
               {inboxInsights && inboxInsights.topWords.length > 0 ? (
                 <div className="space-y-3">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-semibold text-zinc-600 dark:text-zinc-300">
-                        Palabras más frecuentes (clic para entrenar)
+                        Toca una palabra para entrenarla en el chat
                       </span>
                       {uncoveredWordsCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold text-[10px]">
+                        <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold text-[10px]">
                           {uncoveredWordsCount} sin entrenar
                         </span>
                       )}
@@ -713,7 +639,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                                 ? `Cubierta en tu entrenamiento · Ej: ${sample}`
                                 : `Aún sin entrenar · Clic para crear respuesta · Ej: ${sample}`
                             }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-medium border transition-all active:scale-[0.97] ${
                               covered
                                 ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 hover:border-emerald-400'
                                 : 'border-amber-300 dark:border-amber-700/80 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 hover:border-violet-500'
@@ -733,11 +659,11 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                   </div>
 
                   {inboxInsights.commonPhrases.length > 0 && (
-                    <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                    <div className="space-y-1.5 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                       <span className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                        Mensajes reales frecuentes en tu Bandeja
+                        Mensajes reales frecuentes
                       </span>
-                      <div className="space-y-1.5 max-h-[170px] overflow-y-auto pr-0.5">
+                      <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-0.5">
                         {inboxInsights.commonPhrases.slice(0, 6).map((phrase, idx) => (
                           <button
                             key={`${phrase.text}_${idx}`}
@@ -747,18 +673,18 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                                 `Cuando un cliente escriba: "${phrase.text}", el bot debe responder: `
                               )
                             }
-                            className="w-full text-left p-2 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 hover:border-violet-400 transition-colors flex items-start justify-between gap-2"
+                            className="w-full text-left px-3 py-2.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-800/50 hover:border-violet-400 hover:bg-violet-50/40 dark:hover:bg-violet-950/25 transition-all flex items-center justify-between gap-2"
                           >
-                            <span className="text-[11px] text-zinc-700 dark:text-zinc-200 leading-snug line-clamp-2">
+                            <span className="text-xs text-zinc-800 dark:text-zinc-100 leading-snug line-clamp-2">
                               “{phrase.text}”
                             </span>
-                            <div className="flex items-center gap-1 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               {phrase.needsReply && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 whitespace-nowrap">
                                   Sin bot
                                 </span>
                               )}
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200">
                                 ×{phrase.count}
                               </span>
                             </div>
@@ -769,16 +695,30 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                   )}
                 </div>
               ) : (
-                <div className="p-3 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40 text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  Aún no hay suficientes mensajes de clientes en la Bandeja para extraer palabras frecuentes. Apenas lleguen chats, aquí verás las palabras más repetidas para entrenar a tu IA y no dejar de responderles.
+                <div className="p-3.5 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Aún no hay suficientes mensajes de clientes en la Bandeja. Apenas lleguen chats, aquí verás las palabras más repetidas para entrenar a tu IA con 1 clic.
                 </div>
               )}
+
+              <button
+                type="button"
+                disabled={isCoachLoading}
+                onClick={() =>
+                  void handleSendCoachMessage(
+                    'Analiza las palabras y mensajes más comunes que escriben nuestros clientes en la Bandeja. Dime cuáles son las palabras más frecuentes, cuáles aún no tienen respuesta clara en nuestro entrenamiento actual para no dejar de responderles, y propón reglas listas para aplicar.'
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full text-xs font-semibold border border-violet-300/90 dark:border-violet-700/80 bg-violet-50/80 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50 disabled:opacity-50 whitespace-nowrap transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Detectar palabras comunes con IA
+              </button>
             </div>
 
-            {/* 3. Textos rápidos sugeridos */}
-            <div className="saas-card p-4 space-y-2.5">
-              <span className="block text-xs font-bold text-zinc-800 dark:text-zinc-100">
-                Textos sugeridos para entrenar
+            {/* 2. Textos rápidos sugeridos */}
+            <div className="rounded-3xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 space-y-2.5 shadow-xs">
+              <span className="block text-xs font-bold text-zinc-900 dark:text-white">
+                Ideas rápidas para entrenar
               </span>
               <div className="space-y-1.5">
                 {COACH_QUICK_PROMPTS.map((q) => (
@@ -786,8 +726,8 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                     key={q}
                     type="button"
                     disabled={isCoachLoading}
-                    onClick={() => void handleSendCoachMessage(q)}
-                    className="w-full text-left text-[11px] leading-snug px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/50 text-zinc-700 dark:text-zinc-300 hover:border-violet-500 hover:bg-violet-50/50 dark:hover:bg-violet-950/30 disabled:opacity-50 transition-colors"
+                    onClick={() => prefillCoachInput(q)}
+                    className="w-full text-left text-xs leading-snug px-3.5 py-2.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/45 text-zinc-700 dark:text-zinc-300 hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-950/30 disabled:opacity-50 transition-all"
                   >
                     {q}
                   </button>
@@ -796,29 +736,29 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
             </div>
           </div>
 
-          {/* COLUMNA DERECHA: Chat donde se entrena la IA */}
-          <div className="lg:col-span-7 saas-card overflow-hidden flex flex-col">
-            {/* Contexto vivo conectado al Coach */}
-            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/70 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold">
-                  <Layers className="w-3 h-3" />
-                  {availableCount} productos ({subOptionProductsCount} con sub-opciones)
+          {/* COLUMNA DERECHA: Chat de entrenamiento M3 con Definir Acción integrado */}
+          <div className="lg:col-span-7 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col shadow-xs min-h-[600px]">
+            {/* Cabecera limpia del chat (sin chips saturados) */}
+            <div className="px-5 py-3.5 border-b border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 inline-flex items-center justify-center shrink-0">
+                  <Wand2 className="w-4 h-4" />
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
-                  <Building2 className="w-3 h-3" />
-                  {tenants.length} sede(s) · {walletsCount} Yape/Plin · {banksCount} cuentas
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-medium">
-                  {guardrails.length} guardrails · {trainingExamples.length} ejemplos · {ai.knowledgeBase.length} fichas KB
-                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white truncate">
+                    Chat de Entrenamiento
+                  </h3>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                    Define respuestas y acciones de WhatsApp aquí mismo
+                  </p>
+                </div>
               </div>
 
               {coachHistory.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearCoachHistory}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3 h-3" />
                   Limpiar chat
@@ -829,20 +769,18 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
             {/* Área de mensajes del Coach */}
             <div
               ref={coachScrollRef}
-              className="h-[620px] overflow-y-auto p-5 space-y-4 bg-zinc-50/50 dark:bg-zinc-950/30"
+              className="flex-1 min-h-[340px] max-h-[480px] overflow-y-auto p-5 space-y-4 bg-zinc-50/50 dark:bg-zinc-950/30"
             >
               {coachHistory.length === 0 && (
-                <div className="max-w-md mx-auto text-center py-12 space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-violet-600/15 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
+                <div className="max-w-sm mx-auto text-center py-10 space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-violet-600/12 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
                     <GraduationCap className="w-6 h-6" />
                   </div>
-                  <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
-                    Chat de Entrenamiento con tu Coach IA
-                  </h3>
+                  <h4 className="text-sm font-bold text-zinc-900 dark:text-white">
+                    Entrena tu Agente IA conversando
+                  </h4>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                    Escribe en la columna izquierda, haz clic en una palabra real de tu <strong>Bandeja</strong> o pulsa{' '}
-                    <strong>Detectar palabras comunes con IA</strong> para descubrir qué preguntan más tus clientes y convertirlo en{' '}
-                    <strong>reglas listas para aplicar con 1 clic</strong>.
+                    Elige una palabra real de tu <strong>Bandeja</strong>, toca una <strong>acción de WhatsApp</strong> abajo o escribe directamente qué debe responder tu bot.
                   </p>
                 </div>
               )}
@@ -977,6 +915,79 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                 </div>
               )}
             </div>
+
+            {/* Compositor M3 integrado en el mismo Chat: Definir acción + Caja de texto + Enviar */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSendCoachMessage();
+              }}
+              className="p-4 border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2.5"
+            >
+              <div className="space-y-1.5">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Definir acción de WhatsApp (clic para agregar al chat)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {COACH_INTERACTIVE_ACTIONS.map((act) => {
+                    const ActionIcon =
+                      act.icon === 'cta_carta'
+                        ? ExternalLink
+                        : act.icon === 'order_btn'
+                          ? ShoppingBag
+                          : act.icon === 'menu_btns'
+                            ? ListChecks
+                            : act.icon === 'gps'
+                              ? MapPin
+                              : UserCheck;
+                    return (
+                      <button
+                        key={act.id}
+                        type="button"
+                        disabled={isCoachLoading}
+                        onClick={() => {
+                          const current = coachInput.trim();
+                          const nextText = current
+                            ? `${current.replace(/[:.\s]+$/, '')}: ${act.appendSnippet}`
+                            : act.standalonePrompt;
+                          prefillCoachInput(nextText);
+                        }}
+                        className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-semibold border transition-all active:scale-[0.97] whitespace-nowrap shrink-0 disabled:opacity-50 ${act.badgeClass}`}
+                      >
+                        <ActionIcon className="w-3 h-3 shrink-0" />
+                        <span>{act.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-end gap-2.5 p-2 rounded-3xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 focus-within:ring-2 focus-within:ring-violet-500/30 focus-within:border-violet-400 transition-all">
+                <textarea
+                  ref={coachInputRef}
+                  rows={2}
+                  value={coachInput}
+                  onChange={(e) => setCoachInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSendCoachMessage();
+                    }
+                  }}
+                  placeholder="Escribe qué debe responder tu agente... (Enter para enviar)"
+                  className="flex-1 bg-transparent px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 leading-relaxed resize-none focus:outline-none min-h-[44px] max-h-[140px]"
+                />
+                <button
+                  type="submit"
+                  disabled={isCoachLoading || !coachInput.trim()}
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap shrink-0 shadow-sm active:scale-[0.97] transition-all"
+                  style={{ backgroundColor: customization.primaryColor }}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Entrenar
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1006,55 +1017,72 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
               </label>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1.5">
                   Nombre del asistente
                 </label>
                 <input
                   type="text"
                   value={ai.botPersonaName}
                   onChange={(e) => updateAi({ botPersonaName: e.target.value })}
-                  placeholder="Ej: Sofía, Asistente Virtual"
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  className="w-full h-10 px-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/25 focus:border-violet-400 transition-all"
                 />
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {['Sofía', 'Asistente Virtual', 'Atención Express'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => updateAi({ botPersonaName: preset })}
+                      className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-violet-500/12 hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1.5">
                   Tono de voz
                 </label>
-                <select
-                  value={ai.tone}
-                  onChange={(e) => updateAi({ tone: e.target.value as WhatsAppAiTone })}
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
-                >
-                  <option value="cercano">Cercano y natural (recomendado)</option>
-                  <option value="profesional">Profesional y ejecutivo</option>
-                  <option value="juvenil">Juvenil y dinámico</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={ai.tone}
+                    onChange={(e) => updateAi({ tone: e.target.value as WhatsAppAiTone })}
+                    className="w-full h-10 pl-3.5 pr-9 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs font-medium text-zinc-900 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-violet-500/25 focus:border-violet-400 transition-all cursor-pointer"
+                  >
+                    <option value="cercano" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Cercano y natural (recomendado)</option>
+                    <option value="profesional" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Profesional y ejecutivo</option>
+                    <option value="juvenil" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Juvenil y dinámico</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-300 mb-1.5">
                   Si la IA NO sabe una respuesta:
                 </label>
-                <select
-                  value={ai.unknownFallbackPolicy || 'handoff_human'}
-                  onChange={(e) =>
-                    updateAi({ unknownFallbackPolicy: e.target.value as WhatsAppAiUnknownPolicy })
-                  }
-                  className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
-                >
-                  <option value="handoff_human">Admitirlo y ofrecer asesor humano</option>
-                  <option value="share_store_link">Admitirlo y compartir Tienda Online</option>
-                  <option value="ask_clarify">Pedir aclaración breve sin adivinar</option>
-                </select>
+                <div className="relative">
+                  <select
+                    value={ai.unknownFallbackPolicy || 'handoff_human'}
+                    onChange={(e) =>
+                      updateAi({ unknownFallbackPolicy: e.target.value as WhatsAppAiUnknownPolicy })
+                    }
+                    className="w-full h-10 pl-3.5 pr-9 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs font-medium text-zinc-900 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-violet-500/25 focus:border-violet-400 transition-all cursor-pointer"
+                  >
+                    <option value="handoff_human" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Admitirlo y ofrecer asesor humano</option>
+                    <option value="share_store_link" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Admitirlo y compartir Tienda Online</option>
+                    <option value="ask_clarify" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">Pedir aclaración breve sin adivinar</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
               </div>
             </div>
 
             {/* Guardrails (Límites estrictos) */}
-            <div className="space-y-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+            <div className="space-y-2.5 pt-3 border-t border-zinc-100 dark:border-zinc-800">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100">
                   Guardrails / Límites Estrictos (Lo que la IA NUNCA debe hacer)
@@ -1062,7 +1090,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                 <button
                   type="button"
                   onClick={() => updateAi({ guardrails: RECOMMENDED_GUARDRAILS })}
-                  className="text-[11px] font-bold text-violet-600 hover:underline"
+                  className="text-[11px] font-bold px-3 py-1 rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition-colors"
                 >
                   Cargar guardrails recomendados
                 </button>
@@ -1079,16 +1107,33 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                       handleAddGuardrail();
                     }
                   }}
-                  placeholder="Ej: Nunca prometas entregas en menos de 20 minutos..."
-                  className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  placeholder="Escribe una regla o elige un badge abajo..."
+                  className="flex-1 h-10 px-4 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/25 focus:border-violet-400 transition-all"
                 />
                 <button
                   type="button"
                   onClick={handleAddGuardrail}
-                  className="px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                  className="h-10 px-4 rounded-full bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs active:scale-[0.97] transition-all"
                 >
                   + Regla
                 </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Nunca prometas entregas en menos de 20 minutos',
+                  'No inventes precios ni promociones fuera del catálogo',
+                  'Deriva reclamos o pedidos urgentes a un asesor',
+                ].map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => setNewGuardrail(example)}
+                    className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300 hover:border-violet-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
+                  >
+                    {example}
+                  </button>
+                ))}
               </div>
 
               <div className="space-y-1.5">
@@ -1548,7 +1593,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
             <button
               type="button"
               onClick={handleAddKnowledge}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-white whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs active:scale-[0.97] transition-all"
               style={{ backgroundColor: customization.primaryColor }}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1560,7 +1605,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
             {ai.knowledgeBase.map((entry) => (
               <div
                 key={entry.id}
-                className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/50 space-y-2.5"
+                className="p-4 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/50 space-y-2.5"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -1573,27 +1618,30 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                         ),
                       })
                     }
-                    className="accent-violet-600"
+                    className="w-4 h-4 accent-violet-600"
                   />
-                  <select
-                    value={entry.category}
-                    onChange={(e) =>
-                      updateAi({
-                        knowledgeBase: ai.knowledgeBase.map((k) =>
-                          k.id === entry.id
-                            ? { ...k, category: e.target.value as WhatsAppKnowledgeCategory }
-                            : k
-                        ),
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold"
-                  >
-                    {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
-                      <option key={k} value={k}>
-                        {lbl}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={entry.category}
+                      onChange={(e) =>
+                        updateAi({
+                          knowledgeBase: ai.knowledgeBase.map((k) =>
+                            k.id === entry.id
+                              ? { ...k, category: e.target.value as WhatsAppKnowledgeCategory }
+                              : k
+                          ),
+                        })
+                      }
+                      className="h-9 pl-3 pr-8 rounded-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-white appearance-none focus:outline-none focus:ring-2 focus:ring-violet-500/25 cursor-pointer"
+                    >
+                      {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
+                        <option key={k} value={k} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                          {lbl}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
                   <input
                     type="text"
                     value={entry.title}
@@ -1605,7 +1653,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                       })
                     }
                     placeholder="Título de la ficha"
-                    className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-bold"
+                    className="flex-1 min-w-[160px] h-9 px-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-bold text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/25"
                   />
                   <button
                     type="button"
@@ -1614,7 +1662,7 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                         knowledgeBase: ai.knowledgeBase.filter((k) => k.id !== entry.id),
                       })
                     }
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-500"
+                    className="w-8 h-8 rounded-full inline-flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1630,23 +1678,43 @@ export const WhatsAppAiKnowledgePanel: React.FC<WhatsAppAiKnowledgePanelProps> =
                     })
                   }
                   placeholder="Escribe el detalle exacto y verificado que la IA debe responder..."
-                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/25"
                 />
               </div>
             ))}
           </div>
 
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-            <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-200 mb-1">
+          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+            <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-200">
               Instrucciones adicionales del dueño (opcional)
             </label>
             <textarea
               rows={3}
               value={ai.customInstructions}
               onChange={(e) => updateAi({ customInstructions: e.target.value })}
-              placeholder="Ej: Si piden factura electrónica, pídeles RUC y razón social antes de cerrar el pedido."
-              className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs"
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/25"
             />
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Si piden factura electrónica, pídeles RUC y razón social antes de cerrar el pedido.',
+                'Antes de confirmar delivery, valida referencia exacta y método de pago.',
+              ].map((tip) => (
+                <button
+                  key={tip}
+                  type="button"
+                  onClick={() =>
+                    updateAi({
+                      customInstructions: ai.customInstructions?.trim()
+                        ? `${ai.customInstructions.trim()}\n${tip}`
+                        : tip,
+                    })
+                  }
+                  className="text-[11px] font-medium px-2.5 py-1 rounded-full border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300 hover:border-violet-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
+                >
+                  + {tip}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

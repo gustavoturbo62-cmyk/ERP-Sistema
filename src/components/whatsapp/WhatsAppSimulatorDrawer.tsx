@@ -272,32 +272,32 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
         onClick={(e) => e.stopPropagation()}
         className={
           embedded
-            ? 'w-full max-w-3xl mx-auto h-full bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-xs flex flex-col overflow-hidden'
-            : 'w-full max-w-md h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col'
+            ? 'w-full max-w-3xl mx-auto h-full bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 shadow-xs flex flex-col overflow-hidden'
+            : 'w-full max-w-[420px] h-[calc(100vh-1.5rem)] sm:h-[calc(100vh-2.5rem)] max-h-[780px] bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 shadow-[0_24px_64px_rgba(0,0,0,0.22)] flex flex-col overflow-hidden'
         }
       >
-        {/* Drawer Header */}
-        <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0">
-              <Bot className="w-4 h-4" />
+        {/* Drawer Header M3 */}
+        <div className="px-4 py-3.5 border-b border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+              <Bot className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-zinc-900 dark:text-white truncate">
                 Simulador Unificado
               </h3>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                Idéntico a WhatsApp real · Flujos + Agente IA + Entrenador
+                Flujos + Agente IA en vivo
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleReset}
               title="Reiniciar conversación"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-full text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               {embedded && <span>Reiniciar</span>}
@@ -307,7 +307,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
                 type="button"
                 onClick={onClose}
                 title="Cerrar simulador"
-                className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="w-9 h-9 rounded-full inline-flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -315,15 +315,15 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
           </div>
         </div>
 
-        {/* Quick Prompts */}
-        <div className="px-4 py-2 border-b border-zinc-100 dark:border-zinc-800 flex gap-1.5 overflow-x-auto">
+        {/* Quick Prompts M3 (sin scrollbar visible) */}
+        <div className="px-4 py-2.5 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/60 flex gap-1.5 overflow-x-auto no-scrollbar">
           {QUICK_PROMPTS.map((q) => (
             <button
               key={q}
               type="button"
               onClick={() => void handleSend(q)}
               disabled={isLoading}
-              className="text-[11px] px-2.5 py-1 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 hover:border-violet-500 whitespace-nowrap shrink-0 transition-colors"
+              className="text-[11px] font-medium h-8 px-3 rounded-full border border-zinc-200/90 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-violet-400 hover:bg-violet-50/50 dark:hover:bg-violet-950/30 active:scale-[0.97] whitespace-nowrap shrink-0 transition-all"
             >
               {q}
             </button>
@@ -556,30 +556,32 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
           )}
         </div>
 
-        {/* Input */}
+        {/* Input M3 pill */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
           }}
-          className="p-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-2 bg-white dark:bg-zinc-900"
+          className="p-3.5 border-t border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900"
         >
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Escribe como un cliente de WhatsApp..."
-            className="flex-1 px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-          />
-          <button
-            type="submit"
-            disabled={isLoading || !input.trim()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-50 whitespace-nowrap shrink-0"
-            style={{ backgroundColor: customization.primaryColor }}
-          >
-            <Send className="w-3.5 h-3.5" />
-            Enviar
-          </button>
+          <div className="flex items-center gap-2 pl-4 pr-1.5 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 focus-within:ring-2 focus-within:ring-violet-500/30 focus-within:border-violet-400 transition-all">
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Escribe como un cliente de WhatsApp..."
+              className="flex-1 bg-transparent text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none min-w-0"
+            />
+            <button
+              type="submit"
+              disabled={isLoading || !input.trim()}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold text-white disabled:opacity-45 active:scale-[0.97] transition-all whitespace-nowrap shrink-0 shadow-xs"
+              style={{ backgroundColor: customization.primaryColor }}
+            >
+              <Send className="w-3.5 h-3.5" />
+              Enviar
+            </button>
+          </div>
         </form>
       </div>
   );
@@ -588,7 +590,7 @@ export const WhatsAppSimulatorDrawer: React.FC<WhatsAppSimulatorDrawerProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end"
+      className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end justify-end p-3 sm:p-5"
       onClick={onClose}
     >
       {content}
