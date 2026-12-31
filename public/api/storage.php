@@ -347,8 +347,10 @@ if ($method === 'GET') {
         } elseif ($isCatalogScope) {
             // Alcance liviano para tienda pública sin tracking activo:
             // excluye kh_orders_list para que los pedidos en hora pico jamás invaliden la caché del catálogo.
+            // Incluye gastro_erp_hr_v1 (sanitizado a solo vacantes públicas `jobPostings`) para /trabaja y footer.
             $readable = [
                 'gastro_erp_settings_v3',
+                'gastro_erp_hr_v1',
                 'kh_store_builder_v2',
                 'kh_catalog_products',
                 'kh_product_categories_v1',

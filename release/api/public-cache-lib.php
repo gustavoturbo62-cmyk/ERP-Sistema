@@ -8,6 +8,7 @@ const KH_PUBLIC_CACHE_SCOPES = ['carta', 'catalog'];
 
 const KH_PUBLIC_CACHE_INVALIDATION_KEYS = [
     'gastro_erp_settings_v3',
+    'gastro_erp_hr_v1',
     'kh_store_builder_v2',
     'kh_catalog_products',
     'kh_product_categories_v1',

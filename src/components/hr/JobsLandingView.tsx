@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
   Building2,
+  Loader2,
   MapPin,
   Search,
   Sparkles,
@@ -11,6 +12,10 @@ import {
 } from 'lucide-react';
 import { useHR } from '../../context/HRContext';
 import { useSettings } from '../../context/SettingsContext';
+import {
+  isInitialReconcileCompleted,
+  isKeyHydratedFromServer,
+} from '../../utils/diskPersistence';
 import {
   findJobPostingBySlugOrId,
   getJobPublicPath,
@@ -35,6 +40,27 @@ export const JobsLandingView: React.FC<JobsLandingViewProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [branchFilter, setBranchFilter] = useState<string>('all');
+  const [hrHydrated, setHrHydrated] = useState<boolean>(
+    () => isKeyHydratedFromServer('gastro_erp_hr_v1') || isInitialReconcileCompleted()
+  );
+
+  useEffect(() => {
+    if (hrHydrated) return;
+    const checkHydrated = () => {
+      if (isKeyHydratedFromServer('gastro_erp_hr_v1') || isInitialReconcileCompleted()) {
+        setHrHydrated(true);
+      }
+    };
+    window.addEventListener('kh:keys-hydrated', checkHydrated);
+    window.addEventListener('kh:initial-reconcile-complete', checkHydrated);
+    const fallbackTimer = window.setTimeout(() => setHrHydrated(true), 2500);
+    checkHydrated();
+    return () => {
+      window.removeEventListener('kh:keys-hydrated', checkHydrated);
+      window.removeEventListener('kh:initial-reconcile-complete', checkHydrated);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [hrHydrated]);
 
   const activePostings = useMemo(
     () => jobPostings.filter(p => p.isActive),
@@ -139,7 +165,17 @@ export const JobsLandingView: React.FC<JobsLandingViewProps> = ({
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-        {jobSlugOrId ? (
+        {!hrHydrated && !selectedSinglePosting ? (
+          <div className="rounded-3xl bg-white dark:bg-[#12131c] border border-zinc-200 dark:border-zinc-800 p-12 text-center space-y-3 max-w-lg mx-auto">
+            <Loader2 className="w-8 h-8 mx-auto text-emerald-500 animate-spin" />
+            <p className="text-sm font-bold text-zinc-900 dark:text-white">
+              Cargando puestos disponibles...
+            </p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Sincronizando la bolsa de trabajo actualizada de {companyInfo.commercialName}.
+            </p>
+          </div>
+        ) : jobSlugOrId ? (
           /* ==================== VISTA DE PUESTO INDIVIDUAL (/trabaja/:slug) ==================== */
           selectedSinglePosting ? (
             <div className="space-y-6">

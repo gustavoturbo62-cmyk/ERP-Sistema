@@ -1,8 +1,8 @@
 {
-  "buildId": "20261229191608",
-  "builtAt": "2026-12-29T19:16:08.991Z",
-  "commitSha": "f062b280",
-  "message": "fix(catalog): no preseleccionar opciones automaticamente cuando no estan marcadas como Preseleccionado o Incluido y release 20261229181024",
+  "buildId": "20261231044055",
+  "builtAt": "2026-12-31T04:40:55.964Z",
+  "commitSha": "b87905b7",
+  "message": "feat(dashboard): boton de ojo para ocultar/mostrar todos los montos y precios y release 20261229191608",
   "totalFiles": 192,
-  "manifestSha256": "1bb82deda23a98c3232b73a463ba28026adfdef2aa2a110b33431dff0f109386"
+  "manifestSha256": "9587b3fc0d71294d49bd7559f999fe50114f0470a3e62a51a08f8e629746eba2"
 }

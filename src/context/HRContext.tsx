@@ -760,9 +760,7 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 
   // Real-time cross-device HR sync (attendance punches, job applications, shifts)
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== HR_STORAGE_KEY) return;
-      if (e.newValue && e.newValue === lastSerializedHrRef.current) return;
+    const syncFromLocalStorage = () => {
       try {
         const raw = localStorage.getItem(HR_STORAGE_KEY);
         if (raw) {
@@ -799,7 +797,15 @@ export const HRProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
       if (fresh.jobPostings) setJobPostings(fresh.jobPostings);
       if (fresh.jobApplications) setJobApplications(fresh.jobApplications);
     };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== HR_STORAGE_KEY) return;
+      if (e.newValue && e.newValue === lastSerializedHrRef.current) return;
+      syncFromLocalStorage();
+    };
     window.addEventListener('storage', onStorage);
+    // Re-sync una vez al montar por si diskPersistence hidrató entre useMemo y useEffect
+    syncFromLocalStorage();
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 

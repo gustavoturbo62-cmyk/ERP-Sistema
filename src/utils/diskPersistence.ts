@@ -370,6 +370,7 @@ const CARTA_SCOPE_KEYS: readonly string[] = [
 ];
 const CATALOG_SCOPE_KEYS: readonly string[] = [
   'gastro_erp_settings_v3',
+  'gastro_erp_hr_v1',
   'kh_store_builder_v2',
   'kh_catalog_products',
   'kh_product_categories_v1',
@@ -1524,7 +1525,7 @@ export async function forcePersistKeyToServer(
     .then(async () => {
       try {
         const cleanPin = (pin || resolveAuthenticatedUserPin() || '').trim();
-        if (!isPublicWritable && !getServerToken() && cleanPin) {
+        if ((!isPublicWritable || Boolean(pin)) && !getServerToken() && cleanPin) {
           await authenticateServer(cleanPin);
         }
 
