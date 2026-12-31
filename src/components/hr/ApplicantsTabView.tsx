@@ -9,6 +9,10 @@ import {
   JobApplication,
   ApplicantStatus,
   ContractType,
+  PersonalFieldConfig,
+  PersonalFieldKey,
+  DEFAULT_PERSONAL_FIELDS,
+  resolvePersonalFields,
 } from '../../types/hr';
 import { UnifiedJobApplicationModal } from './UnifiedJobApplicationModal';
 import { getJobPublicPath, getJobPublicUrl } from '../../utils/jobLinks';
@@ -35,6 +39,8 @@ import {
   ClipboardPaste,
   ChevronDown,
   ChevronUp,
+  RotateCcw,
+  UserCheck,
 } from 'lucide-react';
 
 const COPIED_FIELD_SESSION_KEY = 'kh_hr_copied_field_v1';
@@ -204,6 +210,41 @@ export const ApplicantsTabView: React.FC = () => {
     };
     saveJobPosting(newPosting);
     setSelectedPostingId(newPosting.id);
+  };
+
+  const handleUpdatePersonalField = (
+    key: PersonalFieldKey,
+    partial: Partial<PersonalFieldConfig>
+  ) => {
+    if (!draftPosting) return;
+    const current = resolvePersonalFields(draftPosting.personalFields);
+    setDraftPosting({
+      ...draftPosting,
+      personalFields: current.map(pf => (pf.key === key ? { ...pf, ...partial } : pf)),
+    });
+  };
+
+  const handleMovePersonalField = (index: number, direction: -1 | 1) => {
+    if (!draftPosting) return;
+    const current = resolvePersonalFields(draftPosting.personalFields);
+    const nextIdx = index + direction;
+    if (nextIdx < 0 || nextIdx >= current.length) return;
+    const copy = [...current];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(nextIdx, 0, moved);
+    setDraftPosting({
+      ...draftPosting,
+      personalFields: copy,
+    });
+  };
+
+  const handleResetPersonalFields = () => {
+    if (!draftPosting) return;
+    setDraftPosting({
+      ...draftPosting,
+      personalSectionTitle: 'Tus Datos Personales y Sede Preferida',
+      personalFields: DEFAULT_PERSONAL_FIELDS.map(f => ({ ...f })),
+    });
   };
 
   const handleAddField = () => {
@@ -802,15 +843,174 @@ export const ApplicantsTabView: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Customizable Personal Data Fields */}
+                <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                        <UserCheck className="h-3.5 w-3.5 text-emerald-500" />
+                        Datos Personales del Postulante (100% Personalizables)
+                      </h4>
+                      <p className="text-[11px] text-zinc-500">
+                        Activa, oculta, reordena, cambia etiquetas/ejemplos o define qué datos personales son obligatorios para este puesto.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetPersonalFields}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 whitespace-nowrap shrink-0 self-start sm:self-auto"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Restaurar por defecto</span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 mb-1">
+                      Título de la sección de datos personales
+                    </label>
+                    <input
+                      type="text"
+                      value={
+                        draftPosting.personalSectionTitle ??
+                        'Tus Datos Personales y Sede Preferida'
+                      }
+                      onChange={e =>
+                        setDraftPosting({
+                          ...draftPosting,
+                          personalSectionTitle: e.target.value,
+                        })
+                      }
+                      placeholder="Ej: Tus Datos Personales y Sede Preferida"
+                      className="w-full px-3.5 py-2 rounded-xl saas-input text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    {resolvePersonalFields(draftPosting.personalFields).map((pf, idx, arr) => {
+                      const hasPlaceholder =
+                        pf.key !== 'branch' && pf.key !== 'availability';
+                      return (
+                        <div
+                          key={pf.key}
+                          className={`p-3 rounded-2xl border transition-all ${
+                            pf.visible
+                              ? 'bg-zinc-50/80 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800'
+                              : 'bg-zinc-100/40 dark:bg-zinc-950/40 border-dashed border-zinc-300/80 dark:border-zinc-800/80 opacity-65'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-2.5">
+                              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-800 dark:text-zinc-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={pf.visible}
+                                  onChange={e =>
+                                    handleUpdatePersonalField(pf.key, {
+                                      visible: e.target.checked,
+                                    })
+                                  }
+                                  className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
+                                />
+                                <span>{pf.visible ? 'Visible' : 'Oculto'}</span>
+                              </label>
+
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                                {pf.key}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {pf.visible && (
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={pf.required}
+                                    onChange={e =>
+                                      handleUpdatePersonalField(pf.key, {
+                                        required: e.target.checked,
+                                      })
+                                    }
+                                    className="h-3.5 w-3.5 rounded accent-emerald-600 cursor-pointer"
+                                  />
+                                  <span>Obligatorio</span>
+                                </label>
+                              )}
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMovePersonalField(idx, -1)}
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-800 dark:hover:text-white disabled:opacity-30"
+                                  title="Subir campo"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === arr.length - 1}
+                                  onClick={() => handleMovePersonalField(idx, 1)}
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-800 dark:hover:text-white disabled:opacity-30"
+                                  title="Bajar campo"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {pf.visible && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-zinc-500 mb-1">
+                                  Etiqueta visible
+                                </label>
+                                <input
+                                  type="text"
+                                  value={pf.label}
+                                  onChange={e =>
+                                    handleUpdatePersonalField(pf.key, {
+                                      label: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-3 py-1.5 rounded-xl saas-input text-xs font-medium"
+                                />
+                              </div>
+                              {hasPlaceholder && (
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-zinc-500 mb-1">
+                                    Texto de ejemplo (Placeholder)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={pf.placeholder || ''}
+                                    onChange={e =>
+                                      handleUpdatePersonalField(pf.key, {
+                                        placeholder: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Texto de ayuda dentro del campo..."
+                                    className="w-full px-3 py-1.5 rounded-xl saas-input text-xs"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Custom Form Fields List */}
-                <div className="space-y-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
                         Preguntas Específicas del Puesto ({draftPosting.fields.length})
                       </h4>
                       <p className="text-[11px] text-zinc-500">
-                        Se suman automáticamente a los datos básicos (Nombre, DNI, Celular, Email y Sede).
+                        Se suman debajo de los datos personales configurados arriba.
                       </p>
                     </div>
 

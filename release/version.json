@@ -1,8 +1,8 @@
 {
-  "buildId": "20261231044055",
-  "builtAt": "2026-12-31T04:40:55.964Z",
-  "commitSha": "b87905b7",
-  "message": "feat(dashboard): boton de ojo para ocultar/mostrar todos los montos y precios y release 20261229191608",
+  "buildId": "20261231045639",
+  "builtAt": "2026-12-31T04:56:39.780Z",
+  "commitSha": "3ac29834",
+  "message": "fix(hr,storage): sincronizar vacantes publicas en scope=catalog, invalidar cache publica y release 20261231044055",
   "totalFiles": 192,
-  "manifestSha256": "9587b3fc0d71294d49bd7559f999fe50114f0470a3e62a51a08f8e629746eba2"
+  "manifestSha256": "8b9deabfb1465338460e28b38b5ad00b725fdab4de4ddf0a4e494f8f668aca2b"
 }

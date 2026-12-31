@@ -55,6 +55,8 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
+  Download,
+  X,
 } from 'lucide-react';
 
 const HR_TABS: Array<{
@@ -450,6 +452,7 @@ export const HRModuleView: React.FC = () => {
   const movementDialogRef = useRef<HTMLDialogElement>(null);
   const movementTitleId = useId();
   const [isMovementOpen, setIsMovementOpen] = useState(false);
+  const [bulkMovementUserIds, setBulkMovementUserIds] = useState<string[] | null>(null);
   const [movementForm, setMovementForm] = useState<{
     userId: string;
     type: PayrollMovementType;
@@ -461,6 +464,128 @@ export const HRModuleView: React.FC = () => {
     amountSoles: '100',
     description: '',
   });
+
+  // Adelantos & Pre-Planilla: buscador en tiempo real, filtros rápidos y selección múltiple
+  const [payrollSearch, setPayrollSearch] = useState('');
+  const [payrollQuickFilter, setPayrollQuickFilter] = useState<
+    'all' | 'with_advances' | 'with_bonuses' | 'without_movements'
+  >('all');
+  const [payrollContractFilter, setPayrollContractFilter] = useState<string>('all');
+  const [selectedPayrollUserIds, setSelectedPayrollUserIds] = useState<string[]>([]);
+
+  const payrollRows = useMemo(() => {
+    const q = payrollSearch.trim().toLowerCase();
+    return scopedUsers
+      .map(u => {
+        const prof = getEmployeeProfile(u);
+        const moves = payrollMovements.filter(m => m.userId === u.id);
+        const additions = moves
+          .filter(m => m.type === 'hora_extra' || m.type === 'bono_puntualidad')
+          .reduce((s, m) => s + m.amountSoles, 0);
+        const deductions = moves
+          .filter(m => m.type === 'adelanto' || m.type === 'consumo_personal')
+          .reduce((s, m) => s + m.amountSoles, 0);
+        const net = prof.baseSalarySoles + additions - deductions;
+        return {
+          user: u,
+          prof,
+          movesCount: moves.length,
+          additions,
+          deductions,
+          net,
+        };
+      })
+      .filter(row => {
+        if (payrollContractFilter !== 'all' && row.prof.contractType !== payrollContractFilter) {
+          return false;
+        }
+        if (payrollQuickFilter === 'with_advances' && row.deductions <= 0) return false;
+        if (payrollQuickFilter === 'with_bonuses' && row.additions <= 0) return false;
+        if (payrollQuickFilter === 'without_movements' && row.movesCount > 0) return false;
+        if (!q) return true;
+        return (
+          row.user.name.toLowerCase().includes(q) ||
+          row.user.pin.includes(q) ||
+          row.prof.position.toLowerCase().includes(q) ||
+          row.prof.contractType.toLowerCase().includes(q)
+        );
+      });
+  }, [
+    scopedUsers,
+    payrollMovements,
+    getEmployeeProfile,
+    payrollSearch,
+    payrollQuickFilter,
+    payrollContractFilter,
+  ]);
+
+  const allVisiblePayrollSelected =
+    payrollRows.length > 0 &&
+    payrollRows.every(r => selectedPayrollUserIds.includes(r.user.id));
+
+  const togglePayrollSelectAll = () => {
+    if (allVisiblePayrollSelected) {
+      const visibleSet = new Set(payrollRows.map(r => r.user.id));
+      setSelectedPayrollUserIds(prev => prev.filter(id => !visibleSet.has(id)));
+    } else {
+      const merged = new Set([
+        ...selectedPayrollUserIds,
+        ...payrollRows.map(r => r.user.id),
+      ]);
+      setSelectedPayrollUserIds(Array.from(merged));
+    }
+  };
+
+  const togglePayrollRow = (userId: string) => {
+    setSelectedPayrollUserIds(prev =>
+      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
+    );
+  };
+
+  const handleExportPayrollCsv = () => {
+    const targetRows =
+      selectedPayrollUserIds.length > 0
+        ? payrollRows.filter(r => selectedPayrollUserIds.includes(r.user.id))
+        : payrollRows;
+    if (targetRows.length === 0) return;
+    const header = [
+      'Colaborador',
+      'DNI/PIN',
+      'Cargo',
+      'Contrato',
+      'Base (S/)',
+      'Extras/Bonos (S/)',
+      'Adelantos/Consumos (S/)',
+      'Neto Proyectado (S/)',
+    ];
+    const lines = [
+      header.join(','),
+      ...targetRows.map(r =>
+        [
+          `"${r.user.name.replace(/"/g, '""')}"`,
+          `"${r.user.pin}"`,
+          `"${r.prof.position}"`,
+          `"${r.prof.contractType}"`,
+          r.prof.baseSalarySoles.toFixed(2),
+          r.additions.toFixed(2),
+          r.deductions.toFixed(2),
+          r.net.toFixed(2),
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `preplanilla-${getLocalTodayIso()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    dispatchToast(
+      'Pre-Planilla Exportada',
+      `Se descargó el archivo CSV con ${targetRows.length} colaborador(es).`,
+      'success'
+    );
+  };
 
   useEffect(() => {
     const dialog = movementDialogRef.current;
@@ -475,26 +600,39 @@ export const HRModuleView: React.FC = () => {
   const handleSaveMovement = (e: React.FormEvent) => {
     e.preventDefault();
     const amount = parseFloat(movementForm.amountSoles);
-    if (!movementForm.userId || Number.isNaN(amount) || amount <= 0) {
+    const targets =
+      bulkMovementUserIds && bulkMovementUserIds.length > 0
+        ? bulkMovementUserIds
+        : movementForm.userId
+        ? [movementForm.userId]
+        : [];
+    if (targets.length === 0 || Number.isNaN(amount) || amount <= 0) {
       dispatchToast('Monto Inválido', 'Ingresa un importe mayor a S/ 0.00.', 'error');
       return;
     }
-    addPayrollMovement({
-      userId: movementForm.userId,
-      branchId: activeTenant.id,
-      date: getLocalTodayIso(),
-      type: movementForm.type,
-      amountSoles: amount,
-      description:
-        movementForm.description.trim() ||
-        (movementForm.type === 'adelanto'
-          ? 'Adelanto de remuneración'
-          : movementForm.type === 'hora_extra'
-          ? 'Sobretiempo operativo autorizado'
-          : movementForm.type === 'bono_puntualidad'
-          ? 'Incentivo de desempeño'
-          : 'Consumo interno de personal'),
+    const resolvedDesc =
+      movementForm.description.trim() ||
+      (movementForm.type === 'adelanto'
+        ? 'Adelanto de remuneración'
+        : movementForm.type === 'hora_extra'
+        ? 'Sobretiempo operativo autorizado'
+        : movementForm.type === 'bono_puntualidad'
+        ? 'Incentivo de desempeño'
+        : 'Consumo interno de personal');
+    targets.forEach(uid => {
+      addPayrollMovement({
+        userId: uid,
+        branchId: activeTenant.id,
+        date: getLocalTodayIso(),
+        type: movementForm.type,
+        amountSoles: amount,
+        description: resolvedDesc,
+      });
     });
+    if (bulkMovementUserIds && bulkMovementUserIds.length > 0) {
+      setSelectedPayrollUserIds([]);
+      setBulkMovementUserIds(null);
+    }
     setIsMovementOpen(false);
     setMovementForm(prev => ({ ...prev, amountSoles: '100', description: '' }));
   };
@@ -591,36 +729,58 @@ export const HRModuleView: React.FC = () => {
 
   return (
     <div className="w-full space-y-4 animate-in fade-in duration-200">
-      {/* 1. HEADER & MULTISUCURSAL FILTER PILLS */}
-      <div className="px-4 py-3 rounded-2xl bg-erp-card border border-erp-border shadow-sm flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0">
-            <Users className="w-5 h-5" />
+      {/* 1. STICKY M3 PILL TABLIST + ALTA DE COLABORADOR AL COSTADO */}
+      <div className="sticky top-0 z-20 p-1.5 rounded-2xl sm:rounded-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 shadow-sm flex items-center justify-between gap-2">
+        <div className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0 flex-1">
+          <div
+            role="tablist"
+            aria-label="Secciones de Recursos Humanos"
+            className="flex items-center gap-1 min-w-max"
+          >
+            {availableTabs.map(tab => {
+              const Icon = tab.icon;
+              const selected = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={el => {
+                    tabButtonRefs.current[tab.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`${baseTabId}-tab-${tab.id}`}
+                  aria-selected={selected}
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+                    selected
+                      ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/70 border border-transparent'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
-          <h1 className="text-base sm:text-lg font-semibold tracking-tight text-zinc-950 dark:text-white truncate">
-            <span className="sm:hidden">Recursos Humanos</span>
-            <span className="hidden sm:inline">Recursos Humanos, Biométrico y Accesos</span>
-          </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <PermissionGate permission="hr:schedules" hideInsteadOfBanner>
-            <button
-              type="button"
-              onClick={() => setIsNewStaffOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-              style={{ backgroundColor: customization.primaryColor }}
-            >
-              <UserPlus className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Alta de Colaborador</span>
-              <span className="sm:hidden">Alta</span>
-            </button>
-          </PermissionGate>
-        </div>
+        <PermissionGate permission="hr:schedules" hideInsteadOfBanner>
+          <button
+            type="button"
+            onClick={() => setIsNewStaffOpen(true)}
+            className="h-9 inline-flex items-center gap-1.5 px-4 rounded-full text-xs font-semibold text-white shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+            style={{ backgroundColor: customization.primaryColor }}
+          >
+            <UserPlus className="h-4 w-4 shrink-0" />
+            <span className="hidden sm:inline">Alta de Colaborador</span>
+            <span className="sm:hidden">Alta</span>
+          </button>
+        </PermissionGate>
       </div>
 
-      {/* Mobile Compact Search + Summary Toggle */}
-      {canManageHR && (
+      {/* Mobile Compact Search + Summary Toggle (solo en Legajos & Sanidad) */}
+      {canManageHR && activeSubTab === 'legajos' && (
         <div className="flex md:hidden items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -644,8 +804,8 @@ export const HRModuleView: React.FC = () => {
         </div>
       )}
 
-      {/* Multisucursal Context Selector Strip (ONLY VISIBLE FOR SUPERADMIN & MANAGERS; HIDDEN FOR OPERATIONAL STAFF) */}
-      {canManageHR && (
+      {/* Multisucursal Context Selector Strip */}
+      {canManageHR && (activeSubTab === 'legajos' || activeSubTab === 'horarios' || activeSubTab === 'preplanilla') && (
         <div className={`${showMobileSummary ? 'flex' : 'hidden md:flex'} saas-card p-3 flex-wrap items-center justify-between gap-3`}>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-2">
@@ -680,22 +840,24 @@ export const HRModuleView: React.FC = () => {
             })}
           </div>
 
-          <div className="relative hidden md:block w-64">
-            <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Buscar DNI, nombre o cargo..."
-              aria-label="Filtrar colaboradores"
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs saas-input"
-            />
-          </div>
+          {activeSubTab !== 'preplanilla' && (
+            <div className="relative hidden md:block w-64">
+              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Buscar DNI, nombre o cargo..."
+                aria-label="Filtrar colaboradores"
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs saas-input"
+              />
+            </div>
+          )}
         </div>
       )}
 
-      {/* 2. KPI SUMMARY CARDS (VISIBLE FOR ADMINS/MANAGERS) */}
-      {canManageHR && (
+      {/* 2. KPI SUMMARY CARDS (SOLO VISIBLES EN LEGAJOS & SANIDAD) */}
+      {canManageHR && activeSubTab === 'legajos' && (
         <div className={`${showMobileSummary ? 'grid' : 'hidden md:grid'} grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4`}>
           <div className="saas-card p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold text-zinc-500 dark:text-zinc-400">
@@ -756,41 +918,6 @@ export const HRModuleView: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* 3. STICKY M3 PILL TABLIST */}
-      <div className="sticky top-0 z-20 p-1.5 rounded-full bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 shadow-sm overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div
-          role="tablist"
-          aria-label="Secciones de Recursos Humanos"
-          className="flex items-center gap-1 min-w-max"
-        >
-          {availableTabs.map(tab => {
-            const Icon = tab.icon;
-            const selected = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={el => {
-                  tabButtonRefs.current[tab.id] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`${baseTabId}-tab-${tab.id}`}
-                aria-selected={selected}
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`h-9 px-4 rounded-full text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
-                  selected
-                    ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-500/30'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/70 border border-transparent'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       {/* ========================================================================
           TABPANEL 1: LEGAJOS DIGITALES & SANIDAD
@@ -1368,30 +1495,161 @@ export const HRModuleView: React.FC = () => {
         aria-labelledby={`${baseTabId}-tab-preplanilla`}
       >
         <div className="space-y-5">
-          <div className="saas-card overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-zinc-950 dark:text-white">
-                  Consolidado de Pre-Planilla, Horas Extra y Adelantos
-                </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Cálculo transparente de remuneración base más incentivos menos vales/adelantos de caja.
-                </p>
+          <div className="rounded-[28px] bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-xs overflow-hidden">
+            {/* Header + Action */}
+            <div className="p-4 sm:p-5 border-b border-zinc-200/80 dark:border-zinc-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-zinc-950 dark:text-white">
+                    Consolidado de Pre-Planilla, Horas Extra y Adelantos
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Busca en tiempo real, filtra rápido por estado o selecciona varios colaboradores para aplicar movimientos o exportar.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportPayrollCsv}
+                    className="h-10 inline-flex items-center gap-1.5 px-4 rounded-full text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                    <span>Exportar CSV</span>
+                  </button>
+                  <PermissionGate permission="hr:payroll" hideInsteadOfBanner>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkMovementUserIds(null);
+                        setIsMovementOpen(true);
+                      }}
+                      className="h-10 inline-flex items-center gap-1.5 px-4 rounded-full text-xs font-bold text-white shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                      style={{ backgroundColor: customization.primaryColor }}
+                    >
+                      <Plus className="h-4 w-4 shrink-0" />
+                      <span>Registrar Adelanto / Extra</span>
+                    </button>
+                  </PermissionGate>
+                </div>
               </div>
 
-              <PermissionGate permission="hr:payroll" hideInsteadOfBanner>
-                <button
-                  type="button"
-                  onClick={() => setIsMovementOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm whitespace-nowrap shrink-0"
-                  style={{ backgroundColor: customization.primaryColor }}
-                >
-                  <Plus className="h-4 w-4 shrink-0" />
-                  Registrar Adelanto / Extra
-                </button>
-              </PermissionGate>
+              {/* Real-time Search + Quick Filters + Contract Dropdown */}
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="h-4 w-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={payrollSearch}
+                    onChange={e => setPayrollSearch(e.target.value)}
+                    placeholder="Buscar colaborador por nombre, DNI, cargo o modalidad..."
+                    aria-label="Buscar en pre-planilla"
+                    className="w-full h-11 pl-11 pr-10 rounded-full bg-zinc-100/90 dark:bg-zinc-950 border border-transparent focus:border-brand-500/60 focus:bg-white dark:focus:bg-zinc-900 focus:ring-2 focus:ring-brand-500/15 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none transition-all"
+                  />
+                  {payrollSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPayrollSearch('')}
+                      aria-label="Limpiar búsqueda"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Todos' },
+                      { id: 'with_advances', label: 'Con Adelantos' },
+                      { id: 'with_bonuses', label: 'Con Bonos / Extras' },
+                      { id: 'without_movements', label: 'Sin Movimientos' },
+                    ] as const
+                  ).map(chip => {
+                    const active = payrollQuickFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setPayrollQuickFilter(chip.id)}
+                        className={`h-9 px-3.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap shrink-0 border ${
+                          active
+                            ? 'bg-brand-500/15 text-brand-700 dark:text-brand-300 border-brand-500/35'
+                            : 'bg-zinc-100/80 dark:bg-zinc-800/70 text-zinc-600 dark:text-zinc-300 border-transparent hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+
+                  <M3Select
+                    ariaLabel="Filtrar por modalidad contractual"
+                    title="Modalidad contractual"
+                    value={payrollContractFilter}
+                    onChange={val => setPayrollContractFilter(val)}
+                    options={[
+                      { value: 'all', label: 'Todas las modalidades' },
+                      ...CONTRACTS_LIST.map(c => ({ value: c, label: c })),
+                    ]}
+                    triggerClassName="h-9 px-3.5 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                  />
+                </div>
+              </div>
+
+              {/* Bulk Selection Toolbar */}
+              {selectedPayrollUserIds.length > 0 && (
+                <div className="p-3 rounded-2xl bg-brand-500/10 border border-brand-500/25 flex flex-wrap items-center justify-between gap-2.5 animate-in fade-in duration-150">
+                  <div className="flex items-center gap-2 text-xs font-bold text-brand-800 dark:text-brand-200">
+                    <span className="px-2.5 py-1 rounded-full bg-brand-500 text-white text-[11px] tabular-nums">
+                      {selectedPayrollUserIds.length} seleccionado(s)
+                    </span>
+                    <span className="font-mono">
+                      Neto seleccionado: S/{' '}
+                      {payrollRows
+                        .filter(r => selectedPayrollUserIds.includes(r.user.id))
+                        .reduce((acc, r) => acc + r.net, 0)
+                        .toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PermissionGate permission="hr:payroll" hideInsteadOfBanner>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkMovementUserIds([...selectedPayrollUserIds]);
+                          setIsMovementOpen(true);
+                        }}
+                        className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-bold text-white shadow-xs whitespace-nowrap shrink-0"
+                        style={{ backgroundColor: customization.primaryColor }}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Aplicar Movimiento Masivo</span>
+                      </button>
+                    </PermissionGate>
+                    <button
+                      type="button"
+                      onClick={handleExportPayrollCsv}
+                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 whitespace-nowrap shrink-0"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Exportar Selección</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPayrollUserIds([])}
+                      className="h-8 px-3 rounded-full text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
+            {/* Table */}
             <div
               tabIndex={0}
               role="region"
@@ -1402,51 +1660,140 @@ export const HRModuleView: React.FC = () => {
                 <caption id={payrollCaptionId} className="sr-only">
                   Liquidación preliminar de pre-planilla por colaborador
                 </caption>
-                <thead className="bg-zinc-100/95 dark:bg-zinc-900/95 text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <thead className="bg-zinc-100/90 dark:bg-zinc-950/70 text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                   <tr>
-                    <th scope="col" className="px-4 py-3 font-bold">Colaborador</th>
-                    <th scope="col" className="px-4 py-3 font-bold">Base Mensual / Jornal</th>
-                    <th scope="col" className="px-4 py-3 font-bold">+ Extras / Bonos</th>
-                    <th scope="col" className="px-4 py-3 font-bold">− Adelantos / Consumos</th>
-                    <th scope="col" className="px-4 py-3 font-bold text-right">Neto Proyectado</th>
+                    <th scope="col" className="px-4 py-3.5 w-11">
+                      <input
+                        type="checkbox"
+                        checked={allVisiblePayrollSelected}
+                        onChange={togglePayrollSelectAll}
+                        aria-label="Seleccionar todos los colaboradores visibles"
+                        className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
+                      />
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-bold">Colaborador</th>
+                    <th scope="col" className="px-4 py-3.5 font-bold">Base Mensual / Jornal</th>
+                    <th scope="col" className="px-4 py-3.5 font-bold">+ Extras / Bonos</th>
+                    <th scope="col" className="px-4 py-3.5 font-bold">− Adelantos / Consumos</th>
+                    <th scope="col" className="px-4 py-3.5 font-bold text-right">Neto Proyectado</th>
+                    <th scope="col" className="px-4 py-3.5 font-bold text-right">Acción</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
-                  {filteredUsers.map(u => {
-                    const prof = getEmployeeProfile(u);
-                    const moves = payrollMovements.filter(m => m.userId === u.id);
-                    const additions = moves
-                      .filter(m => m.type === 'hora_extra' || m.type === 'bono_puntualidad')
-                      .reduce((s, m) => s + m.amountSoles, 0);
-                    const deductions = moves
-                      .filter(m => m.type === 'adelanto' || m.type === 'consumo_personal')
-                      .reduce((s, m) => s + m.amountSoles, 0);
-                    const net = prof.baseSalarySoles + additions - deductions;
-
-                    return (
-                      <tr key={u.id} className="hover:bg-zinc-100/40 dark:hover:bg-white/[0.02]">
-                        <th scope="row" className="px-4 py-3.5 font-semibold text-zinc-950 dark:text-white">
-                          <span className="block font-bold">{u.name}</span>
-                          <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
-                            {prof.position} · {prof.contractType}
-                          </span>
-                        </th>
-                        <td data-label="Base" className="px-4 py-3.5 font-mono">
-                          S/ {prof.baseSalarySoles.toFixed(2)}
-                        </td>
-                        <td data-label="Bonos / Extras" className="px-4 py-3.5 font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                          + S/ {additions.toFixed(2)}
-                        </td>
-                        <td data-label="Adelantos" className="px-4 py-3.5 font-mono text-rose-600 dark:text-rose-400 font-semibold">
-                          − S/ {deductions.toFixed(2)}
-                        </td>
-                        <td data-label="Neto Estimado" className="px-4 py-3.5 font-mono font-bold text-right text-zinc-950 dark:text-white">
-                          S/ {net.toFixed(2)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody className="divide-y divide-zinc-200/75 dark:divide-zinc-800/80">
+                  {payrollRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-xs text-zinc-500">
+                        No se encontraron colaboradores con los filtros actuales.
+                      </td>
+                    </tr>
+                  ) : (
+                    payrollRows.map(({ user: u, prof, additions, deductions, net, movesCount }) => {
+                      const isSelected = selectedPayrollUserIds.includes(u.id);
+                      return (
+                        <tr
+                          key={u.id}
+                          className={`transition-colors ${
+                            isSelected
+                              ? 'bg-brand-500/[0.06] dark:bg-brand-500/[0.08]'
+                              : 'hover:bg-zinc-50/90 dark:hover:bg-white/[0.02]'
+                          }`}
+                        >
+                          <td data-label="Seleccionar" className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => togglePayrollRow(u.id)}
+                              aria-label={`Seleccionar a ${u.name}`}
+                              className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
+                            />
+                          </td>
+                          <th scope="row" className="px-4 py-3.5 font-semibold text-zinc-950 dark:text-white">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={u.avatarUrl}
+                                alt={u.name}
+                                className="h-8 w-8 rounded-full object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <span className="block font-bold truncate">{u.name}</span>
+                                <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400 block truncate">
+                                  {prof.position} · {prof.contractType} · {movesCount} mov.
+                                </span>
+                              </div>
+                            </div>
+                          </th>
+                          <td data-label="Base" className="px-4 py-3.5 font-mono tabular-nums">
+                            S/ {prof.baseSalarySoles.toFixed(2)}
+                          </td>
+                          <td data-label="Bonos / Extras" className="px-4 py-3.5 font-mono tabular-nums">
+                            <span
+                              className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                additions > 0
+                                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                  : 'text-zinc-400 dark:text-zinc-500'
+                              }`}
+                            >
+                              + S/ {additions.toFixed(2)}
+                            </span>
+                          </td>
+                          <td data-label="Adelantos" className="px-4 py-3.5 font-mono tabular-nums">
+                            <span
+                              className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                deductions > 0
+                                  ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                  : 'text-zinc-400 dark:text-zinc-500'
+                              }`}
+                            >
+                              − S/ {deductions.toFixed(2)}
+                            </span>
+                          </td>
+                          <td data-label="Neto Estimado" className="px-4 py-3.5 font-mono tabular-nums font-bold text-right text-zinc-950 dark:text-white">
+                            S/ {net.toFixed(2)}
+                          </td>
+                          <td data-label="Acción" className="px-4 py-3.5 text-right">
+                            <PermissionGate permission="hr:payroll" hideInsteadOfBanner>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBulkMovementUserIds(null);
+                                  setMovementForm(prev => ({ ...prev, userId: u.id }));
+                                  setIsMovementOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 transition-colors whitespace-nowrap shrink-0"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>Movimiento</span>
+                              </button>
+                            </PermissionGate>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
+                {payrollRows.length > 0 && (
+                  <tfoot className="bg-zinc-50/90 dark:bg-zinc-950/60 border-t border-zinc-200 dark:border-zinc-800 text-xs font-bold">
+                    <tr>
+                      <td className="px-4 py-3" />
+                      <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
+                        Total visible ({payrollRows.length} colaboradores)
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-zinc-900 dark:text-white">
+                        S/ {payrollRows.reduce((s, r) => s + r.prof.baseSalarySoles, 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                        + S/ {payrollRows.reduce((s, r) => s + r.additions, 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                        − S/ {payrollRows.reduce((s, r) => s + r.deductions, 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums text-right text-zinc-950 dark:text-white">
+                        S/ {payrollRows.reduce((s, r) => s + r.net, 0).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3" />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
@@ -2336,7 +2683,10 @@ export const HRModuleView: React.FC = () => {
       <dialog
         ref={movementDialogRef}
         aria-labelledby={movementTitleId}
-        onClose={() => setIsMovementOpen(false)}
+        onClose={() => {
+          setIsMovementOpen(false);
+          setBulkMovementUserIds(null);
+        }}
         className="max-w-lg"
       >
         {isMovementOpen && (
@@ -2346,7 +2696,9 @@ export const HRModuleView: React.FC = () => {
           >
             <div className="pb-3 border-b border-zinc-200 dark:border-zinc-800">
               <h2 id={movementTitleId} className="text-lg font-bold text-zinc-950 dark:text-white">
-                Registrar Movimiento en Pre-Planilla
+                {bulkMovementUserIds && bulkMovementUserIds.length > 0
+                  ? `Movimiento Masivo (${bulkMovementUserIds.length} colaboradores)`
+                  : 'Registrar Movimiento en Pre-Planilla'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Impacta de inmediato en el neto proyectado y queda registrado en Auditoría.
@@ -2354,22 +2706,35 @@ export const HRModuleView: React.FC = () => {
             </div>
 
             <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                  Colaborador
-                </label>
-                <select
-                  value={movementForm.userId}
-                  onChange={e => setMovementForm({ ...movementForm, userId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl text-sm saas-input"
-                >
-                  {users.map(u => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.roleName})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {bulkMovementUserIds && bulkMovementUserIds.length > 0 ? (
+                <div className="p-3 rounded-2xl bg-brand-500/10 border border-brand-500/25 text-xs text-brand-800 dark:text-brand-200">
+                  <span className="font-bold block mb-1">
+                    Se aplicará a {bulkMovementUserIds.length} colaborador(es) seleccionado(s):
+                  </span>
+                  <span className="opacity-90">
+                    {users
+                      .filter(u => bulkMovementUserIds.includes(u.id))
+                      .map(u => u.name)
+                      .join(', ')}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+                    Colaborador
+                  </label>
+                  <M3Select
+                    ariaLabel="Colaborador"
+                    value={movementForm.userId}
+                    onChange={val => setMovementForm({ ...movementForm, userId: val })}
+                    options={users.map(u => ({
+                      value: u.id,
+                      label: `${u.name} (${u.roleName})`,
+                    }))}
+                    triggerClassName="w-full h-11 px-4 rounded-2xl bg-zinc-100/80 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-sm font-medium text-zinc-900 dark:text-white"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

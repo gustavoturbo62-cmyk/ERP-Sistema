@@ -153,6 +153,110 @@ export interface JobFormField {
   scaleMaxLabel?: string;
 }
 
+export type PersonalFieldKey =
+  | 'fullName'
+  | 'document'
+  | 'phone'
+  | 'email'
+  | 'branch'
+  | 'district'
+  | 'cvLink'
+  | 'availability';
+
+export interface PersonalFieldConfig {
+  key: PersonalFieldKey;
+  visible: boolean;
+  required: boolean;
+  label: string;
+  placeholder?: string;
+}
+
+export const DEFAULT_PERSONAL_FIELDS: PersonalFieldConfig[] = [
+  {
+    key: 'fullName',
+    visible: true,
+    required: true,
+    label: 'Nombres y Apellidos Completos',
+    placeholder: 'Ej: Rodrigo Quispe Mendoza',
+  },
+  {
+    key: 'document',
+    visible: true,
+    required: true,
+    label: 'Documento de Identidad',
+    placeholder: '72849102',
+  },
+  {
+    key: 'phone',
+    visible: true,
+    required: true,
+    label: 'Celular / WhatsApp',
+    placeholder: '+51 987 654 321',
+  },
+  {
+    key: 'email',
+    visible: true,
+    required: true,
+    label: 'Correo Electrónico',
+    placeholder: 'tucorreo@ejemplo.com',
+  },
+  {
+    key: 'branch',
+    visible: true,
+    required: true,
+    label: 'Sucursal de Preferencia',
+  },
+  {
+    key: 'district',
+    visible: true,
+    required: false,
+    label: 'Distrito de Residencia',
+    placeholder: 'Ej: Surco, Chorrillos, Miraflores',
+  },
+  {
+    key: 'cvLink',
+    visible: true,
+    required: false,
+    label: 'Enlace a CV (Google Drive / LinkedIn)',
+    placeholder: 'https://drive.google.com/...',
+  },
+  {
+    key: 'availability',
+    visible: true,
+    required: false,
+    label: 'Disponibilidad',
+  },
+];
+
+export function resolvePersonalFields(
+  custom?: PersonalFieldConfig[]
+): PersonalFieldConfig[] {
+  if (!Array.isArray(custom) || custom.length === 0) {
+    return DEFAULT_PERSONAL_FIELDS.map(f => ({ ...f }));
+  }
+  const seen = new Set<PersonalFieldKey>();
+  const resolved: PersonalFieldConfig[] = [];
+  for (const item of custom) {
+    if (!item || !item.key || seen.has(item.key)) continue;
+    const base = DEFAULT_PERSONAL_FIELDS.find(d => d.key === item.key);
+    if (!base) continue;
+    seen.add(item.key);
+    resolved.push({
+      key: item.key,
+      visible: typeof item.visible === 'boolean' ? item.visible : base.visible,
+      required: typeof item.required === 'boolean' ? item.required : base.required,
+      label: (item.label || '').trim() || base.label,
+      placeholder: item.placeholder !== undefined ? item.placeholder : base.placeholder,
+    });
+  }
+  for (const base of DEFAULT_PERSONAL_FIELDS) {
+    if (!seen.has(base.key)) {
+      resolved.push({ ...base });
+    }
+  }
+  return resolved;
+}
+
 export interface JobPostingFormConfig {
   id: string;
   positionTitle: string;
@@ -162,6 +266,8 @@ export interface JobPostingFormConfig {
   description: string;
   isActive: boolean;
   branchIds: string[];
+  personalSectionTitle?: string;
+  personalFields?: PersonalFieldConfig[];
   fields: JobFormField[];
 }
 

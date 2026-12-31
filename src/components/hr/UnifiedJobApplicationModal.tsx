@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useId, useMemo } from 'react';
 import { useHR } from '../../context/HRContext';
 import { useSettings } from '../../context/SettingsContext';
+import { M3Select } from '../common/M3Select';
+import { resolvePersonalFields, PersonalFieldConfig } from '../../types/hr';
 import { getJobPublicUrl } from '../../utils/jobLinks';
 import {
   Briefcase,
@@ -14,6 +16,7 @@ import {
   FileText,
   X,
   Sparkles,
+  CreditCard,
 } from 'lucide-react';
 
 interface UnifiedJobApplicationModalProps {
@@ -24,6 +27,14 @@ interface UnifiedJobApplicationModalProps {
   mode?: 'modal' | 'inline';
   hidePositionSelector?: boolean;
 }
+
+const AVAILABILITY_OPTIONS = [
+  'Inmediata',
+  'En 1 semana',
+  'Fines de semana',
+  'Turno Mañana / Apertura',
+  'Turno Tarde / Noche',
+];
 
 export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProps> = ({
   isOpen,
@@ -90,6 +101,16 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
     [activePostings, selectedPostingId]
   );
 
+  const personalFields = useMemo(
+    () => resolvePersonalFields(selectedPosting?.personalFields),
+    [selectedPosting?.personalFields]
+  );
+
+  const visiblePersonalFields = useMemo(
+    () => personalFields.filter(pf => pf.visible),
+    [personalFields]
+  );
+
   // Initialize default select options when position changes
   useEffect(() => {
     if (!selectedPosting) return;
@@ -123,9 +144,37 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
       return;
     }
 
-    if (!fullName.trim() || !documentNumber.trim() || !phone.trim() || !email.trim()) {
-      dispatchToast('Datos Incompletos', 'Completa tus datos personales de contacto para continuar.', 'warning');
-      return;
+    // Validate only visible & required personal fields
+    for (const pf of visiblePersonalFields) {
+      if (!pf.required) continue;
+      if (pf.key === 'fullName' && !fullName.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'document' && !documentNumber.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'phone' && !phone.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'email' && !email.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'district' && !districtOrAddress.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'cvLink' && !cvLinkOrSummary.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
+      if (pf.key === 'availability' && !availability.trim()) {
+        dispatchToast('Campo Requerido', `Por favor completa: "${pf.label}"`, 'warning');
+        return;
+      }
     }
 
     // Validate required custom fields of the selected job position
@@ -154,11 +203,11 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
       positionTitle: selectedPosting.positionTitle,
       branchId: chosenBranch.id,
       branchName: chosenBranch.name.replace('Gastro - ', ''),
-      fullName: fullName.trim(),
+      fullName: fullName.trim() || 'Postulante Web',
       documentType,
-      documentNumber: documentNumber.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
+      documentNumber: documentNumber.trim() || '—',
+      phone: phone.trim() || '—',
+      email: email.trim() || '—',
       districtOrAddress: districtOrAddress.trim(),
       availability: availability.trim(),
       cvLinkOrSummary: cvLinkOrSummary.trim(),
@@ -187,26 +236,246 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
 
   const isInline = mode === 'inline';
 
+  const m3InputClass =
+    'w-full h-11 px-4 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all';
+
+  const renderPersonalField = (pf: PersonalFieldConfig) => {
+    const reqMark = pf.required ? <span className="text-rose-500 ml-0.5">*</span> : null;
+
+    switch (pf.key) {
+      case 'fullName':
+        return (
+          <div key={pf.key} className="sm:col-span-2">
+            <label htmlFor="job-fullname" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="relative">
+              <User className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <input
+                id="job-fullname"
+                name="fullName"
+                type="text"
+                required={pf.required}
+                autoComplete="name"
+                value={fullName}
+                onChange={e => setFullName(e.target.value)}
+                placeholder={pf.placeholder || 'Ej: Rodrigo Quispe Mendoza'}
+                className={`${m3InputClass} pl-10`}
+              />
+            </div>
+          </div>
+        );
+
+      case 'document':
+        return (
+          <div key={pf.key}>
+            <label htmlFor="job-doc-num" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="flex gap-2">
+              <M3Select
+                ariaLabel="Tipo de documento"
+                value={documentType}
+                onChange={v => setDocumentType(v as 'DNI' | 'CE' | 'Pasaporte')}
+                options={[
+                  { value: 'DNI', label: 'DNI' },
+                  { value: 'CE', label: 'CE' },
+                  { value: 'Pasaporte', label: 'Pasap.' },
+                ]}
+                triggerClassName="h-11 px-3.5 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-xs font-bold text-zinc-800 dark:text-zinc-100 shrink-0"
+              />
+              <div className="relative flex-1 min-w-0">
+                <CreditCard className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+                <input
+                  id="job-doc-num"
+                  name="documentNumber"
+                  type="text"
+                  inputMode="numeric"
+                  autoCorrect="off"
+                  required={pf.required}
+                  value={documentNumber}
+                  onChange={e => setDocumentNumber(e.target.value)}
+                  placeholder={pf.placeholder || '72849102'}
+                  className={`${m3InputClass} pl-10 font-mono`}
+                />
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'phone':
+        return (
+          <div key={pf.key}>
+            <label htmlFor="job-phone" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="relative">
+              <Phone className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <input
+                id="job-phone"
+                name="phone"
+                type="tel"
+                required={pf.required}
+                autoComplete="tel"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                placeholder={pf.placeholder || '+51 987 654 321'}
+                className={`${m3InputClass} pl-10`}
+              />
+            </div>
+          </div>
+        );
+
+      case 'email':
+        return (
+          <div key={pf.key}>
+            <label htmlFor="job-email" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="relative">
+              <Mail className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <input
+                id="job-email"
+                name="email"
+                type="email"
+                required={pf.required}
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                placeholder={pf.placeholder || 'tucorreo@ejemplo.com'}
+                className={`${m3InputClass} pl-10`}
+              />
+            </div>
+          </div>
+        );
+
+      case 'branch':
+        return (
+          <div key={pf.key}>
+            <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <M3Select
+              ariaLabel={pf.label}
+              title={pf.label}
+              value={branchId}
+              onChange={v => setBranchId(v)}
+              variant="field"
+              fullWidth
+              options={tenants.map(t => ({
+                value: t.id,
+                label: t.name.replace('Gastro - ', ''),
+              }))}
+              triggerClassName="w-full h-11 px-4 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-sm font-medium text-zinc-900 dark:text-white"
+            />
+          </div>
+        );
+
+      case 'district':
+        return (
+          <div key={pf.key}>
+            <label htmlFor="job-district" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="relative">
+              <MapPin className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <input
+                id="job-district"
+                name="district"
+                type="text"
+                required={pf.required}
+                value={districtOrAddress}
+                onChange={e => setDistrictOrAddress(e.target.value)}
+                placeholder={pf.placeholder || 'Ej: Surco, Chorrillos, Miraflores'}
+                className={`${m3InputClass} pl-10`}
+              />
+            </div>
+          </div>
+        );
+
+      case 'cvLink':
+        return (
+          <div key={pf.key}>
+            <label htmlFor="job-cv" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <div className="relative">
+              <FileText className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <input
+                id="job-cv"
+                name="cvLink"
+                type="text"
+                required={pf.required}
+                autoCorrect="off"
+                value={cvLinkOrSummary}
+                onChange={e => setCvLinkOrSummary(e.target.value)}
+                placeholder={pf.placeholder || 'https://drive.google.com/...'}
+                className={`${m3InputClass} pl-10`}
+              />
+            </div>
+          </div>
+        );
+
+      case 'availability':
+        return (
+          <div key={pf.key}>
+            <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+              {pf.label}
+              {reqMark}
+            </label>
+            <M3Select
+              ariaLabel={pf.label}
+              title={pf.label}
+              value={availability}
+              onChange={v => setAvailability(v)}
+              variant="field"
+              fullWidth
+              options={AVAILABILITY_OPTIONS.map(opt => ({ value: opt, label: opt }))}
+              triggerClassName="w-full h-11 px-4 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-sm font-medium text-zinc-900 dark:text-white"
+            />
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  let sectionStep = 1;
+  const positionStepNum = !hidePositionSelector ? sectionStep++ : 0;
+  const personalStepNum = visiblePersonalFields.length > 0 ? sectionStep++ : 0;
+  const customStepNum =
+    selectedPosting && selectedPosting.fields.length > 0 ? sectionStep++ : 0;
+
   const cardContent = (
     <div
-      className={`w-full rounded-3xl bg-white dark:bg-[#14151b] text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col ${
-        isInline ? 'shadow-sm' : 'shadow-2xl max-h-[92vh]'
+      className={`w-full rounded-[32px] bg-white dark:bg-[#161922] text-zinc-900 dark:text-zinc-100 border border-zinc-200/80 dark:border-zinc-800/80 overflow-hidden flex flex-col ${
+        isInline ? 'shadow-xs' : 'shadow-2xl max-h-[92vh]'
       }`}
     >
-      {/* Header */}
-      <div className="px-5 py-4 bg-gradient-to-r from-emerald-950 via-zinc-900 to-zinc-950 text-white flex items-center justify-between gap-3 shrink-0 border-b border-emerald-500/20">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="h-10 w-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
+      {/* Material Design 3 Tonal Header */}
+      <div className="px-6 py-5 bg-emerald-500/[0.08] dark:bg-emerald-500/[0.12] border-b border-emerald-500/15 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="h-11 w-11 rounded-2xl bg-emerald-600 text-white shadow-sm flex items-center justify-center shrink-0">
             <Briefcase className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-400 block truncate">
-              BOLSA DE TRABAJO OFICIAL • {companyInfo.commercialName}
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 block truncate">
+              Bolsa de Trabajo Oficial · {companyInfo.commercialName}
             </span>
-            <h2 id={titleId} className="text-sm sm:text-base font-black truncate">
+            <h2 id={titleId} className="text-base sm:text-lg font-extrabold tracking-tight text-zinc-950 dark:text-white truncate">
               {hidePositionSelector && selectedPosting
                 ? `Postular a: ${selectedPosting.positionTitle}`
-                : '¡Trabaja con Nosotros! — Formulario de Postulación'}
+                : '¡Trabaja con Nosotros! — Postulación en Línea'}
             </h2>
           </div>
         </div>
@@ -216,10 +485,10 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
             <button
               type="button"
               onClick={() => setShowQrPanel(prev => !prev)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
+              className={`h-9 inline-flex items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                 showQrPanel
-                  ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
-                  : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white/80 dark:bg-zinc-900/70 text-zinc-800 dark:text-zinc-100 border-zinc-200 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800'
               }`}
             >
               <QrCode className="h-3.5 w-3.5" />
@@ -232,7 +501,7 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
               type="button"
               onClick={resetAndClose}
               aria-label="Cerrar ventana de postulación"
-              className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="h-9 w-9 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
@@ -241,548 +510,417 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
       </div>
 
       {/* Body */}
-      <div className={`p-4 sm:p-6 space-y-5 flex-1 ${isInline ? '' : 'overflow-y-auto'}`}>
-            {submittedCode ? (
-              <div className="py-8 text-center space-y-4">
-                <div className="h-16 w-16 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 mx-auto flex items-center justify-center">
-                  <CheckCircle2 className="h-8 w-8" />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    ¡Postulación Registrada en Recursos Humanos!
-                  </span>
-                  <h3 className="text-2xl font-black text-zinc-950 dark:text-white">
-                    Código {submittedCode}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-md mx-auto">
-                    Gracias por postular al puesto de <strong>{selectedPosting?.positionTitle}</strong>. Nuestro equipo de Selección revisará tu ficha y se comunicará contigo vía WhatsApp o llamada.
-                  </p>
-                </div>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={resetAndClose}
-                    className="px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white shadow-md whitespace-nowrap shrink-0"
-                    style={{ backgroundColor: customization.primaryColor }}
-                  >
-                    Finalizar y Volver a la Tienda
-                  </button>
-                </div>
-              </div>
-            ) : showQrPanel ? (
-              <div className="py-4 text-center space-y-4">
-                <div className="inline-flex p-4 bg-white rounded-3xl border-2 border-emerald-500/30 shadow-xl">
-                  <img
-                    src={qrImageUrl}
-                    alt="QR Bolsa de Trabajo"
-                    className="w-48 h-48 object-contain"
-                  />
-                </div>
-                <div className="space-y-1 max-w-md mx-auto">
-                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                    Escanea el QR desde tu celular para postular
-                  </h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Comparte este código en mostrador o redes sociales. Dirige directamente al formulario unificado con todas las vacantes activas de {companyInfo.commercialName}.
-                  </p>
-                  <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 pt-1 break-all">
-                    {portalApplyUrl}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowQrPanel(false)}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0"
-                >
-                  Completar Formulario Aquí Mismo
-                </button>
-              </div>
-            ) : activePostings.length === 0 ? (
-              <div className="py-10 text-center text-zinc-500 space-y-2">
-                <Briefcase className="h-10 w-10 mx-auto opacity-40" />
-                <p className="text-sm font-bold">No hay convocatorias abiertas en este momento</p>
-                <p className="text-xs">Vuelve pronto para conocer nuevas vacantes en nuestras sedes.</p>
-              </div>
-            ) : (
-              <form id="unified-job-form" onSubmit={handleSubmit} className="space-y-5">
-                {/* 1. Position Selector */}
-                {!hidePositionSelector && (
-                  <fieldset className="space-y-2.5">
-                  <legend className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
-                    1. Elige el Puesto al que deseas postular ({activePostings.length} disponibles)
-                  </legend>
+      <div className={`p-5 sm:p-7 space-y-6 flex-1 ${isInline ? '' : 'overflow-y-auto'}`}>
+        {submittedCode ? (
+          <div className="py-8 text-center space-y-4">
+            <div className="h-16 w-16 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 mx-auto flex items-center justify-center">
+              <CheckCircle2 className="h-8 w-8" />
+            </div>
+            <div className="space-y-1.5">
+              <span className="inline-flex h-7 items-center px-3 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                ¡Postulación Registrada en Recursos Humanos!
+              </span>
+              <h3 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 dark:text-white">
+                Código {submittedCode}
+              </h3>
+              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 max-w-md mx-auto">
+                Gracias por postular al puesto de <strong>{selectedPosting?.positionTitle}</strong>. Nuestro equipo de Selección revisará tu ficha y se comunicará contigo vía WhatsApp o llamada.
+              </p>
+            </div>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={resetAndClose}
+                className="h-11 px-6 rounded-full text-xs sm:text-sm font-bold text-white shadow-sm whitespace-nowrap shrink-0 hover:opacity-95 transition-opacity"
+                style={{ backgroundColor: customization.primaryColor }}
+              >
+                Finalizar y Volver
+              </button>
+            </div>
+          </div>
+        ) : showQrPanel ? (
+          <div className="py-4 text-center space-y-4">
+            <div className="inline-flex p-4 bg-white rounded-[28px] border border-emerald-500/25 shadow-lg">
+              <img
+                src={qrImageUrl}
+                alt="QR Bolsa de Trabajo"
+                className="w-48 h-48 object-contain"
+              />
+            </div>
+            <div className="space-y-1 max-w-md mx-auto">
+              <h3 className="text-base font-bold text-zinc-950 dark:text-white">
+                Escanea el QR desde tu celular para postular
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Comparte este código en mostrador o redes sociales. Dirige directamente al portal con todas las vacantes activas de {companyInfo.commercialName}.
+              </p>
+              <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 pt-1 break-all">
+                {portalApplyUrl}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowQrPanel(false)}
+              className="h-11 px-6 rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 shadow-sm"
+            >
+              Completar Formulario Aquí Mismo
+            </button>
+          </div>
+        ) : activePostings.length === 0 ? (
+          <div className="py-10 text-center text-zinc-500 space-y-2">
+            <Briefcase className="h-10 w-10 mx-auto opacity-40" />
+            <p className="text-sm font-bold">No hay convocatorias abiertas en este momento</p>
+            <p className="text-xs">Vuelve pronto para conocer nuevas vacantes en nuestras sedes.</p>
+          </div>
+        ) : (
+          <form id="unified-job-form" onSubmit={handleSubmit} className="space-y-5">
+            {/* 1. Position Selector */}
+            {!hidePositionSelector && (
+              <fieldset className="space-y-3">
+                <legend className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+                  {positionStepNum}. Elige el Puesto al que deseas postular ({activePostings.length} disponibles)
+                </legend>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {activePostings.map(post => {
-                      const isSelected = selectedPosting?.id === post.id;
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {activePostings.map(post => {
+                    const isSelected = selectedPosting?.id === post.id;
+                    return (
+                      <button
+                        key={post.id}
+                        type="button"
+                        onClick={() => setSelectedPostingId(post.id)}
+                        className={`p-4 rounded-[22px] border text-left transition-all ${
+                          isSelected
+                            ? 'border-emerald-500 bg-emerald-500/[0.08] ring-2 ring-emerald-500/25'
+                            : 'border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#12141b] hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-zinc-950 dark:text-white">
+                            {post.positionTitle}
+                          </span>
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                            {post.department}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">
+                          {post.description}
+                        </p>
+                        {post.salaryRange && (
+                          <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-2 block">
+                            {post.salaryRange} · {post.modality}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+
+            {/* 2. Customizable Personal Info Section */}
+            {visiblePersonalFields.length > 0 && (
+              <div className="p-5 sm:p-6 rounded-[24px] bg-zinc-50/90 dark:bg-[#11131a] border border-zinc-200/75 dark:border-zinc-800/80 space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-6 w-6 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {personalStepNum}
+                  </span>
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
+                    {selectedPosting?.personalSectionTitle?.trim() ||
+                      'Tus Datos Personales y Sede Preferida'}
+                  </h3>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {visiblePersonalFields.map(pf => renderPersonalField(pf))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. Dynamic Position-Specific Questions from HR Form Builder */}
+            {selectedPosting && selectedPosting.fields.length > 0 && (
+              <div className="p-5 sm:p-6 rounded-[24px] bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06] border border-emerald-500/20 space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-6 w-6 rounded-full bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                    {customStepNum}
+                  </span>
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Preguntas Específicas — {selectedPosting.positionTitle}
+                  </h3>
+                </div>
+
+                <div className="space-y-4">
+                  {selectedPosting.fields.map(field => {
+                    const inputId = `dyn-${field.id}`;
+                    const val = dynamicValues[field.id] ?? '';
+
+                    if (field.type === 'checkbox') {
                       return (
-                        <button
-                          key={post.id}
-                          type="button"
-                          onClick={() => setSelectedPostingId(post.id)}
-                          className={`p-3.5 rounded-2xl border text-left transition-all ${
-                            isSelected
-                              ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/30'
-                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 hover:border-zinc-300 dark:hover:border-zinc-700'
-                          }`}
+                        <label
+                          key={field.id}
+                          htmlFor={inputId}
+                          className="block p-4 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-200/80 dark:border-zinc-800 hover:border-emerald-500/40 cursor-pointer transition-colors"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs sm:text-sm font-bold text-zinc-950 dark:text-white">
-                              {post.positionTitle}
-                            </span>
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
-                              {post.department}
+                          <div className="flex items-center gap-3">
+                            <input
+                              id={inputId}
+                              name={field.id}
+                              type="checkbox"
+                              checked={val === 'Sí'}
+                              onChange={e =>
+                                setDynamicValues(prev => ({
+                                  ...prev,
+                                  [field.id]: e.target.checked ? 'Sí' : 'No',
+                                }))
+                              }
+                              className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
+                            />
+                            <span className="text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                              {field.label}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">
-                            {post.description}
-                          </p>
-                          {post.salaryRange && (
-                            <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-1.5 block">
-                              {post.salaryRange} · {post.modality}
-                            </span>
+                          {field.helperText && (
+                            <p className="text-[11px] text-zinc-500 mt-1 pl-7">{field.helperText}</p>
                           )}
-                        </button>
+                        </label>
                       );
-                    })}
-                  </div>
-                </fieldset>
-                )}
+                    }
 
-                {/* 2. General Candidate Info */}
-                <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 space-y-3.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                    2. Tus Datos Personales y Sede Preferida
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="sm:col-span-2">
-                      <label htmlFor="job-fullname" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Nombres y Apellidos Completos *
-                      </label>
-                      <div className="relative">
-                        <User className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          id="job-fullname"
-                          name="fullName"
-                          type="text"
-                          required
-                          autoComplete="name"
-                          value={fullName}
-                          onChange={e => setFullName(e.target.value)}
-                          placeholder="Ej: Rodrigo Quispe Mendoza"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="job-doc-num" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Documento de Identidad *
-                      </label>
-                      <div className="flex gap-1.5">
-                        <select
-                          aria-label="Tipo de documento"
-                          value={documentType}
-                          onChange={e => setDocumentType(e.target.value as 'DNI' | 'CE' | 'Pasaporte')}
-                          className="px-2.5 py-2.5 rounded-xl saas-input text-xs font-bold shrink-0"
+                    return (
+                      <div key={field.id}>
+                        <label
+                          htmlFor={inputId}
+                          className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5"
                         >
-                          <option value="DNI">DNI</option>
-                          <option value="CE">CE</option>
-                          <option value="Pasaporte">Pasap.</option>
-                        </select>
-                        <input
-                          id="job-doc-num"
-                          name="documentNumber"
-                          type="text"
-                          inputMode="numeric"
-                          autoCorrect="off"
-                          required
-                          value={documentNumber}
-                          onChange={e => setDocumentNumber(e.target.value)}
-                          placeholder="72849102"
-                          className="w-full px-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm font-mono"
-                        />
-                      </div>
-                    </div>
+                          {field.label}{' '}
+                          {field.required && <span className="text-rose-500">*</span>}
+                        </label>
 
-                    <div>
-                      <label htmlFor="job-phone" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Celular / WhatsApp *
-                      </label>
-                      <div className="relative">
-                        <Phone className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          id="job-phone"
-                          name="phone"
-                          type="tel"
-                          required
-                          autoComplete="tel"
-                          value={phone}
-                          onChange={e => setPhone(e.target.value)}
-                          placeholder="+51 987 654 321"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="job-email" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Correo Electrónico *
-                      </label>
-                      <div className="relative">
-                        <Mail className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          id="job-email"
-                          name="email"
-                          type="email"
-                          required
-                          autoComplete="email"
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          value={email}
-                          onChange={e => setEmail(e.target.value)}
-                          placeholder="tucorreo@ejemplo.com"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="job-branch" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Sucursal de Preferencia *
-                      </label>
-                      <select
-                        id="job-branch"
-                        name="branchId"
-                        value={branchId}
-                        onChange={e => setBranchId(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm font-medium"
-                      >
-                        {tenants.map(t => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="job-district" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Distrito de Residencia
-                      </label>
-                      <div className="relative">
-                        <MapPin className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          id="job-district"
-                          name="district"
-                          type="text"
-                          value={districtOrAddress}
-                          onChange={e => setDistrictOrAddress(e.target.value)}
-                          placeholder="Ej: Surco, Chorrillos, Miraflores"
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="job-cv" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Enlace a CV (Google Drive / LinkedIn) — Opcional
-                      </label>
-                      <div className="relative">
-                        <FileText className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-                        <input
-                          id="job-cv"
-                          name="cvLink"
-                          type="text"
-                          autoCorrect="off"
-                          value={cvLinkOrSummary}
-                          onChange={e => setCvLinkOrSummary(e.target.value)}
-                          placeholder="https://drive.google.com/..."
-                          className="w-full pl-9 pr-3 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Dynamic Position-Specific Questions from HR Form Builder */}
-                {selectedPosting && selectedPosting.fields.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-emerald-500/5 border border-emerald-500/25 space-y-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                        3. Preguntas Específicas — {selectedPosting.positionTitle}
-                      </h3>
-                      <span className="text-[10px] font-semibold text-zinc-500">
-                        Disponibilidad:
-                        <select
-                          aria-label="Disponibilidad"
-                          value={availability}
-                          onChange={e => setAvailability(e.target.value)}
-                          className="ml-1 bg-transparent font-bold text-emerald-600 dark:text-emerald-400 focus:outline-none"
-                        >
-                          <option value="Inmediata">Inmediata</option>
-                          <option value="En 1 semana">En 1 semana</option>
-                          <option value="Fines de semana">Fines de semana</option>
-                        </select>
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {selectedPosting.fields.map(field => {
-                        const inputId = `dyn-${field.id}`;
-                        const val = dynamicValues[field.id] ?? '';
-
-                        if (field.type === 'checkbox') {
-                          return (
-                            <div key={field.id} className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-                              <div className="flex items-center gap-2.5">
-                                <input
-                                  id={inputId}
-                                  name={field.id}
-                                  type="checkbox"
-                                  checked={val === 'Sí'}
-                                  onChange={e =>
-                                    setDynamicValues(prev => ({
-                                      ...prev,
-                                      [field.id]: e.target.checked ? 'Sí' : 'No',
-                                    }))
-                                  }
-                                  className="h-4 w-4 rounded accent-emerald-600"
-                                />
-                                <label htmlFor={inputId} className="text-xs sm:text-sm font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer">
-                                  {field.label}
-                                </label>
-                              </div>
-                              {field.helperText && (
-                                <p className="text-[11px] text-zinc-500 mt-1 pl-6">{field.helperText}</p>
-                              )}
-                            </div>
-                          );
-                        }
-
-                        return (
-                          <div key={field.id}>
-                            <label htmlFor={inputId} className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
-                              {field.label} {field.required && <span className="text-rose-500">*</span>}
-                            </label>
-                            {field.type === 'textarea' ? (
-                              <textarea
-                                id={inputId}
-                                name={field.id}
-                                rows={2}
-                                required={field.required}
-                                value={val}
-                                onChange={e =>
-                                  setDynamicValues(prev => ({ ...prev, [field.id]: e.target.value }))
-                                }
-                                placeholder={field.placeholder || 'Escribe tu respuesta aquí...'}
-                                className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                              />
-                            ) : field.type === 'select' ? (
-                              <select
-                                id={inputId}
-                                name={field.id}
-                                required={field.required}
-                                value={val}
-                                onChange={e =>
-                                  setDynamicValues(prev => ({ ...prev, [field.id]: e.target.value }))
-                                }
-                                className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs sm:text-sm font-medium"
-                              >
-                                {(field.options || []).map(opt => (
-                                  <option key={opt} value={opt}>
+                        {field.type === 'textarea' ? (
+                          <textarea
+                            id={inputId}
+                            name={field.id}
+                            rows={3}
+                            required={field.required}
+                            value={val}
+                            onChange={e =>
+                              setDynamicValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                            }
+                            placeholder={field.placeholder || 'Escribe tu respuesta aquí...'}
+                            className="w-full px-4 py-3 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                          />
+                        ) : field.type === 'select' ? (
+                          <M3Select
+                            ariaLabel={field.label}
+                            title={field.label}
+                            value={val}
+                            onChange={next =>
+                              setDynamicValues(prev => ({ ...prev, [field.id]: next }))
+                            }
+                            options={(field.options || []).map(opt => ({
+                              value: opt,
+                              label: opt,
+                            }))}
+                            triggerClassName="w-full h-11 px-4 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-sm font-medium text-zinc-900 dark:text-white"
+                          />
+                        ) : field.type === 'radio' ? (
+                          <div className="space-y-2 pt-0.5">
+                            {(field.options || []).map(opt => {
+                              const checked = val === opt;
+                              return (
+                                <label
+                                  key={opt}
+                                  className={`flex items-center gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                                    checked
+                                      ? 'border-emerald-500 bg-emerald-500/10'
+                                      : 'border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#1a1d26] hover:border-emerald-500/40'
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={field.id}
+                                    value={opt}
+                                    required={field.required}
+                                    checked={checked}
+                                    onChange={() =>
+                                      setDynamicValues(prev => ({ ...prev, [field.id]: opt }))
+                                    }
+                                    className="h-4 w-4 accent-emerald-600"
+                                  />
+                                  <span className="text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200">
                                     {opt}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : field.type === 'radio' ? (
-                              <div className="space-y-2 pt-1">
-                                {(field.options || []).map(opt => (
-                                  <label
-                                    key={opt}
-                                    className="flex items-center gap-2.5 p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 hover:border-emerald-500/50 cursor-pointer transition-colors"
-                                  >
-                                    <input
-                                      type="radio"
-                                      name={field.id}
-                                      value={opt}
-                                      required={field.required}
-                                      checked={val === opt}
-                                      onChange={() =>
-                                        setDynamicValues(prev => ({ ...prev, [field.id]: opt }))
-                                      }
-                                      className="h-4 w-4 accent-emerald-600"
-                                    />
-                                    <span className="text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                                      {opt}
-                                    </span>
-                                  </label>
-                                ))}
-                              </div>
-                            ) : field.type === 'multicheckbox' ? (
-                              <div className="space-y-2 pt-1">
-                                {(field.options || []).map(opt => {
-                                  const selectedArr = val
-                                    ? val.split(',').map(s => s.trim()).filter(Boolean)
-                                    : [];
-                                  const isChecked = selectedArr.includes(opt);
-                                  return (
-                                    <label
-                                      key={opt}
-                                      className="flex items-center gap-2.5 p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 hover:border-emerald-500/50 cursor-pointer transition-colors"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={e => {
-                                          const next = e.target.checked
-                                            ? [...selectedArr, opt]
-                                            : selectedArr.filter(x => x !== opt);
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : field.type === 'multicheckbox' ? (
+                          <div className="space-y-2 pt-0.5">
+                            {(field.options || []).map(opt => {
+                              const selectedArr = val
+                                ? val.split(',').map(s => s.trim()).filter(Boolean)
+                                : [];
+                              const isChecked = selectedArr.includes(opt);
+                              return (
+                                <label
+                                  key={opt}
+                                  className={`flex items-center gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                                    isChecked
+                                      ? 'border-emerald-500 bg-emerald-500/10'
+                                      : 'border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#1a1d26] hover:border-emerald-500/40'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={e => {
+                                      const next = e.target.checked
+                                        ? [...selectedArr, opt]
+                                        : selectedArr.filter(x => x !== opt);
+                                      setDynamicValues(prev => ({
+                                        ...prev,
+                                        [field.id]: next.join(', '),
+                                      }));
+                                    }}
+                                    className="h-4 w-4 rounded accent-emerald-600"
+                                  />
+                                  <span className="text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                                    {opt}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : field.type === 'scale' ? (
+                          (() => {
+                            const min = field.scaleMin ?? 1;
+                            const max = field.scaleMax ?? 5;
+                            const steps = Array.from(
+                              { length: Math.max(2, max - min + 1) },
+                              (_, i) => min + i
+                            );
+                            return (
+                              <div className="p-4 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#1a1d26] space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  {steps.map(num => {
+                                    const active = val === String(num);
+                                    return (
+                                      <button
+                                        key={num}
+                                        type="button"
+                                        onClick={() =>
                                           setDynamicValues(prev => ({
                                             ...prev,
-                                            [field.id]: next.join(', '),
-                                          }));
-                                        }}
-                                        className="h-4 w-4 rounded accent-emerald-600"
-                                      />
-                                      <span className="text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                                        {opt}
-                                      </span>
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                            ) : field.type === 'scale' ? (
-                              (() => {
-                                const min = field.scaleMin ?? 1;
-                                const max = field.scaleMax ?? 5;
-                                const steps = Array.from(
-                                  { length: Math.max(2, max - min + 1) },
-                                  (_, i) => min + i
-                                );
-                                return (
-                                  <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 space-y-2">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      {steps.map(num => {
-                                        const active = val === String(num);
-                                        return (
-                                          <button
-                                            key={num}
-                                            type="button"
-                                            onClick={() =>
-                                              setDynamicValues(prev => ({
-                                                ...prev,
-                                                [field.id]: String(num),
-                                              }))
-                                            }
-                                            className={`w-9 h-9 rounded-full text-xs font-black border transition-all ${
-                                              active
-                                                ? 'bg-emerald-600 text-white border-emerald-600 scale-105 shadow-sm'
-                                                : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-emerald-500'
-                                            }`}
-                                          >
-                                            {num}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                    {(field.scaleMinLabel || field.scaleMaxLabel) && (
-                                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                                        <span>{field.scaleMinLabel || ''}</span>
-                                        <span>{field.scaleMaxLabel || ''}</span>
-                                      </div>
-                                    )}
+                                            [field.id]: String(num),
+                                          }))
+                                        }
+                                        className={`w-10 h-10 rounded-full text-xs font-extrabold border transition-all ${
+                                          active
+                                            ? 'bg-emerald-600 text-white border-emerald-600 scale-105 shadow-sm'
+                                            : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-emerald-500'
+                                        }`}
+                                      >
+                                        {num}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                {(field.scaleMinLabel || field.scaleMaxLabel) && (
+                                  <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                                    <span>{field.scaleMinLabel || ''}</span>
+                                    <span>{field.scaleMaxLabel || ''}</span>
                                   </div>
-                                );
-                              })()
-                            ) : field.type === 'file' ? (
-                              <div className="space-y-1.5">
-                                <input
-                                  id={inputId}
-                                  name={field.id}
-                                  type="file"
-                                  accept=".pdf,image/*"
-                                  required={field.required && !val}
-                                  onChange={e => {
-                                    const file = e.target.files?.[0];
-                                    if (!file) return;
-                                    if (file.size > 2 * 1024 * 1024) {
-                                      dispatchToast(
-                                        'Archivo muy grande',
-                                        'Adjunta un archivo de máximo 2 MB.',
-                                        'warning'
-                                      );
-                                      return;
-                                    }
-                                    setDynamicValues(prev => ({
-                                      ...prev,
-                                      [field.id]: `Archivo adjunto: ${file.name} (${Math.round(file.size / 1024)} KB)`,
-                                    }));
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl saas-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-500/15 file:text-emerald-700 dark:file:text-emerald-300"
-                                />
-                                {val && (
-                                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block">
-                                    ✓ {val}
-                                  </span>
                                 )}
                               </div>
-                            ) : (
-                              <input
-                                id={inputId}
-                                name={field.id}
-                                type={field.type}
-                                required={field.required}
-                                value={val}
-                                onChange={e =>
-                                  setDynamicValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                            );
+                          })()
+                        ) : field.type === 'file' ? (
+                          <div className="space-y-1.5">
+                            <input
+                              id={inputId}
+                              name={field.id}
+                              type="file"
+                              accept=".pdf,image/*"
+                              required={field.required && !val}
+                              onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (file.size > 2 * 1024 * 1024) {
+                                  dispatchToast(
+                                    'Archivo muy grande',
+                                    'Adjunta un archivo de máximo 2 MB.',
+                                    'warning'
+                                  );
+                                  return;
                                 }
-                                placeholder={field.placeholder || ''}
-                                className="w-full px-3.5 py-2.5 rounded-xl saas-input text-xs sm:text-sm"
-                              />
-                            )}
-                            {field.helperText && (
-                              <span className="text-[11px] text-zinc-500 mt-0.5 block">{field.helperText}</span>
+                                setDynamicValues(prev => ({
+                                  ...prev,
+                                  [field.id]: `Archivo adjunto: ${file.name} (${Math.round(file.size / 1024)} KB)`,
+                                }));
+                              }}
+                              className="w-full px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#1a1d26] border border-zinc-300/80 dark:border-zinc-700/80 text-xs file:mr-3 file:py-1.5 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-emerald-500/15 file:text-emerald-700 dark:file:text-emerald-300"
+                            />
+                            {val && (
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block">
+                                ✓ {val}
+                              </span>
                             )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </form>
-            )}
-          </div>
-
-          {/* Footer Actions (SINGLE_LINE_MODAL_ACTIONS compliant) */}
-          {!submittedCode && !showQrPanel && activePostings.length > 0 && (
-            <div className="px-5 py-3.5 bg-zinc-50 dark:bg-[#16171e] border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <span className="text-[11px] text-zinc-500 hidden md:inline truncate max-w-xs">
-                Tus datos son tratados confidencialmente por RR.HH.
-              </span>
-              <div className="flex items-center gap-2.5 ml-auto w-full sm:w-auto justify-end">
-                {!isInline && (
-                  <button
-                    type="button"
-                    onClick={resetAndClose}
-                    className="px-4 py-2 rounded-xl text-xs font-bold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    Cancelar
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  form="unified-job-form"
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 whitespace-nowrap shrink-0 transition-all"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Enviar Postulación</span>
-                </button>
+                        ) : (
+                          <input
+                            id={inputId}
+                            name={field.id}
+                            type={field.type}
+                            required={field.required}
+                            value={val}
+                            onChange={e =>
+                              setDynamicValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                            }
+                            placeholder={field.placeholder || ''}
+                            className={m3InputClass}
+                          />
+                        )}
+                        {field.helperText && (
+                          <span className="text-[11px] text-zinc-500 mt-1 block">{field.helperText}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </form>
+        )}
+      </div>
+
+      {/* Material Design 3 Footer Actions (SINGLE_LINE_MODAL_ACTIONS compliant) */}
+      {!submittedCode && !showQrPanel && activePostings.length > 0 && (
+        <div className="px-6 py-4 bg-zinc-50/90 dark:bg-[#12141b] border-t border-zinc-200/80 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 hidden md:inline truncate max-w-xs">
+            Tus datos son tratados confidencialmente por RR.HH.
+          </span>
+          <div className="flex items-center gap-2.5 ml-auto w-full sm:w-auto justify-end">
+            {!isInline && (
+              <button
+                type="button"
+                onClick={resetAndClose}
+                className="h-11 px-5 rounded-full text-xs font-bold border border-zinc-300/80 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 transition-colors"
+              >
+                Cancelar
+              </button>
+            )}
+            <button
+              type="submit"
+              form="unified-job-form"
+              className="h-11 inline-flex items-center gap-2 px-6 rounded-full text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
+            >
+              <Send className="h-4 w-4" />
+              <span>Enviar Postulación</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -798,7 +936,7 @@ export const UnifiedJobApplicationModal: React.FC<UnifiedJobApplicationModalProp
         if (dialogRef.current) dialogRef.current.returnValue = '';
         onClose();
       }}
-      className="w-full max-w-2xl bg-transparent p-2 sm:p-4 outline-none backdrop:bg-black/60 backdrop:backdrop-blur-xs"
+      className="max-w-3xl w-[95vw] p-0 bg-transparent backdrop:bg-black/60 backdrop:backdrop-blur-xs"
     >
       {isOpen && cardContent}
     </dialog>
