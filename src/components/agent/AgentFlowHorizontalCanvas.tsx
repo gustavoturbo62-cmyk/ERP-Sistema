@@ -16,7 +16,7 @@ import {
   useNodesState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ExternalLink, Flag, List as ListIcon, Plus, Trash2 } from 'lucide-react';
+import { ExternalLink, FileText, Film, Flag, Image as ImageIcon, List as ListIcon, Mic, Plus, Trash2 } from 'lucide-react';
 import type { AgentFlow, AgentFlowStep, AgentStepType } from './AgentFlowsModuleView';
 
 export interface StepMetaLike {
@@ -124,6 +124,29 @@ const AgentStepCardNode: React.FC<{ data: StepNodeData }> = ({ data }) => {
         </div>
 
         {/* Contenido según tipo */}
+        {step.mediaUrl && (step.type === 'cta_url' || step.type === 'buttons' || step.type === 'list' || step.type === 'media') && (
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+            {step.mediaType === 'video' ? (
+              <Film className="w-3 h-3 shrink-0" />
+            ) : step.mediaType === 'audio' ? (
+              <Mic className="w-3 h-3 shrink-0" />
+            ) : step.mediaType === 'document' ? (
+              <FileText className="w-3 h-3 shrink-0" />
+            ) : (
+              <ImageIcon className="w-3 h-3 shrink-0" />
+            )}
+            <span className="truncate">
+              {step.mediaFilename ||
+                (step.mediaType === 'video'
+                  ? 'Video adjunto'
+                  : step.mediaType === 'audio'
+                    ? 'Audio adjunto'
+                    : step.mediaType === 'document'
+                      ? 'Documento adjunto'
+                      : 'Imagen adjunta')}
+            </span>
+          </div>
+        )}
         {step.type === 'typing' ? (
           <div className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-between">
             <span>Escribiendo en vivo…</span>

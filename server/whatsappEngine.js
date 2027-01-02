@@ -840,6 +840,25 @@ function normalizeOctuviaInteractive(interactive) {
       : typeof interactive.header?.text === 'string'
         ? interactive.header.text
         : '';
+  const rawHeaderType =
+    interactive.header && typeof interactive.header === 'object'
+      ? String(interactive.header.type || '').toLowerCase()
+      : '';
+  const mediaHeaderObj = (() => {
+    if (!['image', 'video', 'document'].includes(rawHeaderType)) return null;
+    const src =
+      (interactive.header[rawHeaderType] && typeof interactive.header[rawHeaderType] === 'object'
+        ? interactive.header[rawHeaderType]
+        : interactive.header) || {};
+    const mId = String(src.media_id || src.id || '').trim();
+    const mUrl = String(src.url || src.link || '').trim();
+    if (!mId && !mUrl) return null;
+    return {
+      type: rawHeaderType,
+      ...(mId ? { media_id: mId } : { url: mUrl }),
+      ...(rawHeaderType === 'document' && src.filename ? { filename: String(src.filename).slice(0, 240) } : {}),
+    };
+  })();
   const footerText =
     typeof interactive.footer === 'string'
       ? interactive.footer
@@ -866,7 +885,11 @@ function normalizeOctuviaInteractive(interactive) {
 
     return {
       type: 'buttons',
-      ...(headerText ? { header: headerText.slice(0, 60) } : {}),
+      ...(mediaHeaderObj
+        ? { header: mediaHeaderObj }
+        : headerText
+          ? { header: headerText.slice(0, 60) }
+          : {}),
       body: bodyText.slice(0, 1024),
       ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
       buttons,
@@ -912,7 +935,11 @@ function normalizeOctuviaInteractive(interactive) {
     const cleanBody = stripLooseUrlsForCta(bodyText, 'Toca el botón de abajo para continuar 👇');
     return {
       type: 'cta_url',
-      ...(cleanHeader ? { header: cleanHeader.slice(0, 60) } : {}),
+      ...(mediaHeaderObj
+        ? { header: mediaHeaderObj }
+        : cleanHeader
+          ? { header: cleanHeader.slice(0, 60) }
+          : {}),
       body: cleanBody.slice(0, 1024),
       ...(footerText ? { footer: footerText.slice(0, 60) } : {}),
       cta_url: {
@@ -1238,6 +1265,72 @@ async function sendMetaGraphPayload(creds, payload) {
   return { ok: true, simulated: false, messageId: data?.messages?.[0]?.id, raw: data };
 }
 
+async function resolveInteractiveMediaHeader(creds, mediaType, mediaUrl, mediaFilename) {
+  const mType = String(mediaType || '').trim().toLowerCase();
+  const mUrl = String(mediaUrl || '').trim();
+  if (!['image', 'video', 'document'].includes(mType) || !mUrl) return null;
+  const filename = mediaFilename ? String(mediaFilename).trim().slice(0, 240) : undefined;
+
+  if (isOctuvia(creds)) {
+    if (mUrl.startsWith('data:')) {
+      const match = mUrl.match(/^data:([^;]+)(?:;[^,]*)?;base64,(.+)$/);
+      if (!match) return null;
+      const mimeType = (match[1] || 'application/octet-stream').trim().toLowerCase();
+      const buffer = Buffer.from(match[2], 'base64');
+      const uploaded = await uploadOctuviaMedia(
+        creds.octuviaApiKey,
+        buffer,
+        mimeType,
+        filename || `adjunto_${Date.now()}`
+      );
+      if (!uploaded.ok || (!uploaded.mediaId && !uploaded.url)) return null;
+      return {
+        type: mType,
+        [mType]: {
+          ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
+          ...(mType === 'document' && filename ? { filename } : {}),
+        },
+      };
+    }
+    if (/^https?:\/\//i.test(mUrl)) {
+      return {
+        type: mType,
+        [mType]: {
+          url: mUrl,
+          ...(mType === 'document' && filename ? { filename } : {}),
+        },
+      };
+    }
+    return null;
+  }
+
+  // Meta Cloud API / 360dialog
+  if (mUrl.startsWith('data:')) {
+    try {
+      const mediaId = await uploadMediaToMeta(creds, mUrl, filename || `adjunto_${Date.now()}`);
+      return {
+        type: mType,
+        [mType]: {
+          id: mediaId,
+          ...(mType === 'document' && filename ? { filename } : {}),
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+  if (/^https?:\/\//i.test(mUrl)) {
+    return {
+      type: mType,
+      [mType]: {
+        link: mUrl,
+        ...(mType === 'document' && filename ? { filename } : {}),
+      },
+    };
+  }
+  return null;
+}
+
 async function sendInteractiveOrText(creds, toPhone, text, interactiveType, options, replyToMessageId, extra = {}) {
   const cleanTo = normalizePhone(toPhone);
   if (!cleanTo) return { ok: false, error: 'Número de destino inválido' };
@@ -1247,19 +1340,63 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       : { context: { message_id: String(replyToMessageId).trim() } }
     : {};
 
+  const attachMediaUrl = String(extra?.mediaUrl || '').trim();
+  const attachMediaType = ['image', 'video', 'document', 'audio'].includes(
+    String(extra?.mediaType || '').trim().toLowerCase()
+  )
+    ? String(extra.mediaType).trim().toLowerCase()
+    : '';
+  const attachMediaFilename = extra?.mediaFilename ? String(extra.mediaFilename).trim() : undefined;
+  const hasAttachMedia = Boolean(attachMediaUrl && attachMediaType);
+
+  // Mensaje solo multimedia (p. ej. paso 'media' en Flujos de Agentes)
+  if (interactiveType === 'media' && hasAttachMedia) {
+    return sendMediaMessage(creds, cleanTo, {
+      mediaType: attachMediaType,
+      mediaUrl: attachMediaUrl,
+      mediaFilename: attachMediaFilename,
+      caption: text || '',
+      replyToMessageId,
+    });
+  }
+
   if (interactiveType === 'cta_url') {
     const cleanUrl = resolveSafeCtaUrl(extra && extra.ctaUrl);
     {
       const cleanLabel = String(extra.ctaLabel || 'Ver tienda').trim().slice(0, 20) || 'Ver tienda';
       const cleanHeader = stripLooseUrlsFromHeader(extra.headerText);
       const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇');
+
+      // Audio no es soportado en el header de cta_url por WhatsApp API → enviar audio primero y luego el CTA
+      if (hasAttachMedia && attachMediaType === 'audio') {
+        await sendMediaMessage(creds, cleanTo, {
+          mediaType: 'audio',
+          mediaUrl: attachMediaUrl,
+          mediaFilename: attachMediaFilename,
+          caption: '',
+          replyToMessageId,
+        }).catch(() => {});
+      }
+
+      // Imagen, video o documento sí se soportan en header nativo de cta_url (con fallback a 2 mensajes si el proveedor lo rechaza)
+      const mediaHeader =
+        hasAttachMedia && attachMediaType !== 'audio'
+          ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
+          : null;
+
+      const resolvedHeader = mediaHeader
+        ? mediaHeader
+        : cleanHeader
+          ? { type: 'text', text: cleanHeader.slice(0, 60) }
+          : undefined;
+
       const ctaRes = await sendMetaGraphPayload(creds, {
         to: cleanTo,
         type: 'interactive',
         ...replyPatch,
         interactive: {
           type: 'cta_url',
-          ...(cleanHeader ? { header: { type: 'text', text: cleanHeader.slice(0, 60) } } : {}),
+          ...(resolvedHeader ? { header: resolvedHeader } : {}),
           body: { text: cleanBody.slice(0, 1024) },
           ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
           action: {
@@ -1272,6 +1409,18 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         },
       });
       if (ctaRes && ctaRes.ok) return ctaRes;
+
+      // Si tenía multimedia en header y el proveedor rechazó el header multimedia, enviar primero el archivo y luego el CTA limpio
+      if (hasAttachMedia && attachMediaType !== 'audio') {
+        await sendMediaMessage(creds, cleanTo, {
+          mediaType: attachMediaType,
+          mediaUrl: attachMediaUrl,
+          mediaFilename: attachMediaFilename,
+          caption: '',
+          replyToMessageId,
+        }).catch(() => {});
+      }
+
       // Reintento mínimo (solo body + botón, formato exacto del proveedor) sin cabecera ni pie.
       // NUNCA se envía el enlace suelto como texto: el CTA siempre va como botón nativo.
       const retryRes = await sendMetaGraphPayload(creds, {
@@ -1508,36 +1657,98 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
   }
 
   if (interactiveType === 'buttons' && Array.isArray(options) && options.length > 0) {
-    return sendMetaGraphPayload(creds, {
+    const cleanButtons = options.slice(0, 3).map((opt) => ({
+      type: 'reply',
+      reply: {
+        id: String(opt.id).slice(0, 256),
+        title: String(opt.label).slice(0, 20),
+      },
+    }));
+
+    // Audio no es soportado en header de botones por WhatsApp API → enviar audio primero y luego botones
+    if (hasAttachMedia && attachMediaType === 'audio') {
+      await sendMediaMessage(creds, cleanTo, {
+        mediaType: 'audio',
+        mediaUrl: attachMediaUrl,
+        mediaFilename: attachMediaFilename,
+        caption: '',
+        replyToMessageId,
+      }).catch(() => {});
+    }
+
+    const mediaHeader =
+      hasAttachMedia && attachMediaType !== 'audio'
+        ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
+        : null;
+    const resolvedHeader = mediaHeader
+      ? mediaHeader
+      : extra.headerText
+        ? { type: 'text', text: String(extra.headerText).slice(0, 60) }
+        : undefined;
+
+    const btnRes = await sendMetaGraphPayload(creds, {
       to: cleanTo,
       type: 'interactive',
       ...replyPatch,
       interactive: {
         type: 'button',
-        body: { text: String(text).slice(0, 1024) },
-        action: {
-          buttons: options.slice(0, 3).map((opt) => ({
-            type: 'reply',
-            reply: {
-              id: String(opt.id).slice(0, 256),
-              title: String(opt.label).slice(0, 20),
-            },
-          })),
-        },
+        ...(resolvedHeader ? { header: resolvedHeader } : {}),
+        body: { text: String(text || 'Selecciona una opción:').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+        action: { buttons: cleanButtons },
       },
     });
+    if (btnRes && btnRes.ok) return btnRes;
+
+    // Fallback seguro si el proveedor rechazó el header multimedia: enviar archivo aparte + botones
+    if (hasAttachMedia && attachMediaType !== 'audio') {
+      await sendMediaMessage(creds, cleanTo, {
+        mediaType: attachMediaType,
+        mediaUrl: attachMediaUrl,
+        mediaFilename: attachMediaFilename,
+        caption: '',
+        replyToMessageId,
+      }).catch(() => {});
+      return sendMetaGraphPayload(creds, {
+        to: cleanTo,
+        type: 'interactive',
+        ...replyPatch,
+        interactive: {
+          type: 'button',
+          ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+          body: { text: String(text || 'Selecciona una opción:').slice(0, 1024) },
+          ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
+          action: { buttons: cleanButtons },
+        },
+      });
+    }
+    return btnRes;
   }
 
   if (interactiveType === 'list' && Array.isArray(options) && options.length > 0) {
+    // WhatsApp API solo permite header de texto en listas interactivas → enviar adjunto primero y enseguida la lista
+    if (hasAttachMedia) {
+      await sendMediaMessage(creds, cleanTo, {
+        mediaType: attachMediaType,
+        mediaUrl: attachMediaUrl,
+        mediaFilename: attachMediaFilename,
+        caption: '',
+        replyToMessageId,
+      }).catch(() => {});
+    }
+
+    const listButtonLabel = String(extra.listButtonText || 'Ver opciones').trim().slice(0, 20) || 'Ver opciones';
     return sendMetaGraphPayload(creds, {
       to: cleanTo,
       type: 'interactive',
       ...replyPatch,
       interactive: {
         type: 'list',
-        body: { text: String(text).slice(0, 1024) },
+        ...(extra.headerText ? { header: { type: 'text', text: String(extra.headerText).slice(0, 60) } } : {}),
+        body: { text: String(text || 'Elige una opción:').slice(0, 1024) },
+        ...(extra.footerText ? { footer: { text: String(extra.footerText).slice(0, 60) } } : {}),
         action: {
-          button: 'Ver opciones',
+          button: listButtonLabel,
           sections: [
             {
               title: 'Opciones disponibles',
@@ -2119,6 +2330,11 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
   };
 
   try {
+    const rawInteractiveTypeCheck = String(payload.interactiveType || '').trim().toLowerCase();
+    const hasInteractiveFollowup =
+      Boolean(String(payload.ctaUrl || '').trim()) ||
+      ['cta_url', 'buttons', 'list', 'carousel'].includes(rawInteractiveTypeCheck);
+
     if (mediaUrl && mediaType) {
       const octType = ['image', 'video', 'audio', 'document'].includes(mediaType) ? mediaType : 'image';
       if (mediaUrl.startsWith('data:')) {
@@ -2140,29 +2356,32 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
         }
         const uploaded = await uploadOctuviaMedia(octuviaApiKey, buffer, mimeType, finalFilename);
         if (!uploaded.ok || (!uploaded.mediaId && !uploaded.url)) {
-          return {
-            ok: false,
-            error: uploaded.error || 'No se pudo subir el archivo a Octuvia para Messenger/Instagram.',
+          if (!hasInteractiveFollowup) {
+            return {
+              ok: false,
+              error: uploaded.error || 'No se pudo subir el archivo a Octuvia para Messenger/Instagram.',
+            };
+          }
+        } else {
+          const isOggSocialVoice = octType === 'audio' && mimeType.includes('ogg');
+          const mediaPayload = {
+            ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
+            ...(isOggSocialVoice ? { voice_note: true } : {}),
+            ...(!hasInteractiveFollowup && text && !text.startsWith('Adjunto:') && octType !== 'audio'
+              ? { caption: text.slice(0, 1024) }
+              : {}),
+            ...(octType === 'document' && finalFilename ? { filename: String(finalFilename).slice(0, 240) } : {}),
           };
+          const mediaRes = await postToOctuvia({
+            account_id: octuviaAccountId,
+            to: cleanRecipient,
+            type: octType,
+            [octType]: mediaPayload,
+          });
+          if (!hasInteractiveFollowup) return mediaRes;
         }
-        const isOggSocialVoice = octType === 'audio' && mimeType.includes('ogg');
-        const mediaPayload = {
-          ...(uploaded.mediaId ? { media_id: uploaded.mediaId } : { url: uploaded.url }),
-          ...(isOggSocialVoice ? { voice_note: true } : {}),
-          ...(text && !text.startsWith('Adjunto:') && octType !== 'audio'
-            ? { caption: text.slice(0, 1024) }
-            : {}),
-          ...(octType === 'document' && finalFilename ? { filename: String(finalFilename).slice(0, 240) } : {}),
-        };
-        return await postToOctuvia({
-          account_id: octuviaAccountId,
-          to: cleanRecipient,
-          type: octType,
-          [octType]: mediaPayload,
-        });
-      }
-      if (!hasPublicMediaUrl) {
-        if (!text) {
+      } else if (!hasPublicMediaUrl) {
+        if (!text && !hasInteractiveFollowup) {
           return {
             ok: false,
             error:
@@ -2172,7 +2391,7 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
       } else {
         const mediaPayload = {
           url: mediaUrl,
-          ...(text && !text.startsWith('Adjunto:') && octType !== 'audio'
+          ...(!hasInteractiveFollowup && text && !text.startsWith('Adjunto:') && octType !== 'audio'
             ? { caption: text.slice(0, 1024) }
             : {}),
           ...(payload.mediaFilename ? { filename: String(payload.mediaFilename) } : {}),
@@ -2183,7 +2402,7 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
           type: octType,
           [octType]: mediaPayload,
         });
-        return mediaRes;
+        if (!hasInteractiveFollowup) return mediaRes;
       }
     }
 
@@ -3088,20 +3307,25 @@ function evaluatePublishedAgentFlows({
         _handoffSummary: handoffSummary,
       };
     }
+    const baseText = String(st.body || st.title || '').trim();
+    const validMediaTypes = new Set(['image', 'video', 'audio', 'document']);
+    const stepMediaPatch =
+      st.mediaUrl && String(st.mediaUrl).trim()
+        ? {
+            mediaType: validMediaTypes.has(st.mediaType) ? st.mediaType : 'image',
+            mediaUrl: String(st.mediaUrl).trim(),
+            ...(st.mediaFilename ? { mediaFilename: String(st.mediaFilename).trim() } : {}),
+          }
+        : {};
+
     if (st.type === 'media' && st.mediaUrl) {
-      const cleanMediaUrl = String(st.mediaUrl).trim();
-      const validMediaTypes = new Set(['image', 'video', 'audio', 'document']);
-      const mType = validMediaTypes.has(st.mediaType) ? st.mediaType : 'image';
       return {
         text: baseText,
         interactiveType: 'media',
-        mediaType: mType,
-        mediaUrl: cleanMediaUrl,
-        mediaFilename: st.mediaFilename ? String(st.mediaFilename).trim() : undefined,
+        ...stepMediaPatch,
         options: [],
       };
     }
-    const baseText = String(st.body || st.title || '').trim();
     if (st.type === 'cta_url' && st.ctaUrl) {
       const rawCtaUrl = String(st.ctaUrl).trim();
       let resolvedCtaUrl = rawCtaUrl;
@@ -3120,6 +3344,7 @@ function evaluatePublishedAgentFlows({
         interactiveType: 'cta_url',
         ctaLabel: String(st.ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
         ctaUrl: resolvedCtaUrl,
+        ...stepMediaPatch,
         options: [],
       };
     }
@@ -3129,6 +3354,7 @@ function evaluatePublishedAgentFlows({
         return {
           text: baseText || 'Selecciona una opción:',
           interactiveType: 'buttons',
+          ...stepMediaPatch,
           options: cleanBtns.map((label, i) => ({
             id: `flowbtn_${st.id}_${i}`,
             label: label.slice(0, 20),
@@ -3143,6 +3369,7 @@ function evaluatePublishedAgentFlows({
           text: baseText || 'Elige una opción:',
           interactiveType: 'list',
           listButtonText: String(st.listButtonText || 'Ver opciones').slice(0, 20),
+          ...stepMediaPatch,
           options: cleanItems.map((label, i) => ({
             id: `flowlist_${st.id}_${i}`,
             label: label.slice(0, 24),
@@ -4330,6 +4557,13 @@ function buildBotReply(conv, userInput, buttonId) {
       footerText: targetNode.footerText,
       ctaUrl: rawCtaUrl,
       ctaLabel: targetNode.ctaLabel || 'Ver tienda',
+      ...(targetNode.mediaUrl
+        ? {
+            mediaType: targetNode.mediaType || 'image',
+            mediaUrl: targetNode.mediaUrl,
+            ...(targetNode.mediaFilename ? { mediaFilename: targetNode.mediaFilename } : {}),
+          }
+        : {}),
       options: [],
     };
   }
@@ -4420,6 +4654,13 @@ function buildBotReply(conv, userInput, buttonId) {
     headerText: targetNode.headerText,
     footerText: targetNode.footerText,
     listButtonText: targetNode.listButtonText,
+    ...(targetNode.mediaUrl
+      ? {
+          mediaType: targetNode.mediaType || 'image',
+          mediaUrl: targetNode.mediaUrl,
+          ...(targetNode.mediaFilename ? { mediaFilename: targetNode.mediaFilename } : {}),
+        }
+      : {}),
     options: (targetNode.options || []).map((o) => ({
       id: `node:${o.nextNodeId}`,
       label: o.label,
@@ -4990,6 +5231,10 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                     ctaLabel: reply.ctaLabel,
                     headerText: reply.headerText,
                     footerText: reply.footerText,
+                    listButtonText: reply.listButtonText,
+                    mediaType: reply.mediaType,
+                    mediaUrl: reply.mediaUrl,
+                    mediaFilename: reply.mediaFilename,
                     carouselCards: reply.carouselCards,
                     flowMeta: reply.flowMeta,
                     locationMode: reply.locationMode,
@@ -5004,8 +5249,13 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta del flujo' };
               }
 
+              const metaBotMsgId = sendRes.messageId || `bot_${Date.now()}`;
+              const persistedMetaBotMediaUrl =
+                reply.mediaUrl && reply.mediaType && String(reply.mediaUrl).startsWith('data:')
+                  ? saveDataUrlMediaToDisk(reply.mediaUrl, reply.mediaType, reply.mediaFilename, metaBotMsgId) || reply.mediaUrl
+                  : reply.mediaUrl;
               conv.messages.push({
-                id: sendRes.messageId || `bot_${Date.now()}`,
+                id: metaBotMsgId,
                 sender: 'bot',
                 text: reply.text,
                 timestamp: new Date().toISOString(),
@@ -5018,6 +5268,9 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
                 ctaUrl: reply.ctaUrl,
                 ctaLabel: reply.ctaLabel,
+                ...(reply.mediaType ? { mediaType: reply.mediaType } : {}),
+                ...(persistedMetaBotMediaUrl ? { mediaUrl: persistedMetaBotMediaUrl } : {}),
+                ...(reply.mediaFilename ? { mediaFilename: reply.mediaFilename } : {}),
                 carouselCards: reply.carouselCards,
                 flowMeta: reply.flowMeta,
                 location: reply.location,
@@ -6960,6 +7213,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   headerText: reply.headerText,
                   footerText: reply.footerText,
                   listButtonText: reply.listButtonText,
+                  mediaType: reply.mediaType,
+                  mediaUrl: reply.mediaUrl,
+                  mediaFilename: reply.mediaFilename,
                   carouselCards: reply.carouselCards,
                 },
                 null,
@@ -6978,6 +7234,10 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   ctaLabel: reply.ctaLabel,
                   headerText: reply.headerText,
                   footerText: reply.footerText,
+                  listButtonText: reply.listButtonText,
+                  mediaType: reply.mediaType,
+                  mediaUrl: reply.mediaUrl,
+                  mediaFilename: reply.mediaFilename,
                   carouselCards: reply.carouselCards,
                   flowMeta: reply.flowMeta,
                   locationMode: reply.locationMode,
@@ -6992,8 +7252,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           } catch (sendErr) {
             sendRes = { ok: false, simulated: false, error: sendErr?.message || 'Error enviando respuesta por Octuvia' };
           }
+          const octBotMsgId = sendRes.messageId || `bot_${Date.now()}`;
+          const persistedOctBotMediaUrl =
+            reply.mediaUrl && reply.mediaType && String(reply.mediaUrl).startsWith('data:')
+              ? saveDataUrlMediaToDisk(reply.mediaUrl, reply.mediaType, reply.mediaFilename, octBotMsgId) || reply.mediaUrl
+              : reply.mediaUrl;
           conv.messages.push({
-            id: sendRes.messageId || `bot_${Date.now()}`,
+            id: octBotMsgId,
             sender: 'bot',
             text: reply.text,
             timestamp: new Date().toISOString(),
@@ -7006,6 +7271,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             buttons: reply.interactiveType === 'buttons' || reply.interactiveType === 'list' ? reply.options : [],
             ctaUrl: reply.ctaUrl,
             ctaLabel: reply.ctaLabel,
+            ...(reply.mediaType ? { mediaType: reply.mediaType } : {}),
+            ...(persistedOctBotMediaUrl ? { mediaUrl: persistedOctBotMediaUrl } : {}),
+            ...(reply.mediaFilename ? { mediaFilename: reply.mediaFilename } : {}),
             carouselCards: reply.carouselCards,
             flowMeta: reply.flowMeta,
             location: reply.location,
@@ -7064,6 +7332,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                         ctaUrl: extra.ctaUrl,
                         ctaLabel: extra.ctaLabel,
                         listButtonText: extra.listButtonText,
+                        mediaType: extra.mediaType,
+                        mediaUrl: extra.mediaUrl,
+                        mediaFilename: extra.mediaFilename,
                         carouselCards: extra.carouselCards,
                       },
                       null,
@@ -7080,10 +7351,18 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                         ctaUrl: extra.ctaUrl,
                         ctaLabel: extra.ctaLabel,
                         listButtonText: extra.listButtonText,
+                        mediaType: extra.mediaType,
+                        mediaUrl: extra.mediaUrl,
+                        mediaFilename: extra.mediaFilename,
                       }
                     );
+                const extraMsgId = extraRes?.messageId || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                const persistedExtraMediaUrl =
+                  extra.mediaUrl && extra.mediaType && String(extra.mediaUrl).startsWith('data:')
+                    ? saveDataUrlMediaToDisk(extra.mediaUrl, extra.mediaType, extra.mediaFilename, extraMsgId) || extra.mediaUrl
+                    : extra.mediaUrl;
                 conv.messages.push({
-                  id: extraRes?.messageId || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  id: extraMsgId,
                   sender: 'bot',
                   text: extra.text,
                   timestamp: new Date().toISOString(),
@@ -7092,6 +7371,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
                   ...(extra.ctaLabel ? { ctaLabel: extra.ctaLabel } : {}),
                   ...(extra.ctaUrl ? { ctaUrl: extra.ctaUrl } : {}),
                   ...(extra.listButtonText ? { listButtonText: extra.listButtonText } : {}),
+                  ...(extra.mediaType ? { mediaType: extra.mediaType } : {}),
+                  ...(persistedExtraMediaUrl ? { mediaUrl: persistedExtraMediaUrl } : {}),
+                  ...(extra.mediaFilename ? { mediaFilename: extra.mediaFilename } : {}),
                   ...(Array.isArray(extra.options) && extra.options.length > 0 ? { buttons: extra.options } : {}),
                 });
                 persistState();
@@ -9465,6 +9747,31 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
             {
               ctaUrl: String(ctaUrl).trim(),
               ctaLabel: String(ctaLabel || 'Abrir enlace').trim().slice(0, 20) || 'Abrir enlace',
+              headerText,
+              footerText,
+              mediaType,
+              mediaUrl,
+              mediaFilename,
+            }
+          );
+        } else if (
+          (interactiveType === 'buttons' || interactiveType === 'list') &&
+          Array.isArray(buttons) &&
+          buttons.length > 0
+        ) {
+          result = await sendInteractiveOrText(
+            creds,
+            effectiveTo,
+            text || '',
+            interactiveType,
+            buttons,
+            replyToMessageId,
+            {
+              headerText,
+              footerText,
+              mediaType,
+              mediaUrl,
+              mediaFilename,
             }
           );
         } else {

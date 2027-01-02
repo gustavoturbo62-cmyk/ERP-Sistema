@@ -1746,6 +1746,189 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
                 );
               })()}
 
+              {(selectedStep.type === 'cta_url' ||
+                selectedStep.type === 'buttons' ||
+                selectedStep.type === 'list') && (() => {
+                const mType = selectedStep.mediaType || '';
+                const hasMediaType = Boolean(mType);
+                const acceptAttr =
+                  mType === 'image'
+                    ? 'image/*'
+                    : mType === 'video'
+                      ? 'video/*'
+                      : mType === 'audio'
+                        ? 'audio/*'
+                        : '.pdf,.doc,.docx,.xls,.xlsx,application/pdf';
+                const typeLabel =
+                  mType === 'image'
+                    ? 'imagen'
+                    : mType === 'video'
+                      ? 'video'
+                      : mType === 'audio'
+                        ? 'audio'
+                        : 'documento';
+                const isNativeHeader =
+                  (selectedStep.type === 'cta_url' || selectedStep.type === 'buttons') &&
+                  (mType === 'image' || mType === 'video' || mType === 'document');
+
+                const handleInteractiveFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  if (file.size > 10 * 1024 * 1024) {
+                    dispatchToast(
+                      'Archivo demasiado grande',
+                      'El archivo debe pesar máximo 10 MB para enviarlo por WhatsApp.',
+                      'warning'
+                    );
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const result = typeof reader.result === 'string' ? reader.result : '';
+                    if (result) {
+                      handleUpdateStep(selectedStep.id, {
+                        mediaType: (mType || 'image') as AgentFlowStep['mediaType'],
+                        mediaUrl: result,
+                        mediaFilename: file.name,
+                      });
+                      dispatchToast(
+                        'Archivo adjuntado',
+                        `${file.name} se enviará junto con este mensaje interactivo.`,
+                        'success'
+                      );
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                };
+
+                return (
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                        Adjuntar multimedia (opcional)
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={mType}
+                          onChange={(e) => {
+                            const val = e.target.value as '' | NonNullable<AgentFlowStep['mediaType']>;
+                            handleUpdateStep(selectedStep.id, {
+                              mediaType: val || undefined,
+                              mediaUrl: undefined,
+                              mediaFilename: undefined,
+                            });
+                          }}
+                          className="w-full h-10 pl-3.5 pr-9 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white appearance-none focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all cursor-pointer"
+                        >
+                          <option value="" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Sin archivo adjunto
+                          </option>
+                          <option value="image" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Imagen
+                          </option>
+                          <option value="video" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Video
+                          </option>
+                          <option value="document" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Documento PDF
+                          </option>
+                          <option value="audio" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                            Audio
+                          </option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-zinc-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+
+                    {hasMediaType && (
+                      <div className="space-y-2">
+                        {selectedStep.mediaUrl ? (
+                          <div className="p-2.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 space-y-2">
+                            {mType === 'image' && (
+                              <img
+                                src={selectedStep.mediaUrl}
+                                alt={selectedStep.mediaFilename || 'Vista previa'}
+                                className="w-full max-h-40 object-cover rounded-xl bg-white dark:bg-zinc-900"
+                              />
+                            )}
+                            {mType === 'video' && (
+                              <video
+                                src={selectedStep.mediaUrl}
+                                controls
+                                className="w-full max-h-40 rounded-xl bg-black"
+                              />
+                            )}
+                            {mType === 'audio' && (
+                              <audio src={selectedStep.mediaUrl} controls className="w-full h-9" />
+                            )}
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <span className="text-[11px] font-medium text-zinc-800 dark:text-zinc-100 truncate">
+                                {selectedStep.mediaFilename || 'Archivo adjunto'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateStep(selectedStep.id, {
+                                    mediaUrl: undefined,
+                                    mediaFilename: undefined,
+                                  })
+                                }
+                                title="Quitar archivo"
+                                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-rose-500 hover:bg-rose-500/10 shrink-0 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-4 rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 hover:border-indigo-400 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 cursor-pointer transition-all text-center">
+                            <input
+                              type="file"
+                              accept={acceptAttr}
+                              onChange={handleInteractiveFilePick}
+                              className="sr-only"
+                            />
+                            <span className="w-8 h-8 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center">
+                              <ImageIcon className="w-4 h-4" />
+                            </span>
+                            <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                              Subir {typeLabel} desde tu equipo
+                            </span>
+                            <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                              Máximo 10 MB
+                            </span>
+                          </label>
+                        )}
+
+                        <input
+                          type="url"
+                          value={
+                            selectedStep.mediaUrl && !selectedStep.mediaUrl.startsWith('data:')
+                              ? selectedStep.mediaUrl
+                              : ''
+                          }
+                          onChange={(e) =>
+                            handleUpdateStep(selectedStep.id, {
+                              mediaUrl: e.target.value.trim() || undefined,
+                              mediaFilename: undefined,
+                            })
+                          }
+                          placeholder="O pega una URL pública https://..."
+                          className="w-full h-9 px-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-950 dark:text-white focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+                        />
+
+                        <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                          {isNativeHeader
+                            ? 'Se envía en el encabezado nativo del mensaje (con respaldo automático en 2 mensajes si el proveedor no admite encabezado multimedia).'
+                            : 'WhatsApp no permite este tipo de archivo en el encabezado; se enviará el archivo primero y enseguida el mensaje interactivo automáticamente.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {(selectedStep.type === 'wait_reply' || selectedStep.type === 'wait_input') && (() => {
                 const otherSteps = activeFlow.steps.filter((s) => s.id !== selectedStep.id);
                 const timeoutMins = Math.max(1, Number(selectedStep.waitTimeoutMinutes ?? 15));

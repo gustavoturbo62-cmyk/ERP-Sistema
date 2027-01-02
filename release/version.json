@@ -1,8 +1,8 @@
 {
-  "buildId": "20261231045639",
-  "builtAt": "2026-12-31T04:56:39.780Z",
-  "commitSha": "3ac29834",
-  "message": "fix(hr,storage): sincronizar vacantes publicas en scope=catalog, invalidar cache publica y release 20261231044055",
+  "buildId": "20270102070640",
+  "builtAt": "2027-01-02T07:06:40.415Z",
+  "commitSha": "1bea995a",
+  "message": "feat(hr): limpiar cabecera RRHH, KPIs solo en legajos, nueva tabla pre-planilla, campos personales editables, M3 en bolsa de trabajo y release 20261231045639",
   "totalFiles": 192,
-  "manifestSha256": "8b9deabfb1465338460e28b38b5ad00b725fdab4de4ddf0a4e494f8f668aca2b"
+  "manifestSha256": "42ae1deaa2967c08cfb1b9c58685300a4ba92e1fc1eddda7354b705d38c9e6c1"
 }
