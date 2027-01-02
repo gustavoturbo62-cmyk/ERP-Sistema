@@ -553,21 +553,29 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
     );
   };
 
-  const handleSaveFlows = () => {
+  const handleSaveFlows = async () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(flows));
-      const waCfg = loadWhatsAppConfig();
-      void syncAgentFlowsToServer({
-        flows,
-        serverBaseUrl: waCfg.realtimeServerUrl,
-      });
+    } catch {
+      // Si hay imágenes/videos grandes en base64 que superan cuota de localStorage, igual sincronizamos con el servidor
+    }
+    const waCfg = loadWhatsAppConfig();
+    const syncRes = await syncAgentFlowsToServer({
+      flows,
+      serverBaseUrl: waCfg.realtimeServerUrl,
+    });
+    if (syncRes.ok) {
       dispatchToast(
         'Flujo guardado',
         `"${activeFlow?.name}" guardado y sincronizado (${activeFlow?.isDraft ? 'Borrador' : 'Publicado'}).`,
         'success'
       );
-    } catch {
-      dispatchToast('Error al guardar', 'No se pudo escribir en almacenamiento local.', 'warning');
+    } else {
+      dispatchToast(
+        'Error al sincronizar flujo',
+        syncRes.error || 'No se pudo enviar el flujo al servidor. Intenta con un archivo más liviano o URL pública.',
+        'warning'
+      );
     }
   };
 

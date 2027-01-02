@@ -1378,11 +1378,23 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         }).catch(() => {});
       }
 
-      // Imagen, video o documento sí se soportan en header nativo de cta_url (con fallback a 2 mensajes si el proveedor lo rechaza)
+      // Imagen, video o documento sí se soportan en header nativo de cta_url (con fallback a 2 mensajes si no se pudo subir header o el proveedor lo rechaza)
       const mediaHeader =
         hasAttachMedia && attachMediaType !== 'audio'
           ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
           : null;
+
+      let sentMediaSeparately = false;
+      if (hasAttachMedia && attachMediaType !== 'audio' && !mediaHeader) {
+        await sendMediaMessage(creds, cleanTo, {
+          mediaType: attachMediaType,
+          mediaUrl: attachMediaUrl,
+          mediaFilename: attachMediaFilename,
+          caption: '',
+          replyToMessageId,
+        }).catch(() => {});
+        sentMediaSeparately = true;
+      }
 
       const resolvedHeader = mediaHeader
         ? mediaHeader
@@ -1411,7 +1423,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       if (ctaRes && ctaRes.ok) return ctaRes;
 
       // Si tenía multimedia en header y el proveedor rechazó el header multimedia, enviar primero el archivo y luego el CTA limpio
-      if (hasAttachMedia && attachMediaType !== 'audio') {
+      if (hasAttachMedia && attachMediaType !== 'audio' && !sentMediaSeparately) {
         await sendMediaMessage(creds, cleanTo, {
           mediaType: attachMediaType,
           mediaUrl: attachMediaUrl,
@@ -1680,6 +1692,19 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       hasAttachMedia && attachMediaType !== 'audio'
         ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
         : null;
+
+    let sentMediaSeparately = false;
+    if (hasAttachMedia && attachMediaType !== 'audio' && !mediaHeader) {
+      await sendMediaMessage(creds, cleanTo, {
+        mediaType: attachMediaType,
+        mediaUrl: attachMediaUrl,
+        mediaFilename: attachMediaFilename,
+        caption: '',
+        replyToMessageId,
+      }).catch(() => {});
+      sentMediaSeparately = true;
+    }
+
     const resolvedHeader = mediaHeader
       ? mediaHeader
       : extra.headerText
@@ -1701,7 +1726,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
     if (btnRes && btnRes.ok) return btnRes;
 
     // Fallback seguro si el proveedor rechazó el header multimedia: enviar archivo aparte + botones
-    if (hasAttachMedia && attachMediaType !== 'audio') {
+    if (hasAttachMedia && attachMediaType !== 'audio' && !sentMediaSeparately) {
       await sendMediaMessage(creds, cleanTo, {
         mediaType: attachMediaType,
         mediaUrl: attachMediaUrl,
@@ -5176,7 +5201,7 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
               if (!reply || !isCurrent() || conv.controlMode !== 'bot') return;
 
               reply.text = sanitizeWhatsAppReply(reply.text);
-              if (isAntiParaphraseEnabled()) {
+              if (isAntiParaphraseEnabled() && !reply._matchedFlowId && !reply.mediaUrl) {
                 const dupCheck = isParaphrasedDuplicateReply(reply.text, conv, { stateMutated });
                 if (dupCheck.blocked) {
                   appendLog({
@@ -7157,7 +7182,7 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
           }
 
           reply.text = sanitizeWhatsAppReply(reply.text);
-          if (isAntiParaphraseEnabled()) {
+          if (isAntiParaphraseEnabled() && !reply._matchedFlowId && !reply.mediaUrl) {
             const dupCheck = isParaphrasedDuplicateReply(reply.text, conv, { stateMutated });
             if (dupCheck.blocked) {
               appendLog({
@@ -8151,7 +8176,7 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
   // 3C. Guardar flujos del módulo Agente -> Flujos
   if (pathname === '/api/whatsapp/agent-flows' && req.method === 'POST') {
     try {
-      const rawBuf = await readBodyBuffer(req, maxBodyBytes);
+      const rawBuf = await readBodyBuffer(req, Math.max(maxBodyBytes, 24 * 1024 * 1024));
       const { flows } = JSON.parse(rawBuf.toString('utf8') || '{}');
       if (!state.config || typeof state.config !== 'object') state.config = {};
       if (Array.isArray(flows)) {

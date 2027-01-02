@@ -1,8 +1,8 @@
 {
-  "buildId": "20270102070640",
-  "builtAt": "2027-01-02T07:06:40.415Z",
-  "commitSha": "1bea995a",
-  "message": "feat(hr): limpiar cabecera RRHH, KPIs solo en legajos, nueva tabla pre-planilla, campos personales editables, M3 en bolsa de trabajo y release 20261231045639",
+  "buildId": "20270102071829",
+  "builtAt": "2027-01-02T07:18:29.623Z",
+  "commitSha": "e8839779",
+  "message": "feat(whatsapp,agent-flows): adjuntar imagen, video, documento o audio en mensajes con botones, CTA y lista y release 20270102070640",
   "totalFiles": 192,
-  "manifestSha256": "42ae1deaa2967c08cfb1b9c58685300a4ba92e1fc1eddda7354b705d38c9e6c1"
+  "manifestSha256": "58e6b5facd04ea3157a2062ccdfc3346cba4a3c435927bb1ad735d00acc681d3"
 }

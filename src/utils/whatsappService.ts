@@ -1508,7 +1508,7 @@ export async function syncAgentFlowsToServer(params: {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(30000),
       body: JSON.stringify({ flows: params.flows }),
     });
     const data = await resp.json().catch(() => ({}));
