@@ -1265,9 +1265,29 @@ async function sendMetaGraphPayload(creds, payload) {
   return { ok: true, simulated: false, messageId: data?.messages?.[0]?.id, raw: data };
 }
 
+function resolvePublicMediaUrl(rawUrl, fallbackOrigin = '') {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:') || /^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('/')) {
+    let base = String(fallbackOrigin || state.config?.storefrontBaseUrl || '').trim().replace(/\/+$/, '');
+    if (!base && state.config?.realtimeServerUrl) {
+      try {
+        base = new URL(String(state.config.realtimeServerUrl).trim()).origin;
+      } catch {
+        base = '';
+      }
+    }
+    if (!base) base = 'https://pizzakhalessi.com';
+    if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
+    return `${base}${s}`;
+  }
+  return s;
+}
+
 async function resolveInteractiveMediaHeader(creds, mediaType, mediaUrl, mediaFilename) {
   const mType = String(mediaType || '').trim().toLowerCase();
-  const mUrl = String(mediaUrl || '').trim();
+  const mUrl = resolvePublicMediaUrl(mediaUrl);
   if (!['image', 'video', 'document'].includes(mType) || !mUrl) return null;
   const filename = mediaFilename ? String(mediaFilename).trim().slice(0, 240) : undefined;
 
@@ -1974,6 +1994,8 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
   }
 
   const normalizedType = ['image', 'video', 'audio', 'document'].includes(mediaType) ? mediaType : 'document';
+  const resolvedMediaUrl = resolvePublicMediaUrl(mediaUrl);
+  mediaUrl = resolvedMediaUrl;
 
   if (isOctuvia(creds)) {
     if (String(mediaUrl || '').startsWith('data:')) {
@@ -2320,7 +2342,7 @@ async function sendOctuviaSocialMessage(channel, recipientId, payload = {}, soci
 
   const text = String(payload.text || '').trim();
   const mediaType = String(payload.mediaType || '').trim().toLowerCase();
-  const mediaUrl = String(payload.mediaUrl || '').trim();
+  const mediaUrl = resolvePublicMediaUrl(payload.mediaUrl);
   const hasPublicMediaUrl = /^https?:\/\//i.test(mediaUrl);
 
   const postToOctuvia = async (bodyObj) => {
@@ -5013,8 +5035,9 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
             continue;
           }
 
-          // Mostrar «escribiendo...» (y doble check azul / visto en WhatsApp) mientras el bot/IA prepara la respuesta
-      if (conv.octuviaConversationId) {
+          // Mostrar «escribiendo...» solo si la respuesta automática está activa (evita dejar '...' colgado cuando está desactivada)
+      const preDecision = evaluateAutoReplySchedule(state.config, conv);
+      if (conv.octuviaConversationId && preDecision.action !== 'skip') {
         const botTypingKey = String(creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || '').trim();
         if (botTypingKey) {
           void sendOctuviaTyping(botTypingKey, conv.octuviaConversationId);
@@ -5217,11 +5240,13 @@ async function processWebhookEntries(entries, broadcastSseEvent) {
                 }
               }
 
-              const ctaDupCheck = isDuplicateCtaUrlReply(reply, conv, {
-                cooldownMs: getEffectiveCtaCooldownMs(),
-                stateMutated,
-                lastUserText: batch.userText,
-              });
+              const ctaDupCheck = reply._matchedFlowId
+                ? { blocked: false, elapsedSeconds: 0 }
+                : isDuplicateCtaUrlReply(reply, conv, {
+                    cooldownMs: getEffectiveCtaCooldownMs(),
+                    stateMutated,
+                    lastUserText: batch.userText,
+                  });
               if (ctaDupCheck.blocked) {
                 appendLog({
                   direction: 'outbound',
@@ -6899,8 +6924,9 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
         return;
       }
 
-      // Mostrar «escribiendo...» (y doble check azul / visto en WhatsApp) mientras el bot/IA prepara la respuesta
-      if (conv.octuviaConversationId) {
+      // Mostrar «escribiendo...» solo si la respuesta automática está activa (evita dejar '...' colgado cuando está desactivada)
+      const preDecision = evaluateAutoReplySchedule(state.config, conv);
+      if (conv.octuviaConversationId && preDecision.action !== 'skip') {
         const botTypingKey = String(creds?.octuviaApiKey || resolveOctuviaApiKeyForSocial() || '').trim();
         if (botTypingKey) {
           void sendOctuviaTyping(botTypingKey, conv.octuviaConversationId);
@@ -7198,11 +7224,13 @@ async function processOctuviaWebhookEvent(event, broadcastSseEvent, options = {}
             }
           }
 
-          const ctaDupCheck = isDuplicateCtaUrlReply(reply, conv, {
-            cooldownMs: getEffectiveCtaCooldownMs(),
-            stateMutated,
-            lastUserText: batch.userText,
-          });
+          const ctaDupCheck = reply._matchedFlowId
+            ? { blocked: false, elapsedSeconds: 0 }
+            : isDuplicateCtaUrlReply(reply, conv, {
+                cooldownMs: getEffectiveCtaCooldownMs(),
+                stateMutated,
+                lastUserText: batch.userText,
+              });
           if (ctaDupCheck.blocked) {
             appendLog({
               direction: 'outbound',
@@ -8180,7 +8208,22 @@ async function handleWhatsAppRoute(req, res, parsedUrl, pathname, maxBodyBytes, 
       const { flows } = JSON.parse(rawBuf.toString('utf8') || '{}');
       if (!state.config || typeof state.config !== 'object') state.config = {};
       if (Array.isArray(flows)) {
-        state.config.agentFlows = flows;
+        const reqOrigin = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
+        const normalizedFlows = flows.map((f) => {
+          if (!f || !Array.isArray(f.steps)) return f;
+          return {
+            ...f,
+            steps: f.steps.map((st) => {
+              if (!st || !st.mediaUrl || typeof st.mediaUrl !== 'string') return st;
+              const trimmed = st.mediaUrl.trim();
+              if (trimmed.startsWith('/')) {
+                return { ...st, mediaUrl: resolvePublicMediaUrl(trimmed, reqOrigin) };
+              }
+              return st;
+            }),
+          };
+        });
+        state.config.agentFlows = normalizedFlows;
         if (flows.some((f) => f && !f.isDraft) && state.config.autoReplyEnabled === undefined) {
           state.config.autoReplyEnabled = true;
         }

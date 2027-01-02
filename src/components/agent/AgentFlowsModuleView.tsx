@@ -559,9 +559,21 @@ export const AgentFlowsModuleView: React.FC<AgentFlowsModuleViewProps> = ({
     } catch {
       // Si hay imágenes/videos grandes en base64 que superan cuota de localStorage, igual sincronizamos con el servidor
     }
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin && /^https?:\/\//i.test(window.location.origin)
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    const flowsForServer = flows.map((f) => ({
+      ...f,
+      steps: f.steps.map((st) =>
+        st.mediaUrl && st.mediaUrl.startsWith('/') && origin
+          ? { ...st, mediaUrl: `${origin}${st.mediaUrl}` }
+          : st
+      ),
+    }));
     const waCfg = loadWhatsAppConfig();
     const syncRes = await syncAgentFlowsToServer({
-      flows,
+      flows: flowsForServer,
       serverBaseUrl: waCfg.realtimeServerUrl,
     });
     if (syncRes.ok) {

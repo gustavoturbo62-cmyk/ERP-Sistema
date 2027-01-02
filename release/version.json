@@ -1,8 +1,8 @@
 {
-  "buildId": "20270102071829",
-  "builtAt": "2027-01-02T07:18:29.623Z",
-  "commitSha": "e8839779",
-  "message": "feat(whatsapp,agent-flows): adjuntar imagen, video, documento o audio en mensajes con botones, CTA y lista y release 20270102070640",
+  "buildId": "20270102073451",
+  "builtAt": "2027-01-02T07:34:51.275Z",
+  "commitSha": "180214e4",
+  "message": "fix(whatsapp,agent-flows): evitar bloqueo anti-parafraseo en flujos, respaldo multimedia 2-pasos y limite 24MB al guardar flujos y release 20270102071829",
   "totalFiles": 192,
-  "manifestSha256": "58e6b5facd04ea3157a2062ccdfc3346cba4a3c435927bb1ad735d00acc681d3"
+  "manifestSha256": "e9262f8545d466e1e4cdb25949b5696077ddfe62e616b1f4530b77cc3d52b117"
 }
