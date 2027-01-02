@@ -1446,9 +1446,9 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       const cleanHeader = stripLooseUrlsFromHeader(extra.headerText);
       const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇');
 
-      // En Octuvia, interactive.cta_url solo admite header de texto (si se envía objeto header multimedia lo ignora en silencio).
-      // Por eso en Octuvia (y para audio en cualquier proveedor) subimos/enviamos primero el archivo a Octuvia y enseguida el botón CTA.
-      const mustSendMediaSeparately = hasAttachMedia && (attachMediaType === 'audio' || isOctuvia(creds));
+      // Audio no es soportado en el header de cta_url por WhatsApp/Octuvia → enviar audio primero y luego el CTA.
+      // Imagen, video y documento SÍ van en el header nativo de cta_url en una sola burbuja (tanto en Octuvia como en Meta Cloud API).
+      const mustSendMediaSeparately = hasAttachMedia && attachMediaType === 'audio';
       let sentMediaSeparately = false;
       if (mustSendMediaSeparately) {
         const preMediaRes = await sendMediaMessage(creds, cleanTo, {
@@ -1472,7 +1472,7 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
         }
       }
 
-      // En Meta Cloud API / 360dialog: imagen, video o documento van en header nativo de cta_url (con fallback a 2 mensajes si falla)
+      // Octuvia y Meta Cloud API / 360dialog: imagen, video o documento van en header nativo de cta_url (con fallback a 2 mensajes si falla)
       const mediaHeader =
         hasAttachMedia && !sentMediaSeparately && attachMediaType !== 'audio'
           ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
@@ -1770,9 +1770,9 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       },
     }));
 
-    // En Octuvia (donde interactive.buttons solo admite header de texto) y para audio en cualquier proveedor:
-    // subir/enviar primero el archivo y enseguida los botones interactivos.
-    const mustSendBtnMediaSeparately = hasAttachMedia && (attachMediaType === 'audio' || isOctuvia(creds));
+    // Audio no es soportado en header de botones por WhatsApp/Octuvia → enviar audio primero y luego botones.
+    // Imagen, video y documento SÍ van en el header nativo de buttons en una sola burbuja (tanto en Octuvia como en Meta Cloud API).
+    const mustSendBtnMediaSeparately = hasAttachMedia && attachMediaType === 'audio';
     let sentMediaSeparately = false;
     if (mustSendBtnMediaSeparately) {
       const preMediaRes = await sendMediaMessage(creds, cleanTo, {

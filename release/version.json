@@ -1,8 +1,8 @@
 {
-  "buildId": "20270102074106",
-  "builtAt": "2027-01-02T07:41:06.394Z",
-  "commitSha": "9d1f2831",
-  "message": "fix(whatsapp,agent-flows): resolver rutas relativas /uploads a URL HTTPS publica, omitir cooldown CTA en flujos publicados y evitar indicador escribiendo cuando bot esta inactivo y release 20270102073451",
+  "buildId": "20270102163854",
+  "builtAt": "2027-01-02T16:38:54.479Z",
+  "commitSha": "a8bf003a",
+  "message": "fix(whatsapp): leer archivos locales /uploads desde disco, subir multimedia directamente a Octuvia antes del CTA/botones y loguear fallos y release 20270102074106",
   "totalFiles": 192,
-  "manifestSha256": "a42f79abfae5b134ed59460091eec9f2347ed3d78518a3bea0bec93d0c160bf5"
+  "manifestSha256": "18d4464ed7afdf8b95d098dbc02ec7ffe552e53f3b57051c3ba1035875dae940"
 }
