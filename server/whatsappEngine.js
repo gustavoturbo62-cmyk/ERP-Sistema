@@ -1285,9 +1285,68 @@ function resolvePublicMediaUrl(rawUrl, fallbackOrigin = '') {
   return s;
 }
 
+function guessMimeFromFilename(filename, fallbackType = 'document') {
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  const map = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.mp4': 'video/mp4',
+    '.mov': 'video/quicktime',
+    '.3gp': 'video/3gpp',
+    '.mp3': 'audio/mpeg',
+    '.ogg': 'audio/ogg',
+    '.opus': 'audio/ogg',
+    '.m4a': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.wav': 'audio/wav',
+    '.pdf': 'application/pdf',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  };
+  if (map[ext]) return map[ext];
+  if (fallbackType === 'image') return 'image/jpeg';
+  if (fallbackType === 'video') return 'video/mp4';
+  if (fallbackType === 'audio') return 'audio/ogg';
+  return 'application/octet-stream';
+}
+
+function loadMediaAsDataUrlIfLocal(rawUrl, fallbackType = 'image') {
+  const s = String(rawUrl || '').trim();
+  if (!s || s.startsWith('data:')) return s;
+  const uploadMatch = s.match(/(?:^|\/)uploads\/([^/?#]+)$/i);
+  if (uploadMatch && uploadMatch[1]) {
+    const safeName = path.basename(decodeURIComponent(uploadMatch[1]));
+    const candidates = [
+      path.join(__dirname, '..', 'uploads', safeName),
+      path.join(__dirname, '..', 'public', 'uploads', safeName),
+    ];
+    for (const fullPath of candidates) {
+      try {
+        if (fs.existsSync(fullPath)) {
+          const stat = fs.statSync(fullPath);
+          if (stat.isFile() && stat.size > 0 && stat.size <= 16 * 1024 * 1024) {
+            const buf = fs.readFileSync(fullPath);
+            const mime = guessMimeFromFilename(safeName, fallbackType);
+            return `data:${mime};base64,${buf.toString('base64')}`;
+          }
+        }
+      } catch {
+        // continuar con siguiente candidato
+      }
+    }
+  }
+  return s;
+}
+
 async function resolveInteractiveMediaHeader(creds, mediaType, mediaUrl, mediaFilename) {
   const mType = String(mediaType || '').trim().toLowerCase();
-  const mUrl = resolvePublicMediaUrl(mediaUrl);
+  const localOrRaw = loadMediaAsDataUrlIfLocal(mediaUrl, mType);
+  const mUrl = resolvePublicMediaUrl(localOrRaw);
   if (!['image', 'video', 'document'].includes(mType) || !mUrl) return null;
   const filename = mediaFilename ? String(mediaFilename).trim().slice(0, 240) : undefined;
 
@@ -1387,25 +1446,39 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       const cleanHeader = stripLooseUrlsFromHeader(extra.headerText);
       const cleanBody = stripLooseUrlsForCta(text, 'Toca el botón de abajo para continuar 👇');
 
-      // Audio no es soportado en el header de cta_url por WhatsApp API → enviar audio primero y luego el CTA
-      if (hasAttachMedia && attachMediaType === 'audio') {
-        await sendMediaMessage(creds, cleanTo, {
-          mediaType: 'audio',
+      // En Octuvia, interactive.cta_url solo admite header de texto (si se envía objeto header multimedia lo ignora en silencio).
+      // Por eso en Octuvia (y para audio en cualquier proveedor) subimos/enviamos primero el archivo a Octuvia y enseguida el botón CTA.
+      const mustSendMediaSeparately = hasAttachMedia && (attachMediaType === 'audio' || isOctuvia(creds));
+      let sentMediaSeparately = false;
+      if (mustSendMediaSeparately) {
+        const preMediaRes = await sendMediaMessage(creds, cleanTo, {
+          mediaType: attachMediaType,
           mediaUrl: attachMediaUrl,
           mediaFilename: attachMediaFilename,
           caption: '',
           replyToMessageId,
-        }).catch(() => {});
+        }).catch((err) => ({ ok: false, error: err?.message || 'Error enviando adjunto' }));
+        sentMediaSeparately = true;
+        if (!preMediaRes?.ok) {
+          appendLog({
+            direction: 'outbound',
+            channelType: 'chatbot_flow',
+            branchId: 'central',
+            toPhone: cleanTo,
+            summary: `Adjunto ${attachMediaType} en CTA falló (${preMediaRes?.error || 'sin detalle'})`,
+            status: 'failed',
+            errorMessage: preMediaRes?.error || 'media send failed',
+          });
+        }
       }
 
-      // Imagen, video o documento sí se soportan en header nativo de cta_url (con fallback a 2 mensajes si no se pudo subir header o el proveedor lo rechaza)
+      // En Meta Cloud API / 360dialog: imagen, video o documento van en header nativo de cta_url (con fallback a 2 mensajes si falla)
       const mediaHeader =
-        hasAttachMedia && attachMediaType !== 'audio'
+        hasAttachMedia && !sentMediaSeparately && attachMediaType !== 'audio'
           ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
           : null;
 
-      let sentMediaSeparately = false;
-      if (hasAttachMedia && attachMediaType !== 'audio' && !mediaHeader) {
+      if (hasAttachMedia && !sentMediaSeparately && attachMediaType !== 'audio' && !mediaHeader) {
         await sendMediaMessage(creds, cleanTo, {
           mediaType: attachMediaType,
           mediaUrl: attachMediaUrl,
@@ -1697,24 +1770,38 @@ async function sendInteractiveOrText(creds, toPhone, text, interactiveType, opti
       },
     }));
 
-    // Audio no es soportado en header de botones por WhatsApp API → enviar audio primero y luego botones
-    if (hasAttachMedia && attachMediaType === 'audio') {
-      await sendMediaMessage(creds, cleanTo, {
-        mediaType: 'audio',
+    // En Octuvia (donde interactive.buttons solo admite header de texto) y para audio en cualquier proveedor:
+    // subir/enviar primero el archivo y enseguida los botones interactivos.
+    const mustSendBtnMediaSeparately = hasAttachMedia && (attachMediaType === 'audio' || isOctuvia(creds));
+    let sentMediaSeparately = false;
+    if (mustSendBtnMediaSeparately) {
+      const preMediaRes = await sendMediaMessage(creds, cleanTo, {
+        mediaType: attachMediaType,
         mediaUrl: attachMediaUrl,
         mediaFilename: attachMediaFilename,
         caption: '',
         replyToMessageId,
-      }).catch(() => {});
+      }).catch((err) => ({ ok: false, error: err?.message || 'Error enviando adjunto' }));
+      sentMediaSeparately = true;
+      if (!preMediaRes?.ok) {
+        appendLog({
+          direction: 'outbound',
+          channelType: 'chatbot_flow',
+          branchId: 'central',
+          toPhone: cleanTo,
+          summary: `Adjunto ${attachMediaType} en Botones falló (${preMediaRes?.error || 'sin detalle'})`,
+          status: 'failed',
+          errorMessage: preMediaRes?.error || 'media send failed',
+        });
+      }
     }
 
     const mediaHeader =
-      hasAttachMedia && attachMediaType !== 'audio'
+      hasAttachMedia && !sentMediaSeparately && attachMediaType !== 'audio'
         ? await resolveInteractiveMediaHeader(creds, attachMediaType, attachMediaUrl, attachMediaFilename)
         : null;
 
-    let sentMediaSeparately = false;
-    if (hasAttachMedia && attachMediaType !== 'audio' && !mediaHeader) {
+    if (hasAttachMedia && !sentMediaSeparately && attachMediaType !== 'audio' && !mediaHeader) {
       await sendMediaMessage(creds, cleanTo, {
         mediaType: attachMediaType,
         mediaUrl: attachMediaUrl,
@@ -1994,7 +2081,8 @@ async function sendMediaMessage(creds, toPhone, { mediaType, mediaUrl, mediaFile
   }
 
   const normalizedType = ['image', 'video', 'audio', 'document'].includes(mediaType) ? mediaType : 'document';
-  const resolvedMediaUrl = resolvePublicMediaUrl(mediaUrl);
+  const localOrRawUrl = loadMediaAsDataUrlIfLocal(mediaUrl, normalizedType);
+  const resolvedMediaUrl = resolvePublicMediaUrl(localOrRawUrl);
   mediaUrl = resolvedMediaUrl;
 
   if (isOctuvia(creds)) {

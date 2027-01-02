@@ -1,8 +1,8 @@
 {
-  "buildId": "20270102073451",
-  "builtAt": "2027-01-02T07:34:51.275Z",
-  "commitSha": "180214e4",
-  "message": "fix(whatsapp,agent-flows): evitar bloqueo anti-parafraseo en flujos, respaldo multimedia 2-pasos y limite 24MB al guardar flujos y release 20270102071829",
+  "buildId": "20270102074106",
+  "builtAt": "2027-01-02T07:41:06.394Z",
+  "commitSha": "9d1f2831",
+  "message": "fix(whatsapp,agent-flows): resolver rutas relativas /uploads a URL HTTPS publica, omitir cooldown CTA en flujos publicados y evitar indicador escribiendo cuando bot esta inactivo y release 20270102073451",
   "totalFiles": 192,
   "files": [
     {
@@ -952,8 +952,8 @@
     },
     {
       "path": "server/whatsappEngine.js",
-      "sha256": "e7168bde1ef3c38b752e3c6bc7921b5e8d660357b3669a4e742e996bbf15bbba",
-      "size": 507283
+      "sha256": "9d48ad48b1e51cd6ebdfbcb5eb774298ea0efeb46c212ac80830f56804ca8902",
+      "size": 511031
     },
     {
       "path": "sw.js",
